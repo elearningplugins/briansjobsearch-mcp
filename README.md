@@ -282,6 +282,23 @@ Its posted dates beat any search engine's recency filter. An engine's "past 24
 hours" is a guess about when it crawled the page; `first_published` is when the
 job actually went up.
 
+#### The freshness gap in this path
+
+`plan_search` + `verify_jobs` handles *what is real* better than anything else
+here, but it inherits one weakness: most host web-search tools have **no recency
+filter**. They will happily return a posting from three weeks ago.
+
+`verify_jobs` then does the right thing — drops it as outside the window — but if
+the whole result set is old, almost nothing survives. In a measured run of 21
+URLs from a real host search: 5 already dead, 9 outside the 24-hour window, 1
+verified. The survivors skew toward *undated* postings, because a posting with a
+real ATS timestamp can be proved stale while an undated one is kept and flagged.
+
+So if you see lots of stale rejections and few high-confidence results, the fix
+is upstream: use a search with a date filter, or widen `freshness_hours` and let
+the verified ATS dates do the ranking. `find_jobs` with a real backend does not
+have this problem, because it passes the engine's own recency filter.
+
 ### `find_jobs`
 
 Runs the whole pipeline: fan out one targeted search per ATS,
