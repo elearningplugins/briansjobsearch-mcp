@@ -1,5 +1,6 @@
 import { log } from "../log.js";
 import { BraveProvider } from "./brave.js";
+import { BraveApiProvider } from "./braveApi.js";
 import { ChromeProvider, DEFAULT_CDP_ENDPOINT } from "./chrome.js";
 import { DuckDuckGoProvider } from "./duckduckgo.js";
 import { FallbackProvider } from "./fallback.js";
@@ -9,6 +10,7 @@ import type { SearchProvider } from "./types.js";
 
 export type { SearchProvider } from "./types.js";
 export { BraveProvider } from "./brave.js";
+export { BraveApiProvider } from "./braveApi.js";
 export { ChromeProvider, DEFAULT_CDP_ENDPOINT } from "./chrome.js";
 export { DuckDuckGoProvider } from "./duckduckgo.js";
 export { FallbackProvider } from "./fallback.js";
@@ -18,16 +20,20 @@ export { SerperProvider } from "./serper.js";
 /**
  * Picks a discovery provider, best first:
  *
- * 1. A self-hosted OpenSERP instance. It drives its own headless browser in its
+ * 1. The official Brave Search API, when BRAVE_API_KEY is set. `site:` and a
+ *    rolling `freshness` window are first-class, Brave runs its own index so it
+ *    is not the traffic Google challenges, and the free tier covers a full
+ *    validation sweep several times over. This is the one to use.
+ * 2. A self-hosted OpenSERP instance. It drives its own headless browser in its
  *    own process, needs no key, and returns up to 100 organic results per
  *    query — the best recall of the lot, and it never touches the user's
  *    browser window.
- * 2. A local Chrome over the DevTools Protocol. Also a real SERP, but it
+ * 3. A local Chrome over the DevTools Protocol. Also a real SERP, but it
  *    borrows a browser the user may be working in, and one page of results.
- * 3. serper.dev, when SERPER_API_KEY is set.
- * 4. A paced Brave -> DuckDuckGo scrape, which works but degrades under load.
+ * 4. serper.dev, when SERPER_API_KEY is set.
+ * 5. A paced Brave -> DuckDuckGo scrape, which works but degrades under load.
  *
- * Force one with BJS_SEARCH_PROVIDER=openserp|chrome|serper|scrape.
+ * Force one with BJS_SEARCH_PROVIDER=brave-api|openserp|chrome|serper|scrape.
  */
 export async function createProviderAsync(
   env: NodeJS.ProcessEnv = process.env,
@@ -37,7 +43,13 @@ export async function createProviderAsync(
   const endpoint = env.BJS_CDP_ENDPOINT?.trim() || DEFAULT_CDP_ENDPOINT;
   const engine = env.BJS_SEARCH_ENGINE?.trim() || "google";
   const key = env.SERPER_API_KEY?.trim();
+  const braveKey = env.BRAVE_API_KEY?.trim() || env.BRAVE_SEARCH_API_KEY?.trim();
 
+  if (forced === "brave-api" || (!forced && braveKey)) {
+    if (!braveKey) throw new Error("BJS_SEARCH_PROVIDER=brave-api needs BRAVE_API_KEY");
+    log.info("search provider: brave search api");
+    return new BraveApiProvider(braveKey);
+  }
   if (forced === "openserp" || (!forced && (await OpenSerpProvider.isAvailable(openSerpEndpoint)))) {
     log.info(`search provider: openserp (${engine}) via ${openSerpEndpoint}`);
     return new OpenSerpProvider(openSerpEndpoint, engine);
@@ -61,6 +73,8 @@ export async function createProviderAsync(
 
 /** Synchronous fallback for callers that cannot await provider selection. */
 export function createProvider(env: NodeJS.ProcessEnv = process.env): SearchProvider {
+  const braveKey = env.BRAVE_API_KEY?.trim() || env.BRAVE_SEARCH_API_KEY?.trim();
+  if (braveKey) return new BraveApiProvider(braveKey);
   const key = env.SERPER_API_KEY?.trim();
   if (key) return new SerperProvider(key);
   return new FallbackProvider([new BraveProvider(), new DuckDuckGoProvider()]);

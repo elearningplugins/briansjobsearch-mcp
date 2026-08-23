@@ -30,6 +30,11 @@ supports both.
 | Cost | None beyond your assistant | Free with a local Chrome; a Serper key is ~$0.30/1k searches |
 | Returns | The queries plus instructions | Finished, verified `Job` objects |
 
+If your assistant has no web search of its own, an official search MCP composes
+neatly with `plan_search`: install one alongside this server and the assistant
+uses ours for *which* searches to run and theirs to run them. Brave, Exa,
+Tavily and Firecrawl all ship official MCP servers with free tiers.
+
 **Prefer `plan_search` when your assistant can search the web** — which Claude,
 ChatGPT, and most agent hosts can. The server hands over the exact ATS-targeted
 queries and the rules for turning results into real applyable jobs; the
@@ -43,8 +48,21 @@ it runs the real Google SERP the methodology is tuned for.
 
 `find_jobs` picks a discovery backend automatically, best first.
 
-**1. [OpenSERP](https://github.com/karust/openserp) — the best option when it
-works.** A self-hosted Go service that drives its own headless browser and
+**1. The official [Brave Search API](https://api-dashboard.search.brave.com) —
+set `BRAVE_API_KEY` and stop thinking about this.** It is the only backend that
+fits the methodology without a fight:
+
+- `site:` operators are first-class, so every BJS query works verbatim
+- `freshness=pd` is a real **rolling** 24-hour window, not a calendar day
+- Brave runs its own index, so it is not the Google traffic that gets challenged
+- the free tier is **2,000 queries a month** at 1/sec — a full 40-source
+  validation sweep is under 400, so the whole thing fits several times over
+
+```bash
+BRAVE_API_KEY=... bjs find --roles "Product Manager" --freshness 24
+```
+
+**2. [OpenSERP](https://github.com/karust/openserp) — keyless, when it works.** A self-hosted Go service that drives its own headless browser and
 returns clean JSON:
 
 ```bash
@@ -64,7 +82,7 @@ supports proxies and non-headless mode in `config.yaml` for that. Note that its
 `date` filter is a calendar-day range, so freshness filtering here is coarse —
 harmless, because the authoritative ATS timestamps are what actually decide.
 
-**2. A local Chrome over the DevTools Protocol.** Start any Chrome with a
+**3. A local Chrome over the DevTools Protocol.** Start any Chrome with a
 debugging port and the server drives it:
 
 ```bash
@@ -104,15 +122,20 @@ that tab to the front of your screen, tells you on stderr, and waits (up to
 `BJS_CAPTCHA_WAIT_MS`, default 180s) for you to solve it, then carries on by
 itself. Set `BJS_CAPTCHA_WAIT_MS=0` for unattended runs.
 
-**3. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
+**4. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
 Google API. Reliable, and worth it if you cannot run a browser.
 
-**4. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
+**5. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
 works for a handful of queries and then gets challenged. Under a full 40-source
 sweep most queries get blocked, and the run says so in `warnings` rather than
 pretending otherwise.
 
-Force a backend with `BJS_SEARCH_PROVIDER=openserp|chrome|serper|scrape`.
+Force a backend with
+`BJS_SEARCH_PROVIDER=brave-api|openserp|chrome|serper|scrape`.
+
+Note that Chrome 150 refuses `--remote-debugging-port` on your default profile
+directory (a hardening change since Chrome 136), so the browser backend needs a
+separate `--user-data-dir`.
 
 Whatever the backend, a hit is discarded unless it actually lives on the ATS its
 query targeted. Engines sometimes ignore a `site:` operator and answer with
@@ -303,6 +326,7 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_MAX_CHALLENGES` | `5` | Abandon the sweep after this many challenges. |
 | `BJS_SEARCH_PROVIDER` | auto | Force `openserp`, `chrome`, `serper`, or `scrape`. |
 | `BJS_SEARCH_ENGINE` | `google` | Engine for the browser backend: `google`, `bing`, `duckduckgo`, `brave`. |
+| `BRAVE_API_KEY` | unset | Official [Brave Search API](https://api-dashboard.search.brave.com) key. **The recommended backend.** |
 | `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery when no browser is available. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
 | `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
