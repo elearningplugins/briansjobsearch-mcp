@@ -38,12 +38,25 @@ equivalent:
 | A host AI's built-in web search | usually none | **no** — see below |
 
 A search tool without a date filter cannot do this job however good it is
-otherwise. Tested directly: a plain web search for
-`"software engineer" site:greenhouse.io` returned postings **16 days old, three
-quarters of them already dead**, because it ranks by relevance rather than
-recency — surfacing the best-known postings, which are exactly the oldest and
-most-applied-to ones. The `after:` text operator is not honoured; it matches
-"2026" as a string in job titles.
+otherwise, and `npm run bench` measures exactly that. Four strategies, 29
+results, ages taken from authoritative ATS timestamps:
+
+| Strategy | fresh <24h | dead | median age | oldest |
+| --- | --- | --- | --- | --- |
+| recency words in the query | **0 (0%)** | 38% | 12.1d | **1664d** |
+| narrow, low-competition title | **0 (0%)** | 50% | 41.0d | 319.9d |
+| plain BJS greenhouse query | **0 (0%)** | 50% | 21.4d | 30.3d |
+| plain BJS lever query | **0 (0%)** | 80% | 6.3d | 6.3d |
+
+**Nothing under 24 hours, from any of them**, and a 4.5-year-old posting still
+ranking. Relevance ranking rewards the links and engagement that only time
+accumulates, so age is *anti-correlated* with rank — the opposite of what a job
+seeker needs. No query rewriting fixes that; only a real recency filter does.
+(The `after:` text operator is not honoured either — it matches "2026" as a
+string in job titles.)
+
+Run `npm run bench strategies.json` to test any new idea the same way rather
+than arguing about it.
 
 ## Two ways to run it
 
