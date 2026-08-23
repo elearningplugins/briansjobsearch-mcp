@@ -245,6 +245,15 @@ npm run validate                        # every query in the suite
 npm run validate -- common-role-remote-us   # one of them
 ```
 
+The committed `validation-report.md` is a real run, not a mock-up — and it is a
+run in which **every discovery query was blocked**, so it reports `no data`
+rather than a passing grade. That is the harness working correctly: it will not
+manufacture a number it could not measure. To get a real grade, set
+`SERPER_API_KEY` and run it again.
+
+Queries in the suite that carry a `sources` list are scoped so they can be run
+key-free; the unscoped ones sweep all 40 sources and need a paid provider.
+
 Unit tests for the deduper, freshness filter, and liveness check:
 
 ```bash
