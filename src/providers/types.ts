@@ -14,4 +14,9 @@ export interface SearchProvider {
   search(query: DiscoveryQuery): Promise<RawHit[]>;
   /** Releases anything long-lived, such as a browser connection. */
   close?(): void;
+  /**
+   * Returns and clears anything the user should be told about this run — a
+   * CAPTCHA that needed solving, a challenge that went unanswered.
+   */
+  drainNotices?(): string[];
 }

@@ -85,3 +85,15 @@ test("dedupe does not collapse postings that are missing a title or company", ()
   ]);
   assert.equal(result.length, 2);
 });
+
+test("a hit must live on the platform its query targeted", async () => {
+  const { matchesTargetSource } = await import("../src/core/findJobs.js");
+
+  assert.equal(matchesTargetSource("https://job-boards.greenhouse.io/acme/jobs/1", "greenhouse"), true);
+  // An engine that ignored the site: operator and answered with something else.
+  assert.equal(matchesTargetSource("https://stdhub.org/es/some-news-article", "greenhouse"), false);
+  // ADP is one source spanning two domains; both count.
+  assert.equal(matchesTargetSource("https://myjobs.adp.com/x/job/1", "adp"), true);
+  // The generic sweeps have no fixed domain, so nothing to check.
+  assert.equal(matchesTargetSource("https://acme.com/careers/pm", "careers-pages"), true);
+});

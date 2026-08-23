@@ -3,7 +3,7 @@ import type { DiscoveryQuery } from "../core/queries.js";
 import { googleTimeParam } from "../core/searchPlan.js";
 import type { RawHit } from "../core/types.js";
 import { log } from "../log.js";
-import { CdpClient, renderAndExtract } from "./cdp.js";
+import { CdpClient, openPage, type PageHandle } from "./cdp.js";
 import { extractorFor } from "./serpExtractor.js";
 import type { SearchProvider } from "./types.js";
 
@@ -59,14 +59,27 @@ export class ChromeProvider implements SearchProvider {
   readonly minIntervalMs: number;
 
   private client?: CdpClient;
+  /** Notices worth showing the user, drained into the run's warnings. */
+  private readonly notices: string[] = [];
+  /** How long to leave a challenge on screen for a person to solve. */
+  private readonly challengeWaitMs: number;
+
 
   constructor(
     private readonly endpoint = DEFAULT_CDP_ENDPOINT,
     private readonly engine = "google",
     minIntervalMs = 2_000,
+    challengeWaitMs = Number(process.env.BJS_CAPTCHA_WAIT_MS ?? 180_000),
+    /** Injectable so the challenge handling can be tested without a browser. */
+    private readonly open: typeof openPage = openPage,
   ) {
     this.name = `chrome:${engine}`;
     this.minIntervalMs = minIntervalMs;
+    this.challengeWaitMs = Number.isFinite(challengeWaitMs) ? challengeWaitMs : 180_000;
+  }
+
+  drainNotices(): string[] {
+    return this.notices.splice(0, this.notices.length);
   }
 
   /** True when a debuggable Chrome is actually listening. */
@@ -86,41 +99,91 @@ export class ChromeProvider implements SearchProvider {
     return this.client;
   }
 
+  /**
+   * A challenge is not necessarily the end of the run. The browser is on the
+   * user's own screen, so the honest thing is to put the CAPTCHA in front of
+   * them and wait: raise the tab, say plainly what is needed, and re-check
+   * until it clears. Only give up once nobody has answered.
+   */
+  private async waitForHuman(
+    page: PageHandle,
+    query: DiscoveryQuery,
+    kind: "blocked" | "consent",
+  ): Promise<ExtractResult | undefined> {
+    if (this.challengeWaitMs <= 0) return undefined;
+
+    await page.bringToFront();
+    const seconds = Math.round(this.challengeWaitMs / 1000);
+    const what = kind === "consent" ? "a consent screen" : "a CAPTCHA or rate-limit challenge";
+    const notice =
+      `${this.engine} showed ${what}. It is open in the browser window on your screen — ` +
+      `solve it there and the search will carry on by itself. Waiting up to ${seconds}s.`;
+
+    // stderr, not stdout: stdout carries JSON-RPC only.
+    log.warn(notice);
+    this.notices.push(notice);
+
+    const deadline = Date.now() + this.challengeWaitMs;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3_000));
+      const retry = (await page.evaluate(extractorFor(this.engine))) as ExtractResult | undefined;
+      if (retry && retry.status === "ok") {
+        const cleared = `${this.engine} challenge cleared, search resumed.`;
+        log.info(cleared);
+        this.notices.push(cleared);
+        return retry;
+      }
+    }
+
+    const gaveUp = `${this.engine} challenge was not solved in time; results for this run are incomplete.`;
+    log.warn(gaveUp, { source: query.source });
+    this.notices.push(gaveUp);
+    return undefined;
+  }
+
   async search(query: DiscoveryQuery): Promise<RawHit[]> {
     const client = await this.connect();
     const url = serpUrl(this.engine, query.query, query.freshnessHours);
+    const page = await this.open(client, url);
 
-    const page = await renderAndExtract(client, url, extractorFor(this.engine));
-    const extracted = page.extracted as ExtractResult | undefined;
+    try {
+      let extracted = (await page.evaluate(extractorFor(this.engine))) as ExtractResult | undefined;
 
-    if (!extracted) {
-      log.warn("chrome provider got no extraction result", { source: query.source });
-      return [];
-    }
-    if (extracted.status === "blocked") {
-      throw new RateLimitedError(url);
-    }
-    if (extracted.status === "consent") {
-      // A human needs to accept the consent screen once in this profile.
-      throw new Error(extracted.message ?? "search engine consent screen");
-    }
-    if (extracted.status === "error") {
-      log.warn("chrome provider could not read the SERP", {
+      if (!extracted) {
+        log.warn("chrome provider got no extraction result", { source: query.source });
+        return [];
+      }
+
+      // Hand the challenge to the person sitting in front of the browser.
+      if (extracted.status === "blocked" || extracted.status === "consent") {
+        const solved = await this.waitForHuman(page, query, extracted.status);
+        if (!solved) {
+          if (extracted.status === "consent") {
+            throw new Error(extracted.message ?? "search engine consent screen");
+          }
+          throw new RateLimitedError(url);
+        }
+        extracted = solved;
+      }
+
+      if (extracted.status === "error") {
+        log.warn("chrome provider could not read the SERP", {
+          source: query.source,
+          message: extracted.message,
+        });
+        return [];
+      }
+
+      return (extracted.results ?? []).map((result) => ({
+        url: result.url,
+        title: result.title,
+        snippet: result.snippet,
         source: query.source,
-        message: extracted.message,
-      });
-      return [];
+        provider_date: null,
+      }));
+    } finally {
+      await page.close();
     }
-
-    const hits = (extracted.results ?? []).map((result) => ({
-      url: result.url,
-      title: result.title,
-      snippet: result.snippet,
-      source: query.source,
-      provider_date: null,
-    }));
-    log.debug("chrome hits", { engine: this.engine, source: query.source, count: hits.length });
-    return hits;
   }
 
   close() {

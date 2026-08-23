@@ -43,8 +43,29 @@ it runs the real Google SERP the methodology is tuned for.
 
 `find_jobs` picks a discovery backend automatically, best first.
 
-**1. A local Chrome over the DevTools Protocol — the default when one is
-listening.** Start any Chrome with a debugging port and the server drives it:
+**1. [OpenSERP](https://github.com/karust/openserp) — the best option when it
+works.** A self-hosted Go service that drives its own headless browser and
+returns clean JSON:
+
+```bash
+docker run --rm -p 127.0.0.1:7000:7000 karust/openserp:latest serve
+# or: go install github.com/karust/openserp@latest && openserp serve
+```
+
+No API key, and up to **100 organic results per query** rather than the ~10 a
+single rendered SERP page gives — which is exactly what recall across a
+40-source sweep needs. It runs in its own process, so unlike the Chrome backend
+it never borrows a browser window you are working in. Point the server at it
+with `BJS_OPENSERP_ENDPOINT` (it may bind `:7070` rather than `:7000`).
+
+Its Google engine is the one worth having, and it is also the one most likely to
+hit a CAPTCHA from a cookieless headless profile on a flagged IP; OpenSERP
+supports proxies and non-headless mode in `config.yaml` for that. Note that its
+`date` filter is a calendar-day range, so freshness filtering here is coarse —
+harmless, because the authoritative ATS timestamps are what actually decide.
+
+**2. A local Chrome over the DevTools Protocol.** Start any Chrome with a
+debugging port and the server drives it:
 
 ```bash
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -69,15 +90,26 @@ that extension's `search-parser.js`, which was already hardened against consent
 pages, CAPTCHA interstitials, Google's `/url?q=` redirect wrappers, and the
 subtler failure of letting a markup change masquerade as "no results".
 
-**2. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
+If a search engine puts up a CAPTCHA, the server does not just fail: it raises
+that tab to the front of your screen, tells you on stderr, and waits (up to
+`BJS_CAPTCHA_WAIT_MS`, default 180s) for you to solve it, then carries on by
+itself. Set `BJS_CAPTCHA_WAIT_MS=0` for unattended runs.
+
+**3. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
 Google API. Reliable, and worth it if you cannot run a browser.
 
-**3. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
+**4. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
 works for a handful of queries and then gets challenged. Under a full 40-source
 sweep most queries get blocked, and the run says so in `warnings` rather than
 pretending otherwise.
 
-Force a backend with `BJS_SEARCH_PROVIDER=chrome|serper|scrape`.
+Force a backend with `BJS_SEARCH_PROVIDER=openserp|chrome|serper|scrape`.
+
+Whatever the backend, a hit is discarded unless it actually lives on the ATS its
+query targeted. Engines sometimes ignore a `site:` operator and answer with
+something unrelated — a Bing query for `site:greenhouse.io` came back with
+Spanish health news — and without that guard the junk would surface as generic
+web results.
 
 ## Install
 
@@ -254,8 +286,10 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `BJS_OPENSERP_ENDPOINT` | `http://127.0.0.1:7000` | Where to find an OpenSERP instance. |
 | `BJS_CDP_ENDPOINT` | `http://127.0.0.1:9333` | Where to find a debuggable Chrome. |
-| `BJS_SEARCH_PROVIDER` | auto | Force `chrome`, `serper`, or `scrape`. |
+| `BJS_CAPTCHA_WAIT_MS` | `180000` | How long to wait for you to solve a challenge. `0` disables. |
+| `BJS_SEARCH_PROVIDER` | auto | Force `openserp`, `chrome`, `serper`, or `scrape`. |
 | `BJS_SEARCH_ENGINE` | `google` | Engine for the browser backend: `google`, `bing`, `duckduckgo`, `brave`. |
 | `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery when no browser is available. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |

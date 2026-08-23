@@ -25,6 +25,14 @@ export class FallbackProvider implements SearchProvider {
     this.minIntervalMs = Math.max(...providers.map((p) => p.minIntervalMs ?? 0));
   }
 
+  drainNotices(): string[] {
+    return this.providers.flatMap((provider) => provider.drainNotices?.() ?? []);
+  }
+
+  close(): void {
+    for (const provider of this.providers) provider.close?.();
+  }
+
   async search(query: DiscoveryQuery): Promise<RawHit[]> {
     let lastError: unknown;
     const usable = this.providers.filter((p) => !this.blocked.has(p.name));

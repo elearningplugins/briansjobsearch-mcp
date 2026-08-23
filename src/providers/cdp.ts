@@ -91,6 +91,75 @@ export class CdpClient {
   }
 }
 
+/** An open tab that can be evaluated against more than once. */
+export interface PageHandle {
+  targetId: string;
+  sessionId: string;
+  evaluate<T = unknown>(expression: string): Promise<T | undefined>;
+  currentUrl(): Promise<string>;
+  /** Raises the window and focuses this tab so a person can interact with it. */
+  bringToFront(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Opens a tab and navigates it, leaving it open for the caller to work with. */
+export async function openPage(
+  client: CdpClient,
+  url: string,
+  settleMs = 1_200,
+): Promise<PageHandle> {
+  const { targetId } = await client.send<{ targetId: string }>("Target.createTarget", {
+    url: "about:blank",
+  });
+  const { sessionId } = await client.send<{ sessionId: string }>("Target.attachToTarget", {
+    targetId,
+    flatten: true,
+  });
+
+  await client.send("Page.enable", {}, sessionId);
+  await client.send("Runtime.enable", {}, sessionId);
+  await client.send("Page.navigate", { url }, sessionId);
+
+  const evaluate = async <T,>(expression: string): Promise<T | undefined> => {
+    const evaluated = await client.send<{ result?: { value?: T } }>(
+      "Runtime.evaluate",
+      { expression, returnByValue: true, awaitPromise: true },
+      sessionId,
+    );
+    return evaluated.result?.value;
+  };
+
+  // Poll for readiness rather than racing a load event we may miss.
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if ((await evaluate<string>("document.readyState")) === "complete") break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  // Give client-rendered result lists a moment to paint.
+  await new Promise((r) => setTimeout(r, settleMs));
+
+  return {
+    targetId,
+    sessionId,
+    evaluate,
+    currentUrl: async () => (await evaluate<string>("location.href")) ?? url,
+    bringToFront: async () => {
+      try {
+        await client.send("Page.bringToFront", {}, sessionId);
+      } catch (error) {
+        log.debug("could not bring the tab to front", String(error));
+      }
+    },
+    close: async () => {
+      try {
+        await client.send("Target.closeTarget", { targetId });
+      } catch (error) {
+        log.debug("failed to close CDP target", String(error));
+      }
+    },
+  };
+}
+
 export interface RenderedPage {
   url: string;
   html: string;
@@ -98,65 +167,21 @@ export interface RenderedPage {
   extracted: unknown;
 }
 
-/**
- * Opens a tab, navigates, waits for the page to settle, runs `expression`
- * against the loaded document, and closes the tab again.
- */
+/** Opens a tab, extracts once, and closes it again. */
 export async function renderAndExtract(
   client: CdpClient,
   url: string,
   expression: string,
   settleMs = 1_200,
 ): Promise<RenderedPage> {
-  const { targetId } = await client.send<{ targetId: string }>("Target.createTarget", {
-    url: "about:blank",
-  });
-
+  const page = await openPage(client, url, settleMs);
   try {
-    const { sessionId } = await client.send<{ sessionId: string }>("Target.attachToTarget", {
-      targetId,
-      flatten: true,
-    });
-
-    await client.send("Page.enable", {}, sessionId);
-    await client.send("Runtime.enable", {}, sessionId);
-    await client.send("Page.navigate", { url }, sessionId);
-
-    // Poll for document readiness rather than racing a load event we may miss.
-    const deadline = Date.now() + 25_000;
-    while (Date.now() < deadline) {
-      const state = await client.send<{ result?: { value?: string } }>(
-        "Runtime.evaluate",
-        { expression: "document.readyState", returnByValue: true },
-        sessionId,
-      );
-      if (state.result?.value === "complete") break;
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    // Give client-rendered result lists a moment to paint.
-    await new Promise((r) => setTimeout(r, settleMs));
-
-    const evaluated = await client.send<{ result?: { value?: unknown } }>(
-      "Runtime.evaluate",
-      { expression, returnByValue: true, awaitPromise: true },
-      sessionId,
-    );
-    const location = await client.send<{ result?: { value?: string } }>(
-      "Runtime.evaluate",
-      { expression: "location.href", returnByValue: true },
-      sessionId,
-    );
-
     return {
-      url: location.result?.value ?? url,
+      url: await page.currentUrl(),
       html: "",
-      extracted: evaluated.result?.value,
+      extracted: await page.evaluate(expression),
     };
   } finally {
-    try {
-      await client.send("Target.closeTarget", { targetId });
-    } catch (error) {
-      log.debug("failed to close CDP target", String(error));
-    }
+    await page.close();
   }
 }

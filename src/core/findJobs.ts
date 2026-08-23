@@ -7,7 +7,7 @@ import { RateLimitedError, mapLimit } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { buildQueries, resolveSources } from "./queries.js";
-import { sourceForUrl } from "./sources.js";
+import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
 export const MAX_LIMIT = 50;
@@ -31,6 +31,30 @@ export function looksLikeJobPosting(url: string): boolean {
     // Greenhouse and Lever embeds carry the posting id in the query string.
     if (parsed.searchParams.has("gh_jid") || parsed.searchParams.has("jobId")) return true;
     return parsed.pathname.split("/").filter(Boolean).length >= 2;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A hit must actually live on the platform its query targeted.
+ *
+ * Some engines quietly ignore a `site:` operator and answer with whatever they
+ * feel like — a Bing query for `site:greenhouse.io` came back with Spanish
+ * health news. Without this guard those become `source: "web"` postings and
+ * pollute the results. Mirrors the `expectedDomain` check in the Brian's Job
+ * Search extension's search-parser. Sources with no fixed domains (the generic
+ * careers-page sweeps) have nothing to check against, so they pass.
+ */
+export function matchesTargetSource(url: string, sourceSlug: string): boolean {
+  const source = getSource(sourceSlug);
+  if (!source || source.domains.length === 0) return true;
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return source.domains.some((domain) => {
+      const d = domain.split("/")[0];
+      return host === d || host.endsWith(`.${d}`);
+    });
   } catch {
     return false;
   }
@@ -121,7 +145,12 @@ async function runPipeline(
     }
   });
 
-  const rawHits = hitBatches.flat().filter((hit) => looksLikeJobPosting(hit.url));
+  // Anything the provider needed a human for belongs in the run's warnings.
+  warnings.push(...(provider.drainNotices?.() ?? []));
+
+  const rawHits = hitBatches
+    .flat()
+    .filter((hit) => looksLikeJobPosting(hit.url) && matchesTargetSource(hit.url, hit.source));
   log.info("discovery complete", { queries: queries.length, hits: rawHits.length });
 
   if (rateLimited > 0) {
