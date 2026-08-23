@@ -145,9 +145,21 @@ export async function openPage(
     currentUrl: async () => (await evaluate<string>("location.href")) ?? url,
     bringToFront: async () => {
       try {
+        // Page.bringToFront only raises the tab inside its own window. If that
+        // window is minimised or buried behind other apps -- the usual case for
+        // a browser launched in the background -- the user is told to look at
+        // something they cannot see. Restore the window first.
+        const { windowId } = await client.send<{ windowId: number }>(
+          "Browser.getWindowForTarget",
+          { targetId },
+        );
+        await client.send("Browser.setWindowBounds", {
+          windowId,
+          bounds: { windowState: "normal" },
+        });
         await client.send("Page.bringToFront", {}, sessionId);
       } catch (error) {
-        log.debug("could not bring the tab to front", String(error));
+        log.debug("could not raise the window", String(error));
       }
     },
     close: async () => {

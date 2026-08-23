@@ -13,8 +13,15 @@ import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
 export const MAX_LIMIT = 50;
 const DEFAULT_LIMIT = 25;
-/** Enrichment and liveness both fetch pages; cap the work per call. */
-const MAX_CANDIDATES = 120;
+/**
+ * Enrichment and liveness both fetch pages, so the candidate pool is capped.
+ * Raise it (BJS_MAX_CANDIDATES) when measuring coverage, where truncating the
+ * pool silently caps recall.
+ */
+const MAX_CANDIDATES = (() => {
+  const configured = Number(process.env.BJS_MAX_CANDIDATES);
+  return Number.isFinite(configured) && configured > 0 ? configured : 120;
+})();
 
 export interface FindJobsDeps {
   provider?: SearchProvider;

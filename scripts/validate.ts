@@ -51,6 +51,8 @@ interface QueryReport {
   oracleBlocked: number;
   oracleTotalQueries: number;
   mcpCount: number;
+  /** The cap the pipeline was run with, so a limit-bound recall can be spotted. */
+  mcpLimit: number;
   recall: number | null;
   matched: number;
   missed: OracleJob[];
@@ -135,6 +137,7 @@ async function gradeQuery(
     oracleBlocked: oracle.blockedQueries,
     oracleTotalQueries: oracle.totalQueries,
     mcpCount: result.jobs.length,
+    mcpLimit: input.limit ?? 25,
     recall: oracle.jobs.length ? matched / oracle.jobs.length : null,
     matched,
     missed: missed.slice(0, 10),
@@ -204,6 +207,18 @@ function renderReport(reports: QueryReport[], suite: Suite, providerName: string
     "## Per-query detail",
     "",
   );
+
+  // Recall is only meaningful when the pipeline was allowed to return as much
+  // as the oracle holds; flag any query where the cap was the binding limit.
+  for (const report of reports) {
+    if (report.mcpCount >= report.mcpLimit && report.oracleCount > report.mcpLimit) {
+      lines.push(
+        `> **${report.label}** returned its maximum of ${report.mcpLimit} against an oracle of ` +
+          `${report.oracleCount}, so its recall measures the limit, not coverage. Raise \`limit\`.`,
+        "",
+      );
+    }
+  }
 
   for (const report of reports) {
     lines.push(`### ${report.label}`, "");

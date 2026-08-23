@@ -116,9 +116,13 @@ export class ChromeProvider implements SearchProvider {
     await page.bringToFront();
     const seconds = Math.round(this.challengeWaitMs / 1000);
     const what = kind === "consent" ? "a consent screen" : "a CAPTCHA or rate-limit challenge";
+    // Name the browser and the URL: telling someone to "solve it on screen" is
+    // useless if the window is on another Space or behind other apps.
+    const where = await page.currentUrl().catch(() => "");
     const notice =
-      `${this.engine} showed ${what}. It is open in the browser window on your screen — ` +
-      `solve it there and the search will carry on by itself. Waiting up to ${seconds}s.`;
+      `${this.engine} showed ${what}. Solve it in the Chrome instance at ${this.endpoint} ` +
+      `(look for the window titled with the search, or open ${where || "the search URL"}), ` +
+      `and the search carries on by itself. Waiting up to ${seconds}s.`;
 
     // stderr, not stdout: stdout carries JSON-RPC only.
     log.warn(notice);

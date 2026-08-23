@@ -71,8 +71,10 @@ test("a CAPTCHA is raised to the user and the search resumes once solved", async
   );
   assert.ok(Array.isArray(hits), "solving the challenge should yield hits");
   assert.equal((hits as unknown[]).length, 1);
-  assert.equal(calls.broughtToFront, 1, "the tab must be raised so it can be solved");
-  assert.match(notices.join(" "), /solve it there/i);
+  assert.equal(calls.broughtToFront, 1, "the window must be raised so it can be solved");
+  // The notice has to say *where*: a buried window is not "on your screen".
+  assert.match(notices.join(" "), /solve it in the chrome instance/i);
+  assert.match(notices.join(" "), /127\.0\.0\.1:9/, "it must name the browser to look in");
   assert.match(notices.join(" "), /resumed/i);
 });
 

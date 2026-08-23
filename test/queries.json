@@ -13,7 +13,7 @@
       ],
       "location": "United States",
       "freshness_hours": 24,
-      "limit": 30
+      "limit": 50
     },
     {
       "label": "common-role-product-manager",
@@ -22,7 +22,7 @@
         "Product Manager"
       ],
       "freshness_hours": 24,
-      "limit": 30
+      "limit": 50
     },
     {
       "label": "niche-role",
@@ -31,7 +31,7 @@
         "Developer Relations Engineer"
       ],
       "freshness_hours": 72,
-      "limit": 20
+      "limit": 50
     },
     {
       "label": "leadership-role",
@@ -40,7 +40,7 @@
         "VP of Engineering"
       ],
       "freshness_hours": 72,
-      "limit": 20
+      "limit": 50
     },
     {
       "label": "non-us-onsite",
@@ -51,8 +51,8 @@
       "location": "United Kingdom",
       "excludeRemote": true,
       "freshness_hours": 72,
-      "limit": 20
+      "limit": 50
     }
   ],
-  "note": "Run with a debuggable Chrome listening (see README) so discovery uses the real Google SERP; scraping fallbacks will not produce a meaningful number at this volume."
+  "note": "Validation queries use the maximum limit (50): recall compares against the whole oracle set, so a smaller cap would measure the cap rather than coverage. Run with a search backend that survives a 38-query sweep (BRAVE_API_KEY, or a debuggable Chrome)."
 }
