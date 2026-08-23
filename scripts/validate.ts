@@ -31,6 +31,8 @@ interface TestQuery {
   excludeRemote?: boolean;
   freshness_hours?: number;
   limit?: number;
+  /** Restrict both the oracle and the pipeline to these sources. */
+  sources?: string[];
 }
 
 interface Suite {
@@ -73,6 +75,7 @@ async function gradeQuery(query: TestQuery, suite: Suite): Promise<QueryReport> 
       location: query.location,
       excludeRemote: query.excludeRemote,
       freshness_hours: query.freshness_hours,
+      sources: query.sources,
     },
     provider,
   );
@@ -83,6 +86,7 @@ async function gradeQuery(query: TestQuery, suite: Suite): Promise<QueryReport> 
     remote: query.excludeRemote ? false : undefined,
     freshness_hours: query.freshness_hours ?? 24,
     limit: query.limit ?? 25,
+    sources: query.sources,
   };
   const result = await findJobs(input, { provider });
 

@@ -95,6 +95,26 @@ silently presented as fresh** — it comes back with `posted_at: null`,
 `freshness_confidence: "low"`, and a warning on the run, so the caller decides.
 A timestamp in the future is treated as a broken feed, not a fresh posting.
 
+## Who runs the searches
+
+Because the methodology *is* the product, there are two honest ways to execute
+it, and this server exposes both.
+
+**Delegated (`plan_search`).** The server returns the queries; the host AI runs
+them with its own web search, opens the postings, and applies the rules above.
+This is closest to what BJS itself does — generate the searches, let someone
+else execute them — and it is the more reliable path, since a host's search tool
+is not fighting a rate limiter.
+
+**Direct (`find_jobs`).** The server executes the searches itself, through a
+pluggable `SearchProvider`. This gives a finished, verified result set, but it
+inherits the fragility of scraping: key-free engines challenge automated traffic,
+and under a full 40-source sweep most queries get blocked. `SERPER_API_KEY`
+routes through a paid API instead and largely removes the problem.
+
+Both share the same registry, query construction, enrichment rules, and freshness
+policy. They differ only in who issues the HTTP request.
+
 ## Coverage, and how it is measured
 
 Because BJS generates searches rather than serving a result set, the ground

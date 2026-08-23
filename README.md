@@ -14,8 +14,30 @@ scheduled feed scrapes, a delay of roughly 6 to 72 hours. Searching the ATS
 directly means applying while few other people have seen the job. See
 [METHODOLOGY.md](METHODOLOGY.md).
 
-> v1 is a prototype of the discovery pipeline. It is local, stateless, and
-> stores nothing. Read [Limitations](#limitations) before relying on it.
+> v1 is a prototype. It is local, stateless, and stores nothing. Read
+> [Limitations](#limitations) before relying on it.
+
+## Two ways to run it
+
+BJS's value is knowing **which searches to run**, not holding a job database.
+That leaves two ways to get from a role to a list of jobs, and this server
+supports both.
+
+| | `plan_search` — delegated | `find_jobs` — direct |
+| --- | --- | --- |
+| Who searches | Your assistant, with its own web search | The server, by querying a search engine |
+| Reliability | High — no scraping, no CAPTCHAs | Degrades when the engine blocks it |
+| Cost | None beyond your assistant | Free tier is fragile; a Serper key is ~$0.30/1k searches |
+| Returns | The queries plus instructions | Finished, verified `Job` objects |
+
+**Prefer `plan_search` when your assistant can search the web** — which Claude,
+ChatGPT, and most agent hosts can. The server hands over the exact ATS-targeted
+queries and the rules for turning results into real applyable jobs; the
+assistant runs them with a search tool that is not rate-limited.
+
+`find_jobs` is for hosts with no web search of their own, or when you want the
+whole pipeline done server-side. It is the same methodology, executed locally —
+and it is the half that depends on scraping, so it is the half that degrades.
 
 ## Install
 
@@ -70,8 +92,8 @@ This is the flow the tool is designed around:
 2. **The assistant** reads the resume and derives the search intent — likely
    target titles including adjacent ones, seniority, key skills and domains, and
    your location or remote preference. The server never sees the resume.
-3. **The assistant** calls `find_jobs` with those parameters and
-   `freshness_hours: 24`.
+3. **The assistant** calls `plan_search` (or `find_jobs`) with those parameters
+   and `freshness_hours: 24`, then runs the searches and verifies the postings.
 4. **The assistant** ranks what comes back against your resume and shows the
    best few.
 
@@ -87,9 +109,45 @@ model to do this, but saying so yourself makes it reliable.
 
 ## Tools
 
+### `plan_search`
+
+Returns the search plan without running it: one query per ATS platform, already
+scoped and ordered by priority, plus the instructions for turning results into
+verified jobs. Takes the same parameters as `find_jobs`.
+
+```json
+{
+  "searches": [
+    {
+      "query": "\"Product Manager\" site:greenhouse.io remote United States",
+      "source": "greenhouse",
+      "label": "Greenhouse",
+      "priority": 1,
+      "google_url": "https://www.google.com/search?q=...&tbs=qdr:d",
+      "authoritative_timestamp": true
+    }
+  ],
+  "instructions": {
+    "target_results": 25,
+    "freshness_hours": 24,
+    "deduplicate": true,
+    "open_direct_job_pages": true,
+    "ignore_aggregators": true,
+    "verify_still_live": true,
+    "prefer_employer_ats_over_repost": true
+  },
+  "guidance": ["Run these searches with your own web search tool, ..."]
+}
+```
+
+Priority 1 is the platforms that publish an authoritative posted timestamp
+(Greenhouse, Lever, Ashby); priority 3 is the generic career-page sweeps, which
+are the noisiest. `google_url` is the same search as a clickable link, so you
+can spot-check any query by hand.
+
 ### `find_jobs`
 
-The primary tool. Runs the whole pipeline: fan out one targeted search per ATS,
+Runs the whole pipeline: fan out one targeted search per ATS,
 enrich each hit from the platform's own API where one exists, dedupe, filter by
 freshness, then verify every apply link still resolves.
 
@@ -145,6 +203,7 @@ the server only searches.
 The same core, without an MCP client:
 
 ```bash
+bjs plan --roles "Product Manager" --freshness 24    # the search plan, as JSON
 bjs find --roles "Product Manager" --remote --freshness 24
 bjs find --roles "Staff Engineer,Principal Engineer" --location "United States" --limit 10 --json
 bjs sources
@@ -194,10 +253,12 @@ npm test
 
 ## Limitations
 
-- **Discovery depends on search engines.** This is the weak point. Key-free
-  engines rate-limit and challenge automated traffic; a blocked run returns
-  partial results with a warning explaining the gap. `SERPER_API_KEY` makes this
-  substantially more reliable.
+- **`find_jobs` depends on scraping search engines, and that is its weak point.**
+  Key-free engines rate-limit and challenge automated traffic; under the load of
+  a full 40-source sweep they block most queries. A blocked run returns partial
+  results with a warning explaining the gap rather than failing. `SERPER_API_KEY`
+  makes it substantially more reliable — and `plan_search` sidesteps the problem
+  entirely by letting your assistant do the searching.
 - **Freshness is only as good as the timestamp.** Three platforms (Greenhouse,
   Lever, Ashby) publish an authoritative one. Everywhere else it is markup, or
   nothing at all — and the tool says which.

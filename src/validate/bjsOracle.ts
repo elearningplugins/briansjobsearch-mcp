@@ -19,6 +19,8 @@ export interface OracleQuery {
   location?: string;
   excludeRemote?: boolean;
   freshness_hours?: number;
+  /** Restrict the oracle to these source slugs. Defaults to every non-aggregator. */
+  sources?: string[];
 }
 
 /**
@@ -31,9 +33,12 @@ export function bjsQueries(query: OracleQuery): DiscoveryQuery[] {
   const freshnessHours = query.freshness_hours ?? 24;
   const out: DiscoveryQuery[] = [];
 
+  const wanted = query.sources?.length ? new Set(query.sources) : null;
+
   for (const role of query.roles) {
     for (const source of SOURCES) {
       if (source.aggregator) continue;
+      if (wanted && !wanted.has(source.slug)) continue;
       const parts = [`"${role.trim()}"`, source.siteClause];
       if (!query.excludeRemote) parts.push("remote");
       if (query.location) parts.push(query.location);

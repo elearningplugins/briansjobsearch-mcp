@@ -2,12 +2,14 @@
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { buildQueries } from "../core/queries.js";
+import { buildSearchPlan } from "../core/searchPlan.js";
 import type { FindJobsInput } from "../core/types.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
 
 Usage:
   bjs find --roles "Product Manager,Product Lead" [options]
+  bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -121,6 +123,11 @@ async function main() {
       ].filter(Boolean);
       process.stdout.write(`${source.slug.padEnd(18)} ${source.label.padEnd(34)} ${marks.join(", ")}\n`);
     }
+    return;
+  }
+
+  if (command === "plan") {
+    process.stdout.write(`${JSON.stringify(buildSearchPlan(inputFromFlags(flags)), null, 2)}\n`);
     return;
   }
 

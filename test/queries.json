@@ -8,40 +8,56 @@
     {
       "label": "common-role-remote-us",
       "shape": "common",
-      "roles": ["Software Engineer"],
+      "roles": [
+        "Software Engineer"
+      ],
       "location": "United States",
       "freshness_hours": 24,
-      "limit": 30
+      "limit": 30,
+      "sources": [
+        "greenhouse",
+        "lever",
+        "ashby"
+      ]
     },
     {
       "label": "common-role-product-manager",
       "shape": "common",
-      "roles": ["Product Manager"],
+      "roles": [
+        "Product Manager"
+      ],
       "freshness_hours": 24,
       "limit": 30
     },
     {
       "label": "niche-role",
       "shape": "niche",
-      "roles": ["Developer Relations Engineer"],
+      "roles": [
+        "Developer Relations Engineer"
+      ],
       "freshness_hours": 72,
       "limit": 20
     },
     {
       "label": "leadership-role",
       "shape": "senior",
-      "roles": ["VP of Engineering"],
+      "roles": [
+        "VP of Engineering"
+      ],
       "freshness_hours": 72,
       "limit": 20
     },
     {
       "label": "non-us-onsite",
       "shape": "non-us",
-      "roles": ["Data Analyst"],
+      "roles": [
+        "Data Analyst"
+      ],
       "location": "United Kingdom",
       "excludeRemote": true,
       "freshness_hours": 72,
       "limit": 20
     }
-  ]
+  ],
+  "note": "Queries carrying a `sources` list are scoped so the suite can be run without a paid search provider; the unscoped ones sweep all 40 sources and need SERPER_API_KEY to produce a meaningful number."
 }

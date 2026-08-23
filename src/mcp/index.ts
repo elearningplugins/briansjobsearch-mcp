@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
+import { buildSearchPlan } from "../core/searchPlan.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { createProvider } from "../providers/index.js";
 import { log } from "../log.js";
@@ -32,8 +33,20 @@ const findJobsShape = {
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
 };
 
+const PLAN_SEARCH_DESCRIPTION = [
+  "Get the Brian's Job Search search plan for a set of roles — the exact ATS-targeted queries to run — and execute them yourself with your own web search tool.",
+  "",
+  "Prefer this over find_jobs whenever you have web search available. It is faster and far more reliable, because your own search tool is not rate-limited or CAPTCHA-challenged the way a scraper is. find_jobs is the fallback for hosts with no web search of their own.",
+  "",
+  "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance` describing how to turn results into real, applyable jobs. Follow that guidance exactly: open the postings, verify each is still live, drop dead links, prefer the employer's own ATS page over any repost, and deduplicate.",
+  "",
+  "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
+].join("\n");
+
 const FIND_JOBS_DESCRIPTION = [
-  "Find fresh, still-live job postings straight from company applicant tracking systems (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more), using the Brian's Job Search methodology.",
+  "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
+  "",
+  "If you have a web search tool of your own, prefer plan_search — it delegates the searching to you and is markedly more reliable. Use find_jobs when you cannot search the web yourself, or when the user wants the server to do the whole job.",
   "",
   "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
   "",
@@ -71,6 +84,16 @@ export function createServer(): McpServer {
         };
       }
     },
+  );
+
+  server.registerTool(
+    "plan_search",
+    {
+      title: "Get the search plan to run yourself",
+      description: PLAN_SEARCH_DESCRIPTION,
+      inputSchema: findJobsShape,
+    },
+    async (args) => textResult(buildSearchPlan(args)),
   );
 
   server.registerTool(
