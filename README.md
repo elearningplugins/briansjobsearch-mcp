@@ -17,6 +17,33 @@ directly means applying while few other people have seen the job. See
 > v1 is a prototype. It is local, stateless, and stores nothing. Read
 > [Limitations](#limitations) before relying on it.
 
+## The one constraint that shapes everything
+
+This is deliberately **stateless**: no company list, no board tokens, no job
+database, no crawl state. That is what has kept briansjobsearch.com running
+since 2023 with almost no upkeep, and it is not up for negotiation — a list of
+companies is a maintenance burden that turns a search tool into a data
+aggregator.
+
+One thing follows from it, and it decides every other choice here: **freshness
+cannot come from anything we store, so it has to come from the search backend
+itself.** BJS gets it from Google's `&tbs=qdr:d`. Any backend used here needs an
+equivalent:
+
+| Backend | Recency filter | Usable |
+| --- | --- | --- |
+| Brave Search API | `freshness=pd` — rolling 24h | **yes** |
+| Google via browser / Serper | `tbs=qdr:d` | yes |
+| A host AI's built-in web search | usually none | **no** — see below |
+
+A search tool without a date filter cannot do this job however good it is
+otherwise. Tested directly: a plain web search for
+`"software engineer" site:greenhouse.io` returned postings **16 days old, three
+quarters of them already dead**, because it ranks by relevance rather than
+recency — surfacing the best-known postings, which are exactly the oldest and
+most-applied-to ones. The `after:` text operator is not honoured; it matches
+"2026" as a string in job titles.
+
 ## Two ways to run it
 
 BJS's value is knowing **which searches to run**, not holding a job database.
@@ -45,7 +72,14 @@ neatly with `plan_search`: install one alongside this server and the assistant
 uses ours for *which* searches to run and theirs to run them. Brave, Exa,
 Tavily and Firecrawl all ship official MCP servers with free tiers.
 
-**Prefer `plan_search` + `verify_jobs` when your assistant can search the web** — which Claude,
+**`plan_search` + `verify_jobs` only pays off if your assistant's search has a
+date filter.** Without one it will return stale postings and `verify_jobs` will
+correctly reject most of them, leaving you very little. With one, it is the best
+option here. If your assistant cannot filter by date, use `find_jobs` with a
+Brave key instead.
+
+**Prefer `plan_search` + `verify_jobs` when your assistant can search the web
+with a recency filter** — which Claude,
 ChatGPT, and most agent hosts can. The server hands over the exact ATS-targeted
 queries and the rules for turning results into real applyable jobs; the
 assistant runs them with a search tool that is not rate-limited.
