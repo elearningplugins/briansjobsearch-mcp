@@ -100,11 +100,17 @@ A timestamp in the future is treated as a broken feed, not a fresh posting.
 Because the methodology *is* the product, there are two honest ways to execute
 it, and this server exposes both.
 
-**Delegated (`plan_search`).** The server returns the queries; the host AI runs
-them with its own web search, opens the postings, and applies the rules above.
-This is closest to what BJS itself does — generate the searches, let someone
-else execute them — and it is the more reliable path, since a host's search tool
-is not fighting a rate limiter.
+**Delegated (`plan_search` then `verify_jobs`).** The server returns the
+queries; the host AI runs them with its own web search and hands the URLs back
+for verification. This is closest to what BJS itself does — generate the
+searches, let someone else execute them — and it is the more reliable path,
+since a host's search tool is not fighting a rate limiter.
+
+The split is not merely a workaround. Search results cannot answer the two
+questions this methodology actually turns on: *when was this published* and *is
+it still open*. Both are settled by going to the ATS, which is what
+`verify_jobs` does — and it is why an authoritative `first_published` is
+preferred over any engine's "past 24 hours" recency filter.
 
 **Direct (`find_jobs`).** The server executes the searches itself, through a
 pluggable `SearchProvider`. The backend that matters is a **real local Chrome

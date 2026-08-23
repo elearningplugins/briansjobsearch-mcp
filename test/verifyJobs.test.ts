@@ -1,0 +1,151 @@
+import test, { afterEach } from "node:test";
+import assert from "node:assert/strict";
+
+import { verifyJobs, MAX_VERIFY_URLS } from "../src/core/verifyJobs.js";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+const GH = "https://boards-api.greenhouse.io/v1/boards";
+
+/** Serves Greenhouse board API payloads and posting pages from a fixture map. */
+function stubAts(jobs: Record<string, { title: string; posted: string | null; status?: number }>) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    const match = Object.keys(jobs).find((id) => url.includes(id));
+    const job = match ? jobs[match] : undefined;
+
+    if (!job) return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    if (job.status && job.status !== 200) {
+      return { status: job.status, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    }
+
+    if (url.startsWith(GH)) {
+      return {
+        status: 200, ok: true, url,
+        json: async () => ({
+          title: job.title,
+          company_name: "Acme",
+          absolute_url: `https://acme.com/careers/${match}`,
+          location: { name: "Remote" },
+          first_published: job.posted,
+          content: "A job.",
+        }),
+        text: async () => "",
+      } as Response;
+    }
+    // The liveness fetch of the posting page.
+    return { status: 200, ok: true, url, text: async () => `<h1>${job.title}</h1> Apply now`, json: async () => ({}) } as Response;
+  }) as typeof fetch;
+}
+
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+
+test("a live posting comes back with an authoritative timestamp", async () => {
+  stubAts({ "111": { title: "Product Manager", posted: hoursAgo(2) } });
+  const result = await verifyJobs({ urls: ["https://job-boards.greenhouse.io/acme/jobs/111"] });
+
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0].title, "Product Manager");
+  assert.equal(result.jobs[0].freshness_confidence, "high");
+  // Greenhouse's absolute_url wins: apply on the company's own page.
+  assert.equal(result.jobs[0].apply_url, "https://acme.com/careers/111");
+});
+
+test("a posting outside the window is rejected with the reason given", async () => {
+  stubAts({ "222": { title: "Product Manager", posted: hoursAgo(100) } });
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/222"],
+    freshness_hours: 24,
+  });
+
+  assert.equal(result.jobs.length, 0);
+  assert.equal(result.rejected.length, 1);
+  assert.match(result.rejected[0].reason, /before the 24h window/);
+});
+
+test("freshness_hours: 0 skips the window entirely", async () => {
+  stubAts({ "333": { title: "Product Manager", posted: hoursAgo(1000) } });
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/333"],
+    freshness_hours: 0,
+  });
+  assert.equal(result.jobs.length, 1);
+});
+
+test("a dead posting is rejected rather than returned", async () => {
+  stubAts({ "444": { title: "Gone", posted: hoursAgo(1), status: 404 } });
+  const result = await verifyJobs({ urls: ["https://job-boards.greenhouse.io/acme/jobs/444"] });
+
+  assert.equal(result.jobs.length, 0);
+  assert.equal(result.rejected.length, 1);
+});
+
+test("duplicate and non-http entries are dropped before any fetching", async () => {
+  stubAts({ "555": { title: "Product Manager", posted: hoursAgo(1) } });
+  const result = await verifyJobs({
+    urls: [
+      "https://job-boards.greenhouse.io/acme/jobs/555",
+      "https://job-boards.greenhouse.io/acme/jobs/555",
+      "not-a-url",
+      "ftp://example.com/job",
+    ],
+  });
+  assert.equal(result.meta.submitted, 1);
+  assert.match(result.warnings.join(" "), /duplicates or not http/);
+});
+
+test("an undated posting is kept but flagged, and warned about", async () => {
+  stubAts({ "666": { title: "Product Manager", posted: null } });
+  const result = await verifyJobs({ urls: ["https://job-boards.greenhouse.io/acme/jobs/666"] });
+
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0].posted_at, null);
+  assert.equal(result.jobs[0].freshness_confidence, "low");
+  assert.match(result.warnings.join(" "), /no trustworthy timestamp/);
+});
+
+test("drop_undated removes it instead, with a reason", async () => {
+  stubAts({ "777": { title: "Product Manager", posted: null } });
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/777"],
+    drop_undated: true,
+  });
+  assert.equal(result.jobs.length, 0);
+  assert.match(result.rejected[0].reason, /no trustworthy posted date/);
+});
+
+test("disabling the liveness check says so plainly", async () => {
+  stubAts({ "888": { title: "Product Manager", posted: hoursAgo(1) } });
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/888"],
+    require_live: false,
+  });
+  assert.match(result.warnings.join(" "), /not been confirmed/);
+});
+
+test("exclude terms filter and report", async () => {
+  stubAts({ "999": { title: "Product Manager", posted: hoursAgo(1) } });
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/999"],
+    exclude: ["Acme"],
+  });
+  assert.equal(result.jobs.length, 0);
+  assert.match(result.rejected[0].reason, /exclude term/);
+});
+
+test("an empty input is an empty result with a warning, never an error", async () => {
+  const result = await verifyJobs({ urls: ["nonsense"] });
+  assert.equal(result.jobs.length, 0);
+  assert.match(result.warnings.join(" "), /No usable URLs/);
+});
+
+test("the batch is capped and the cap is disclosed", async () => {
+  stubAts({ "job": { title: "Product Manager", posted: hoursAgo(1) } });
+  const urls = Array.from({ length: MAX_VERIFY_URLS + 5 }, (_, i) => `https://acme.com/job/${i}`);
+  const result = await verifyJobs({ urls, freshness_hours: 0, require_live: false });
+  assert.equal(result.meta.submitted, MAX_VERIFY_URLS);
+  assert.match(result.warnings.join(" "), new RegExp(`first ${MAX_VERIFY_URLS}`));
+});

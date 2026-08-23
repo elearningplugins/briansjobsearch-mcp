@@ -3,6 +3,7 @@ import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
+import { verifyJobs } from "../core/verifyJobs.js";
 import type { FindJobsInput } from "../core/types.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
@@ -10,6 +11,7 @@ const USAGE = `bjs — Brian's Job Search, from the command line
 Usage:
   bjs find --roles "Product Manager,Product Lead" [options]
   bjs plan --roles "Product Manager"           # print the search plan as JSON
+  bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -70,11 +72,20 @@ function inputFromFlags(flags: Record<string, string | boolean>): FindJobsInput 
   };
 }
 
-function render(result: Awaited<ReturnType<typeof findJobs>>): string {
-  const lines: string[] = [];
-  if (!result.jobs.length) lines.push("No live postings found.");
+function readStdin(): Promise<string> {
+  return new Promise((resolve) => {
+    let data = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => (data += chunk));
+    process.stdin.on("end", () => resolve(data));
+  });
+}
 
-  result.jobs.forEach((job, index) => {
+function renderJobs(jobs: Awaited<ReturnType<typeof findJobs>>["jobs"]): string {
+  const lines: string[] = [];
+  if (!jobs.length) lines.push("No live postings found.");
+
+  jobs.forEach((job, index) => {
     const when =
       job.posted_at
         ? `${new Date(job.posted_at).toISOString()} (${job.freshness_confidence} confidence)`
@@ -85,6 +96,11 @@ function render(result: Awaited<ReturnType<typeof findJobs>>): string {
     if (job.snippet) lines.push(`   ${job.snippet.slice(0, 160)}`);
     lines.push("");
   });
+  return lines.join("\n");
+}
+
+function render(result: Awaited<ReturnType<typeof findJobs>>): string {
+  const lines: string[] = [renderJobs(result.jobs)];
 
   if (result.warnings.length) {
     lines.push("Warnings:");
@@ -122,6 +138,39 @@ async function main() {
         source.structured ? "authoritative timestamp" : "",
       ].filter(Boolean);
       process.stdout.write(`${source.slug.padEnd(18)} ${source.label.padEnd(34)} ${marks.join(", ")}\n`);
+    }
+    return;
+  }
+
+  if (command === "verify") {
+    const fromFlag = list(flags.urls) ?? [];
+    // Reading stdin makes `bjs plan ... | your-search | bjs verify` possible.
+    const fromStdin = process.stdin.isTTY
+      ? []
+      : (await readStdin()).split(/\s+/).filter((line) => /^https?:\/\//.test(line));
+    const urls = [...fromFlag, ...fromStdin];
+    if (!urls.length) {
+      process.stderr.write("error: verify needs --urls or URLs on stdin\n");
+      process.exit(2);
+    }
+    const result = await verifyJobs({
+      urls,
+      freshness_hours: flags.freshness !== undefined ? Number(flags.freshness) : undefined,
+      require_live: flags["no-liveness"] ? false : undefined,
+      drop_undated: Boolean(flags["drop-undated"]),
+      exclude: list(flags.exclude),
+      limit: flags.limit ? Number(flags.limit) : undefined,
+    });
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else {
+      process.stdout.write(`${renderJobs(result.jobs)}\n`);
+      if (result.rejected.length) {
+        process.stdout.write("Rejected:\n");
+        for (const item of result.rejected) process.stdout.write(`  - ${item.url} — ${item.reason}\n`);
+        process.stdout.write("\n");
+      }
+      for (const warning of result.warnings) process.stdout.write(`  ! ${warning}\n`);
     }
     return;
   }

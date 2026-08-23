@@ -23,19 +23,29 @@ BJS's value is knowing **which searches to run**, not holding a job database.
 That leaves two ways to get from a role to a list of jobs, and this server
 supports both.
 
-| | `plan_search` — delegated | `find_jobs` — direct |
+| | `plan_search` + `verify_jobs` — delegated | `find_jobs` — direct |
 | --- | --- | --- |
 | Who searches | Your assistant, with its own web search | The server, through a local browser or a search API |
 | Reliability | High — no scraping, no CAPTCHAs | High with a real browser; poor when it falls back to scraping |
-| Cost | None beyond your assistant | Free with a local Chrome; a Serper key is ~$0.30/1k searches |
-| Returns | The queries plus instructions | Finished, verified `Job` objects |
+| Cost | None | Free with a local Chrome; a Serper key is ~$0.30/1k searches |
+| Returns | The queries, then verified `Job` objects | Finished, verified `Job` objects |
+
+The delegated pair splits the work where each side is strong. Your assistant
+already has a web search that never meets a CAPTCHA, so it does the searching.
+It cannot read Greenhouse's `first_published` or tell whether a posting has been
+filled — so `verify_jobs` does that.
+
+That division matters more than it sounds. Search engines serve dead postings
+routinely: of five Greenhouse links returned for a real query, **two had already
+been taken down** — both redirecting to an `?error=true` board root. A search
+result alone cannot tell you that.
 
 If your assistant has no web search of its own, an official search MCP composes
 neatly with `plan_search`: install one alongside this server and the assistant
 uses ours for *which* searches to run and theirs to run them. Brave, Exa,
 Tavily and Firecrawl all ship official MCP servers with free tiers.
 
-**Prefer `plan_search` when your assistant can search the web** — which Claude,
+**Prefer `plan_search` + `verify_jobs` when your assistant can search the web** — which Claude,
 ChatGPT, and most agent hosts can. The server hands over the exact ATS-targeted
 queries and the rules for turning results into real applyable jobs; the
 assistant runs them with a search tool that is not rate-limited.
@@ -249,6 +259,29 @@ Priority 1 is the platforms that publish an authoritative posted timestamp
 are the noisiest. `google_url` is the same search as a clickable link, so you
 can spot-check any query by hand.
 
+### `verify_jobs`
+
+Turns candidate posting URLs into verified job records. The other half of
+`plan_search`: you searched, this establishes what is real.
+
+| Parameter | Default | Notes |
+| --- | --- | --- |
+| `urls` | required | Up to 100. Strings, or `{url, title, snippet}` to pass search hints through. |
+| `freshness_hours` | `24` | Drop postings published outside the window. `0` skips it. |
+| `drop_undated` | `false` | Drop postings whose date could not be established, rather than flagging them. |
+| `require_live` | `true` | Confirm each posting is still open. |
+| `exclude` | — | Terms or companies to filter out. |
+| `limit` | `25` | Maximum to return. |
+
+Returns `{ jobs, rejected, warnings, meta }`. Everything discarded appears in
+`rejected` **with a reason** — "the posting is closed", "posted before the 24h
+window", "not live: redirected to …" — so the assistant can say *"3 of those are
+already filled"* rather than silently dropping them.
+
+Its posted dates beat any search engine's recency filter. An engine's "past 24
+hours" is a guess about when it crawled the page; `first_published` is when the
+job actually went up.
+
 ### `find_jobs`
 
 Runs the whole pipeline: fan out one targeted search per ATS,
@@ -308,6 +341,8 @@ The same core, without an MCP client:
 
 ```bash
 bjs plan --roles "Product Manager" --freshness 24    # the search plan, as JSON
+bjs verify --urls "https://job-boards.greenhouse.io/acme/jobs/1,https://..."
+cat urls.txt | bjs verify --freshness 24             # or pipe URLs in
 bjs find --roles "Product Manager" --remote --freshness 24
 bjs find --roles "Staff Engineer,Principal Engineer" --location "United States" --limit 10 --json
 bjs sources

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
+import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { createProvider } from "../providers/index.js";
 import { log } from "../log.js";
@@ -38,15 +39,25 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "Prefer this over find_jobs whenever you have web search available. It is faster and far more reliable, because your own search tool is not rate-limited or CAPTCHA-challenged the way a scraper is. find_jobs is the fallback for hosts with no web search of their own.",
   "",
-  "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance` describing how to turn results into real, applyable jobs. Follow that guidance exactly: open the postings, verify each is still live, drop dead links, prefer the employer's own ATS page over any repost, and deduplicate.",
+  "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open, which is the part you cannot do from search results alone.",
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
+].join("\n");
+
+const VERIFY_JOBS_DESCRIPTION = [
+  "Turn a list of candidate job-posting URLs into verified job records: real titles and companies, authoritative posted dates, deduplicated, and confirmed still open.",
+  "",
+  "This is the second half of the workflow that starts with plan_search. Run those searches with your own web search, collect the posting URLs, then pass them here. You do the searching — which you can do without ever meeting a CAPTCHA — and this does what you cannot: read Greenhouse's first_published, Lever's createdAt and Ashby's publishedAt for a trustworthy posted date, and fetch each page to confirm the posting has not been filled or pulled.",
+  "",
+  "Prefer this over trusting a search engine's recency filter. An engine's \"past 24 hours\" is a guess about when it crawled the page; the ATS timestamp is when the job was actually published. Pass freshness_hours (default 24) and postings outside the window are dropped, with the reason given in `rejected`.",
+  "",
+  "Anything discarded comes back in `rejected` with a reason, so you can tell the user \"3 of those are already closed\" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.",
 ].join("\n");
 
 const FIND_JOBS_DESCRIPTION = [
   "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
   "",
-  "If you have a web search tool of your own, prefer plan_search — it delegates the searching to you and is markedly more reliable. Use find_jobs when you cannot search the web yourself, or when the user wants the server to do the whole job.",
+  "If you have a web search tool of your own, prefer plan_search + verify_jobs — that pair delegates the searching to you and is markedly more reliable. Use find_jobs only when you cannot search the web yourself.",
   "",
   "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
   "",
@@ -94,6 +105,46 @@ export function createServer(): McpServer {
       inputSchema: findJobsShape,
     },
     async (args) => textResult(buildSearchPlan(args)),
+  );
+
+  server.registerTool(
+    "verify_jobs",
+    {
+      title: "Verify job postings you found",
+      description: VERIFY_JOBS_DESCRIPTION,
+      inputSchema: {
+        urls: z.array(
+          z.union([
+            z.string(),
+            z.object({
+              url: z.string(),
+              title: z.string().optional(),
+              snippet: z.string().optional(),
+            }),
+          ]),
+        ).min(1).describe(`Posting URLs to verify, up to ${MAX_VERIFY_URLS}. Pass the search result's title and snippet too where you have them — they are used as a fallback when a page cannot be parsed.`),
+        freshness_hours: z.number().int().min(0).max(24 * 365).optional()
+          .describe("Drop postings published outside this window. Default 24. Pass 0 to skip freshness filtering."),
+        drop_undated: z.boolean().optional()
+          .describe("Drop postings whose date could not be established, rather than returning them flagged low confidence. Default false."),
+        require_live: z.boolean().optional()
+          .describe("Confirm each posting is still open. Default true. Only disable if you have already checked."),
+        exclude: z.array(z.string()).optional().describe("Terms or company names to filter out."),
+        limit: z.number().int().positive().max(MAX_VERIFY_URLS).optional()
+          .describe("Maximum jobs to return. Default 25."),
+      },
+    },
+    async (args) => {
+      try {
+        return textResult(await verifyJobs(args));
+      } catch (error) {
+        log.error("verify_jobs failed", String(error));
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: `verify_jobs failed: ${String(error)}` }],
+        };
+      }
+    },
   );
 
   server.registerTool(
