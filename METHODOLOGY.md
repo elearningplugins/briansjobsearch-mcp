@@ -107,10 +107,18 @@ else execute them — and it is the more reliable path, since a host's search to
 is not fighting a rate limiter.
 
 **Direct (`find_jobs`).** The server executes the searches itself, through a
-pluggable `SearchProvider`. This gives a finished, verified result set, but it
-inherits the fragility of scraping: key-free engines challenge automated traffic,
-and under a full 40-source sweep most queries get blocked. `SERPER_API_KEY`
-routes through a paid API instead and largely removes the problem.
+pluggable `SearchProvider`. The backend that matters is a **real local Chrome
+driven over the DevTools Protocol**: a browser gets the real SERP, which means
+Google is usable, and Google is the engine this methodology is tuned for — every
+`site:` clause and `tbs=qdr:` recency filter on briansjobsearch.com is written
+for it. Fetching an engine's HTML endpoint directly, by contrast, is recognisably
+automated traffic and gets challenged within a few dozen queries.
+
+The in-page extractor is adapted from `search-parser.js` in the Brian's Job
+Search Chrome extension, which already solved this problem for the site's own
+result-count badges and had been hardened against consent pages, CAPTCHA
+interstitials, Google's `/url?q=` redirect wrappers, and — most importantly —
+against letting a markup change read as "no results".
 
 Both share the same registry, query construction, enrichment rules, and freshness
 policy. They differ only in who issues the HTTP request.

@@ -12,4 +12,6 @@ export interface SearchProvider {
   readonly minIntervalMs?: number;
   /** Resolves to whatever hits it got. Throws only on unrecoverable failure. */
   search(query: DiscoveryQuery): Promise<RawHit[]>;
+  /** Releases anything long-lived, such as a browser connection. */
+  close?(): void;
 }

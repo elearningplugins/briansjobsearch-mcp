@@ -1,6 +1,6 @@
 import { enrich } from "../enrich/index.js";
 import { log } from "../log.js";
-import { createProvider, type SearchProvider } from "../providers/index.js";
+import { createProviderAsync, type SearchProvider } from "../providers/index.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
 import { RateLimitedError, mapLimit } from "./http.js";
@@ -59,9 +59,22 @@ export async function findJobs(
   input: FindJobsInput,
   deps: FindJobsDeps = {},
 ): Promise<FindJobsResult> {
+  // A provider we created is ours to shut down; one passed in belongs to the caller.
+  const provider = deps.provider ?? (await createProviderAsync());
+  try {
+    return await runPipeline(input, provider, deps);
+  } finally {
+    if (!deps.provider) provider.close?.();
+  }
+}
+
+async function runPipeline(
+  input: FindJobsInput,
+  provider: SearchProvider,
+  deps: FindJobsDeps,
+): Promise<FindJobsResult> {
   const started = Date.now();
   const now = deps.now ?? Date.now();
-  const provider = deps.provider ?? createProvider();
   const warnings: string[] = [];
 
   const freshnessHours = input.freshness_hours ?? 24;

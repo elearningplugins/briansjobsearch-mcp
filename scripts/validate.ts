@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { findJobs } from "../src/core/findJobs.js";
 import { checkLiveness } from "../src/core/liveness.js";
 import { mapLimit } from "../src/core/http.js";
-import { createProvider } from "../src/providers/index.js";
+import { createProviderAsync, type SearchProvider } from "../src/providers/index.js";
 import { enrich } from "../src/enrich/index.js";
 import { fetchOracleSet, matchKeys, type OracleJob } from "../src/validate/bjsOracle.js";
 import type { FindJobsInput, Job } from "../src/core/types.js";
@@ -64,9 +64,12 @@ interface QueryReport {
 
 const pct = (value: number | null) => (value === null ? "n/a" : `${(value * 100).toFixed(1)}%`);
 
-async function gradeQuery(query: TestQuery, suite: Suite): Promise<QueryReport> {
+async function gradeQuery(
+  query: TestQuery,
+  suite: Suite,
+  provider: SearchProvider,
+): Promise<QueryReport> {
   log.info("validating", query.label);
-  const provider = createProvider();
 
   const oracle = await fetchOracleSet(
     {
@@ -147,11 +150,11 @@ async function gradeQuery(query: TestQuery, suite: Suite): Promise<QueryReport> 
   };
 }
 
-function renderReport(reports: QueryReport[], suite: Suite): string {
+function renderReport(reports: QueryReport[], suite: Suite, providerName: string): string {
   const lines: string[] = [
     "# Validation report",
     "",
-    `Generated ${new Date().toISOString()} · provider \`${createProvider().name}\``,
+    `Generated ${new Date().toISOString()} · provider \`${providerName}\``,
     "",
     "Ground truth is the union of results behind every per-ATS search link",
     "briansjobsearch.com generates for the same query. See METHODOLOGY.md.",
@@ -251,12 +254,18 @@ async function main() {
     process.exit(2);
   }
 
+  // One provider for the whole sweep: a browser connection is worth reusing.
+  const provider = await createProviderAsync();
   const reports: QueryReport[] = [];
-  for (const query of queries) {
-    reports.push(await gradeQuery(query, suite));
+  try {
+    for (const query of queries) {
+      reports.push(await gradeQuery(query, suite, provider));
+    }
+  } finally {
+    provider.close?.();
   }
 
-  const report = renderReport(reports, suite);
+  const report = renderReport(reports, suite, provider.name);
   const out = resolve(repoRoot, "validation-report.md");
   writeFileSync(out, `${report}\n`);
   process.stdout.write(`${report}\n\nWrote ${out}\n`);

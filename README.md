@@ -25,9 +25,9 @@ supports both.
 
 | | `plan_search` — delegated | `find_jobs` — direct |
 | --- | --- | --- |
-| Who searches | Your assistant, with its own web search | The server, by querying a search engine |
-| Reliability | High — no scraping, no CAPTCHAs | Degrades when the engine blocks it |
-| Cost | None beyond your assistant | Free tier is fragile; a Serper key is ~$0.30/1k searches |
+| Who searches | Your assistant, with its own web search | The server, through a local browser or a search API |
+| Reliability | High — no scraping, no CAPTCHAs | High with a real browser; poor when it falls back to scraping |
+| Cost | None beyond your assistant | Free with a local Chrome; a Serper key is ~$0.30/1k searches |
 | Returns | The queries plus instructions | Finished, verified `Job` objects |
 
 **Prefer `plan_search` when your assistant can search the web** — which Claude,
@@ -36,8 +36,48 @@ queries and the rules for turning results into real applyable jobs; the
 assistant runs them with a search tool that is not rate-limited.
 
 `find_jobs` is for hosts with no web search of their own, or when you want the
-whole pipeline done server-side. It is the same methodology, executed locally —
-and it is the half that depends on scraping, so it is the half that degrades.
+whole pipeline done server-side. Give it [a local browser](#search-backends) and
+it runs the real Google SERP the methodology is tuned for.
+
+## Search backends
+
+`find_jobs` picks a discovery backend automatically, best first.
+
+**1. A local Chrome over the DevTools Protocol — the default when one is
+listening.** Start any Chrome with a debugging port and the server drives it:
+
+```bash
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  --remote-debugging-port=9333 --user-data-dir=/tmp/bjs-chrome
+```
+
+A real browser gets the real SERP. It runs the page's JavaScript and carries a
+normal profile, so it is not the obviously-automated traffic that HTML endpoints
+challenge on sight — which means **Google works**, and Google is the engine the
+BJS methodology is actually built around. This is by far the best option and it
+costs nothing.
+
+If you have the [Brian's Job Search Chrome extension repo](https://github.com/elearningplugins/briansjobsearch-chrome-extension-autofill),
+its dev-session skill already scripts this:
+
+```bash
+bash tests/skills/extension-dev-session/scripts/launch.sh   # isolated CFT on :9333
+```
+
+The in-page SERP extractor (`src/providers/serpExtractor.ts`) is adapted from
+that extension's `search-parser.js`, which was already hardened against consent
+pages, CAPTCHA interstitials, Google's `/url?q=` redirect wrappers, and the
+subtler failure of letting a markup change masquerade as "no results".
+
+**2. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
+Google API. Reliable, and worth it if you cannot run a browser.
+
+**3. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
+works for a handful of queries and then gets challenged. Under a full 40-source
+sweep most queries get blocked, and the run says so in `warnings` rather than
+pretending otherwise.
+
+Force a backend with `BJS_SEARCH_PROVIDER=chrome|serper|scrape`.
 
 ## Install
 
@@ -214,13 +254,16 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery. **Strongly recommended** — see below. |
+| `BJS_CDP_ENDPOINT` | `http://127.0.0.1:9333` | Where to find a debuggable Chrome. |
+| `BJS_SEARCH_PROVIDER` | auto | Force `chrome`, `serper`, or `scrape`. |
+| `BJS_SEARCH_ENGINE` | `google` | Engine for the browser backend: `google`, `bing`, `duckduckgo`, `brave`. |
+| `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery when no browser is available. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
 | `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
 
-Without a key the server falls back to a chain of key-free engines (Brave, then
-DuckDuckGo). They work, but they challenge automated traffic unpredictably; when
-that happens the run degrades and says so in `warnings` rather than failing.
+See [Search backends](#search-backends) for how these interact. With no browser
+and no key the server falls back to scraping, which degrades under load and says
+so in `warnings` rather than failing.
 
 ## Validating coverage
 
@@ -262,12 +305,11 @@ npm test
 
 ## Limitations
 
-- **`find_jobs` depends on scraping search engines, and that is its weak point.**
-  Key-free engines rate-limit and challenge automated traffic; under the load of
-  a full 40-source sweep they block most queries. A blocked run returns partial
-  results with a warning explaining the gap rather than failing. `SERPER_API_KEY`
-  makes it substantially more reliable — and `plan_search` sidesteps the problem
-  entirely by letting your assistant do the searching.
+- **`find_jobs` needs a real browser to be good.** With a local Chrome on a
+  debugging port it queries Google directly and works well. Without one it falls
+  back to scraping HTML endpoints, which get challenged under load; those runs
+  return partial results with a warning explaining the gap rather than failing.
+  `plan_search` sidesteps the question entirely.
 - **Freshness is only as good as the timestamp.** Three platforms (Greenhouse,
   Lever, Ashby) publish an authoritative one. Everywhere else it is markup, or
   nothing at all — and the tool says which.

@@ -13,12 +13,7 @@
       ],
       "location": "United States",
       "freshness_hours": 24,
-      "limit": 30,
-      "sources": [
-        "greenhouse",
-        "lever",
-        "ashby"
-      ]
+      "limit": 30
     },
     {
       "label": "common-role-product-manager",
@@ -59,5 +54,5 @@
       "limit": 20
     }
   ],
-  "note": "Queries carrying a `sources` list are scoped so the suite can be run without a paid search provider; the unscoped ones sweep all 40 sources and need SERPER_API_KEY to produce a meaningful number."
+  "note": "Run with a debuggable Chrome listening (see README) so discovery uses the real Google SERP; scraping fallbacks will not produce a meaningful number at this volume."
 }
