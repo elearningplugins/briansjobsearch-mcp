@@ -90,6 +90,15 @@ that extension's `search-parser.js`, which was already hardened against consent
 pages, CAPTCHA interstitials, Google's `/url?q=` redirect wrappers, and the
 subtler failure of letting a markup change masquerade as "no results".
 
+**Pacing matters more than any of this.** A 40-source sweep is several hundred
+queries; fired back to back they read as exactly what they are, and the engine
+starts serving challenges within a few dozen — after which nothing works for
+hours. So queries are spaced (15s by default for the browser backend), the gap
+is jittered so the rhythm is not metronomic, and a challenge makes the whole
+sweep stand down for five minutes and then go slower still. After
+`BJS_MAX_CHALLENGES` it stops rather than digging in. Going slowly is, in
+wall-clock terms, faster than getting blocked.
+
 If a search engine puts up a CAPTCHA, the server does not just fail: it raises
 that tab to the front of your screen, tells you on stderr, and waits (up to
 `BJS_CAPTCHA_WAIT_MS`, default 180s) for you to solve it, then carries on by
@@ -289,6 +298,9 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_OPENSERP_ENDPOINT` | `http://127.0.0.1:7000` | Where to find an OpenSERP instance. |
 | `BJS_CDP_ENDPOINT` | `http://127.0.0.1:9333` | Where to find a debuggable Chrome. |
 | `BJS_CAPTCHA_WAIT_MS` | `180000` | How long to wait for you to solve a challenge. `0` disables. |
+| `BJS_SEARCH_INTERVAL_MS` | provider default | Gap between queries. The browser backend defaults to 15s. |
+| `BJS_COOLOFF_MS` | `300000` | How long the whole sweep stands down after a challenge. |
+| `BJS_MAX_CHALLENGES` | `5` | Abandon the sweep after this many challenges. |
 | `BJS_SEARCH_PROVIDER` | auto | Force `openserp`, `chrome`, `serper`, or `scrape`. |
 | `BJS_SEARCH_ENGINE` | `google` | Engine for the browser backend: `google`, `bing`, `duckduckgo`, `brave`. |
 | `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery when no browser is available. |

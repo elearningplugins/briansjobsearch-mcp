@@ -1,4 +1,5 @@
-import { mapLimit } from "../core/http.js";
+import { mapLimit, RateLimitedError } from "../core/http.js";
+import { pacerFor } from "../core/pacer.js";
 import { normalizeUrl, fuzzyKey, cleanTitle } from "../core/normalize.js";
 import { SOURCES, sourceForUrl } from "../core/sources.js";
 import { companyFromHost } from "../enrich/index.js";
@@ -61,19 +62,17 @@ export async function fetchOracleSet(
   const queries = bjsQueries(query);
   let blocked = 0;
   const concurrency = provider.concurrency ?? 4;
-  const minInterval = provider.minIntervalMs ?? 0;
-  let nextSlot = 0;
+  const pacer = pacerFor(provider.minIntervalMs);
+  let abandoned = false;
 
   const batches = await mapLimit(queries, concurrency, async (q) => {
+    if (abandoned) return [];
     try {
-      if (minInterval > 0) {
-        const wait = Math.max(0, nextSlot - Date.now());
-        nextSlot = Date.now() + wait + minInterval;
-        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      }
+      await pacer.wait();
       return await provider.search(q);
     } catch (error) {
       blocked++;
+      if (error instanceof RateLimitedError && !(await pacer.challenged())) abandoned = true;
       log.debug("oracle query failed", { source: q.source, error: String(error) });
       return [];
     }

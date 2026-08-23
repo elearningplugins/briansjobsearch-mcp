@@ -4,6 +4,7 @@ import { createProviderAsync, type SearchProvider } from "../providers/index.js"
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
 import { RateLimitedError, mapLimit } from "./http.js";
+import { pacerFor } from "./pacer.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { buildQueries, resolveSources } from "./queries.js";
@@ -125,25 +126,34 @@ async function runPipeline(
   const failedSources = new Set<string>();
 
   const searchConcurrency = provider.concurrency ?? 4;
-  const minInterval = provider.minIntervalMs ?? 0;
-  let nextSlot = 0;
+  const pacer = pacerFor(provider.minIntervalMs);
+  let abandoned = false;
 
   const hitBatches = await mapLimit(queries, searchConcurrency, async (query) => {
+    // Once the engine has made up its mind, more queries only dig the hole deeper.
+    if (abandoned) return [] as RawHit[];
     try {
-      if (minInterval > 0) {
-        // Space queries out so a key-free engine does not see a burst.
-        const wait = Math.max(0, nextSlot - Date.now());
-        nextSlot = Date.now() + wait + minInterval;
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-      }
+      await pacer.wait();
       return await provider.search(query);
     } catch (error) {
-      if (error instanceof RateLimitedError) rateLimited++;
-      else log.warn("search failed", { source: query.source, error: String(error) });
+      if (error instanceof RateLimitedError) {
+        rateLimited++;
+        if (!(await pacer.challenged())) abandoned = true;
+      } else {
+        log.warn("search failed", { source: query.source, error: String(error) });
+      }
       failedSources.add(query.source);
       return [] as RawHit[];
     }
   });
+
+  if (abandoned) {
+    warnings.push(
+      `Stopped searching after ${pacer.challengeCount} challenges from ${provider.name}. ` +
+        `Results are partial. Wait for the engine to cool off, raise BJS_SEARCH_INTERVAL_MS, ` +
+        `or use a different backend.`,
+    );
+  }
 
   // Anything the provider needed a human for belongs in the run's warnings.
   warnings.push(...(provider.drainNotices?.() ?? []));

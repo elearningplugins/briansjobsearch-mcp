@@ -54,7 +54,8 @@ function serpUrl(engine: string, query: string, hours: number): string {
  */
 export class ChromeProvider implements SearchProvider {
   readonly name: string;
-  // One tab at a time: a real browser searching like a person is the point.
+  // One tab at a time, well spaced: a real browser searching like a person is
+  // the point, and two tabs at once gives that away immediately.
   readonly concurrency = 1;
   readonly minIntervalMs: number;
 
@@ -68,7 +69,7 @@ export class ChromeProvider implements SearchProvider {
   constructor(
     private readonly endpoint = DEFAULT_CDP_ENDPOINT,
     private readonly engine = "google",
-    minIntervalMs = 2_000,
+    minIntervalMs = 15_000,
     challengeWaitMs = Number(process.env.BJS_CAPTCHA_WAIT_MS ?? 180_000),
     /** Injectable so the challenge handling can be tested without a browser. */
     private readonly open: typeof openPage = openPage,
