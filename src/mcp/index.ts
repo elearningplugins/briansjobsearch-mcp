@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+
+import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
+import { refineSearch, type RefineDirective } from "../core/refine.js";
+import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
+import { createProvider } from "../providers/index.js";
+import { log } from "../log.js";
+
+const SOURCE_SLUGS = SOURCES.map((s) => s.slug);
+
+const findJobsShape = {
+  roles: z.array(z.string()).min(1)
+    .describe('Job titles to search for, e.g. ["Senior Product Manager", "Product Lead"]. Include adjacent titles — each is searched separately across every ATS.'),
+  keywords: z.array(z.string()).optional()
+    .describe('Optional skills or domain terms to add to every query, e.g. ["fintech", "B2B SaaS"]. Keep to two or three; each one narrows results.'),
+  location: z.string().optional()
+    .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
+  remote: z.boolean().optional()
+    .describe("Set false to exclude remote-focused results. Defaults to including them."),
+  freshness_hours: z.number().int().positive().max(24 * 365).optional()
+    .describe("How recent a posting must be, in hours. Defaults to 24 — the window this tool is built around."),
+  seniority: z.enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"]).optional()
+    .describe("Optional seniority term added to the query."),
+  sources: z.array(z.string()).optional()
+    .describe("Optional subset of ATS slugs to search. Defaults to all non-aggregator sources. Call list_sources for the slugs."),
+  exclude: z.array(z.string()).optional()
+    .describe("Terms or company names to filter out of the results."),
+  limit: z.number().int().positive().max(MAX_LIMIT).optional()
+    .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
+};
+
+const FIND_JOBS_DESCRIPTION = [
+  "Find fresh, still-live job postings straight from company applicant tracking systems (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more), using the Brian's Job Search methodology.",
+  "",
+  "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
+  "",
+  "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
+  "",
+  "Every apply_url has been checked to still resolve to a live posting. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
+].join("\n");
+
+function textResult(payload: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
+}
+
+export function createServer(): McpServer {
+  const server = new McpServer(
+    { name: "briansjobsearch-mcp", version: "0.1.0" },
+    { capabilities: { tools: {} } },
+  );
+
+  server.registerTool(
+    "find_jobs",
+    {
+      title: "Find fresh job postings",
+      description: FIND_JOBS_DESCRIPTION,
+      inputSchema: findJobsShape,
+    },
+    async (args) => {
+      try {
+        const result = await findJobs(args);
+        return textResult(result);
+      } catch (error) {
+        log.error("find_jobs failed", String(error));
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: `find_jobs failed: ${String(error)}` }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_sources",
+    {
+      title: "List supported ATS platforms",
+      description:
+        "List the ATS platforms find_jobs can search, their slugs, and which ones expose an authoritative posted timestamp. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
+      inputSchema: {},
+    },
+    async () =>
+      textResult({
+        sources: SOURCES.map((source) => ({
+          slug: source.slug,
+          label: source.label,
+          searched_by_default: DEFAULT_SOURCES.includes(source.slug),
+          authoritative_timestamp: Boolean(source.structured),
+          aggregator: Boolean(source.aggregator),
+        })),
+        default_sources: DEFAULT_SOURCES,
+        search_provider: createProvider().name,
+        note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
+      }),
+  );
+
+  server.registerTool(
+    "refine_search",
+    {
+      title: "Adjust a previous search",
+      description:
+        'Take the input you passed to find_jobs and a directive ("broaden", "narrow", or "more_recent") and get back an adjusted input to run again. Use it when the first pass returned too few or too many jobs. It does not search — call find_jobs with the returned input.',
+      inputSchema: {
+        previous_input: z.object(findJobsShape).describe("The exact input object from the previous find_jobs call."),
+        directive: z.enum(["broaden", "narrow", "more_recent"])
+          .describe("broaden: widen the window and drop filters. narrow: tighten to the highest-signal sources. more_recent: shrink the time window only."),
+      },
+    },
+    async ({ previous_input, directive }) => {
+      const refined = refineSearch(previous_input, directive as RefineDirective);
+      return textResult({
+        input: refined.input,
+        changes: refined.changes,
+        next_step: "Call find_jobs with the `input` object above.",
+      });
+    },
+  );
+
+  return server;
+}
+
+async function main() {
+  const server = createServer();
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  log.info("briansjobsearch-mcp ready on stdio");
+}
+
+const invokedDirectly = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+if (invokedDirectly) {
+  main().catch((error) => {
+    log.error("fatal", String(error));
+    process.exit(1);
+  });
+}

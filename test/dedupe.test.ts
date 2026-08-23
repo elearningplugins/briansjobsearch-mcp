@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { dedupe } from "../src/core/dedupe.js";
+import { normalizeUrl, fuzzyKey, jobId } from "../src/core/normalize.js";
+import type { Job } from "../src/core/types.js";
+
+function job(overrides: Partial<Job> = {}): Job {
+  const base: Job = {
+    id: "x",
+    title: "Product Manager",
+    company: "Acme",
+    location: "Remote",
+    remote: true,
+    posted_at: "2026-08-22T00:00:00.000Z",
+    freshness_confidence: "high",
+    source: "greenhouse",
+    apply_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+    snippet: "snippet",
+    ...overrides,
+  };
+  return { ...base, id: jobId(base.apply_url) };
+}
+
+test("normalizeUrl strips tracking params, www, and trailing slashes", () => {
+  assert.equal(
+    normalizeUrl("http://www.Boards.greenhouse.io/acme/jobs/1/?utm_source=x&gh_src=y"),
+    "https://boards.greenhouse.io/acme/jobs/1",
+  );
+});
+
+test("normalizeUrl keeps params that identify the posting", () => {
+  assert.equal(
+    normalizeUrl("https://acme.com/careers?gh_jid=123"),
+    "https://acme.com/careers?gh_jid=123",
+  );
+});
+
+test("fuzzyKey ignores word order and job-board noise", () => {
+  assert.equal(
+    fuzzyKey("Acme Inc", "Senior Product Manager (Remote)"),
+    fuzzyKey("Inc Acme", "Product Senior Manager - Full-Time"),
+  );
+});
+
+test("dedupe collapses the same URL reached with different tracking params", () => {
+  const result = dedupe([
+    job(),
+    job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1?utm_campaign=z" }),
+  ]);
+  assert.equal(result.length, 1);
+});
+
+test("dedupe collapses the same posting across two hosts and keeps the ATS copy", () => {
+  const result = dedupe([
+    job({ source: "careers-pages", apply_url: "https://acme.com/careers/product-manager", snippet: "a longer snippet from the careers page" }),
+    job({ source: "greenhouse", apply_url: "https://job-boards.greenhouse.io/acme/jobs/1" }),
+  ]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].source, "greenhouse");
+});
+
+test("dedupe prefers a first-party ATS over an aggregator repost", () => {
+  const result = dedupe([
+    job({ source: "builtin", apply_url: "https://builtin.com/job/9" }),
+    job({ source: "lever", apply_url: "https://jobs.lever.co/acme/9" }),
+  ]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].source, "lever");
+});
+
+test("dedupe keeps genuinely different postings", () => {
+  const result = dedupe([
+    job(),
+    job({ title: "Data Engineer", apply_url: "https://job-boards.greenhouse.io/acme/jobs/2" }),
+    job({ company: "Globex", apply_url: "https://job-boards.greenhouse.io/globex/jobs/1" }),
+  ]);
+  assert.equal(result.length, 3);
+});
+
+test("dedupe does not collapse postings that are missing a title or company", () => {
+  const result = dedupe([
+    job({ title: "", apply_url: "https://acme.com/careers/a" }),
+    job({ title: "", apply_url: "https://acme.com/careers/b" }),
+  ]);
+  assert.equal(result.length, 2);
+});

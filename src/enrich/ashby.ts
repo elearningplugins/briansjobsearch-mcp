@@ -1,0 +1,68 @@
+import { httpFetch } from "../core/http.js";
+import type { EnrichedFields } from "./types.js";
+
+/** jobs.ashbyhq.com/<board>/<uuid> */
+export function parseAshbyUrl(url: string): { board: string; id: string } | null {
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)ashbyhq\.com$/.test(parsed.hostname)) return null;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const board = parts[0];
+    const id = parts.find((p) => /^[0-9a-f-]{36}$/i.test(p));
+    if (!board || !id) return null;
+    return { board, id };
+  } catch {
+    return null;
+  }
+}
+
+interface AshbyJob {
+  id?: string;
+  title?: string;
+  location?: string;
+  publishedAt?: string;
+  isListed?: boolean;
+  isRemote?: boolean;
+  jobUrl?: string;
+  applyUrl?: string;
+  descriptionPlain?: string;
+}
+
+/**
+ * Ashby publishes a whole board at once, so one fetch answers every hit from the
+ * same company. `publishedAt` is authoritative; `isListed: false` means closed.
+ */
+export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
+  const ref = parseAshbyUrl(url);
+  if (!ref) return null;
+
+  const response = await httpFetch(
+    `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(ref.board)}`,
+    { timeoutMs: 12_000, retries: 1 },
+  );
+  if (!response.ok) return null;
+
+  const board = (await response.json()) as { jobs?: AshbyJob[] };
+  const job = board.jobs?.find((candidate) => candidate.id === ref.id);
+  if (!job) {
+    // Present on the board API means live; absent means pulled down.
+    return {
+      title: "", company: ref.board, location: "", posted_at: null,
+      freshness_confidence: "low", apply_url: url, snippet: "",
+      source: "ashby", closed: true,
+    };
+  }
+
+  return {
+    title: (job.title ?? "").trim(),
+    company: ref.board.replace(/[-_]/g, " "),
+    location: job.location ?? "",
+    posted_at: job.publishedAt ? new Date(job.publishedAt).toISOString() : null,
+    freshness_confidence: job.publishedAt ? "high" : "low",
+    apply_url: job.jobUrl ?? job.applyUrl ?? url,
+    snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
+    source: "ashby",
+    remote: Boolean(job.isRemote),
+    closed: job.isListed === false,
+  };
+}

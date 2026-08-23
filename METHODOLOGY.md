@@ -1,0 +1,106 @@
+# The Brian's Job Search methodology
+
+Everything this server does is derived from two sources, fetched live rather
+than recalled:
+
+- `https://briansjobsearch.com` — the search construction itself, read out of
+  the page's own `sites` map and per-source query builders.
+- `https://briansjobsearch.com/llms.txt` — the authoritative statement of what
+  the site is for, written for AI consumption. Last updated June 9, 2026.
+
+## The core idea
+
+BJS is not a job database. In its own words, *"jobs are sourced directly from
+applicant tracking systems like Greenhouse, Lever, Ashby, and Workday. Results
+link straight to the posting on the company's own careers site, which is where
+candidates should apply anyway."*
+
+The mechanism is a **fan-out of targeted search-engine queries**. One job title
+becomes one query per ATS platform, each scoped with a `site:` operator and a
+past-24-hours recency filter. The site renders those as links; the user clicks
+through them.
+
+## Why freshness is the whole point
+
+From `llms.txt`: postings reach LinkedIn either through a paid Apply Connect
+integration (near real time) or, far more commonly, through scheduled XML feed
+scrapes — **a delay of roughly 6 to 72 hours**, a pattern documented across
+about 25 ATS platforms. A job marked "1 hour ago" on LinkedIn may have been live
+on the company's ATS for one to three days.
+
+So a 24-hour window against the ATS itself surfaces jobs *before* the aggregators
+have them, when few people have applied. That is why `freshness_hours` defaults
+to 24 and why the tool exists at all.
+
+## How a query is built
+
+Transcribed from the site's per-source builders. For a title *T* and source *S*:
+
+```
+"T" <S's site: clause> [remote] [location term] [source-specific operators]
+```
+
+- **The title is quoted verbatim.** `"Product Manager"`, not `Product Manager`.
+- **The `site:` clause** is the platform's domain, e.g. `site:greenhouse.io`.
+  Several sources fan out to more than one domain in a single clause:
+  `(site:workforcenow.adp.com OR site:myjobs.adp.com)` for ADP,
+  `(site:rippling.com OR site:rippling-ats.com)` for Rippling, and a nineteen-domain
+  clause for the "Other ATS's" bucket.
+- **The literal word `remote`** is appended unless the user excludes remote work.
+- **The location** is appended as a plain term, not an operator.
+- **Source-specific operators**: Lever queries carry `-jobgether` to strip a
+  known reposter.
+- **Recency** is the search engine's own filter — Google `tbs=qdr:d`,
+  DuckDuckGo `df=d`, Bing `filters=ex1:"ez1"` — not a query term.
+
+Beyond the named platforms, BJS also sweeps generic career-page URL shapes:
+`(site:careers.* OR site:*/careers/* OR site:*/career/*)` and
+`(site:*/employment/* OR site:*/vacancies/* OR site:*/opportunities/* OR
+site:*/openings/* OR site:*/join-us/* OR site:*/work-with-us/*)`.
+
+`src/core/sources.ts` is a direct transcription of that registry;
+`src/core/queries.ts` reproduces the assembly rule above.
+
+## What counts as a real, applyable posting
+
+BJS's stated standard is that results *"link straight to the posting on the
+company's own careers site, which is where candidates should apply anyway."*
+This server holds itself to that:
+
+1. **First-party over repost.** When the same job is reachable through a
+   company's ATS page and through an aggregator, the ATS page wins
+   (`src/core/dedupe.ts`). Aggregators are opt-in, never searched by default.
+2. **Deep links only.** A board root (`jobs.ashbyhq.com/acme`) is not a posting;
+   a URL needs a posting-level path or a posting id in its query string.
+3. **Still open.** Every returned `apply_url` is fetched and checked before it
+   is returned — 404/410, a redirect back to the board root, and the standard
+   closure notices ("no longer accepting applications", "this position has been
+   filled") all disqualify it. A returned job that 404s is worse than a job we
+   never returned.
+
+## How freshness is decided
+
+The search engine's recency filter is a coarse first pass. The timestamp we
+report is established afterwards, and its trustworthiness is stated rather than
+assumed:
+
+| Confidence | Where the timestamp came from |
+| --- | --- |
+| `high` | The ATS's own public API: Greenhouse `first_published`, Lever `createdAt`, Ashby `publishedAt`. |
+| `medium` | A `datePosted` in the page's schema.org `JobPosting` markup. Many ATS templates emit a crawl or update date here. |
+| `low` | No timestamp we were willing to trust. `posted_at` is `null`. |
+
+A posting with no trustworthy timestamp is **neither silently dropped nor
+silently presented as fresh** — it comes back with `posted_at: null`,
+`freshness_confidence: "low"`, and a warning on the run, so the caller decides.
+A timestamp in the future is treated as a broken feed, not a fresh posting.
+
+## Coverage, and how it is measured
+
+Because BJS generates searches rather than serving a result set, the ground
+truth for any query is *the union of results behind every link BJS would render
+for it*. `npm run validate` rebuilds those queries verbatim
+(`src/validate/bjsOracle.ts`), runs this server's pipeline over the same query,
+and reports recall, extras, dead-link rate, and freshness accuracy. When recall
+is low the report names the missed jobs and the ATS each came from, which points
+straight at the query pattern or source that needs fixing.

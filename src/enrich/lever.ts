@@ -1,0 +1,71 @@
+import { httpFetch } from "../core/http.js";
+import type { EnrichedFields } from "./types.js";
+
+/** jobs.lever.co/<company>/<posting-id> */
+export function parseLeverUrl(url: string): { company: string; id: string } | null {
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)lever\.co$/.test(parsed.hostname)) return null;
+    const [company, id] = parsed.pathname.split("/").filter(Boolean);
+    if (!company || !id) return null;
+    return { company, id };
+  } catch {
+    return null;
+  }
+}
+
+interface LeverPosting {
+  id?: string;
+  text?: string;
+  createdAt?: number;
+  hostedUrl?: string;
+  applyUrl?: string;
+  descriptionPlain?: string;
+  workplaceType?: string;
+  categories?: { location?: string; allLocations?: string[] };
+}
+
+/** Lever's public postings feed carries `createdAt` in epoch milliseconds. */
+export async function enrichLever(url: string): Promise<EnrichedFields | null> {
+  const ref = parseLeverUrl(url);
+  if (!ref) return null;
+
+  const response = await httpFetch(
+    `https://api.lever.co/v0/postings/${encodeURIComponent(ref.company)}/${encodeURIComponent(ref.id)}?mode=json`,
+    { timeoutMs: 12_000, retries: 1 },
+  );
+  // Lever answers 404 for a posting that has been closed or removed.
+  if (response.status === 404) {
+    return closedPosting(url, ref.company);
+  }
+  if (!response.ok) return null;
+
+  const posting = (await response.json()) as LeverPosting;
+  if (!posting.text) return null;
+
+  return {
+    title: posting.text,
+    company: ref.company.replace(/[-_]/g, " "),
+    location: posting.categories?.location ?? posting.categories?.allLocations?.[0] ?? "",
+    posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
+    freshness_confidence: posting.createdAt ? "high" : "low",
+    apply_url: posting.hostedUrl ?? posting.applyUrl ?? url,
+    snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
+    source: "lever",
+    remote: /remote/i.test(`${posting.workplaceType ?? ""} ${posting.categories?.location ?? ""}`),
+  };
+}
+
+function closedPosting(url: string, company: string): EnrichedFields {
+  return {
+    title: "",
+    company,
+    location: "",
+    posted_at: null,
+    freshness_confidence: "low",
+    apply_url: url,
+    snippet: "",
+    source: "lever",
+    closed: true,
+  };
+}

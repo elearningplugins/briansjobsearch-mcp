@@ -1,0 +1,212 @@
+import { enrich } from "../enrich/index.js";
+import { log } from "../log.js";
+import { createProvider, type SearchProvider } from "../providers/index.js";
+import { dedupe } from "./dedupe.js";
+import { filterFreshness } from "./freshness.js";
+import { RateLimitedError, mapLimit } from "./http.js";
+import { filterLive } from "./liveness.js";
+import { jobId } from "./normalize.js";
+import { buildQueries, resolveSources } from "./queries.js";
+import { sourceForUrl } from "./sources.js";
+import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
+
+export const MAX_LIMIT = 50;
+const DEFAULT_LIMIT = 25;
+/** Enrichment and liveness both fetch pages; cap the work per call. */
+const MAX_CANDIDATES = 120;
+
+export interface FindJobsDeps {
+  provider?: SearchProvider;
+  now?: number;
+  /** Skip the network liveness pass. Only for tests. */
+  skipLiveness?: boolean;
+}
+
+export function looksLikeJobPosting(url: string): boolean {
+  // Board roots and blog posts leak into site: searches; a posting has a deeper path.
+  try {
+    const parsed = new URL(url);
+    if (/\.(pdf|png|jpe?g|zip|xml)$/i.test(parsed.pathname)) return false;
+    if (/\/(blog|news|press|about|login|privacy|terms)(\/|$)/i.test(parsed.pathname)) return false;
+    // Greenhouse and Lever embeds carry the posting id in the query string.
+    if (parsed.searchParams.has("gh_jid") || parsed.searchParams.has("jobId")) return true;
+    return parsed.pathname.split("/").filter(Boolean).length >= 2;
+  } catch {
+    return false;
+  }
+}
+
+function excluded(job: Job, terms: string[]): boolean {
+  if (!terms.length) return false;
+  const haystack = `${job.title} ${job.company} ${job.snippet}`.toLowerCase();
+  return terms.some((term) => term.trim() && haystack.includes(term.toLowerCase().trim()));
+}
+
+function rank(a: Job, b: Job): number {
+  const confidence = { high: 2, medium: 1, low: 0 } as const;
+  const byConfidence = confidence[b.freshness_confidence] - confidence[a.freshness_confidence];
+  if (byConfidence !== 0) return byConfidence;
+  const at = a.posted_at ? Date.parse(a.posted_at) : 0;
+  const bt = b.posted_at ? Date.parse(b.posted_at) : 0;
+  return bt - at;
+}
+
+/**
+ * The whole pipeline: discovery -> enrichment -> dedupe -> freshness -> liveness.
+ * Degrades rather than throwing; every loss of coverage lands in `warnings`.
+ */
+export async function findJobs(
+  input: FindJobsInput,
+  deps: FindJobsDeps = {},
+): Promise<FindJobsResult> {
+  const started = Date.now();
+  const now = deps.now ?? Date.now();
+  const provider = deps.provider ?? createProvider();
+  const warnings: string[] = [];
+
+  const freshnessHours = input.freshness_hours ?? 24;
+  const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const roles = input.roles.map((r) => r.trim()).filter(Boolean);
+
+  if (!roles.length) {
+    return emptyResult(provider.name, [], warnings.concat("No roles were provided."), started);
+  }
+
+  const sources = resolveSources(input.sources);
+  if (input.sources?.length && sources.length !== input.sources.length) {
+    const known = new Set(sources.map((s) => s.slug));
+    const unknown = input.sources.filter((s) => !known.has(s));
+    warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
+  }
+  if (!sources.length) {
+    return emptyResult(provider.name, [], warnings.concat("No valid sources to search."), started);
+  }
+
+  // --- discovery -----------------------------------------------------------
+  const queries = buildQueries({ ...input, roles, sources: sources.map((s) => s.slug) });
+  let rateLimited = 0;
+  const failedSources = new Set<string>();
+
+  const searchConcurrency = provider.concurrency ?? 4;
+  const minInterval = provider.minIntervalMs ?? 0;
+  let nextSlot = 0;
+
+  const hitBatches = await mapLimit(queries, searchConcurrency, async (query) => {
+    try {
+      if (minInterval > 0) {
+        // Space queries out so a key-free engine does not see a burst.
+        const wait = Math.max(0, nextSlot - Date.now());
+        nextSlot = Date.now() + wait + minInterval;
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+      return await provider.search(query);
+    } catch (error) {
+      if (error instanceof RateLimitedError) rateLimited++;
+      else log.warn("search failed", { source: query.source, error: String(error) });
+      failedSources.add(query.source);
+      return [] as RawHit[];
+    }
+  });
+
+  const rawHits = hitBatches.flat().filter((hit) => looksLikeJobPosting(hit.url));
+  log.info("discovery complete", { queries: queries.length, hits: rawHits.length });
+
+  if (rateLimited > 0) {
+    warnings.push(
+      `The ${provider.name} search provider rate-limited or challenged ${rateLimited} of ${queries.length} queries; ` +
+        `coverage for this run is incomplete.` +
+        (provider.name === "duckduckgo" ? " Set SERPER_API_KEY for a more reliable provider." : ""),
+    );
+  }
+  if (failedSources.size) {
+    warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
+  }
+  if (!rawHits.length) {
+    return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
+  }
+
+  // --- enrichment ----------------------------------------------------------
+  // Dedupe on URL before enriching so we do not fetch the same posting twice.
+  const uniqueHits = [...new Map(rawHits.map((hit) => [hit.url, hit])).values()].slice(0, MAX_CANDIDATES);
+  if (rawHits.length > MAX_CANDIDATES) {
+    warnings.push(`Examined the first ${MAX_CANDIDATES} of ${rawHits.length} candidates.`);
+  }
+
+  const enriched = await mapLimit(uniqueHits, 6, async (hit) => {
+    const fields = await enrich(hit);
+    const job: Job = {
+      id: jobId(fields.apply_url),
+      title: fields.title,
+      company: fields.company,
+      location: fields.location,
+      remote: fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
+      posted_at: fields.posted_at,
+      freshness_confidence: fields.freshness_confidence,
+      source: fields.source || sourceForUrl(fields.apply_url),
+      apply_url: fields.apply_url,
+      snippet: fields.snippet,
+    };
+    return { job, closed: Boolean(fields.closed) };
+  });
+
+  const openJobs = enriched.filter((entry) => !entry.closed && entry.job.title).map((entry) => entry.job);
+
+  // --- dedupe / freshness / liveness --------------------------------------
+  const deduped = dedupe(openJobs).filter((job) => !excluded(job, input.exclude ?? []));
+  const fresh = filterFreshness(deduped, freshnessHours, now);
+
+  if (fresh.unknown.length) {
+    warnings.push(
+      `${fresh.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
+        `posted_at: null and freshness_confidence: "low" so you can judge them yourself.`,
+    );
+  }
+
+  const ranked = [...fresh.kept].sort(rank).slice(0, limit * 2);
+  const liveness = deps.skipLiveness
+    ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }> }
+    : await filterLive(ranked);
+
+  if (liveness.dead.length) {
+    log.info("dropped dead postings", liveness.dead.map((d) => `${d.job.apply_url} (${d.reason})`));
+    warnings.push(`Dropped ${liveness.dead.length} posting(s) whose apply link no longer resolves to a live posting.`);
+  }
+
+  const jobs = liveness.live.slice(0, limit);
+  if (!jobs.length) warnings.push("No live postings matched this search in the requested window.");
+
+  return {
+    jobs,
+    warnings,
+    meta: {
+      queried_sources: sources.map((s) => s.slug),
+      provider: provider.name,
+      counts: {
+        raw_hits: rawHits.length,
+        after_dedupe: deduped.length,
+        after_freshness: fresh.kept.length,
+        after_liveness: liveness.live.length,
+        returned: jobs.length,
+      },
+      elapsed_ms: Date.now() - started,
+    },
+  };
+}
+
+function emptyResult(
+  provider: string,
+  queried: string[],
+  warnings: string[],
+  started: number,
+): FindJobsResult {
+  return {
+    jobs: [],
+    warnings,
+    meta: {
+      queried_sources: queried,
+      provider,
+      counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0 },
+      elapsed_ms: Date.now() - started,
+    },
+  };
+}

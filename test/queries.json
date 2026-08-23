@@ -1,0 +1,47 @@
+{
+  "acceptance": {
+    "recall_common_roles": 0.7,
+    "dead_link_rate": 0.05,
+    "freshness_accuracy_high_confidence": 0.9
+  },
+  "queries": [
+    {
+      "label": "common-role-remote-us",
+      "shape": "common",
+      "roles": ["Software Engineer"],
+      "location": "United States",
+      "freshness_hours": 24,
+      "limit": 30
+    },
+    {
+      "label": "common-role-product-manager",
+      "shape": "common",
+      "roles": ["Product Manager"],
+      "freshness_hours": 24,
+      "limit": 30
+    },
+    {
+      "label": "niche-role",
+      "shape": "niche",
+      "roles": ["Developer Relations Engineer"],
+      "freshness_hours": 72,
+      "limit": 20
+    },
+    {
+      "label": "leadership-role",
+      "shape": "senior",
+      "roles": ["VP of Engineering"],
+      "freshness_hours": 72,
+      "limit": 20
+    },
+    {
+      "label": "non-us-onsite",
+      "shape": "non-us",
+      "roles": ["Data Analyst"],
+      "location": "United Kingdom",
+      "excludeRemote": true,
+      "freshness_hours": 72,
+      "limit": 20
+    }
+  ]
+}

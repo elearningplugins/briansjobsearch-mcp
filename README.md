@@ -1,0 +1,220 @@
+# briansjobsearch-mcp
+
+An MCP server that finds **fresh, still-live job postings straight from company
+applicant tracking systems** — Greenhouse, Lever, Ashby, Workday, iCIMS and
+about forty more — using the [Brian's Job Search](https://briansjobsearch.com)
+methodology.
+
+Paste your resume into your AI assistant and say *"find jobs posted in the last
+24 hours that are relevant to me."* You get back a short ranked list of real
+postings with copy-paste apply links that have been checked to still resolve.
+
+**Why 24 hours matters.** Most postings reach LinkedIn and Indeed through
+scheduled feed scrapes, a delay of roughly 6 to 72 hours. Searching the ATS
+directly means applying while few other people have seen the job. See
+[METHODOLOGY.md](METHODOLOGY.md).
+
+> v1 is a prototype of the discovery pipeline. It is local, stateless, and
+> stores nothing. Read [Limitations](#limitations) before relying on it.
+
+## Install
+
+Requires Node.js 20 or newer. Runs on macOS, Linux, and Windows.
+
+### Claude Code
+
+```bash
+claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch-mcp
+```
+
+### Claude Desktop
+
+`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows:
+
+```json
+{
+  "mcpServers": {
+    "briansjobsearch": {
+      "command": "npx",
+      "args": ["-y", "github:elearningplugins/briansjobsearch-mcp"],
+      "env": { "SERPER_API_KEY": "" }
+    }
+  }
+}
+```
+
+### Cursor
+
+`.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` globally — same
+shape as the Claude Desktop snippet above.
+
+Restart the client, then ask it to list its tools. You should see `find_jobs`,
+`list_sources`, and `refine_search`.
+
+### From a clone
+
+```bash
+git clone https://github.com/elearningplugins/briansjobsearch-mcp
+cd briansjobsearch-mcp
+npm install && npm run build
+node dist/src/mcp/index.js     # stdio server
+```
+
+## The resume workflow
+
+This is the flow the tool is designed around:
+
+1. **You** paste or reference your resume and ask for jobs posted in the last 24
+   hours that fit.
+2. **The assistant** reads the resume and derives the search intent — likely
+   target titles including adjacent ones, seniority, key skills and domains, and
+   your location or remote preference. The server never sees the resume.
+3. **The assistant** calls `find_jobs` with those parameters and
+   `freshness_hours: 24`.
+4. **The assistant** ranks what comes back against your resume and shows the
+   best few.
+
+A good prompt:
+
+> Here's my resume. Find jobs posted in the last 24 hours that are relevant to
+> me. For each one give me the title, the company, one line on why it fits, and
+> the apply link on its own line so I can copy it.
+
+Asking for the URL **on its own line** matters: a bare URL is trivial to copy,
+while a markdown link hides it behind text. The tool description already asks the
+model to do this, but saying so yourself makes it reliable.
+
+## Tools
+
+### `find_jobs`
+
+The primary tool. Runs the whole pipeline: fan out one targeted search per ATS,
+enrich each hit from the platform's own API where one exists, dedupe, filter by
+freshness, then verify every apply link still resolves.
+
+| Parameter | Default | Notes |
+| --- | --- | --- |
+| `roles` | required | Titles to search. Each is searched separately across every source. |
+| `keywords` | — | Skills or domain terms. Two or three at most; each one narrows results. |
+| `location` | — | Plain term, e.g. `"United States"`, `"London"`. |
+| `remote` | include | Set `false` to exclude remote-focused results. |
+| `freshness_hours` | `24` | The window this tool is built around. |
+| `seniority` | — | `intern`…`director`. |
+| `sources` | all non-aggregator | Subset of ATS slugs; see `list_sources`. |
+| `exclude` | — | Terms or companies to filter out. |
+| `limit` | `25` | Capped at 50. |
+
+Returns `{ jobs, warnings, meta }`. Each job:
+
+```json
+{
+  "id": "9f1c2e...",
+  "title": "Senior Product Manager",
+  "company": "Acme",
+  "location": "Remote, US",
+  "remote": true,
+  "posted_at": "2026-08-22T09:14:00.000Z",
+  "freshness_confidence": "high",
+  "source": "greenhouse",
+  "apply_url": "https://job-boards.greenhouse.io/acme/jobs/1234567",
+  "snippet": "Acme is looking for a product manager to own..."
+}
+```
+
+`freshness_confidence` is the honest part. `high` means an authoritative ATS
+timestamp; `low` means `posted_at` is `null` and nothing verified when the job
+went up — the posting is still real, but do not describe it as fresh.
+
+### `list_sources`
+
+The supported ATS platforms, their slugs, which are searched by default, and
+which expose an authoritative posted timestamp.
+
+### `refine_search`
+
+Takes a previous `find_jobs` input plus `broaden`, `narrow`, or `more_recent`
+and returns an adjusted input to run again. Useful when the first pass came back
+too thin or too noisy. It does not search on its own.
+
+There is deliberately **no resume-parsing tool**. The assistant reads the resume;
+the server only searches.
+
+## CLI
+
+The same core, without an MCP client:
+
+```bash
+bjs find --roles "Product Manager" --remote --freshness 24
+bjs find --roles "Staff Engineer,Principal Engineer" --location "United States" --limit 10 --json
+bjs sources
+bjs queries --roles "Product Manager"   # print the searches without running them
+```
+
+## Environment
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery. **Strongly recommended** — see below. |
+| `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
+| `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
+
+Without a key the server falls back to a chain of key-free engines (Brave, then
+DuckDuckGo). They work, but they challenge automated traffic unpredictably; when
+that happens the run degrades and says so in `warnings` rather than failing.
+
+## Validating coverage
+
+`npm run validate` grades the pipeline against BJS itself. Because BJS generates
+searches rather than serving a result set, the ground truth for a query is the
+union of results behind every per-ATS link BJS would render for it. The harness
+rebuilds those queries verbatim, runs `find_jobs` over the same query, and
+reports:
+
+- **Recall** — how much of BJS's set we recovered
+- **Extras** — what we found that BJS did not (upside, or noise)
+- **Dead-link rate** — returned links that no longer resolve
+- **Freshness accuracy** — high-confidence results genuinely inside the window
+
+Results land in `validation-report.md`, with the specific missed jobs and dead
+links named so you know which query pattern or source to fix. The bar lives in
+`test/queries.json`: recall ≥ 70% on common roles, dead links ≤ 5%, freshness
+accuracy ≥ 90%.
+
+```bash
+npm run validate                        # every query in the suite
+npm run validate -- common-role-remote-us   # one of them
+```
+
+Unit tests for the deduper, freshness filter, and liveness check:
+
+```bash
+npm test
+```
+
+## Limitations
+
+- **Discovery depends on search engines.** This is the weak point. Key-free
+  engines rate-limit and challenge automated traffic; a blocked run returns
+  partial results with a warning explaining the gap. `SERPER_API_KEY` makes this
+  substantially more reliable.
+- **Freshness is only as good as the timestamp.** Three platforms (Greenhouse,
+  Lever, Ashby) publish an authoritative one. Everywhere else it is markup, or
+  nothing at all — and the tool says which.
+- **Coverage is a sample, not an index.** Each search returns a page of results,
+  not every matching posting. This finds fresh jobs; it does not enumerate them.
+- **No storage, no accounts, no tracking.** Nothing is written to disk, no
+  searches are recorded, and the server calls nothing but the search engine, the
+  ATS APIs, and the postings themselves. Your resume never reaches it.
+- **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
+  hosted server.
+
+## Credit
+
+The methodology is Brian Batt's, built during a layoff in February 2023 and given
+away free at [briansjobsearch.com](https://briansjobsearch.com). This project
+packages it for AI assistants; the site is the original and the authority.
+
+## License
+
+MIT

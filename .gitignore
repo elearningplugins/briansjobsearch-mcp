@@ -1,0 +1,4 @@
+node_modules/
+dist/
+validation-report.md
+.env

@@ -1,0 +1,109 @@
+import test, { afterEach } from "node:test";
+import assert from "node:assert/strict";
+
+import { checkLiveness, filterLive } from "../src/core/liveness.js";
+import { looksClosed } from "../src/enrich/page.js";
+import type { Job } from "../src/core/types.js";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+/** Stubs global fetch with a canned response per requested URL. */
+function stubFetch(responses: Record<string, { status?: number; body?: string; url?: string }>) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const requested = typeof input === "string" ? input : input.toString();
+    const canned = responses[requested] ?? { status: 404 };
+    const status = canned.status ?? 200;
+    return {
+      status,
+      ok: status >= 200 && status < 300,
+      url: canned.url ?? requested,
+      text: async () => canned.body ?? "",
+      json: async () => JSON.parse(canned.body ?? "{}"),
+    } as Response;
+  }) as typeof fetch;
+}
+
+test("a 200 posting page is live", async () => {
+  stubFetch({ "https://jobs.lever.co/acme/1": { body: "<h1>Product Manager</h1> Apply now" } });
+  const verdict = await checkLiveness("https://jobs.lever.co/acme/1");
+  assert.equal(verdict.live, true);
+});
+
+test("a 404 is dead", async () => {
+  stubFetch({ "https://jobs.lever.co/acme/1": { status: 404 } });
+  const verdict = await checkLiveness("https://jobs.lever.co/acme/1");
+  assert.equal(verdict.live, false);
+  assert.match(verdict.reason ?? "", /404/);
+});
+
+test("a 410 is dead", async () => {
+  stubFetch({ "https://jobs.lever.co/acme/1": { status: 410 } });
+  assert.equal((await checkLiveness("https://jobs.lever.co/acme/1")).live, false);
+});
+
+test("a closed-posting notice on a 200 page is dead", async () => {
+  stubFetch({
+    "https://jobs.lever.co/acme/1": {
+      body: "<main><p>This job is no longer available.</p></main>",
+    },
+  });
+  const verdict = await checkLiveness("https://jobs.lever.co/acme/1");
+  assert.equal(verdict.live, false);
+  assert.match(verdict.reason ?? "", /closed/);
+});
+
+test("a redirect to the board root means the posting is gone", async () => {
+  stubFetch({
+    "https://jobs.lever.co/acme/1": { body: "<h1>Careers at Acme</h1>", url: "https://jobs.lever.co/acme" },
+  });
+  const verdict = await checkLiveness("https://jobs.lever.co/acme/1");
+  assert.equal(verdict.live, false);
+  assert.match(verdict.reason ?? "", /redirected/);
+});
+
+test("being blocked from checking is not evidence the posting is gone", async () => {
+  stubFetch({ "https://jobs.lever.co/acme/1": { status: 403 } });
+  const verdict = await checkLiveness("https://jobs.lever.co/acme/1");
+  assert.equal(verdict.live, true);
+  assert.match(verdict.reason ?? "", /unverified/);
+});
+
+test("an unreachable host is dropped rather than returned unchecked", async () => {
+  globalThis.fetch = (async () => {
+    throw new Error("ENOTFOUND");
+  }) as typeof fetch;
+  const verdict = await checkLiveness("https://gone.example/jobs/1");
+  assert.equal(verdict.live, false);
+});
+
+test("filterLive splits a batch into live and dead", async () => {
+  stubFetch({
+    "https://jobs.lever.co/acme/1": { body: "Apply now" },
+    "https://jobs.lever.co/acme/2": { status: 404 },
+  });
+  const jobs: Job[] = [1, 2].map((n) => ({
+    id: String(n),
+    title: "Product Manager",
+    company: "Acme",
+    location: "Remote",
+    remote: true,
+    posted_at: null,
+    freshness_confidence: "low",
+    source: "lever",
+    apply_url: `https://jobs.lever.co/acme/${n}`,
+    snippet: "",
+  }));
+
+  const result = await filterLive(jobs, 2);
+  assert.deepEqual(result.live.map((j) => j.id), ["1"]);
+  assert.deepEqual(result.dead.map((d) => d.job.id), ["2"]);
+});
+
+test("looksClosed matches the common ATS closure notices", () => {
+  assert.equal(looksClosed("We are no longer accepting applications for this role"), true);
+  assert.equal(looksClosed("This position has been filled"), true);
+  assert.equal(looksClosed("Apply now to join our team"), false);
+});

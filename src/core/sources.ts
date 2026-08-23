@@ -1,0 +1,111 @@
+/**
+ * The ATS registry, transcribed from the `sites` map and query builders in the
+ * briansjobsearch.com homepage. See METHODOLOGY.md.
+ */
+export interface SourceDef {
+  /** Stable slug used in `Job.source` and the `sources` tool parameter. */
+  slug: string;
+  label: string;
+  /** Domains that identify a posting as belonging to this source. */
+  domains: string[];
+  /** The `site:` clause BJS appends for this source. */
+  siteClause: string;
+  /** Extra operators BJS appends for this source only. */
+  extraTerms?: string[];
+  /**
+   * Sources whose postings carry an authoritative public timestamp we can read
+   * during enrichment. These earn `freshness_confidence: "high"`.
+   */
+  structured?: boolean;
+  /** Aggregators and reposts: kept, but always lose to a first-party ATS in dedupe. */
+  aggregator?: boolean;
+}
+
+export const SOURCES: SourceDef[] = [
+  { slug: "greenhouse", label: "Greenhouse", domains: ["greenhouse.io"], siteClause: "site:greenhouse.io", structured: true },
+  { slug: "lever", label: "Lever", domains: ["lever.co"], siteClause: "site:lever.co", extraTerms: ["-jobgether"], structured: true },
+  { slug: "ashby", label: "Ashby", domains: ["ashbyhq.com"], siteClause: "site:ashbyhq.com", structured: true },
+  { slug: "workday", label: "Workday Jobs", domains: ["myworkdayjobs.com"], siteClause: "site:myworkdayjobs.com" },
+  { slug: "icims", label: "iCIMS", domains: ["icims.com"], siteClause: "site:icims.com" },
+  { slug: "smartrecruiters", label: "SmartRecruiters", domains: ["jobs.smartrecruiters.com"], siteClause: "site:jobs.smartrecruiters.com" },
+  { slug: "workable", label: "Workable", domains: ["jobs.workable.com"], siteClause: "site:jobs.workable.com" },
+  { slug: "recruitee", label: "Recruitee", domains: ["recruitee.com"], siteClause: "site:recruitee.com" },
+  { slug: "breezy", label: "BreezyHR", domains: ["breezy.hr"], siteClause: "site:breezy.hr" },
+  { slug: "paylocity", label: "Paylocity", domains: ["recruiting.paylocity.com"], siteClause: "site:recruiting.paylocity.com" },
+  { slug: "jazzhr", label: "JazzHR", domains: ["applytojob.com"], siteClause: "site:applytojob.com" },
+  { slug: "jobvite", label: "Jobvite", domains: ["jobvite.com"], siteClause: "site:jobvite.com" },
+  { slug: "teamtailor", label: "Teamtailor", domains: ["teamtailor.com"], siteClause: "site:teamtailor.com" },
+  { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com" },
+  { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com" },
+  { slug: "factorial", label: "Factorial", domains: ["factorialhr.com"], siteClause: "site:factorialhr.com" },
+  { slug: "zoho", label: "Zoho Recruit", domains: ["zohorecruit.com"], siteClause: "site:zohorecruit.com" },
+  { slug: "keka", label: "Keka", domains: ["keka.com"], siteClause: "site:keka.com" },
+  { slug: "homerun", label: "Homerun", domains: ["homerun.co"], siteClause: "site:homerun.co" },
+  { slug: "gem", label: "Gem", domains: ["gem.com"], siteClause: "site:gem.com" },
+  { slug: "dover", label: "Dover", domains: ["dover.io"], siteClause: "site:dover.io" },
+  { slug: "trakstar", label: "Trakstar", domains: ["trakstar.com"], siteClause: "site:trakstar.com" },
+  { slug: "cats", label: "CATS", domains: ["catsone.com"], siteClause: "site:catsone.com" },
+  { slug: "careerpuck", label: "CareerPuck", domains: ["careerpuck.com"], siteClause: "site:careerpuck.com" },
+  { slug: "gusto", label: "Gusto", domains: ["jobs.gusto.com"], siteClause: "site:jobs.gusto.com" },
+  { slug: "talentreef", label: "TalentReef", domains: ["jobappnetwork.com"], siteClause: "site:jobappnetwork.com" },
+  { slug: "trinet", label: "TriNet Hire", domains: ["trinethire.com"], siteClause: "site:trinethire.com" },
+  { slug: "dayforce", label: "Dayforce", domains: ["dayforcehcm.com"], siteClause: "site:dayforcehcm.com" },
+  { slug: "avature", label: "Avature", domains: ["avature.net"], siteClause: "site:avature.net" },
+  { slug: "oracle", label: "Oracle Cloud", domains: ["oraclecloud.com"], siteClause: "site:oraclecloud.com" },
+  { slug: "adp", label: "ADP", domains: ["workforcenow.adp.com", "myjobs.adp.com"], siteClause: "(site:workforcenow.adp.com OR site:myjobs.adp.com)" },
+  { slug: "rippling", label: "Rippling", domains: ["rippling.com", "rippling-ats.com"], siteClause: "(site:rippling.com OR site:rippling-ats.com)" },
+  { slug: "workatastartup", label: "Y Combinator Work at a Startup", domains: ["workatastartup.com"], siteClause: "site:workatastartup.com" },
+  { slug: "wellfound", label: "Wellfound", domains: ["wellfound.com"], siteClause: "site:wellfound.com" },
+  {
+    slug: "other-ats",
+    label: "Other ATS platforms",
+    domains: [
+      "bamboohr.com", "recruiting.ultipro.com", "careerplug.com", "paycomonline.net",
+      "successfactors.com", "taleo.net", "brassring.com", "csod.com", "freshteam.com",
+      "comeet.com", "careers-page.com", "jobscore.com", "applicantpro.com",
+      "applicantstack.com", "careers.hireology.com", "pageuppeople.com",
+      "work.fountain.com", "workstream.us", "recruitingbypaycor.com",
+    ],
+    siteClause:
+      "(site:bamboohr.com OR site:recruiting.ultipro.com OR site:careerplug.com OR site:paycomonline.net" +
+      " OR site:successfactors.com OR site:taleo.net OR site:brassring.com OR site:csod.com" +
+      " OR site:freshteam.com OR site:comeet.com OR site:careers-page.com OR site:jobscore.com" +
+      " OR site:applicantpro.com OR site:applicantstack.com OR site:careers.hireology.com" +
+      " OR site:pageuppeople.com OR site:work.fountain.com OR site:workstream.us" +
+      " OR site:recruitingbypaycor.com)",
+  },
+  { slug: "careers-pages", label: "Careers pages", domains: [], siteClause: "(site:careers.* OR site:*/careers/* OR site:*/career/*)" },
+  { slug: "jobs-subdomain", label: "Jobs subdomain", domains: [], siteClause: "site:jobs.*" },
+  { slug: "other-pages", label: "Other job pages", domains: [], siteClause: "(site:*/employment/* OR site:*/vacancies/* OR site:*/opportunities/* OR site:*/openings/* OR site:*/join-us/* OR site:*/work-with-us/*)" },
+  { slug: "builtin", label: "Built In", domains: ["builtin.com"], siteClause: "site:builtin.com/job/", aggregator: true },
+  { slug: "glassdoor", label: "Glassdoor", domains: ["glassdoor.com"], siteClause: "site:glassdoor.com/job-listing/", aggregator: true },
+];
+
+/** Sources searched when the caller does not name a subset. Aggregators opt in. */
+export const DEFAULT_SOURCES = SOURCES.filter((s) => !s.aggregator).map((s) => s.slug);
+
+const BY_SLUG = new Map(SOURCES.map((s) => [s.slug, s]));
+
+export function getSource(slug: string): SourceDef | undefined {
+  return BY_SLUG.get(slug);
+}
+
+/** Longest-suffix domain match, so `boards.greenhouse.io` resolves to greenhouse. */
+export function sourceForUrl(url: string): string {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "web";
+  }
+  let best: { slug: string; len: number } | undefined;
+  for (const source of SOURCES) {
+    for (const domain of source.domains) {
+      const d = domain.split("/")[0];
+      if (host === d || host.endsWith(`.${d}`)) {
+        if (!best || d.length > best.len) best = { slug: source.slug, len: d.length };
+      }
+    }
+  }
+  return best?.slug ?? "web";
+}
