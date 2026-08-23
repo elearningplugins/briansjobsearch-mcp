@@ -33,6 +33,7 @@ equivalent:
 | Backend | Recency filter | Usable |
 | --- | --- | --- |
 | Brave Search API | `freshness=pd` — rolling 24h | **yes** |
+| Self-hosted SearXNG | `time_range=day` | **yes** |
 | Google via browser / Serper | `tbs=qdr:d` | yes |
 | A host AI's built-in web search | usually none | **no** — see below |
 
@@ -106,7 +107,35 @@ fits the methodology without a fight:
 BRAVE_API_KEY=... bjs find --roles "Product Manager" --freshness 24
 ```
 
-**2. [OpenSERP](https://github.com/karust/openserp) — keyless, when it works.** A self-hosted Go service that drives its own headless browser and
+**2. A self-hosted [SearXNG](https://docs.searxng.org) instance — keyless, and
+it meets the constraint.** It takes a real `time_range=day` filter, and fans one
+query out across many engines at once, which spreads the load that gets a
+single-engine scraper blocked.
+
+```bash
+docker run --rm -p 8080:8080 -v ./searxng:/etc/searxng searxng/searxng
+```
+
+**JSON output is off by default and every request will 403 until you enable it.**
+In `settings.yml`, under `search:`, add `json` to `formats:` beneath `html`:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+Set `BJS_SEARXNG_ENDPOINT` if it is not on `:8080`, and `BJS_SEARXNG_ENGINES`
+(e.g. `google,brave,duckduckgo`) to narrow which engines it queries.
+
+Two honest caveats. It is still a metasearch proxy making requests to Google and
+friends from your address, so it can inherit their rate limits — though it
+degrades to whichever engines still answer rather than failing outright. And it
+has no `week`: a 72-hour window has to widen to `month`, which is fine, because
+the ATS timestamps do the real filtering afterwards.
+
+**3. [OpenSERP](https://github.com/karust/openserp) — keyless, when it works.** A self-hosted Go service that drives its own headless browser and
 returns clean JSON:
 
 ```bash
@@ -126,7 +155,7 @@ supports proxies and non-headless mode in `config.yaml` for that. Note that its
 `date` filter is a calendar-day range, so freshness filtering here is coarse —
 harmless, because the authoritative ATS timestamps are what actually decide.
 
-**3. A local Chrome over the DevTools Protocol.** Start any Chrome with a
+**4. A local Chrome over the DevTools Protocol.** Start any Chrome with a
 debugging port and the server drives it:
 
 ```bash
@@ -166,16 +195,16 @@ that tab to the front of your screen, tells you on stderr, and waits (up to
 `BJS_CAPTCHA_WAIT_MS`, default 180s) for you to solve it, then carries on by
 itself. Set `BJS_CAPTCHA_WAIT_MS=0` for unattended runs.
 
-**4. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
+**5. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
 Google API. Reliable, and worth it if you cannot run a browser.
 
-**5. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
+**6. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
 works for a handful of queries and then gets challenged. Under a full 40-source
 sweep most queries get blocked, and the run says so in `warnings` rather than
 pretending otherwise.
 
 Force a backend with
-`BJS_SEARCH_PROVIDER=brave-api|openserp|chrome|serper|scrape`.
+`BJS_SEARCH_PROVIDER=brave-api|searxng|openserp|chrome|serper|scrape`.
 
 Note that Chrome 150 refuses `--remote-debugging-port` on your default profile
 directory (a hardening change since Chrome 136), so the browser backend needs a
@@ -404,6 +433,8 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `BJS_SEARXNG_ENDPOINT` | `http://127.0.0.1:8080` | Where to find a SearXNG instance. |
+| `BJS_SEARXNG_ENGINES` | all | Comma-separated engine subset for SearXNG. |
 | `BJS_OPENSERP_ENDPOINT` | `http://127.0.0.1:7000` | Where to find an OpenSERP instance. |
 | `BJS_CDP_ENDPOINT` | `http://127.0.0.1:9333` | Where to find a debuggable Chrome. |
 | `BJS_CAPTCHA_WAIT_MS` | `180000` | How long to wait for you to solve a challenge. `0` disables. |
