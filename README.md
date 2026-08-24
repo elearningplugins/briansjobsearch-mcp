@@ -435,6 +435,40 @@ investigated and rejected for a specific reason rather than for lack of an API:
   posting checked, across companies. A source that cannot say when a job was
   posted cannot answer the only question this tool asks.
 
+### Caching
+
+Board fetches share a request cache with two separable behaviours, because they
+carry very different risk.
+
+**Coalescing (always on, no risk).** The same URL requested while a request is
+already in flight shares that response. Nothing can have changed in the interval
+because there is no interval. This is not an optimisation so much as a bug fix:
+the salary pass fires five concurrent lookups at the same board, and each one
+used to open its own connection.
+
+**Reuse with a TTL (off by default).** `BJS_CACHE_TTL_MS` answers from a recent
+response. Measured over two searches in one session:
+
+| TTL | requests | vs no cache | worst-case blind spot |
+| --- | ---: | ---: | --- |
+| none (before) | 36 | — | none |
+| coalescing only *(default)* | 22 | **39% fewer** | **none** |
+| 30s | 15 | 58% fewer | 1.6% on the busiest board |
+| 5m | 15 | 58% fewer | 15% on the busiest board |
+| 30m | 15 | 58% fewer | 61% on the busiest board |
+
+**A longer TTL buys nothing.** 30s, 5m and 30m all reach 15 requests, because
+the duplication is all within seconds of itself. Past 30s the risk grows and the
+benefit does not, so anything longer is pure downside.
+
+The blind spot is the chance a board gains a posting during the TTL, from
+measured rates across 8,021 boards (mean 0.24 postings/day, busiest 45.2). At
+30s a typical board is at 0.008%; the busiest is at 1.6%.
+
+Nothing is written to disk and nothing survives the process, so the stateless
+design holds — this is a request cache, not a job store. Failed responses are
+never retained: caching a 429 would turn one bad moment into minutes of them.
+
 **Is it better than the site?** `npm run compare <oracle.json>` takes the site's
 own results as ground truth, expands the same employers through their board APIs
 and measures both sides. Over 19 employer boards in a 168-hour window:

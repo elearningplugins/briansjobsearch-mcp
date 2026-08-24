@@ -1,4 +1,5 @@
 import { dedupe } from "./dedupe.js";
+import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
@@ -11,6 +12,28 @@ import type { Job } from "./types.js";
  * too, but without a date it cannot answer "posted today", which is the only
  * question this tool exists to answer.
  */
+/**
+ * Shared by every board fetch. Coalescing is always on — the salary pass fires
+ * five concurrent lookups at the same board, and without it each one opened its
+ * own connection. Reuse beyond that needs BJS_CACHE_TTL_MS, because a stale
+ * board is a missed job and this tool exists to not miss jobs.
+ */
+const boardCache = new RequestCache(cacheTtlFromEnv());
+
+/** Fetches through the shared cache, returning parsed JSON. */
+async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]): Promise<T | null> {
+  const res = await boardCache.run(url, async () => {
+    const r = await httpFetch(url, init);
+    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
+  });
+  if (!res.ok) return null;
+  try {
+    return JSON.parse(res.text) as T;
+  } catch {
+    return null;
+  }
+}
+
 /** join.com serves five jobs a page; cap the paging so one board cannot run away. */
 const MAX_JOIN_PAGES = 20;
 
@@ -838,21 +861,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
  * blurb must not be reported as a salary.
  */
 async function attachSalaries(jobs: Job[]): Promise<void> {
-  const ashbyBoards = new Map<string, any[]>();
 
   await mapLimit(jobs, 5, async (job) => {
     if (job.salary) return;
     try {
       if (job.source === "ashby") {
         const board = job.company.replace(/ /g, "-");
-        if (!ashbyBoards.has(board)) {
-          const r = await httpFetch(
-            `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}?includeCompensation=true`,
-            { timeoutMs: 15_000, retries: 0 },
-          );
-          ashbyBoards.set(board, r.ok ? ((await r.json()) as any).jobs ?? [] : []);
-        }
-        const posting = ashbyBoards.get(board)?.find((p) => p.jobUrl === job.apply_url || p.title === job.title);
+        const payload = await cachedJson<{ jobs?: any[] }>(
+          `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}?includeCompensation=true`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        const posting = (payload?.jobs ?? []).find((p) => p.jobUrl === job.apply_url || p.title === job.title);
         job.salary =
           posting?.compensation?.scrapeableCompensationSalarySummary ||
           extractSalary(posting?.compensation?.compensationTierSummary) ||
@@ -862,12 +881,12 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
       }
 
       if (job.source === "lever") {
-        const r = await httpFetch(
+        const postings = await cachedJson<any[]>(
           `https://api.lever.co/v0/postings/${encodeURIComponent(job.company.replace(/ /g, "-"))}?mode=json`,
           { timeoutMs: 15_000, retries: 0 },
         );
-        if (!r.ok) return;
-        const posting = ((await r.json()) as any[]).find((p) => p.hostedUrl === job.apply_url);
+        if (!postings) return;
+        const posting = postings.find((p) => p.hostedUrl === job.apply_url);
         if (posting?.salaryRange?.min) {
           job.salary = `$${Number(posting.salaryRange.min).toLocaleString()} - $${Number(posting.salaryRange.max).toLocaleString()}`;
           return;
