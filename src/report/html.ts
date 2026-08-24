@@ -141,21 +141,23 @@ li.job:hover { border-color: var(--text); box-shadow: 0 4px 16px rgba(0,0,0,.06)
 li.job input { width: min-content; margin: 2px 0 0; cursor: pointer; position: relative; z-index: 1; }
 .job-main { min-width: 0; }
 /* The title link covers the whole card, so anywhere on the row opens the job. */
-a.title { font-weight: 600; color: var(--text); display: inline-block; margin-bottom: 2px; }
+/* The job title is the only link, so it is the only thing that reads as one —
+   the site's own link colour, matching its ATS lists. */
+a.title { font-weight: 600; color: var(--linktext); display: inline-block; margin-bottom: 2px; }
 a.title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-a.title:hover { text-decoration: none; color: var(--accent); }
+a.title:hover { text-decoration: underline; }
 .meta { color: var(--text-light); font-size: .85rem; }
 .meta .company { color: var(--text); font-weight: 600; }
-.meta .age { color: var(--accent); font-weight: 600; }
+.meta .age { color: var(--text-light); }
 .tag-row { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .badge { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-  color: var(--accent); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
+  color: var(--text-light); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
 .badge.medium { background: none; border: 1px dashed var(--border); color: var(--text-light); }
 .source { font-size: .78rem; color: var(--text-light); }
 .job-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between;
   height: 100%; gap: 12px; text-align: right; }
 .salary { font-weight: 700; white-space: nowrap; }
-.view { font-size: .8rem; font-weight: 600; color: var(--accent); white-space: nowrap;
+.view { font-size: .8rem; font-weight: 600; color: var(--text-light); white-space: nowrap;
   opacity: .55; transition: opacity .15s ease; }
 li.job:hover .view { opacity: 1; }
 .view .arrow { display: inline-block; transition: transform .15s ease; }

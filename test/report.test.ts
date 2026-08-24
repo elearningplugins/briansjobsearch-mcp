@@ -351,3 +351,12 @@ test("salary sits in its own column, alongside the action", () => {
   assert.match(html, /<div class="job-side">/);
   assert.match(html, /class="salary">\$135,000-\$170,000</);
 });
+
+test("only the job title reads as a link", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  // The title uses the site's link colour; nothing else in a row does.
+  assert.match(html, /a\.title \{[^}]*color: var\(--linktext\)/);
+  assert.doesNotMatch(html, /\.meta \.age \{ color: var\(--accent\)/);
+  assert.doesNotMatch(html, /\.view \{[^}]*color: var\(--accent\)/);
+  assert.doesNotMatch(html, /\.badge \{[^}]*color: var\(--accent\)/);
+});
