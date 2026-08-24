@@ -41,6 +41,13 @@ export interface ExpandBoardsInput {
   remote?: boolean;
   limit?: number;
   /**
+   * Also return postings the board gave no date for, rather than dropping them.
+   * They come back with `posted_at: null` and low confidence — a platform not
+   * publishing a date says nothing about whether the job is new, and a real
+   * opening is worth surfacing as undated rather than not at all.
+   */
+  include_undated?: boolean;
+  /**
    * Fetch pay for the postings that survive filtering. Board listings rarely
    * carry salary even when the posting states it, so without this most results
    * come back saying "not stated" when they do in fact state it. Costs one
@@ -734,12 +741,18 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     for (const posting of postings) {
       if (!posting.apply_url || !posting.title) continue;
       const stamp = posting.posted_at ? Date.parse(posting.posted_at) : Number.NaN;
-      // No timestamp means we cannot claim it is new, so it does not belong here.
-      if (Number.isNaN(stamp) || stamp < cutoff) continue;
-      // A timestamp ahead of now is a broken feed, not a very fresh job. An
-      // hour of slack absorbs clock and timezone drift between systems.
-      if (stamp > now + 3_600_000) continue;
-      fresh++;
+      const undated = Number.isNaN(stamp);
+
+      // An undated posting cannot be called fresh, but it can be offered as
+      // undated. Anything genuinely outside the window still goes.
+      if (undated && !input.include_undated) continue;
+      if (!undated) {
+        if (stamp < cutoff) continue;
+        // A timestamp ahead of now is a broken feed, not a very fresh job. An
+        // hour of slack absorbs clock and timezone drift between systems.
+        if (stamp > now + 3_600_000) continue;
+        fresh++;
+      }
 
       if (!titleMatches(posting.title, roles)) continue;
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
@@ -753,11 +766,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         company: posting.company,
         location: posting.location,
         remote,
-        posted_at: new Date(stamp).toISOString(),
+        posted_at: undated ? null : new Date(stamp).toISOString(),
         // Straight from the ATS — but only "high" when the ATS gave a real
         // timestamp. Workday says "Posted 2 Days Ago", which cannot support an
-        // hours-old claim.
-        freshness_confidence: posting.dayResolutionOnly ? "medium" : "high",
+        // hours-old claim, and an undated posting supports none at all.
+        freshness_confidence: undated ? "low" : posting.dayResolutionOnly ? "medium" : "high",
         source: board.source,
         apply_url: posting.apply_url,
         snippet: posting.snippet,
@@ -788,6 +801,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     await attachSalaries(returned);
   }
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
+
+  const undatedCount = returned.filter((job) => !job.posted_at).length;
+  if (undatedCount) {
+    warnings.push(
+      `${undatedCount} posting(s) carry no date from their platform. They are real openings, ` +
+        `but nothing is known about when they went up — do not describe them as new.`,
+    );
+  }
 
   if (!returned.length) {
     warnings.push(

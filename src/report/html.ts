@@ -126,6 +126,10 @@ main { padding-top: 0; }
 /* The picker keeps the site's own select styling — body-size text, 10px
    padding, its drawn arrow. Only the width and weight need correcting, since
    the site's selects are full-width and this one sits inside a heading. */
+details.undated { margin-top: 2rem; text-align: left; }
+details.undated > summary { cursor: pointer; font-size: 1.15rem; font-weight: 600;
+  text-align: center; margin-bottom: .5rem; }
+details.undated > p { text-align: center; margin: 0 0 1rem; }
 h3 select { font-weight: normal; vertical-align: middle; cursor: pointer;
   /* The site's selects inherit body size (1.15rem); inheriting here would take
      the heading's 2rem instead. Its time filter renders 204px wide, so match
@@ -203,9 +207,13 @@ export function renderReport(input: ReportInput): string {
   // An explicit window wins; otherwise widen until the page has something on it.
   const selected: ReportWindow = input.window ?? pickWindow(input.jobs, now);
   // Newest first; the window buttons hide the rest client-side.
-  const jobs = [...input.jobs].sort(
-    (a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"),
-  );
+  const dated = input.jobs
+    .filter((job) => job.posted_at)
+    .sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+  // Postings whose platform publishes no date sit apart: they cannot honestly
+  // join a "past 24 hours" list, but they are still real openings.
+  const undated = input.jobs.filter((job) => !job.posted_at);
+  const jobs = dated;
   const sponsor = pickSponsor(input.sponsors ?? []);
   const total = input.jobs.length;
   const withSalary = input.jobs.filter((j) => j.salary).length;
@@ -226,7 +234,18 @@ ${WINDOW_ORDER.map((w) => {
     </select></h3>
     <ul class="jobs">
 ${jobs.map((job) => jobRow(job, now)).join("\n")}
-    </ul>`;
+    </ul>${
+      undated.length
+        ? `
+  <details class="undated">
+    <summary>No date found (${undated.length})</summary>
+    <p class="meta">These platforms do not publish a posting date. The jobs are real; how new they are is unknown.</p>
+    <ul class="jobs">
+${undated.map((job) => jobRow(job, now)).join("\n")}
+    </ul>
+  </details>`
+        : ""
+    }`;
 
   // Simple Analytics, as the site itself uses: no cookies, no identifiers, and
   // deliberately no search terms in the recorded path. On unless switched off.

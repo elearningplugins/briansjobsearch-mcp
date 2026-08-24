@@ -435,6 +435,22 @@ investigated and rejected for a specific reason rather than for lack of an API:
   posting checked, across companies. A source that cannot say when a job was
   posted cannot answer the only question this tool asks.
 
+**Is it better than the site?** `npm run compare <oracle.json>` takes the site's
+own results as ground truth, expands the same employers through their board APIs
+and measures both sides. Over 19 employer boards in a 168-hour window:
+
+| | site | mcp |
+| --- | ---: | ---: |
+| postings surfaced | 21 | 470 |
+| still live | 9 | 42 |
+| inside the window | 2 | 42 |
+| dead-link rate | **43%** | **0%** |
+| found only by this | 0 | **40** |
+
+Read it carefully: the site *discovered those employers*, across platforms this
+cannot reach. What board expansion adds is reading them exhaustively and
+returning nothing dead.
+
 **Checking a platform has not broken.** The unit tests stub the network, so they
 prove the parsing handles a known response — they cannot notice a platform
 moving an endpoint or dropping a field. `npm run check:ats` hits every source

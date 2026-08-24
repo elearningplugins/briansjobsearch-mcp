@@ -374,3 +374,30 @@ test("the ATS is not named on each row", () => {
   assert.doesNotMatch(html, /via greenhouse/);
   assert.doesNotMatch(html, /class="source"/);
 });
+
+test("undated jobs sit in their own collapsed section, not in the dated list", () => {
+  const html = renderReport({
+    jobs: [job({ title: "Dated role" }), job({ id: "u", title: "Undated role", posted_at: null })],
+    now: NOW,
+  });
+  assert.match(html, /<details class="undated">/);
+  assert.match(html, /No date found \(1\)/);
+  // The dated list must come first, and must not contain the undated one.
+  const mainList = html.slice(html.indexOf('<ul class="jobs">'), html.indexOf("<details"));
+  assert.match(mainList, /Dated role/);
+  assert.doesNotMatch(mainList, /Undated role/);
+});
+
+test("no undated section appears when every job has a date", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /<details class="undated">/);
+});
+
+test("the window picker counts only dated jobs", () => {
+  const html = renderReport({
+    jobs: [job({ posted_at: hoursAgo(2) }), job({ id: "u", posted_at: null })],
+    now: NOW,
+  });
+  // An undated job cannot belong to "Past 24 Hours".
+  assert.match(html, /Past 24 Hours \(1\)/);
+});
