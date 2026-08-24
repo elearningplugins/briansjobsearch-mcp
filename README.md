@@ -55,6 +55,23 @@ seeker needs. No query rewriting fixes that; only a real recency filter does.
 (The `after:` text operator is not honoured either — it matches "2026" as a
 string in job titles.)
 
+Asking *explicitly* is worse than not asking. Holding role and site scope
+constant and varying only the wording:
+
+| Query | fresh <24h | median age | oldest |
+| --- | --- | --- | --- |
+| `… "posted in the past 24 hours"` | **0 (0%)** | **1143d** | 1664d |
+| `…` (same query, phrase removed) | **0 (0%)** | 23d | 219d |
+
+The phrase made results *49x older*, because it is not a filter — it is an extra
+relevance constraint, and only pages with enough accumulated text and authority
+match a rare literal string. Those are the oldest pages on the site. A posting
+page never contains that sentence anyway; it carries `datePosted` in JSON-LD.
+
+Tellingly, the snippets themselves said things like *"posted 3 days ago"* — the
+index holds the freshness data, it just exposes no way to filter on it. That is
+why `verify_jobs` reads the ATS timestamp directly instead.
+
 Run `npm run bench strategies.json` to test any new idea the same way rather
 than arguing about it.
 

@@ -1,6 +1,6 @@
 # Discovery strategy benchmark
 
-Generated 2026-08-23T23:55:21.003Z
+Generated 2026-08-24T00:00:35.073Z
 
 Ages come from authoritative ATS timestamps (Greenhouse `first_published`,
 Lever `createdAt`, Ashby `publishedAt`), not from any search engine's idea of
@@ -9,16 +9,12 @@ job seeker would actually consider new.
 
 | Strategy | found | live | dead | undated | **fresh <24h** | <7d | median age | oldest |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A: broad title + recency words | 8 | 5 | 3 (38%) | 0 | **0 (0%)** | 2 (40%) | 12.1d | 1664.0d |
-| B: narrow senior title | 8 | 4 | 4 (50%) | 0 | **0 (0%)** | 0 (0%) | 41.0d | 319.9d |
-| C: plain BJS query (greenhouse) | 8 | 4 | 4 (50%) | 0 | **0 (0%)** | 1 (25%) | 21.4d | 30.3d |
-| D: plain BJS query (lever) | 5 | 1 | 4 (80%) | 0 | **0 (0%)** | 1 (100%) | 6.3d | 6.3d |
+| E: explicit "posted in the past 24 hours" | 4 | 4 | 0 (0%) | 0 | **0 (0%)** | 0 (0%) | 1143.4d | 1664.0d |
+| F: control, no recency phrase | 5 | 3 | 2 (40%) | 0 | **0 (0%)** | 0 (0%) | 23.4d | 219.2d |
 
 ## Notes
 
-- **A: broad title + recency words** — site:job-boards.greenhouse.io "Software Engineer" posted today new opening — recency terms added to the query text
-- **B: narrow senior title** — "Staff Product Manager" site:jobs.ashbyhq.com — narrow, low-competition query
-- **C: plain BJS query (greenhouse)** — "Software Engineer" site:greenhouse.io remote United States — the exact BJS query, no recency filter available
-- **D: plain BJS query (lever)** — "Software Engineer" site:lever.co remote United States -jobgether
+- **E: explicit "posted in the past 24 hours"** — "Software Engineer" site:job-boards.greenhouse.io "posted in the past 24 hours" (all greenhouse results, untrimmed)
+- **F: control, no recency phrase** — "Software Engineer" site:job-boards.greenhouse.io (all greenhouse results, untrimmed)
 
 **No strategy surfaced anything under 24 hours.** That is the signature of a relevance-ranked search: an old posting has had longer to accumulate the links and engagement that ranking rewards, so age is anti-correlated with rank. No amount of query rewriting fixes that — only a real recency filter does.
