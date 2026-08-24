@@ -16,7 +16,7 @@ Usage:
   bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
   bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
-  bjs report --in jobs.json --out report.html [--title "QA jobs"] [--no-analytics]
+  bjs report --in jobs.json --out report.html --title "QA" [--window 24|48|72|168|all]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -157,6 +157,8 @@ async function main() {
     const html = renderReport({
       jobs,
       title: typeof flags.title === "string" ? flags.title : undefined,
+      // Open on the window the search actually used, or the page loads empty.
+      window: typeof flags.window === "string" ? (flags.window as never) : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
       analytics: !flags["no-analytics"],
       sponsors: typeof flags.sponsors === "string"

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderReport, bucketByAge, relativeAge, pickSponsor, esc } from "../src/report/html.js";
+import { renderReport, windowLabel, relativeAge, pickSponsor, esc } from "../src/report/html.js";
 import type { Job } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-08-24T12:00:00Z");
@@ -23,17 +23,48 @@ test("ages read as a person would say them", () => {
   assert.equal(relativeAge(null, NOW), "date unknown");
 });
 
-test("jobs are grouped by age, newest bucket first", () => {
-  const buckets = bucketByAge(
-    [job({ posted_at: hoursAgo(100) }), job({ posted_at: hoursAgo(2) }), job({ posted_at: hoursAgo(30) })],
-    NOW,
-  );
-  assert.deepEqual(buckets.map((b) => b.label), ["Posted today", "Yesterday", "Earlier this week"]);
+test("windows are labelled the way the site labels them", () => {
+  assert.equal(windowLabel("24"), "Past 24 Hours");
+  assert.equal(windowLabel("48"), "Past 48 Hours");
+  assert.equal(windowLabel("72"), "Past 72 Hours");
+  assert.equal(windowLabel("168"), "Past Week");
+  assert.equal(windowLabel("all"), "All");
 });
 
-test("empty buckets are dropped, and undated jobs get their own", () => {
-  const buckets = bucketByAge([job({ posted_at: null })], NOW);
-  assert.deepEqual(buckets.map((b) => b.label), ["Date unknown"]);
+test("the heading is the search theme next to the selected window", () => {
+  const html = renderReport({ jobs: [job()], now: NOW, title: "QA", window: "24" });
+  assert.match(html, /<span id="section-theme">QA<\/span> - <span id="section-window">Past 24 Hours<\/span>/);
+  // The dropdown opens on that same window.
+  assert.match(html, /<option value="24" selected>Past 24 Hours<\/option>/);
+});
+
+test("the time filter offers exactly the site's windows", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  for (const label of ["All", "Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
+                       "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month"]) {
+    assert.match(html, new RegExp(`<option value="[^"]+"[^>]*>${label}</option>`));
+  }
+});
+
+test("the checkbox uses the site's own styling", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /input\[type=checkbox\]:checked::after/);
+  assert.match(html, /transform: rotate\(45deg\)/);
+});
+
+test("reviewing a job ticks it without fading the row", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /\.done \{ opacity/);
+  assert.doesNotMatch(html, /classList\.toggle\("done"/);
+});
+
+test("jobs are listed newest first, in one list", () => {
+  const html = renderReport({
+    jobs: [job({ title: "Older", posted_at: hoursAgo(50) }), job({ title: "Newer", posted_at: hoursAgo(2) })],
+    now: NOW,
+  });
+  assert.ok(html.indexOf("Newer") < html.indexOf("Older"));
+  assert.equal((html.match(/<ul class="jobs">/g) ?? []).length, 1);
 });
 
 test("the sponsor rotation honours weights", () => {
@@ -106,6 +137,11 @@ test("esc covers the characters that matter", () => {
   assert.equal(esc(`<&">'`), "&lt;&amp;&quot;&gt;&#39;");
 });
 
+test("there is no hide-reviewed control", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /hide-done|Hide reviewed/);
+});
+
 test("operator diagnostics never reach the reader's page", () => {
   // A job seeker has no use for sweep counts or rate-limit notices.
   const html = renderReport({ jobs: [job()], now: NOW });
@@ -128,6 +164,15 @@ test("the page is branded as the site, with the search as the subtitle", () => {
   // The site's own title, centred at the top — not the query.
   assert.match(html, /<h1>Brian&#39;s Job Search<\/h1>/);
   assert.match(html, /h1 \{ font-size: 3rem; text-align: center/);
-  assert.match(html, /<strong>QA jobs<\/strong>/);
   assert.match(html, /<main>/);
+  // The counts belong to the heading above the list, not under the title.
+  assert.doesNotMatch(html, /class="sub"/);
+});
+
+test("the footer matches the site's", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /Created by <a[^>]+linkedin\.com[^>]*>Brian Batt<\/a> - Copyright 2024-2026/);
+  assert.match(html, /Find more jobs at <a[^>]+remoterocketship\.com\/\?ref=briansjobsearch/);
+  assert.match(html, /briansjobsearch\.beehiiv\.com/);
+  assert.match(html, /advertise\.html/);
 });

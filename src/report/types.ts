@@ -10,9 +10,18 @@ export interface Sponsor {
   url: string;
 }
 
+/** The windows the site offers, and the labels it gives them. */
+export type ReportWindow = "1" | "4" | "8" | "12" | "24" | "48" | "72" | "168" | "720" | "all";
+
 export interface ReportOptions {
-  /** Shown as the page heading, e.g. the roles searched for. */
+  /**
+   * The theme of the search, as a person would say it — "QA", "Product
+   * Manager". It heads the results next to the selected time filter, the way
+   * the site titles each group.
+   */
   title?: string;
+  /** Which window is selected on load. Default "24". */
+  window?: ReportWindow;
   /** The search that produced this, echoed back for context. */
   query?: string;
   /** Sponsors to rotate between. One is chosen per page load, by weight. */

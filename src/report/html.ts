@@ -1,5 +1,5 @@
 import type { Job } from "../core/types.js";
-import type { ReportInput, Sponsor } from "./types.js";
+import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
@@ -21,38 +21,22 @@ export function relativeAge(postedAt: string | null, now: number): string {
   return `${Math.round(hours / 24)}d ago`;
 }
 
-export interface Bucket {
-  label: string;
-  jobs: Job[];
-}
+/** The site's own wording for each window, so the heading reads the same. */
+export const WINDOW_LABELS: Record<ReportWindow, string> = {
+  "1": "Past Hour",
+  "4": "Past 4 Hours",
+  "8": "Past 8 Hours",
+  "12": "Past 12 Hours",
+  "24": "Past 24 Hours",
+  "48": "Past 48 Hours",
+  "72": "Past 72 Hours",
+  "168": "Past Week",
+  "720": "Past Month",
+  all: "All",
+};
 
-/**
- * Groups by how new a posting is rather than by ATS.
- *
- * briansjobsearch.com groups by platform because it generates links and the
- * platform is all it knows. These records carry real publish timestamps, so
- * grouping by age answers the question the user actually came with.
- */
-export function bucketByAge(jobs: Job[], now: number): Bucket[] {
-  const buckets: Bucket[] = [
-    { label: "Posted today", jobs: [] },
-    { label: "Yesterday", jobs: [] },
-    { label: "Earlier this week", jobs: [] },
-    { label: "Older", jobs: [] },
-    { label: "Date unknown", jobs: [] },
-  ];
-  for (const job of jobs) {
-    const hours = job.posted_at ? (now - Date.parse(job.posted_at)) / 3_600_000 : Number.NaN;
-    if (Number.isNaN(hours)) buckets[4].jobs.push(job);
-    else if (hours < 24) buckets[0].jobs.push(job);
-    else if (hours < 48) buckets[1].jobs.push(job);
-    else if (hours < 24 * 7) buckets[2].jobs.push(job);
-    else buckets[3].jobs.push(job);
-  }
-  for (const bucket of buckets) {
-    bucket.jobs.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
-  }
-  return buckets.filter((bucket) => bucket.jobs.length > 0);
+export function windowLabel(w: ReportWindow): string {
+  return WINDOW_LABELS[w] ?? "All";
 }
 
 /** Picks one sponsor by weight, as the site's own rotation does. */
@@ -94,21 +78,17 @@ body { font-family: var(--sans-font); background: var(--bg); color: var(--text);
   text-align: center; }
 main { padding-top: 0; }
 /* The site sets its title at 3rem, centred, and drops to 2.5rem when narrow. */
-h1 { font-size: 3rem; text-align: center; margin: 0 0 .3rem; }
+h1 { font-size: 3rem; text-align: center; margin: 0 0 1rem; }
 @media (max-width: 40rem) { h1 { font-size: 2.5rem; } }
-.sub { color: var(--text-light); font-size: .95rem; margin: 0 0 1.4rem; text-align: center; }
 a { text-decoration: none; color: var(--accent); }
 a:hover { text-decoration: underline; }
 .sponsor { background: var(--accent-bg); border: 1px solid var(--border);
   border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin: 1rem auto;
   font-size: .95rem; text-align: center; max-width: 40rem; }
 .sponsor a { color: var(--accent); font-weight: 600; }
-.bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1rem 0;
-  justify-content: center; }
-.bar button { font: inherit; font-size: .85rem; padding: .3rem .7rem; cursor: pointer;
-  border: 1px solid var(--border); background: var(--resultsbg); color: var(--text);
-  border-radius: var(--standard-border-radius); }
-.bar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.bar { margin: 1rem 0; text-align: center; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
 /* Group headings echo the site's h3 scale. */
 h2 { font-size: 2rem; margin: 3rem 0 .8rem; text-align: center; }
 h2 .count { color: var(--text-light); font-weight: 400; font-size: 1rem; }
@@ -116,8 +96,27 @@ ul.jobs { list-style: none; margin: 0; padding: 0; text-align: left; }
 li.job { background: var(--resultsbg); border: 1px solid var(--border);
   border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin-bottom: .5rem;
   display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem; }
-li.job.done { opacity: .5; }
-li.job input { margin-top: .3rem; width: 1.05rem; height: 1.05rem; cursor: pointer; }
+/* Checkbox styling lifted from briansjobsearch.com so the tick is identical. */
+input, progress, select, textarea {
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+}
+input, select {
+  font-size: inherit; font-family: inherit; padding: .5rem;
+  border-radius: var(--standard-border-radius); box-shadow: none; max-width: 100%;
+  color: var(--text); background-color: var(--resultsbg); border: 1px solid var(--border);
+}
+input[type=checkbox] {
+  vertical-align: middle; position: relative; width: min-content;
+  background-color: var(--text);
+}
+input[type=checkbox]:checked { background-color: var(--text); }
+input[type=checkbox]:checked::after {
+  content: " "; width: .18em; height: .32em; border-radius: 0; position: absolute;
+  top: .05em; left: .17em; background-color: transparent;
+  border-right: solid var(--bg) .08em; border-bottom: solid var(--bg) .08em;
+  font-size: 1.8em; transform: rotate(45deg);
+}
+li.job input { margin-top: .2rem; cursor: pointer; }
 .title { font-weight: 600; }
 .meta { color: var(--text-light); font-size: .88rem; }
 .meta .age { color: var(--accent); font-weight: 600; }
@@ -127,9 +126,9 @@ li.job input { margin-top: .3rem; width: 1.05rem; height: 1.05rem; cursor: point
   padding: 0 .3rem; color: var(--text-light); }
 .badge.medium { border-style: dashed; }
 a.apply { font-family: var(--mono-font); font-size: .82rem; word-break: break-all; color: var(--accent); }
-footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--border);
-  color: var(--text-light); font-size: .85rem; }
-footer a { color: var(--accent); }
+footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border);
+  color: var(--text-light); font-size: .9rem; text-align: center; }
+footer p { margin: .5rem 0; }
 `;
 
 function jobRow(job: Job, now: number): string {
@@ -161,7 +160,11 @@ function jobRow(job: Job, now: number): string {
  */
 export function renderReport(input: ReportInput): string {
   const now = input.now ?? Date.now();
-  const buckets = bucketByAge(input.jobs, now);
+  const selected: ReportWindow = input.window ?? "24";
+  // Newest first; the window buttons hide the rest client-side.
+  const jobs = [...input.jobs].sort(
+    (a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"),
+  );
   const sponsor = pickSponsor(input.sponsors ?? []);
   const total = input.jobs.length;
   const withSalary = input.jobs.filter((j) => j.salary).length;
@@ -172,14 +175,11 @@ export function renderReport(input: ReportInput): string {
   </div>\n`
     : "";
 
-  const sections = buckets
-    .map(
-      (bucket) => `  <h2>${esc(bucket.label)} <span class="count">(${bucket.jobs.length})</span></h2>
+  // One heading, in the site's shape: "<search> - <selected window>".
+  const sections = `  <h2><span id="section-theme">${esc(input.title ?? "Jobs")}</span> - <span id="section-window">${esc(windowLabel(selected))}</span> <span class="count" id="section-count"></span></h2>
     <ul class="jobs">
-${bucket.jobs.map((job) => jobRow(job, now)).join("\n")}
-    </ul>`,
-    )
-    .join("\n");
+${jobs.map((job) => jobRow(job, now)).join("\n")}
+    </ul>`;
 
   // Simple Analytics, as the site itself uses: no cookies, no identifiers, and
   // deliberately no search terms in the recorded path. On unless switched off.
@@ -200,27 +200,23 @@ ${bucket.jobs.map((job) => jobRow(job, now)).join("\n")}
 <body>
 <main>
 <h1>Brian&#39;s Job Search</h1>
-<div class="sub">${
-    input.title ? `<strong>${esc(input.title)}</strong> · ` : ""
-  }${total} job${total === 1 ? "" : "s"}${
-    input.query ? ` · ${esc(input.query)}` : ""
-  } · ${withSalary} with salary</div>
 ${sponsorHtml}  <div class="bar">
-    <span class="meta">Show:</span>
-    <button data-window="24" aria-pressed="false">24h</button>
-    <button data-window="48" aria-pressed="false">48h</button>
-    <button data-window="72" aria-pressed="false">72h</button>
-    <button data-window="168" aria-pressed="false">Week</button>
-    <button data-window="all" aria-pressed="true">All</button>
-    <button id="hide-done" aria-pressed="false">Hide reviewed</button>
+    <label for="timeFilter" class="visually-hidden">Time Filter</label>
+    <select id="timeFilter">
+${(["all", "1", "4", "8", "12", "24", "48", "72", "168", "720"] as ReportWindow[])
+      .map(
+        (w) =>
+          `      <option value="${w}"${w === selected ? " selected" : ""}>${esc(windowLabel(w))}</option>`,
+      )
+      .join("\n")}
+    </select>
   </div>
 ${sections}
 </main>
 <footer>
-  Posted dates come from each employer's applicant tracking system, not from a
-  search engine's crawl date. Every link goes to the company's own application page.
-  <br>Built with <a href="https://briansjobsearch.com" target="_blank" rel="noopener">Brian's Job Search</a>
-  · <a href="https://briansjobsearch.com/advertise.html" target="_blank" rel="noopener">Advertise</a>
+  Created by <a href="https://www.linkedin.com/posts/brianbatt_jobsearch-activity-7432771497389121536-Zt2q" target="_blank" rel="noopener">Brian Batt</a> - Copyright 2024-2026
+  <p>Find more jobs at <a href="https://remoterocketship.com/?ref=briansjobsearch" target="_blank" rel="noopener">Remote Rocketship</a> 🚀 | Check out the <a href="https://briansjobsearch.beehiiv.com/" target="_blank" rel="noopener">newsletter</a></p>
+  <p><a href="https://briansjobsearch.com" target="_blank" rel="noopener">Brian&#39;s Job Search</a> | <a href="https://briansjobsearch.com/advertise.html" target="_blank" rel="noopener">Advertise</a></p>
 </footer>
 <script>
 (function () {
@@ -235,10 +231,9 @@ ${sections}
     var box = row.querySelector("input");
     var link = row.querySelector("a.apply");
 
-    if (done[id]) { box.checked = true; row.classList.add("done"); }
+    if (done[id]) { box.checked = true; }
 
     function save() {
-      row.classList.toggle("done", box.checked);
       if (box.checked) { done[id] = 1; } else { delete done[id]; }
       try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
       applyFilters();
@@ -259,35 +254,22 @@ ${sections}
     });
   });
 
-  var windowHours = "all", hideDone = false;
+  var windowHours = ${JSON.stringify(selected)};
   function applyFilters() {
     rows.forEach(function (row) {
       var age = parseFloat(row.getAttribute("data-age") || "NaN");
       var okWindow = windowHours === "all" || (isFinite(age) && age <= parseFloat(windowHours));
-      var okDone = !hideDone || !row.classList.contains("done");
-      row.style.display = okWindow && okDone ? "" : "none";
+      row.style.display = okWindow ? "" : "none";
     });
-    document.querySelectorAll("h2").forEach(function (h) {
-      var list = h.nextElementSibling;
-      var shown = list ? list.querySelectorAll('li.job:not([style*="none"])').length : 0;
-      h.style.display = shown ? "" : "none";
-      if (list) list.style.display = shown ? "" : "none";
-    });
+    var shown = rows.filter(function (r) { return r.style.display !== "none"; }).length;
+    document.getElementById("section-count").textContent = "(" + shown + ")";
   }
 
-  document.querySelectorAll("[data-window]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      windowHours = btn.getAttribute("data-window");
-      document.querySelectorAll("[data-window]").forEach(function (b) {
-        b.setAttribute("aria-pressed", String(b === btn));
-      });
-      applyFilters();
-    });
-  });
-  var hideBtn = document.getElementById("hide-done");
-  hideBtn.addEventListener("click", function () {
-    hideDone = !hideDone;
-    hideBtn.setAttribute("aria-pressed", String(hideDone));
+  var select = document.getElementById("timeFilter");
+  select.addEventListener("change", function () {
+    windowHours = select.value;
+    document.getElementById("section-window").textContent =
+      select.options[select.selectedIndex].textContent;
     applyFilters();
   });
   applyFilters();
