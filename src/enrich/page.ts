@@ -2,6 +2,7 @@ import { httpFetch } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { cleanTitle } from "../core/normalize.js";
 import type { RawHit } from "../core/types.js";
+import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
 /** Phrases an ATS shows on a posting that is no longer accepting applications. */
@@ -32,6 +33,11 @@ interface JsonLdJobPosting {
   jobLocationType?: string;
   hiringOrganization?: { name?: string } | string;
   jobLocation?: unknown;
+  /**
+   * schema.org MonetaryAmount. Structured and stated by the employer, so it
+   * beats anything scraped out of the description prose.
+   */
+  baseSalary?: unknown;
 }
 
 function collectNodes(value: unknown, out: JsonLdJobPosting[]): void {
@@ -128,9 +134,59 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     apply_url: hit.url,
     snippet: (ld?.description ? stripTags(ld.description) : hit.snippet).slice(0, 400),
     source: sourceForUrl(hit.url),
+    // Read from the whole page, not the 400-character snippet. Pay is usually
+    // stated near the foot of a posting, so a snippet almost never carries it —
+    // which is why every platform without a board API silently reported no
+    // salary even when the posting stated one plainly.
+    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(bodyText) ?? null,
     remote: /remote/i.test(`${ld?.jobLocationType ?? ""} ${locationText(ld?.jobLocation)} ${hit.title}`),
     closed: expired,
   };
+}
+
+/**
+ * Pay from schema.org `baseSalary`, which most ATS templates emit.
+ *
+ * Preferred over reading the description because the employer put it in a
+ * structured field: there is no prose to misread, and no chance of picking up
+ * an equity line or a funding round by accident.
+ */
+export function salaryFromLd(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const node = value as Record<string, any>;
+  const amount = node.value ?? node;
+  if (!amount || typeof amount !== "object") return null;
+
+  const currency = symbolFor(String(node.currency ?? amount.currency ?? "USD"));
+  const unit = unitSuffix(String(amount.unitText ?? ""));
+
+  const min = Number(amount.minValue);
+  const max = Number(amount.maxValue);
+  if (Number.isFinite(min) && Number.isFinite(max) && min > 0 && max > 0) {
+    return `${currency}${min.toLocaleString()} - ${currency}${max.toLocaleString()}${unit}`;
+  }
+
+  const single = Number(amount.value);
+  // A lone figure is only pay when it is plausibly pay-sized; schema.org
+  // templates emit 0 and 1 as placeholders more often than you would hope.
+  if (Number.isFinite(single) && single >= 1000) {
+    return `${currency}${single.toLocaleString()}${unit}`;
+  }
+  return null;
+}
+
+function symbolFor(currency: string): string {
+  const known: Record<string, string> = { USD: "$", CAD: "CA$", AUD: "A$", EUR: "\u20ac", GBP: "\u00a3" };
+  return known[currency.toUpperCase()] ?? `${currency.toUpperCase()} `;
+}
+
+function unitSuffix(unitText: string): string {
+  const unit = unitText.toUpperCase();
+  if (unit === "HOUR") return "/hr";
+  if (unit === "DAY") return "/day";
+  if (unit === "WEEK") return "/wk";
+  if (unit === "MONTH") return "/mo";
+  return "";
 }
 
 /** What we know from the search hit alone, when the page tells us nothing. */
