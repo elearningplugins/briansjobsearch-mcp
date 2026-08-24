@@ -250,7 +250,23 @@ web results.
 
 Requires Node.js 20 or newer. Runs on macOS, Linux, and Windows.
 
-### Claude Code
+> **The repository is currently private.** The `npx github:` commands below only
+> work once it is public — until then use the local build, which is what the
+> maintainer runs.
+
+### Claude Code — local build
+
+```bash
+git clone https://github.com/elearningplugins/briansjobsearch-mcp
+cd briansjobsearch-mcp
+npm install && npm run build
+claude mcp add briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
+```
+
+Add a key if you have one: `claude mcp add briansjobsearch -e BRAVE_API_KEY=... -- node "$PWD/dist/src/mcp/index.js"`.
+Remove it again with `claude mcp remove briansjobsearch`.
+
+### Claude Code — once the repo is public
 
 ```bash
 claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch-mcp
@@ -259,27 +275,33 @@ claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch
 ### Claude Desktop
 
 `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows:
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows. Point it at your
+local build (absolute path required):
 
 ```json
 {
   "mcpServers": {
     "briansjobsearch": {
-      "command": "npx",
-      "args": ["-y", "github:elearningplugins/briansjobsearch-mcp"],
+      "command": "node",
+      "args": ["/absolute/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"],
       "env": { "SERPER_API_KEY": "" }
     }
   }
 }
 ```
 
+Once the repo is public, `"command": "npx"` with
+`"args": ["-y", "github:elearningplugins/briansjobsearch-mcp"]` works instead.
+
 ### Cursor
 
 `.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` globally — same
 shape as the Claude Desktop snippet above.
 
-Restart the client, then ask it to list its tools. You should see `find_jobs`,
-`list_sources`, and `refine_search`.
+Restart the client, then ask it to list its tools. All six should appear:
+`find_jobs`, `plan_search`, `verify_jobs`, `expand_boards`, `list_sources` and
+`refine_search`. `plan_search` and `list_sources` need no network, so they are
+the quickest check that the server is wired up correctly.
 
 ### From a clone
 
