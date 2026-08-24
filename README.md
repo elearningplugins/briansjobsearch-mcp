@@ -402,6 +402,11 @@ run, so this adds no company list to maintain.
 
 ### Which ATS platforms it can expand
 
+Coverage figures below are measured against a public companies dataset that
+**this code does not read** — see [ATS-COVERAGE.md](ATS-COVERAGE.md) for what it
+was used for, how each platform was found, and the procedure for adding the next
+one.
+
 Twelve, covering about 35% of the 109k companies in the public
 [jobs dataset](https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket):
 
