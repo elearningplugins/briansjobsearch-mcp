@@ -477,3 +477,16 @@ test("JazzHR and isolved take their token from the subdomain", () => {
     { source: "isolved", token: "shepherdofthevalley" },
   );
 });
+
+// --- A refused board is not an empty one ------------------------------------
+// Performant's Workday tenant answers 403 "permission denied" on the CXS API.
+// fetchWorkday broke out of its paging loop on any non-ok response and returned
+// [], so expand_boards reported reachable: true with 0 postings — indis-
+// tinguishable from a company that simply is not hiring.
+
+test("Workday tokens keep tenant and site together", () => {
+  assert.deepEqual(
+    boardFromUrl("https://performant.wd1.myworkdayjobs.com/en-US/Performant/job/United-States-Remote/X_R-1"),
+    { source: "workday", token: "performant.wd1/Performant" },
+  );
+});

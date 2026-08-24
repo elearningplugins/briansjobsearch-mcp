@@ -382,7 +382,15 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
       timeoutMs: 25_000,
       retries: 1,
     });
-    if (!response.ok) break;
+    if (!response.ok) {
+      // A refusal on the very first page is not an empty board. Some tenants
+      // lock the CXS API down entirely and answer 403 "permission denied";
+      // returning [] there reported them as reachable with no jobs, which reads
+      // exactly like a company that is not hiring. Later pages are different: we
+      // already have postings, so keep them and stop.
+      if (offset === 0) return null;
+      break;
+    }
 
     const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
     const postings = page.jobPostings ?? [];
