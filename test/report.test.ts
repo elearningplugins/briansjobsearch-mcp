@@ -63,11 +63,12 @@ test("reviewing a job ticks it without fading the row", () => {
 });
 
 test("jobs are listed newest first, in one list", () => {
+  // Titles chosen not to collide with the "Older than …" option labels.
   const html = renderReport({
-    jobs: [job({ title: "Older", posted_at: hoursAgo(50) }), job({ title: "Newer", posted_at: hoursAgo(2) })],
+    jobs: [job({ title: "Staler role", posted_at: hoursAgo(50) }), job({ title: "Fresher role", posted_at: hoursAgo(2) })],
     now: NOW,
   });
-  assert.ok(html.indexOf("Newer") < html.indexOf("Older"));
+  assert.ok(html.indexOf("Fresher role") < html.indexOf("Staler role"));
   assert.equal((html.match(/<ul class="jobs">/g) ?? []).length, 1);
 });
 
@@ -300,6 +301,7 @@ test("the options are the site's, in the site's order", () => {
   assert.deepEqual(labels, [
     "All", "Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
     "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month",
+    "Older than 1 month", "Older than 3 months", "Older than 6 months",
   ]);
 });
 
@@ -311,4 +313,24 @@ test("?mode forces the theme, as the site allows", () => {
   // Those classes only mean something because the site's sheet defines them.
   assert.match(html, /\.dark-mode/);
   assert.match(html, /\.light-mode/);
+});
+
+test("the older-than ranges select stale postings, not fresh ones", async () => {
+  const { countInWindow } = await import("../src/report/html.js");
+  const jobs = [
+    job({ posted_at: hoursAgo(2) }),        // today
+    job({ posted_at: hoursAgo(24 * 45) }),  // ~6 weeks
+    job({ posted_at: hoursAgo(24 * 200) }), // ~7 months
+  ];
+  assert.equal(countInWindow(jobs, "24", NOW), 1);
+  assert.equal(countInWindow(jobs, "older1month", NOW), 2);
+  assert.equal(countInWindow(jobs, "older3months", NOW), 1);
+  assert.equal(countInWindow(jobs, "older6months", NOW), 1);
+  assert.equal(countInWindow(jobs, "all", NOW), 3);
+});
+
+test("a report never opens on an older-than range", async () => {
+  const { pickWindow } = await import("../src/report/html.js");
+  // Everything is months old, but the answer is "All", not "Older than 3 months".
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(24 * 200) })], NOW), "all");
 });

@@ -11,7 +11,10 @@ export interface Sponsor {
 }
 
 /** The windows the site offers, and the labels it gives them. */
-export type ReportWindow = "1" | "4" | "8" | "12" | "24" | "48" | "72" | "168" | "720" | "all";
+export type ReportWindow =
+  | "1" | "4" | "8" | "12" | "24" | "48" | "72" | "168" | "720" | "all"
+  /** The site's "older than" ranges, which select stale postings rather than fresh. */
+  | "older1month" | "older3months" | "older6months";
 
 export interface ReportOptions {
   /**

@@ -34,6 +34,20 @@ export const WINDOW_LABELS: Record<ReportWindow, string> = {
   "168": "Past Week",
   "720": "Past Month",
   all: "All",
+  older1month: "Older than 1 month",
+  older3months: "Older than 3 months",
+  older6months: "Older than 6 months",
+};
+
+/**
+ * The "older than" ranges, in hours. These select postings *at least* this old
+ * — the opposite test from every other window. A long-open role can be worth
+ * finding: either the search has stalled, or nobody is really hiring for it.
+ */
+export const OLDER_THAN_HOURS: Partial<Record<ReportWindow, number>> = {
+  older1month: 24 * 30,
+  older3months: 24 * 90,
+  older6months: 24 * 180,
 };
 
 export function windowLabel(w: ReportWindow): string {
@@ -44,20 +58,29 @@ export function windowLabel(w: ReportWindow): string {
  * The windows offered, in the order the site's own time filter lists them —
  * All first, then narrowest to widest.
  */
-export const WINDOW_ORDER: ReportWindow[] = ["all", "1", "4", "8", "12", "24", "48", "72", "168", "720"];
+export const WINDOW_ORDER: ReportWindow[] = [
+  "all", "1", "4", "8", "12", "24", "48", "72", "168", "720",
+  "older1month", "older3months", "older6months",
+];
 
 /** How many of these jobs fall inside a window. */
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
   if (w === "all") return jobs.length;
-  const hours = Number(w);
+  const olderThan = OLDER_THAN_HOURS[w];
+  const hours = olderThan ?? Number(w);
+
   return jobs.filter((job) => {
     if (!job.posted_at) return false;
     const age = (now - Date.parse(job.posted_at)) / 3_600_000;
-    return Number.isFinite(age) && age <= hours;
+    if (!Number.isFinite(age)) return false;
+    return olderThan ? age >= hours : age <= hours;
   }).length;
 }
 
-/** Windows to try, in the order the site's own dropdown widens them. */
+/**
+ * Windows to try, narrowest first. Only the "past" ranges — an "older than"
+ * range would be an odd thing to open on when someone asked for new jobs.
+ */
 const ESCALATION: ReportWindow[] = ["24", "48", "72", "168", "720"];
 
 /**
@@ -265,10 +288,16 @@ ${sponsorHtml}${sections}
   });
 
   var windowHours = ${JSON.stringify(selected)};
+  // "Older than" ranges test the other way round.
+  var OLDER = { older1month: ${24 * 30}, older3months: ${24 * 90}, older6months: ${24 * 180} };
+
   function applyFilters() {
     rows.forEach(function (row) {
       var age = parseFloat(row.getAttribute("data-age") || "NaN");
-      var okWindow = windowHours === "all" || (isFinite(age) && age <= parseFloat(windowHours));
+      var okWindow;
+      if (windowHours === "all") okWindow = true;
+      else if (OLDER[windowHours]) okWindow = isFinite(age) && age >= OLDER[windowHours];
+      else okWindow = isFinite(age) && age <= parseFloat(windowHours);
       row.style.display = okWindow ? "" : "none";
     });
 
