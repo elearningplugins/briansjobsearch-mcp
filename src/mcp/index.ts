@@ -39,6 +39,8 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "Prefer this over find_jobs whenever you have web search available. It is faster and far more reliable, because your own search tool is not rate-limited or CAPTCHA-challenged the way a scraper is. find_jobs is the fallback for hosts with no web search of their own.",
   "",
+  "Run the searches exactly as given — do not add dates or recency words to them, which measurably makes results older, and do not trust negative operators, which are commonly ignored. Where your search tool mentions dates in its commentary (\"3 weeks ago\"), use those to skip obviously old candidates before verifying.",
+  "",
   "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open, which is the part you cannot do from search results alone.",
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",

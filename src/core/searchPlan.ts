@@ -92,11 +92,13 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
     },
     guidance: [
       `Run these searches with your own web search tool, highest priority first. Each is already scoped to one ATS platform and to the last ${freshnessHours} hours.`,
+      "Read the dates in the search results before opening anything. Most search tools mention them in their prose commentary (\"3 weeks ago\", \"April 10, 2026\") even when the structured results carry only a title and URL. Use them to discard obviously old candidates cheaply — but never report them as the posting date, because they describe when the page was crawled, not when the job went up.",
       "Open the promising postings directly rather than trusting the search snippet — the snippet often lags the posting.",
       "Discard anything that 404s, redirects to a board root, or says it is no longer accepting applications. A dead link is worse than one fewer job.",
       "Where the same job appears on both an aggregator and the employer's own ATS, keep the ATS link — that is where the person should apply.",
       "Deduplicate on the apply URL first, then on company plus title.",
       "Only trust a posted date you read from the posting itself. If you cannot establish one, say the date is unknown rather than implying the job is fresh.",
+      "Do not put dates or recency words in the query. Search operators for recency are unreliable or ignored: a literal phrase like \"posted in the past 24 hours\" acts as a relevance constraint and returns markedly older results, the current year is inert for job postings, and negative terms, `after:` and `inurl:` are frequently dropped altogether. Enforce every exclusion yourself on the results instead.",
       `Stop once you have ${input.limit ?? 25} verified postings, or once the priority-1 and priority-2 searches are exhausted.`,
     ],
   };
