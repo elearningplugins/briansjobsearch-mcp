@@ -42,7 +42,7 @@ const MAX_JOIN_PAGES = 20;
 /** Rippling needs one page fetch per posting, so the batch is bounded. */
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved";
 
 export interface BoardRef {
   source: BoardSource;
@@ -159,6 +159,19 @@ export function boardFromUrl(url: string): BoardRef | null {
     return { source: "personio", token: host.replace(/\.jobs\.personio\.de$/, "") };
   }
   if (host === "jobs.jobvite.com" && segments[0]) return { source: "jobvite", token: segments[0] };
+  // Oracle HCM: the host names the tenant and one tenant may run several career
+  // sites, so both belong in the token.
+  if (host.endsWith("oraclecloud.com")) {
+    const siteIndex = segments.findIndex((s2) => s2.toLowerCase() === "sites");
+    const site = siteIndex >= 0 ? segments[siteIndex + 1] : undefined;
+    return { source: "oracle", token: `${host}:${site ?? "CX_1"}` };
+  }
+  if (host.endsWith("applytojob.com")) {
+    return { source: "jazzhr", token: host.replace(/\.applytojob\.com$/, "") };
+  }
+  if (host.endsWith("isolvedhire.com")) {
+    return { source: "isolved", token: host.replace(/\.isolvedhire\.com$/, "") };
+  }
   if (host.endsWith("ultipro.com")) {
     // /<tenant>/JobBoard/<uuid>
     const boardIndex = segments.findIndex((s2) => s2.toLowerCase() === "jobboard");
@@ -682,6 +695,113 @@ async function fetchAdp(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * Oracle HCM (Fusion Recruiting), by company count the largest board API not
+ * previously read here — 389,000 postings in the public company dataset, 96% of
+ * them carrying a real date. `PostedDate` comes straight from the requisition,
+ * so it is authoritative.
+ *
+ * The token is "<host>:<site>", because the host identifies the tenant and a
+ * tenant can run several career sites.
+ */
+async function fetchOracle(token: string): Promise<RawPosting[] | null> {
+  const [host, site = "CX_1"] = token.split(":");
+  if (!host) return null;
+
+  const url =
+    `https://${host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions` +
+    `?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${encodeURIComponent(site)},limit=200`;
+  const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1 });
+  if (!response.ok) return null;
+
+  const payload = (await response.json()) as any;
+  const list: any[] = payload?.items?.[0]?.requisitionList ?? [];
+  return list.map((job) => ({
+    title: String(job.Title ?? ""),
+    company: companyFromToken(host.split(".")[0].replace(/-[a-z0-9]+$/, "")),
+    location: String(job.PrimaryLocation ?? ""),
+    // Oracle dates by day, not by timestamp.
+    posted_at: job.PostedDate ? new Date(`${job.PostedDate}T00:00:00Z`).toISOString() : null,
+    apply_url: `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${job.Id}`,
+    snippet: String(job.ShortDescriptionStr ?? "").slice(0, 400),
+    dayResolutionOnly: true,
+  }));
+}
+
+/**
+ * JazzHR, served on `<company>.applytojob.com`.
+ *
+ * Worth reading despite the public dataset recording 0% of its 145,000 postings
+ * as dated: that is the dataset's crawler, not the platform. Every posting page
+ * emits a schema.org JobPosting with a real `datePosted`. The board listing
+ * itself carries no dates, so postings are dated when they are read individually
+ * — which is what verify_jobs and the enricher already do.
+ */
+async function fetchJazzHr(token: string): Promise<RawPosting[] | null> {
+  const response = await httpFetch(`https://${encodeURIComponent(token)}.applytojob.com/apply`, {
+    headers: { accept: "text/html" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return null;
+
+  const html = (await response.text()).slice(0, 600_000);
+  const seen = new Map<string, string>();
+  for (const match of html.matchAll(/href="[^"]*\/apply\/([A-Za-z0-9]{6,})\/([A-Za-z0-9-]+)"/g)) {
+    if (!seen.has(match[1])) seen.set(match[1], match[2]);
+  }
+  return [...seen].map(([id, slug]) => ({
+    title: slug.replace(/-/g, " ").trim(),
+    company: companyFromToken(token),
+    location: "",
+    // The listing states no date; the posting page does, and the enricher reads
+    // it. Returning null here is honest rather than guessing from the listing.
+    posted_at: null,
+    apply_url: `https://${token}.applytojob.com/apply/${id}/${slug}`,
+    snippet: "",
+  }));
+}
+
+/**
+ * isolved Hire, served on `<company>.isolvedhire.com`.
+ *
+ * Also recorded as undated by the dataset's crawler while its posting pages
+ * carry a schema.org `datePosted`. 3,160 companies, and one of the platforms
+ * the coverage review flagged as missing entirely.
+ */
+async function fetchIsolved(token: string): Promise<RawPosting[] | null> {
+  // The jobs page is client-rendered and carries no links, but the site
+  // publishes a sitemap listing every posting.
+  const response = await httpFetch(`https://${encodeURIComponent(token)}.isolvedhire.com/sitemap.xml`, {
+    headers: { accept: "application/xml" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return null;
+
+  const xml = (await response.text()).slice(0, 600_000);
+  const seen = new Set<string>();
+  const out: RawPosting[] = [];
+  for (const match of xml.matchAll(/<loc>[^<]*\/jobs\/(\d+)(?:\.html)?<\/loc>/g)) {
+    const id = match[1];
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      title: "",
+      company: companyFromToken(token),
+      location: "",
+      // The sitemap states <lastmod>, which is when the page changed rather
+      // than when the job was posted — close enough to mislead, so it is not
+      // used. The posting page carries a real schema.org datePosted, and the
+      // enricher reads it.
+      posted_at: null,
+      apply_url: `https://${token}.isolvedhire.com/jobs/${id}`,
+      snippet: "",
+    });
+  }
+  return out;
+}
+
 /** A fetcher returns null when the board could not be read at all, [] when it is genuinely empty. */
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
@@ -697,6 +817,9 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   personio: fetchPersonio,
   jobvite: fetchJobvite,
   adp: fetchAdp,
+  oracle: fetchOracle,
+  jazzhr: fetchJazzHr,
+  isolved: fetchIsolved,
 };
 
 /**

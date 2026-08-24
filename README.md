@@ -478,6 +478,20 @@ run, so this adds no company list to maintain.
 
 ### Which ATS platforms it can expand
 
+Sixteen, since Oracle HCM, JazzHR and isolved were added from a survey of a
+public 5.2M-posting dataset. Two of those three were nearly rejected on the
+dataset's own word — it records **0% of JazzHR's 145,000 postings** and few of
+isolved's as dated. Reading the actual posting pages showed both emit a
+schema.org `datePosted`, which the enricher already knows how to read. The
+dataset was describing its crawler, not the platform. Checking cost one request
+each and gained 4,776 and 3,160 companies.
+
+Rejected on evidence rather than assumption: Paycom appears fully dated in that
+dataset, but 14% of its 310,000 postings share one date — a backfill artifact —
+and its posting pages carry no date at all, confirming the earlier finding here.
+Dayforce, Gem, Freshteam and Zoho publish no date on either listing or posting;
+Cornerstone (csod) requires authentication.
+
 Coverage figures below are measured against a public companies dataset that
 **this code does not read** — see [ATS-COVERAGE.md](ATS-COVERAGE.md) for what it
 was used for, how each platform was found, and the procedure for adding the next

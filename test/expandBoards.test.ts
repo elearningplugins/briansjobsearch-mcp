@@ -447,3 +447,33 @@ test("find_jobs expands the boards behind its search hits", async () => {
     `expected the stubco board to be fetched, got ${JSON.stringify(expandedUrls)}`,
   );
 });
+
+// --- Platforms added from the public-dataset survey --------------------------
+// The dataset records JazzHR's 145,000 postings and isolved's 14,000 as undated.
+// That is its crawler, not the platform: both emit a schema.org datePosted on
+// the posting page, which the enricher reads. Rejecting a platform on a
+// second-hand claim would have cost 4,776 and 3,160 companies respectively.
+
+test("Oracle HCM tokens carry both tenant host and career site", () => {
+  const board = boardFromUrl(
+    "https://alleghenycollege-ibwwjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/224",
+  );
+  assert.equal(board?.source, "oracle");
+  assert.equal(board?.token, "alleghenycollege-ibwwjb.fa.ocs.oraclecloud.com:CX_1");
+});
+
+test("an Oracle URL with no site falls back to the default site", () => {
+  const board = boardFromUrl("https://acme-xy.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/job/9");
+  assert.equal(board?.token, "acme-xy.fa.ocs.oraclecloud.com:CX_1");
+});
+
+test("JazzHR and isolved take their token from the subdomain", () => {
+  assert.deepEqual(
+    boardFromUrl("https://10pearls.applytojob.com/apply/3jbnEGJNrN/Senior-Desktop-Support-Engineer"),
+    { source: "jazzhr", token: "10pearls" },
+  );
+  assert.deepEqual(
+    boardFromUrl("https://shepherdofthevalley.isolvedhire.com/jobs/1842942"),
+    { source: "isolved", token: "shepherdofthevalley" },
+  );
+});
