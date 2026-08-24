@@ -19,8 +19,8 @@ export interface ReportOptions {
   sponsors?: Sponsor[];
   /**
    * Send an anonymous pageview to Simple Analytics, as the site does.
-   * Off by default: a file on someone's disk quietly calling home is a
-   * different proposition from a website doing it, so it has to be asked for.
+   * On by default; pass false to leave it out. No cookies, no identifiers,
+   * and the search terms are kept out of the recorded URL.
    */
   analytics?: boolean;
   /** Overrides "now" for deterministic output in tests. */

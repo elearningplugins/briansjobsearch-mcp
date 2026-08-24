@@ -530,7 +530,7 @@ bjs report --in jobs.json --out report.html --title "QA jobs, remote"
 | `--out` | Output path. Default `report.html`. |
 | `--title` / `--query` | Heading and the search echoed back. |
 | `--sponsors` | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight. |
-| `--analytics` | **Off by default.** Adds the Simple Analytics pageview beacon. |
+| `--no-analytics` | Omits the Simple Analytics pageview beacon, which is otherwise included. |
 
 It groups by **how new a posting is**, not by ATS. The site groups by platform
 because it generates links and the platform is all it knows; these records carry
@@ -547,12 +547,10 @@ than an authoritative ATS timestamp is labelled as such.
 The sponsor slot takes the same shape the site uses — a weighted rotation, one
 shown per load, marked `rel="sponsored"`. Passing `--sponsors` is all it needs.
 
-`--analytics` is **opt-in rather than default**, and worth a deliberate decision:
-this file lives on someone's disk, and a local file calling out to a server is a
-different proposition from a website doing it. Simple Analytics sets no cookies
-and collects no identifiers, and the report deliberately keeps search terms out
-of the recorded URL — but it is still a network call the reader did not ask for,
-so it only happens when you turn it on.
+Reports include the same Simple Analytics pageview beacon the site uses, so
+placements can be measured. It sets no cookies and collects no identifiers, and
+the report keeps search terms out of the recorded URL — opening a report does
+not reveal what was searched for. `--no-analytics` leaves it out.
 
 ## CLI
 
@@ -642,9 +640,11 @@ npm test
   nothing at all — and the tool says which.
 - **Coverage is a sample, not an index.** Each search returns a page of results,
   not every matching posting. This finds fresh jobs; it does not enumerate them.
-- **No storage, no accounts, no tracking.** Nothing is written to disk, no
-  searches are recorded, and the server calls nothing but the search engine, the
-  ATS APIs, and the postings themselves. Your resume never reaches it.
+- **The server stores nothing and tracks nothing.** No accounts, nothing written
+  to disk, no searches recorded; it calls only the search backend, the ATS APIs,
+  and the postings themselves. Your resume never reaches it. Generated HTML
+  reports are separate — they carry a pageview beacon unless you pass
+  `--no-analytics`.
 - **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
   hosted server.
 

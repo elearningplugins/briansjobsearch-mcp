@@ -16,7 +16,7 @@ Usage:
   bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
   bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
-  bjs report --in jobs.json --out report.html [--title "QA jobs"] [--analytics]
+  bjs report --in jobs.json --out report.html [--title "QA jobs"] [--no-analytics]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -159,8 +159,7 @@ async function main() {
       warnings: Array.isArray(parsed) ? [] : parsed.warnings,
       title: typeof flags.title === "string" ? flags.title : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
-      // Off unless asked for: a local file phoning home should be a choice.
-      analytics: Boolean(flags.analytics),
+      analytics: !flags["no-analytics"],
       sponsors: typeof flags.sponsors === "string"
         ? JSON.parse(readFileSync(flags.sponsors, "utf8"))
         : undefined,

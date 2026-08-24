@@ -181,9 +181,9 @@ ${bucket.jobs.map((job) => jobRow(job, now)).join("\n")}
     )
     .join("\n");
 
-  // Simple Analytics only, and only when asked for: no cookies, no identifiers,
-  // and deliberately no search terms in the recorded path.
-  const analytics = input.analytics
+  // Simple Analytics, as the site itself uses: no cookies, no identifiers, and
+  // deliberately no search terms in the recorded path. On unless switched off.
+  const analytics = input.analytics !== false
     ? `  <script async src="https://scripts.simpleanalyticscdn.com/latest.js"></script>
   <noscript><img src="https://queue.simpleanalyticscdn.com/noscript.gif" alt="" referrerpolicy="no-referrer-when-downgrade" /></noscript>\n`
     : "";

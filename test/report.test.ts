@@ -69,12 +69,18 @@ test("lower-confidence dates are labelled in the page", () => {
   assert.match(html, /medium confidence/);
 });
 
-test("analytics is absent unless asked for", () => {
-  const off = renderReport({ jobs: [job()], now: NOW });
-  assert.doesNotMatch(off, /simpleanalytics/i);
-
-  const on = renderReport({ jobs: [job()], now: NOW, analytics: true });
+test("analytics is on by default and can be switched off", () => {
+  const on = renderReport({ jobs: [job()], now: NOW });
   assert.match(on, /simpleanalyticscdn\.com/);
+
+  const off = renderReport({ jobs: [job()], now: NOW, analytics: false });
+  assert.doesNotMatch(off, /simpleanalytics/i);
+});
+
+test("the analytics beacon carries no search terms", () => {
+  const html = renderReport({ jobs: [job()], now: NOW, query: "senior qa engineer fintech" });
+  const beacon = html.slice(html.indexOf("simpleanalytics"));
+  assert.doesNotMatch(beacon, /senior qa engineer|fintech/);
 });
 
 test("the sponsor slot renders with its campaign and link", () => {
