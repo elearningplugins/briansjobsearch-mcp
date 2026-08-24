@@ -718,6 +718,37 @@ false` with the reason. Give the user the path either way.
 Analytics are off for this tool: a local file has no hostname to report under,
 and opening a file is not a site visit.
 
+### Naming a company directly
+
+`expand_boards` reads a whole board, but only once it knows the token — and
+tokens come from search results. That leaves a hole with a sharp edge: **a
+company whose indexed postings do not match your query is invisible, and so is
+every role on its board.**
+
+Alteva RCM demonstrated it. Their Greenhouse board carries 39 postings, almost
+all medical coding and accounts-receivable roles, so no QA search ever surfaced
+the company — while two QA roles sat on that board, posted 100 minutes earlier.
+Nothing was wrong with the query or the expansion; the token `altevarcm` had
+simply never been revealed.
+
+None of these platforms publishes a board index, so there is nothing to
+enumerate — `sitemap.xml` and a boards index both 404 on Greenhouse. When the
+company is already known, pass its name:
+
+```jsonc
+{ "companies": ["Alteva RCM"], "roles": ["QA"], "freshness_hours": 72 }
+```
+
+Candidate tokens are derived from the name and probed against each platform:
+`altevarcm`, `alteva-rcm`, `alteva`, and so on. Legal suffixes are dropped, and
+the run-together form is tried first, since a division name is usually
+registered that way. Names that resolve to nothing are reported in `warnings` —
+"no board found" and "no open roles" are different answers, and only the second
+is about the company.
+
+Stateless like the rest of discovery: no company list is stored, and each name is
+resolved by asking the ATS whether that board exists.
+
 ## Wellfound
 
 Wellfound is the one source neither route reaches. It publishes no per-company

@@ -63,6 +63,8 @@ const EXPAND_BOARDS_DESCRIPTION = [
   "",
   "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for the other ATS platforms, which have no board API and must be checked posting by posting.",
   "",
+  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in.",
+  "",
   "Every result carries freshness_confidence \"high\", because the timestamp comes from the ATS itself rather than from a search engine's crawl date. Nothing is stored between calls; board names are rediscovered from the URLs each time.",
 ].join("\n");
 
@@ -281,8 +283,10 @@ export function createServer(): McpServer {
       title: "Expand search hits into full ATS boards",
       description: EXPAND_BOARDS_DESCRIPTION,
       inputSchema: {
-        urls: z.array(z.string()).min(1)
+        urls: z.array(z.string()).optional()
           .describe("Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company."),
+        companies: z.array(z.string()).optional()
+          .describe('Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()
           .describe("Only return postings published within this window. Default 24."),
         roles: z.array(z.string()).optional()

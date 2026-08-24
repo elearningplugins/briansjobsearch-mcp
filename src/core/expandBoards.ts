@@ -5,6 +5,7 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
+import { resolveBoards } from "./resolveBoard.js";
 import type { Job } from "./types.js";
 
 /**
@@ -58,6 +59,16 @@ export interface ExpandBoardsInput {
   urls?: string[];
   /** Boards to pull directly, when you already know them. */
   boards?: BoardRef[];
+  /**
+   * Company names to resolve to boards before expanding.
+   *
+   * The way in when search never revealed the company. A board whose indexed
+   * postings do not match your query is invisible to search, and so is
+   * everything on it — Alteva RCM's board carries 39 postings, almost all
+   * medical coding, so no QA search reached it while two QA roles sat there.
+   * Naming the company resolves the token directly.
+   */
+  companies?: string[];
   freshness_hours?: number;
   /** Keep only postings whose title matches one of these terms. */
   roles?: string[];
@@ -731,6 +742,22 @@ export function titleMatches(title: string, roles: string[]): boolean {
 export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoardsResult> {
   const started = Date.now();
   const warnings: string[] = [];
+
+  // Named companies become boards before anything else, so they expand exactly
+  // as a board found through search would.
+  let named: BoardRef[] = [];
+  if (input.companies?.length) {
+    const resolved = await resolveBoards(input.companies);
+    named = resolved.boards.map(({ source, token }) => ({ source, token }));
+    if (resolved.unresolved.length) {
+      // "No board found" and "no open roles" are different answers, and only
+      // the second is about the company.
+      warnings.push(
+        `No Greenhouse, Lever or Ashby board found for: ${resolved.unresolved.join(", ")}. ` +
+          "They may use another ATS, or post under a different name.",
+      );
+    }
+  }
   const freshnessHours = input.freshness_hours ?? 24;
   const limit = Math.max(1, input.limit ?? 50);
   const now = Date.now();
@@ -738,6 +765,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   // Dedupe boards: many search hits point at the same company.
   const byKey = new Map<string, BoardRef>();
+  for (const board of named) byKey.set(`${board.source}:${board.token}`, board);
   for (const ref of input.boards ?? []) byKey.set(`${ref.source}:${ref.token}`, ref);
   for (const url of input.urls ?? []) {
     const ref = boardFromUrl(url);
