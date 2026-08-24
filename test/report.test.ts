@@ -293,3 +293,22 @@ test("a newly generated report starts with nothing ticked", () => {
     b.match(/bjs-reviewed:\d+/)?.[0],
   );
 });
+
+test("the options are the site's, in the site's order", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  const labels = [...html.matchAll(/<option value="[^"]+"[^>]*>([^(]+) \(/g)].map((m) => m[1].trim());
+  assert.deepEqual(labels, [
+    "All", "Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
+    "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month",
+  ]);
+});
+
+test("?mode forces the theme, as the site allows", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /new URLSearchParams\(location\.search\)\.get\("mode"\)/);
+  assert.match(html, /classList\.add\("dark-mode"\)/);
+  assert.match(html, /classList\.add\("light-mode"\)/);
+  // Those classes only mean something because the site's sheet defines them.
+  assert.match(html, /\.dark-mode/);
+  assert.match(html, /\.light-mode/);
+});

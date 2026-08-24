@@ -542,9 +542,20 @@ bjs report --in jobs.json --out report.html --title "QA jobs, remote"
 | `--out` | Output path. Default `report.html`. |
 | `--title` / `--query` | Heading and the search echoed back. |
 | `--sponsors` | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight. |
+| `--window` | Range to open on: `24`, `48`, `72`, `168`, `all`… Defaults to the narrowest with jobs. |
 | `--no-analytics` | Omits the Simple Analytics pageview beacon, which is otherwise included. |
+| `--analytics-hostname` | Hostname the beacon reports under. Default `reports.briansjobsearch.com`. |
 
-It groups by **how new a posting is**, not by ATS. The site groups by platform
+The window picker sits in the results heading — *QA - Past 72 Hours (3)* —
+offering the site's ten ranges in the site's order, each showing how many jobs
+fall in it, with empty ones disabled. The report opens on the narrowest range
+that actually contains something, since postings drop roughly twelvefold at
+weekends and a 24-hour default would often load an empty page.
+
+`?mode=dark` and `?mode=light` force the theme, as on the site; otherwise it
+follows the reader's system setting.
+
+It sorts by **how new a posting is**, not by ATS. The site groups by platform
 because it generates links and the platform is all it knows; these records carry
 real publish timestamps, so "Posted today / Yesterday / Earlier this week"
 answers the question the reader actually arrived with. Window buttons re-filter

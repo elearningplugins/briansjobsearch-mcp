@@ -40,8 +40,11 @@ export function windowLabel(w: ReportWindow): string {
   return WINDOW_LABELS[w] ?? "All";
 }
 
-/** The windows offered, in the order the site lists them. */
-export const WINDOW_ORDER: ReportWindow[] = ["1", "4", "8", "12", "24", "48", "72", "168", "720", "all"];
+/**
+ * The windows offered, in the order the site's own time filter lists them —
+ * All first, then narrowest to widest.
+ */
+export const WINDOW_ORDER: ReportWindow[] = ["all", "1", "4", "8", "12", "24", "48", "72", "168", "720"];
 
 /** How many of these jobs fall inside a window. */
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
@@ -212,6 +215,12 @@ ${sponsorHtml}${sections}
 </footer>
 <script>
 (function () {
+  // ?mode=dark / ?mode=light forces the theme, overriding the OS setting, as
+  // the site does. Runs first so the page never flashes the wrong colours.
+  var mode = new URLSearchParams(location.search).get("mode");
+  if (mode === "dark") { document.documentElement.classList.add("dark-mode"); }
+  else if (mode === "light") { document.documentElement.classList.add("light-mode"); }
+
   // Ticks are scoped to this report. Every file:// page shares one origin, so a
   // single key would carry marks from an earlier report into a new one. The
   // generation stamp is baked in, so reopening this same file keeps its ticks
