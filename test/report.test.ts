@@ -33,17 +33,26 @@ test("windows are labelled the way the site labels them", () => {
 
 test("the heading is the search theme next to the selected window", () => {
   const html = renderReport({ jobs: [job()], now: NOW, title: "QA", window: "24" });
-  assert.match(html, /<span id="section-theme">QA<\/span> - <span id="section-window">Past 24 Hours<\/span>/);
-  // The dropdown opens on that same window.
-  assert.match(html, /<option value="24" selected>Past 24 Hours<\/option>/);
+  assert.match(html, /<h3><span id="section-theme">QA<\/span> - <span id="section-window">Past 24 Hours<\/span>/);
+  // The matching button starts pressed.
+  assert.match(html, /data-window="24"[^>]*aria-pressed="true"/);
 });
 
-test("the time filter offers exactly the site's windows", () => {
-  const html = renderReport({ jobs: [job()], now: NOW });
-  for (const label of ["All", "Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
-                       "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month"]) {
-    assert.match(html, new RegExp(`<option value="[^"]+"[^>]*>${label}</option>`));
+test("every window is offered, each showing how many jobs are in it", () => {
+  const html = renderReport({
+    jobs: [job({ posted_at: hoursAgo(2) }), job({ posted_at: hoursAgo(40) }), job({ posted_at: hoursAgo(100) })],
+    now: NOW,
+  });
+  for (const label of ["Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
+                       "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month", "All"]) {
+    assert.ok(html.includes(label), `missing window: ${label}`);
   }
+  // Counts let someone see where the jobs are before spending a click.
+  assert.match(html, /Past 24 Hours <span class="n">\(1\)<\/span>/);
+  assert.match(html, /Past 48 Hours <span class="n">\(2\)<\/span>/);
+  assert.match(html, /Past Week <span class="n">\(3\)<\/span>/);
+  // An empty window is visible but not clickable.
+  assert.match(html, /data-window="1"[^>]*disabled/);
 });
 
 test("the checkbox uses the site's own styling", () => {
@@ -120,7 +129,9 @@ test("the sponsor slot renders with its campaign and link", () => {
     sponsors: [{ campaign: "remote-rocketship", copy: "Find more remote jobs at", linktext: "Remote Rocketship", url: "https://remoterocketship.com" }],
   });
   assert.match(html, /data-campaign="remote-rocketship"/);
-  assert.match(html, /rel="noopener sponsored"/);
+  assert.match(html, /rel="noopener noreferrer sponsored"/);
+  // The site renders its ad as <p class="notice" id="resumeAd">.
+  assert.match(html, /<p class="notice" id="resumeAd"/);
 });
 
 test("job text is escaped, so a posting cannot inject markup", () => {
@@ -159,11 +170,10 @@ test("clicking a job marks it reviewed, and ticking it opens the job", () => {
   assert.match(html, /if \(box\.checked && link\)/);
 });
 
-test("the page is branded as the site, with the search as the subtitle", () => {
+test("the page is branded as the site", () => {
   const html = renderReport({ jobs: [job()], now: NOW, title: "QA jobs", query: "past week" });
-  // The site's own title, centred at the top — not the query.
+  // The site's own title at the top — not the query.
   assert.match(html, /<h1>Brian&#39;s Job Search<\/h1>/);
-  assert.match(html, /h1 \{ font-size: 3rem; text-align: center/);
   assert.match(html, /<main>/);
   // The counts belong to the heading above the list, not under the title.
   assert.doesNotMatch(html, /class="sub"/);
@@ -177,14 +187,67 @@ test("the footer matches the site's", () => {
   assert.match(html, /advertise\.html/);
 });
 
-test("the time filter looks like a dropdown, not a button", () => {
+test("the site's own stylesheet is used rather than a reimplementation", () => {
   const html = renderReport({ jobs: [job()], now: NOW });
-  // appearance:none removes the native arrow, so the site draws its own.
-  assert.match(html, /select:not\(\[multiple\]\)/);
-  assert.match(html, /linear-gradient\(45deg, transparent 49%/);
+  // Hand-porting it drifted repeatedly; the whole file is embedded instead.
+  assert.match(html, /input\[type=checkbox\]:checked::after/);
+  assert.match(html, /--standard-border-radius/);
+  assert.match(html, /transform: rotate\(45deg\)/);
 });
 
 test("the checkbox is not stretched by the row layout", () => {
   const html = renderReport({ jobs: [job()], now: NOW });
   assert.match(html, /align-items: start/);
+});
+
+test("the report opens on 24 hours when that window has jobs", async () => {
+  const { pickWindow } = await import("../src/report/html.js");
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(3) })], NOW), "24");
+});
+
+test("an empty 24 hours widens until something is in view", async () => {
+  const { pickWindow } = await import("../src/report/html.js");
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(40) })], NOW), "48");
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(60) })], NOW), "72");
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(100) })], NOW), "168");
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(400) })], NOW), "720");
+  // Older than a month, or undated: show everything rather than nothing.
+  assert.equal(pickWindow([job({ posted_at: hoursAgo(2000) })], NOW), "all");
+  assert.equal(pickWindow([job({ posted_at: null })], NOW), "all");
+  assert.equal(pickWindow([], NOW), "all");
+});
+
+test("the widened window is the one named in the heading and the dropdown", () => {
+  // Everything here is days old, so a 24-hour default would show an empty page.
+  const html = renderReport({ jobs: [job({ posted_at: hoursAgo(100) })], now: NOW, title: "QA" });
+  assert.match(html, /<span id="section-window">Past Week<\/span>/);
+  assert.match(html, /data-window="168"[^>]*aria-pressed="true"/);
+});
+
+test("an explicit window is respected even when it is empty", () => {
+  const html = renderReport({ jobs: [job({ posted_at: hoursAgo(100) })], now: NOW, window: "24" });
+  assert.match(html, /data-window="24"[^>]*aria-pressed="true"/);
+});
+
+test("the results heading is an h3, as the site builds it", () => {
+  // The site's stylesheet forces h2 to text-align:left, so an h2 heading would
+  // sit off to the side while everything around it is centred.
+  const html = renderReport({ jobs: [job()], now: NOW, title: "QA" });
+  assert.match(html, /<h3><span id="section-theme">/);
+  assert.doesNotMatch(html, /<h2><span id="section-theme">/);
+});
+
+test("the heading carries no count, since the buttons already show them", () => {
+  const html = renderReport({ jobs: [job(), job({ id: "b" })], now: NOW, title: "QA" });
+  assert.doesNotMatch(html, /section-count/);
+  assert.match(html, /Past 24 Hours <span class="n">\(2\)<\/span>/);
+});
+
+test("window buttons keep the site's button styling", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  // The site's own rules supply the fill and the hover inversion; only the
+  // selected and empty states are layered on.
+  assert.match(html, /button \{\s*background-color: var\(--text\)/);
+  assert.match(html, /button:hover \{\s*background-color: var\(--resultsbg\)/);
+  assert.match(html, /\.bar button\[aria-pressed="true"\]/);
 });

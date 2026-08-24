@@ -1,4 +1,5 @@
 import type { Job } from "../core/types.js";
+import { SITE_CSS } from "./siteCss.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
@@ -39,6 +40,46 @@ export function windowLabel(w: ReportWindow): string {
   return WINDOW_LABELS[w] ?? "All";
 }
 
+/** The windows offered, in the order the site lists them. */
+export const WINDOW_ORDER: ReportWindow[] = ["1", "4", "8", "12", "24", "48", "72", "168", "720", "all"];
+
+/** How many of these jobs fall inside a window. */
+export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
+  if (w === "all") return jobs.length;
+  const hours = Number(w);
+  return jobs.filter((job) => {
+    if (!job.posted_at) return false;
+    const age = (now - Date.parse(job.posted_at)) / 3_600_000;
+    return Number.isFinite(age) && age <= hours;
+  }).length;
+}
+
+/** Windows to try, in the order the site's own dropdown widens them. */
+const ESCALATION: ReportWindow[] = ["24", "48", "72", "168", "720"];
+
+/**
+ * Chooses the window the report opens on: the site's 24-hour default, widened
+ * until something is actually in it.
+ *
+ * Opening on an empty page reads as a broken tool rather than a quiet week —
+ * and weeks really are quiet, since postings drop about twelvefold at
+ * weekends. Widening is honest as long as the heading names the window, which
+ * it does.
+ */
+export function pickWindow(jobs: Job[], now: number): ReportWindow {
+  for (const w of ESCALATION) {
+    const hours = Number(w);
+    const found = jobs.some((job) => {
+      if (!job.posted_at) return false;
+      const age = (now - Date.parse(job.posted_at)) / 3_600_000;
+      return Number.isFinite(age) && age <= hours;
+    });
+    if (found) return w;
+  }
+  // Nothing dated, or everything older than a month: show the lot.
+  return "all";
+}
+
 /** Picks one sponsor by weight, as the site's own rotation does. */
 export function pickSponsor(sponsors: Sponsor[], random = Math.random): Sponsor | null {
   const pool = sponsors.filter((s) => (s.weight ?? 1) > 0);
@@ -52,81 +93,23 @@ export function pickSponsor(sponsors: Sponsor[], random = Math.random): Sponsor 
   return pool[pool.length - 1];
 }
 
-const CSS = `
-:root {
-  --sans-font: -apple-system, BlinkMacSystemFont, "Avenir Next", Avenir, "Nimbus Sans L", Roboto, "Noto Sans", "Segoe UI", Arial, Helvetica, sans-serif;
-  --mono-font: Consolas, Menlo, Monaco, "Andale Mono", "Ubuntu Mono", monospace;
-  --standard-border-radius: 5px;
-  --bg: #f4f4f4; --accent-bg: #f5f7ff; --text: #212121; --text-light: #585858;
-  --border: #898EA4; --accent: #0d47a1; --accent-text: var(--bg); --code: #d81b60;
-  --resultsbg: #fff;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not(.light-mode) {
-    --bg: #212121; --accent-bg: #2b2b2b; --text: #dcdcdc; --text-light: #a5a5a5;
-    --border: #666; --accent: #ffb300; --accent-text: #212121; --code: #f06292;
-    --resultsbg: #1b1b1b;
-  }
-}
-:root.dark-mode {
-  --bg: #212121; --accent-bg: #2b2b2b; --text: #dcdcdc; --text-light: #a5a5a5;
-  --border: #666; --accent: #ffb300; --accent-text: #212121; --code: #f06292; --resultsbg: #1b1b1b;
-}
-* { box-sizing: border-box; }
-body { font-family: var(--sans-font); background: var(--bg); color: var(--text);
-  margin: 0 auto; max-width: 52rem; padding: 1.5rem 1rem 4rem; line-height: 1.5;
-  text-align: center; }
+/** Only what the site has no equivalent for: job rows and the window buttons. */
+const REPORT_CSS = `
 main { padding-top: 0; }
-/* The site sets its title at 3rem, centred, and drops to 2.5rem when narrow. */
-h1 { font-size: 3rem; text-align: center; margin: 0 0 1rem; }
-@media (max-width: 40rem) { h1 { font-size: 2.5rem; } }
-a { text-decoration: none; color: var(--accent); }
-a:hover { text-decoration: underline; }
-.sponsor { background: var(--accent-bg); border: 1px solid var(--border);
-  border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin: 1rem auto;
-  font-size: .95rem; text-align: center; max-width: 40rem; }
-.sponsor a { color: var(--accent); font-weight: 600; }
-.bar { margin: 1rem 0; text-align: center; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
-  clip: rect(0 0 0 0); white-space: nowrap; }
-/* Group headings echo the site's h3 scale. */
-h2 { font-size: 2rem; margin: 3rem 0 .8rem; text-align: center; }
-h2 .count { color: var(--text-light); font-weight: 400; font-size: 1rem; }
-ul.jobs { list-style: none; margin: 0; padding: 0; text-align: left; }
-li.job { background: var(--resultsbg); border: 1px solid var(--border);
-  border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin-bottom: .5rem;
-  display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem;
-  /* Without this the checkbox stretches to the full row height. */
-  align-items: start; }
-/* Checkbox styling lifted from briansjobsearch.com so the tick is identical. */
-input, progress, select, textarea {
-  appearance: none; -webkit-appearance: none; -moz-appearance: none;
-}
-input, select {
-  font-size: inherit; font-family: inherit; padding: .5rem;
-  border-radius: var(--standard-border-radius); box-shadow: none; max-width: 100%;
-  color: var(--text); background-color: var(--resultsbg); border: 1px solid var(--border);
-}
-select:not([multiple]) {
-  background-image: linear-gradient(45deg, transparent 49%, var(--text) 51%),
-                    linear-gradient(135deg, var(--text) 51%, transparent 49%);
-  background-position: calc(100% - 15px), calc(100% - 10px);
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
-  padding-inline-end: 25px;
-}
-input[type=checkbox] {
-  vertical-align: middle; position: relative; width: min-content;
-  background-color: var(--text);
-}
-input[type=checkbox]:checked { background-color: var(--text); }
-input[type=checkbox]:checked::after {
-  content: " "; width: .18em; height: .32em; border-radius: 0; position: absolute;
-  top: .05em; left: .17em; background-color: transparent;
-  border-right: solid var(--bg) .08em; border-bottom: solid var(--bg) .08em;
-  font-size: 1.8em; transform: rotate(45deg);
-}
-li.job input { margin-top: .2rem; cursor: pointer; }
+#resumeAd { max-width: 44rem; margin-left: auto; margin-right: auto; }
+/* Buttons inherit the site's own styling — dark fill, inverting on hover. Only
+   the selected and empty states are added. */
+.bar { margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; }
+.bar button { margin: 0; padding: 5px 10px; font-size: .8rem; }
+.bar button[aria-pressed="true"] { background-color: var(--resultsbg); color: var(--text); }
+.bar button[disabled] { opacity: .4; cursor: default; }
+.bar button[disabled]:hover { background-color: var(--text); color: var(--resultsbg); }
+.bar button .n { opacity: .8; }
+ul.jobs { list-style-type: none; padding: 0; text-align: left; }
+li.job { background-color: var(--resultsbg); padding: 10px; margin-bottom: 10px;
+  border-radius: 4px; border: 1px solid #ddd; text-align: left;
+  display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem; align-items: start; }
+li.job input { width: min-content; margin: .2rem 0 0; cursor: pointer; }
 .title { font-weight: 600; }
 .meta { color: var(--text-light); font-size: .88rem; }
 .meta .age { color: var(--accent); font-weight: 600; }
@@ -135,11 +118,9 @@ li.job input { margin-top: .2rem; cursor: pointer; }
   letter-spacing: .03em; border: 1px solid var(--border); border-radius: 3px;
   padding: 0 .3rem; color: var(--text-light); }
 .badge.medium { border-style: dashed; }
-a.apply { font-family: var(--mono-font); font-size: .82rem; word-break: break-all; color: var(--accent); }
-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border);
-  color: var(--text-light); font-size: .9rem; text-align: center; }
-footer p { margin: .5rem 0; }
+a.apply { font-family: var(--mono-font); font-size: .82rem; word-break: break-all; }
 `;
+
 
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
@@ -170,7 +151,8 @@ function jobRow(job: Job, now: number): string {
  */
 export function renderReport(input: ReportInput): string {
   const now = input.now ?? Date.now();
-  const selected: ReportWindow = input.window ?? "24";
+  // An explicit window wins; otherwise widen until the page has something on it.
+  const selected: ReportWindow = input.window ?? pickWindow(input.jobs, now);
   // Newest first; the window buttons hide the rest client-side.
   const jobs = [...input.jobs].sort(
     (a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"),
@@ -180,13 +162,12 @@ export function renderReport(input: ReportInput): string {
   const withSalary = input.jobs.filter((j) => j.salary).length;
 
   const sponsorHtml = sponsor
-    ? `  <div class="sponsor" data-campaign="${esc(sponsor.campaign)}">${esc(sponsor.copy)}
-    <a href="${esc(sponsor.url)}" target="_blank" rel="noopener sponsored">${esc(sponsor.linktext)}</a>
-  </div>\n`
+    ? `  <p class="notice" id="resumeAd" data-campaign="${esc(sponsor.campaign)}">${esc(sponsor.copy)} <a href="${esc(sponsor.url)}" target="_blank" rel="noopener noreferrer sponsored">${esc(sponsor.linktext)}</a></p>\n`
     : "";
 
   // One heading, in the site's shape: "<search> - <selected window>".
-  const sections = `  <h2><span id="section-theme">${esc(input.title ?? "Jobs")}</span> - <span id="section-window">${esc(windowLabel(selected))}</span> <span class="count" id="section-count"></span></h2>
+  // The site builds these headings as h3 — its own h2 rule forces left-align.
+  const sections = `  <h3><span id="section-theme">${esc(input.title ?? "Jobs")}</span> - <span id="section-window">${esc(windowLabel(selected))}</span></h3>
     <ul class="jobs">
 ${jobs.map((job) => jobRow(job, now)).join("\n")}
     </ul>`;
@@ -205,21 +186,18 @@ ${jobs.map((job) => jobRow(job, now)).join("\n")}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${esc(input.title ?? "Jobs")} — Brian&#39;s Job Search</title>
-<style>${CSS}</style>
+<style>${SITE_CSS}${REPORT_CSS}</style>
 </head>
 <body>
 <main>
 <h1>Brian&#39;s Job Search</h1>
 ${sponsorHtml}  <div class="bar">
-    <label for="timeFilter" class="visually-hidden">Time Filter</label>
-    <select id="timeFilter">
-${(["all", "1", "4", "8", "12", "24", "48", "72", "168", "720"] as ReportWindow[])
-      .map(
-        (w) =>
-          `      <option value="${w}"${w === selected ? " selected" : ""}>${esc(windowLabel(w))}</option>`,
-      )
-      .join("\n")}
-    </select>
+${WINDOW_ORDER.map(
+      (w) =>
+        `    <button data-window="${w}" data-label="${esc(windowLabel(w))}" aria-pressed="${w === selected}"${
+          countInWindow(jobs, w, now) === 0 ? " disabled" : ""
+        }>${esc(windowLabel(w))} <span class="n">(${countInWindow(jobs, w, now)})</span></button>`,
+    ).join("\n")}
   </div>
 ${sections}
 </main>
@@ -271,16 +249,19 @@ ${sections}
       var okWindow = windowHours === "all" || (isFinite(age) && age <= parseFloat(windowHours));
       row.style.display = okWindow ? "" : "none";
     });
-    var shown = rows.filter(function (r) { return r.style.display !== "none"; }).length;
-    document.getElementById("section-count").textContent = "(" + shown + ")";
+
   }
 
-  var select = document.getElementById("timeFilter");
-  select.addEventListener("change", function () {
-    windowHours = select.value;
-    document.getElementById("section-window").textContent =
-      select.options[select.selectedIndex].textContent;
-    applyFilters();
+  document.querySelectorAll("[data-window]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (btn.hasAttribute("disabled")) return;
+      windowHours = btn.getAttribute("data-window");
+      document.getElementById("section-window").textContent = btn.getAttribute("data-label");
+      document.querySelectorAll("[data-window]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      applyFilters();
+    });
   });
   applyFilters();
 })();
