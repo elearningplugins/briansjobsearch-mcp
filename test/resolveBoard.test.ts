@@ -16,10 +16,13 @@ test("a division name runs together, which is how the token is usually registere
   assert.ok(candidates.indexOf("altevarcm") < candidates.indexOf("alteva"), "run-together form should be tried first");
 });
 
-test("legal suffixes are dropped", () => {
-  assert.ok(tokenCandidates("Sauce Labs Inc.").includes("saucelabs"));
+test("legal suffixes are dropped, and the stripped form is preferred", () => {
+  const candidates = tokenCandidates("Sauce Labs Inc.");
+  assert.ok(candidates.includes("saucelabs"));
   assert.ok(tokenCandidates("Novara LLC").includes("novara"));
-  assert.ok(!tokenCandidates("Sauce Labs Inc.").some((t) => t.includes("inc")));
+  // "saucelabsinc" is still offered, because some boards add a suffix back to
+  // claim a name already taken — but only after the stripped form is tried.
+  assert.ok(candidates.indexOf("saucelabs") < candidates.indexOf("saucelabsinc"));
 });
 
 test("hyphenated and single-word forms are both offered", () => {
