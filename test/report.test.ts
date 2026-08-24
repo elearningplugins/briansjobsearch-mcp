@@ -251,3 +251,19 @@ test("window buttons keep the site's button styling", () => {
   assert.match(html, /button:hover \{\s*background-color: var\(--resultsbg\)/);
   assert.match(html, /\.bar button\[aria-pressed="true"\]/);
 });
+
+test("a divider separates the sponsor from the window buttons", () => {
+  const html = renderReport({
+    jobs: [job()], now: NOW,
+    sponsors: [{ campaign: "x", copy: "c", linktext: "L", url: "https://x.test" }],
+  });
+  const ad = html.indexOf("resumeAd");
+  const rule = html.indexOf("<hr>");
+  const bar = html.indexOf('class="bar"');
+  assert.ok(ad < rule && rule < bar, "the rule sits between the ad and the buttons");
+});
+
+test("no divider is left behind when there is no sponsor", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /<hr>/);
+});

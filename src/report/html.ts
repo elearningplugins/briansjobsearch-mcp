@@ -162,7 +162,8 @@ export function renderReport(input: ReportInput): string {
   const withSalary = input.jobs.filter((j) => j.salary).length;
 
   const sponsorHtml = sponsor
-    ? `  <p class="notice" id="resumeAd" data-campaign="${esc(sponsor.campaign)}">${esc(sponsor.copy)} <a href="${esc(sponsor.url)}" target="_blank" rel="noopener noreferrer sponsored">${esc(sponsor.linktext)}</a></p>\n`
+    ? `  <p class="notice" id="resumeAd" data-campaign="${esc(sponsor.campaign)}">${esc(sponsor.copy)} <a href="${esc(sponsor.url)}" target="_blank" rel="noopener noreferrer sponsored">${esc(sponsor.linktext)}</a></p>
+  <hr>\n`
     : "";
 
   // One heading, in the site's shape: "<search> - <selected window>".
