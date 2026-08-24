@@ -360,3 +360,17 @@ test("only the job title reads as a link", () => {
   assert.doesNotMatch(html, /\.view \{[^}]*color: var\(--accent\)/);
   assert.doesNotMatch(html, /\.badge \{[^}]*color: var\(--accent\)/);
 });
+
+test("hovering a card changes only the title's underline", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /a\.title:hover \{ text-decoration: underline; \}/);
+  // The card border, its shadow and the action text all stay put.
+  assert.doesNotMatch(html, /li\.job:hover/);
+});
+
+test("the ATS is not named on each row", () => {
+  // The apply URL already says where it lives; repeating it is noise.
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /via greenhouse/);
+  assert.doesNotMatch(html, /class="source"/);
+});

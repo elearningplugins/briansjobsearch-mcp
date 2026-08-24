@@ -134,9 +134,7 @@ h3 select { font-weight: normal; vertical-align: middle; cursor: pointer;
 ul.jobs { list-style-type: none; padding: 0; text-align: left; }
 li.job { position: relative; background-color: var(--resultsbg); border: 1px solid var(--border);
   border-radius: var(--standard-border-radius); padding: 14px 16px; margin-bottom: 10px;
-  display: grid; grid-template-columns: auto 1fr auto; gap: 0 14px; align-items: start;
-  transition: border-color .15s ease, box-shadow .15s ease; }
-li.job:hover { border-color: var(--text); box-shadow: 0 4px 16px rgba(0,0,0,.06); }
+  display: grid; grid-template-columns: auto 1fr auto; gap: 0 14px; align-items: start; }
 /* The checkbox sits above the stretched link so it stays clickable. */
 li.job input { width: min-content; margin: 2px 0 0; cursor: pointer; position: relative; z-index: 1; }
 .job-main { min-width: 0; }
@@ -149,26 +147,22 @@ a.title:hover { text-decoration: underline; }
 .meta { color: var(--text-light); font-size: .85rem; }
 .meta .company { color: var(--text); font-weight: 600; }
 .meta .age { color: var(--text-light); }
-.tag-row { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tag-row:not(:empty) { margin-top: 8px; }
 .badge { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   color: var(--text-light); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
 .badge.medium { background: none; border: 1px dashed var(--border); color: var(--text-light); }
-.source { font-size: .78rem; color: var(--text-light); }
 .job-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between;
   height: 100%; gap: 12px; text-align: right; }
 .salary { font-weight: 700; white-space: nowrap; }
-.view { font-size: .8rem; font-weight: 600; color: var(--text-light); white-space: nowrap;
-  opacity: .55; transition: opacity .15s ease; }
-li.job:hover .view { opacity: 1; }
-.view .arrow { display: inline-block; transition: transform .15s ease; }
-li.job:hover .view .arrow { transform: translateX(3px); }
+/* Nothing here reacts to hover: the title's underline is the only signal. */
+.view { font-size: .8rem; font-weight: 600; color: var(--text-light); white-space: nowrap; }
 @media (max-width: 560px) {
   li.job { grid-template-columns: auto 1fr; grid-template-areas: "box main" "side side"; }
   li.job input { grid-area: box; }
   .job-main { grid-area: main; }
   .job-side { grid-area: side; flex-direction: row; align-items: center; height: auto;
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .view { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
@@ -191,7 +185,7 @@ function jobRow(job: Job, now: number): string {
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
           <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(job.location || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
-          <div class="tag-row">${remote}${confidence}<span class="source">via ${esc(job.source)}</span></div>
+          <div class="tag-row">${remote}${confidence}</div>
         </div>
         <div class="job-side">
           ${salary}
