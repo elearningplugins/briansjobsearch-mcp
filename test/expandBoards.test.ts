@@ -373,3 +373,77 @@ test("an unreachable board is reported separately from an empty one", async () =
     globalThis.fetch = original;
   }
 });
+
+// --- Board token vs company display name ------------------------------------
+// Real miss: Novara's Lever API is served at "novara" while the board names the
+// company "Novara". attachSalaries built the API URL from the display name, so
+// every such posting 404'd into a silent catch and lost its salary.
+
+test("the board token comes from the URL, not the company's display name", () => {
+  const board = boardFromUrl("https://jobs.lever.co/novara/01ba17b0-4808-401f-baa3-f5b93b672902");
+  assert.equal(board?.token, "novara");
+  assert.notEqual(board?.token, "Novara");
+});
+
+test("tokens survive names that would not round-trip through a display name", () => {
+  assert.equal(
+    boardFromUrl("https://job-boards.greenhouse.io/paretocaptiveservicesllc/jobs/4705528006")?.token,
+    "paretocaptiveservicesllc",
+  );
+  assert.equal(
+    boardFromUrl("https://job-boards.greenhouse.io/alphafmcroles/jobs/8729829002")?.token,
+    "alphafmcroles",
+  );
+});
+
+// --- find_jobs expands boards itself ----------------------------------------
+// find_jobs is documented as running the methodology end to end, but it never
+// called expandBoards — so it could not return anything published today, and a
+// run that missed everything still looked successful.
+
+test("find_jobs expands the boards behind its search hits", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+
+  // A provider that returns one stale Greenhouse hit and nothing else. Search
+  // ranking behaves exactly like this: it surfaces the company, never the
+  // posting that went up an hour ago.
+  const provider = {
+    name: "stub",
+    concurrency: 1,
+    async search() {
+      return [{
+        url: "https://job-boards.greenhouse.io/stubco/jobs/1",
+        title: "QA Engineer at StubCo",
+        snippet: "",
+        source: "greenhouse",
+      }];
+    },
+    async close() {},
+  };
+
+  const expandedUrls: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input?.url ?? input);
+    // The board request is the thing under test: it proves the stale hit was
+    // treated as a pointer to a board rather than as a job.
+    if (url.includes("boards-api.greenhouse.io")) {
+      expandedUrls.push(url);
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    await findJobs({ roles: ["QA Engineer"], freshness_hours: 168 }, { provider, skipLiveness: true });
+  } catch {
+    // The stub network makes the run itself fail; only the attempt matters.
+  } finally {
+    globalThis.fetch = original;
+  }
+
+  assert.ok(expandedUrls.length > 0, "find_jobs never asked for the board behind its hit");
+  assert.ok(
+    expandedUrls.some((u) => u.includes("stubco")),
+    `expected the stubco board to be fetched, got ${JSON.stringify(expandedUrls)}`,
+  );
+});

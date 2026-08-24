@@ -34,7 +34,50 @@ const NOISE_WORDS = /\b(remote|hybrid|onsite|on-site|full[- ]time|part[- ]time|c
 
 /** Loose key for fuzzy company+title matching. Order-insensitive, noise-stripped. */
 export function fuzzyKey(company: string, title: string): string {
-  return `${slugWords(company)}|${slugWords(title)}`;
+  return `${slugWords(company)}|${slugWords(canonicalTitle(title))}`;
+}
+
+/**
+ * Words employers use interchangeably in a job title, mapped to one spelling.
+ *
+ * The same opening is routinely posted to several geographies with the title
+ * reworded a little for each: Upgrade's "Senior QA Automation **Engineer**
+ * (Platform)" and "Senior QA Automation **Developer** (Platform)" went up the
+ * same day with descriptions 99.9% identical. Keyed on the raw title they look
+ * like two jobs.
+ *
+ * Kept to words that genuinely name the same job. Seniority is deliberately not
+ * here — "Senior Test Engineer" and "Test Engineer" are different openings, and
+ * collapsing them would hide a real one.
+ */
+const TITLE_SYNONYMS: Record<string, string> = {
+  developer: "engineer",
+  dev: "engineer",
+  programmer: "engineer",
+};
+
+/**
+ * Multi-word names collapsed to one token, applied before the word-level map.
+ * A single word can never match a phrase, so these have to run first.
+ */
+const TITLE_PHRASES: Array<[RegExp, string]> = [
+  // Pure abbreviation of the same words, so this is safe.
+  [/quality assurance/g, "qa"],
+  // "SDET" is NOT folded into "Software Engineer in Test" here, though the two
+  // name the same discipline. Goods & Services ran both titles at once for
+  // genuinely different openings — one Java/Selenium, one Playwright/TypeScript,
+  // descriptions only 33% alike. Merging them would have deleted a real job,
+  // and a missing job is a worse failure than a repeated one.
+];
+
+function canonicalTitle(title: string): string {
+  const flattened = title.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  const phrased = TITLE_PHRASES.reduce((text, [from, to]) => text.replace(from, to), flattened);
+  return phrased
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => TITLE_SYNONYMS[word] ?? word)
+    .join(" ");
 }
 
 function slugWords(value: string): string {

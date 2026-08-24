@@ -4,6 +4,7 @@ import { httpFetch, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { log } from "../log.js";
+import { widenRoles } from "./roleSynonyms.js";
 import type { Job } from "./types.js";
 
 /**
@@ -60,6 +61,13 @@ export interface ExpandBoardsInput {
   freshness_hours?: number;
   /** Keep only postings whose title matches one of these terms. */
   roles?: string[];
+  /**
+   * Also match titles adjacent to `roles` — "QA" additionally matching
+   * "Software Engineer in Test", and so on. The board is already fetched in
+   * full, so a wider title match costs no extra requests and only ever finds
+   * more. Default true; pass false for exactly the titles given.
+   */
+  widen_roles?: boolean;
   exclude?: string[];
   remote?: boolean;
   limit?: number;
@@ -85,6 +93,12 @@ export interface ExpandBoardsResult {
   warnings: string[];
   meta: {
     boards: Array<{ source: BoardSource; token: string; postings: number; fresh: number; reachable: boolean }>;
+    /**
+     * Titles actually matched against, after widening. Reported so the caller
+     * can see that asking for "QA" also matched "Software Engineer in Test",
+     * rather than wondering why an unasked-for title came back.
+     */
+    roles_matched?: string[];
     boards_expanded: number;
     postings_seen: number;
     fresh: number;
@@ -753,7 +767,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     }
   });
 
-  const roles = (input.roles ?? []).filter((r) => r.trim());
+  const asked = (input.roles ?? []).filter((r) => r.trim());
+  // Widening is free here: the postings are already in memory, so matching more
+  // titles against them costs nothing and only ever finds more.
+  const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
@@ -854,6 +871,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings,
     meta: {
       boards: boardStats,
+      ...(roles.length ? { roles_matched: roles } : {}),
       boards_expanded: boards.length,
       postings_seen: seen,
       fresh: unique.length,
@@ -861,6 +879,26 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       elapsed_ms: Date.now() - started,
     },
   };
+}
+
+/**
+ * Every part of a Lever posting that can carry pay, flattened to plain text.
+ *
+ * `lists` matters as much as the description: Lever renders each entry as a
+ * titled section, and a "Compensation:" section is one of the commonest places
+ * a salary actually appears.
+ */
+function leverText(posting: any): string {
+  const lists = Array.isArray(posting?.lists) ? posting.lists : [];
+  return [
+    posting?.descriptionPlain ?? "",
+    posting?.additionalPlain ?? "",
+    ...lists.map((entry: any) => `${entry?.text ?? ""} ${entry?.content ?? ""}`),
+  ]
+    .join(" ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z]+;/g, " ")
+    .replace(/\s+/g, " ");
 }
 
 /**
@@ -875,10 +913,15 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
   await mapLimit(jobs, 5, async (job) => {
     if (job.salary) return;
     try {
+      // The board token, taken from the URL rather than from the company's
+      // display name. They are frequently different — Lever's API is served at
+      // "novara" while the board calls the company "Novara", and the mismatch
+      // 404s into the catch below, losing pay silently on every such posting.
+      const token = boardFromUrl(job.apply_url)?.token;
+      if (!token) return;
       if (job.source === "ashby") {
-        const board = job.company.replace(/ /g, "-");
         const payload = await cachedJson<{ jobs?: any[] }>(
-          `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}?includeCompensation=true`,
+          `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`,
           { timeoutMs: 15_000, retries: 0 },
         );
         const posting = (payload?.jobs ?? []).find((p) => p.jobUrl === job.apply_url || p.title === job.title);
@@ -892,7 +935,7 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
 
       if (job.source === "lever") {
         const postings = await cachedJson<any[]>(
-          `https://api.lever.co/v0/postings/${encodeURIComponent(job.company.replace(/ /g, "-"))}?mode=json`,
+          `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`,
           { timeoutMs: 15_000, retries: 0 },
         );
         if (!postings) return;
@@ -901,7 +944,10 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
           job.salary = `$${Number(posting.salaryRange.min).toLocaleString()} - $${Number(posting.salaryRange.max).toLocaleString()}`;
           return;
         }
-        job.salary = extractSalary(`${posting?.descriptionPlain ?? ""} ${posting?.additionalPlain ?? ""}`) || null;
+        // Lever splits a posting into description, additional, *and* a `lists`
+        // array of titled sections — and "Compensation:" is very often one of
+        // those sections, reachable from neither of the other two fields.
+        job.salary = extractSalary(leverText(posting)) || null;
         return;
       }
 
@@ -909,7 +955,7 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
         const id = job.apply_url.match(/jobs\/(\d+)/)?.[1];
         if (!id) return;
         const r = await httpFetch(
-          `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(job.company.replace(/ /g, "-"))}/jobs/${id}`,
+          `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs/${id}`,
           { timeoutMs: 15_000, retries: 0 },
         );
         if (!r.ok) return;

@@ -1,3 +1,4 @@
+import { adjacentRoles, baseTitle } from "./roleSynonyms.js";
 import { buildQueries } from "./queries.js";
 import { resolveSources } from "./queries.js";
 import type { FindJobsInput } from "./types.js";
@@ -25,10 +26,50 @@ export interface PlannedSearch {
   /** The same search as a clickable Google URL, with Google's recency filter. */
   google_url: string;
   authoritative_timestamp: boolean;
+  /**
+   * A deliberately broad sweep run to find *boards* rather than jobs. Judge it
+   * by how many distinct companies it turns up; feed every URL to
+   * expand_boards, and do not discard its hits for looking stale or off-title.
+   */
+  board_discovery?: boolean;
 }
 
 export interface SearchPlan {
+  /** The precise, quoted-title searches: one per role x source. */
   searches: PlannedSearch[];
+  /**
+   * Broad sweeps to run *first*, whose job is finding boards rather than jobs.
+   *
+   * Kept separate from `searches` because they are judged differently: by how
+   * many distinct companies they reveal, never by how good the hits look. A
+   * stale, off-title hit is a complete success here — it names a board, and
+   * expand_boards reads everything that board posted today.
+   */
+  board_discovery: PlannedSearch[];
+  /**
+   * The step that comes after running these searches, stated in the payload
+   * rather than only in the tool description.
+   *
+   * Skipping expand_boards is the single most expensive mistake available here:
+   * it silently costs every posting published today, and the result still looks
+   * like a successful search. Guidance read at the top of a session gets
+   * crowded out; guidance that arrives with the searches lands at the moment
+   * the decision is actually made.
+   */
+  next_step: {
+    tool: string;
+    /** What to do before anything else. */
+    first: string;
+    why: string;
+    then: string;
+  };
+  /**
+   * Titles adjacent to the ones asked for, which the caller may want to search
+   * as well. Suggested rather than applied: each extra title is a whole extra
+   * round of searches, so widening here is a real cost and stays the caller's
+   * call. (expand_boards widens for free and does it automatically.)
+   */
+  suggested_adjacent_roles: string[];
   instructions: {
     target_results: number;
     freshness_hours: number;
@@ -74,6 +115,96 @@ function priorityFor(slug: string, structured: boolean): number {
  * host AI with its own web search can execute them far more reliably than a
  * scraper can.
  */
+/**
+ * The shortest meaningful word of a role — "QA" from "Senior QA Engineer".
+ * Board-discovery sweeps want the widest term available, not the whole title.
+ */
+const SWEEP_STOPWORDS = new Set(["in", "of", "and", "the", "for", "a", "an", "on", "at", "to", "with"]);
+
+function coreTerm(role: string): string {
+  // An acronym the writer capitalised — QA, SDET, ML — is the best sweep term
+  // there is: short, specific, and present in titles that share no other word.
+  // Read it from the original casing, since lowercasing destroys the signal.
+  const acronym = role
+    .split(/[^A-Za-z0-9]+/)
+    .find((word) => word.length >= 2 && word.length <= 5 && word === word.toUpperCase() && /[A-Z]/.test(word));
+  if (acronym) return acronym.toLowerCase();
+
+  const words = baseTitle(role)
+    .split(/\s+/)
+    .filter((word) => word && !SWEEP_STOPWORDS.has(word));
+  if (!words.length) return "";
+  // Otherwise the shortest real word, which is the most general one: "Software
+  // Engineer in Test" sweeps on "test", not on "in".
+  return words.reduce((best, word) => (word.length < best.length ? word : best));
+}
+
+/**
+ * Broad sweeps whose job is finding *boards*, not jobs.
+ *
+ * Board discovery and job discovery are different problems, and the precise
+ * quoted title that is right for the second is wrong for the first. An exact
+ * phrase can only ever return boards whose posting titles contain that phrase —
+ * `"Software Engineer in Test"` cannot match "Software **Development** Engineer
+ * in Test", and no QA phrase at all matches "Playwright Specialist Sales
+ * Engineer". A bare term matches all of them.
+ *
+ * That matters only because of what happens next: one hit on a board is enough,
+ * since expand_boards then reads that company's entire board with authoritative
+ * timestamps. So these sweeps are measured by *how many distinct boards* they
+ * turn up, never by how good the individual hits look. Measured against five
+ * precise QA queries on Greenhouse, two bare sweeps found eight boards the
+ * precise ones missed, carrying real jobs the precise ones never saw.
+ *
+ * Run on every non-aggregator platform. On Greenhouse, Lever and Ashby a single
+ * hit expands into that company's whole board; elsewhere it is just one posting
+ * to verify, which is still one posting the precise titles would have missed.
+ */
+function discoverySweeps(input: FindJobsInput, freshnessHours: number): PlannedSearch[] {
+  const terms = [...new Set(input.roles.map(coreTerm).filter(Boolean))];
+  // Every default platform, not only the board-publishing three. A bare term is
+  // the only thing that finds a posting whose title shares no word with the
+  // role asked for, and that is as true on Workday or Rippling as on Greenhouse
+  // — the difference is only what happens next: a Greenhouse hit expands into a
+  // whole board, while the others must be verified posting by posting.
+  const sources = resolveSources(input.sources).filter((s) => !s.aggregator);
+  const tail = [input.remote === false ? "" : "remote", input.location ?? ""]
+    .filter(Boolean)
+    .join(" ");
+
+  const sweeps: PlannedSearch[] = [];
+  const seen = new Set<string>();
+  for (const term of terms) {
+    for (const source of sources) {
+      const domains = source.domains.length ? source.domains.map((d) => d.split("/")[0]) : undefined;
+      const bare = `${term} ${tail}`.trim();
+      // Different titles collapse to the same core term far more often than not
+      // ("QA Engineer" and "Senior QA Automation Engineer" both give "qa").
+      if (seen.has(`${source.slug}:${bare}`)) continue;
+      seen.add(`${source.slug}:${bare}`);
+      sweeps.push({
+        query: domains ? bare : `${bare} ${source.siteClause}`.trim(),
+        allowed_domains: domains,
+        site_query: `${bare} ${source.siteClause}`.trim(),
+        source: source.slug,
+        label: `${source.label} — board discovery`,
+        // Ahead of everything: these are cheap and they set up expand_boards.
+        priority: 0,
+        google_url:
+          `https://www.google.com/search?q=${encodeURIComponent(`${bare} ${source.siteClause}`.trim())}` +
+          googleTimeParam(freshnessHours),
+        authoritative_timestamp: Boolean(source.structured),
+        board_discovery: true,
+      });
+    }
+  }
+  // Board-publishing platforms first: one hit there is worth a whole board,
+  // while a hit anywhere else is worth exactly one posting.
+  return sweeps.sort(
+    (a, b) => Number(b.authoritative_timestamp) - Number(a.authoritative_timestamp),
+  );
+}
+
 export function buildSearchPlan(input: FindJobsInput): SearchPlan {
   const freshnessHours = input.freshness_hours ?? 24;
   const sources = new Map(resolveSources(input.sources).map((s) => [s.slug, s]));
@@ -107,6 +238,21 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
 
   return {
     searches,
+    board_discovery: discoverySweeps(input, freshnessHours),
+    next_step: {
+      tool: "expand_boards",
+      first: "Run the `board_discovery` sweeps before the precise `searches`. They are broad on purpose and exist to reveal which companies are hiring on Greenhouse, Lever and Ashby; a stale or off-title hit is still a board, and that is all expand_boards needs.",
+      why:
+        "Pass every URL these searches return — including the stale ones — to expand_boards before verifying. " +
+        "Search engines rank on accumulated links, so a posting published today is effectively invisible to them, " +
+        "while the company that published it ranks fine. expand_boards reads the whole Greenhouse/Lever/Ashby board " +
+        "in one request with authoritative timestamps, which is the only way to see same-day postings. " +
+        "A stale hit is not a dead end, it is a pointer to a board.",
+      then:
+        "Send what expand_boards returns, plus any non-Greenhouse/Lever/Ashby URLs it ignored, to verify_jobs " +
+        "for liveness and dedupe. Then render_report to produce the HTML report for the user.",
+    },
+    suggested_adjacent_roles: adjacentRoles(input.roles ?? []),
     instructions: {
       target_results: input.limit ?? 25,
       freshness_hours: freshnessHours,
@@ -117,6 +263,8 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
       prefer_employer_ats_over_repost: true,
     },
     guidance: [
+      "Run everything in `board_discovery` first and treat them differently from the rest: they are deliberately broad, and their job is to reveal which *companies* are hiring on Greenhouse, Lever and Ashby — not to return good jobs. Judge them by how many distinct boards they surface. Never discard one of their hits for looking stale or off-title; a stale hit is still a board, and expand_boards will read everything that board posted today.",
+      "After running these searches, pass every URL you collected to expand_boards — stale results included. That step is not optional: it is what finds jobs posted today, which no search engine can rank yet. Then verify_jobs, then render_report.",
       `Run these searches with your own web search tool, highest priority first, one per ATS platform, targeting the last ${freshnessHours} hours.`,
       "If your search tool takes a domain filter (Claude Code's WebSearch calls it `allowed_domains`), pass `query` together with `allowed_domains`. That measurably beats putting `site:` in the text: the filter is enforced before ranking, so it returns roughly twice as many usable results, no off-domain noise, and none of the years-old high-authority pages a text match drags in. Fall back to `site_query` only if your tool has no domain filter.",
       "Ask the search for each result's age, then use it only to throw candidates away. Appending something like \"For each result, report its page_age and how many days ago it was published\" to the query gets ages back for most results, because the underlying search returns a `page_age` field that structured results usually drop.",

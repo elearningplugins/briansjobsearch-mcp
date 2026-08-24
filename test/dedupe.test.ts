@@ -98,3 +98,41 @@ test("a hit must live on the platform its query targeted", async () => {
   // The generic sweeps have no fixed domain, so nothing to check.
   assert.equal(matchesTargetSource("https://acme.com/careers/pm", "careers-pages"), true);
 });
+
+// --- One opening, two geographies -------------------------------------------
+// The same job is routinely posted to several regions with the title reworded.
+// Upgrade ran "Senior QA Automation Engineer (Platform)" for the US and
+// "Senior QA Automation Developer (Platform)" for Canada on the same day, with
+// descriptions 99.9% identical. Keyed on the raw title they read as two jobs.
+
+test("engineer and developer name the same job", () => {
+  assert.equal(
+    fuzzyKey("Upgrade", "Senior QA Automation Engineer (Platform)"),
+    fuzzyKey("Upgrade", "Senior QA Automation Developer (Platform)"),
+  );
+});
+
+test("QA and Quality Assurance are the same words", () => {
+  assert.equal(fuzzyKey("Acme", "QA Engineer"), fuzzyKey("Acme", "Quality Assurance Engineer"));
+});
+
+test("seniority still separates openings", () => {
+  // "Test Engineer" and "Senior Test Engineer" are different jobs; collapsing
+  // them would hide one.
+  assert.notEqual(fuzzyKey("Acme", "Test Engineer"), fuzzyKey("Acme", "Senior Test Engineer"));
+  assert.notEqual(fuzzyKey("Divergent", "Quality Engineer"), fuzzyKey("Divergent", "Senior Test Engineer"));
+});
+
+test("SDET is deliberately not folded into Software Engineer in Test", () => {
+  // They name one discipline, but Goods & Services ran both titles at once for
+  // genuinely different openings — Java/Selenium versus Playwright/TypeScript,
+  // only 33% alike. A missing job is worse than a repeated one.
+  assert.notEqual(
+    fuzzyKey("Goods & Services", "Senior Software Engineer in Test"),
+    fuzzyKey("Goods & Services", "Senior SDET"),
+  );
+});
+
+test("different companies never merge on title alone", () => {
+  assert.notEqual(fuzzyKey("Novara", "QA Automation Engineer"), fuzzyKey("ParetoHealth", "QA Automation Engineer"));
+});

@@ -59,3 +59,78 @@ test("the diagnosis separates 'no pay stated' from 'could not parse'", () => {
 test("whitespace and newlines in the posting do not break it", () => {
   assert.equal(extractSalary("Pay:\n  $120,000\n  -\n  $140,000\n"), "$120,000 - $140,000");
 });
+
+// --- Pay stated without a currency mark -------------------------------------
+// Real miss: Novara's "QA Automation Engineer" states "Annual Base Salary Range
+// of 100k-110k" and was reported as salary: null, because the extractor
+// required a currency symbol.
+
+test("reads a k-range stated with no currency symbol", () => {
+  assert.equal(
+    extractSalary("Compensation: Annual Base Salary Range of 100k-110k Annual Bonus Opportunity of 10%"),
+    "100k-110k",
+  );
+});
+
+test("reads an uncurrencied comma range and a 'to' range", () => {
+  assert.equal(extractSalary("Annual Base Salary Range of 100,000 - 110,000"), "100,000 - 110,000");
+  assert.equal(extractSalary("salary range of 100k to 110k per year"), "100k to 110k per year");
+});
+
+test("401k is a retirement plan, never four hundred thousand", () => {
+  assert.equal(extractSalary("401k with Company match and immediate vesting"), "");
+  assert.equal(
+    extractSalary("full benefits including Medical, Dental, Vision, 401k with Company match"),
+    "",
+  );
+});
+
+test("the word compensation alone does not make nearby numbers pay", () => {
+  // Every EEO boilerplate on earth contains this sentence.
+  assert.equal(
+    extractSalary("our employment practices, including promotion, transfer, and compensation, to all qualified applicants"),
+    "",
+  );
+  assert.equal(extractSalary("We require 5-10 years of experience. Compensation is competitive."), "");
+  assert.equal(extractSalary("Our compensation philosophy serves 10-15 people on the team"), "");
+});
+
+test("a lone uncurrencied figure is never taken as pay", () => {
+  // Only ranges qualify without a currency mark — too much on a job page is a
+  // single number sitting near the word salary.
+  assert.equal(extractSalary("Competitive salary of 110k"), "");
+  assert.equal(extractSalary("salary band 3-5"), "");
+});
+
+test("percentages next to pay wording stay out", () => {
+  assert.equal(extractSalary("Equity of 0.1-0.5% and a great salary"), "");
+});
+
+test("the currency path is unchanged", () => {
+  assert.equal(extractSalary("The base salary range is $100,000 - $110,000"), "$100,000 - $110,000");
+});
+
+// --- The most salary-like figure, not the first ------------------------------
+// Webflow's posting opens with a "$6,000/year" equity line and states the real
+// "$212,000-255,000" base range further down. First-match reported six thousand
+// dollars for a quarter-million-dollar job.
+
+test("a base range beats an equity or bonus figure that appears earlier", () => {
+  assert.equal(
+    extractSalary("Compensation: $6,000/year equity refresh. Base salary range $212,000 - $255,000"),
+    "$212,000 - $255,000",
+  );
+  assert.equal(extractSalary("Referral bonus $500. Pay is $35 - 42/hr"), "$35 - 42/hr");
+});
+
+test("among several zone ranges the highest is reported", () => {
+  assert.equal(
+    extractSalary("Zone A: $212,000-255,000 Zone B: $200- $240,000 Zone C: $186,700-224,000"),
+    "$212,000-255,000",
+  );
+});
+
+test("funding rounds are still not salaries", () => {
+  assert.equal(extractSalary("A $30M Series A. Salary $150,000 - $180,000"), "$150,000 - $180,000");
+  assert.equal(extractSalary("We raised a $30M Series A last year"), "");
+});
