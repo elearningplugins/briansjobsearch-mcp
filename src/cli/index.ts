@@ -161,6 +161,7 @@ async function main() {
       window: typeof flags.window === "string" ? (flags.window as never) : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
       analytics: !flags["no-analytics"],
+      analyticsHostname: typeof flags["analytics-hostname"] === "string" ? flags["analytics-hostname"] : undefined,
       sponsors: typeof flags.sponsors === "string"
         ? JSON.parse(readFileSync(flags.sponsors, "utf8"))
         : undefined,

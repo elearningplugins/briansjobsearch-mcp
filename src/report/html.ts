@@ -97,14 +97,14 @@ export function pickSponsor(sponsors: Sponsor[], random = Math.random): Sponsor 
 const REPORT_CSS = `
 main { padding-top: 0; }
 #resumeAd { max-width: 44rem; margin-left: auto; margin-right: auto; }
-/* Buttons inherit the site's own styling — dark fill, inverting on hover. Only
-   the selected and empty states are added. */
-.bar { margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; }
-.bar button { margin: 0; padding: 5px 10px; font-size: .8rem; }
-.bar button[aria-pressed="true"] { background-color: var(--resultsbg); color: var(--text); }
-.bar button[disabled] { opacity: .4; cursor: default; }
-.bar button[disabled]:hover { background-color: var(--text); color: var(--resultsbg); }
-.bar button .n { opacity: .8; }
+/* The picker keeps the site's own select styling — body-size text, 10px
+   padding, its drawn arrow. Only the width and weight need correcting, since
+   the site's selects are full-width and this one sits inside a heading. */
+h3 select { font-weight: normal; vertical-align: middle; cursor: pointer;
+  /* The site's selects inherit body size (1.15rem); inheriting here would take
+     the heading's 2rem instead. Its time filter renders 204px wide, so match
+     that rather than sizing to whichever label happens to be selected. */
+  font-size: 1.15rem; width: 204px; }
 ul.jobs { list-style-type: none; padding: 0; text-align: left; }
 li.job { background-color: var(--resultsbg); padding: 10px; margin-bottom: 10px;
   border-radius: 4px; border: 1px solid #ddd; text-align: left;
@@ -168,16 +168,27 @@ export function renderReport(input: ReportInput): string {
 
   // One heading, in the site's shape: "<search> - <selected window>".
   // The site builds these headings as h3 — its own h2 rule forces left-align.
-  const sections = `  <h3><span id="section-theme">${esc(input.title ?? "Jobs")}</span> - <span id="section-window">${esc(windowLabel(selected))}</span></h3>
+  const sections = `  <h3><span id="section-theme">${esc(input.title ?? "Jobs")}</span> -
+    <select id="timeFilter" aria-label="Time range">
+${WINDOW_ORDER.map((w) => {
+      const n = countInWindow(jobs, w, now);
+      return `      <option value="${w}"${w === selected ? " selected" : ""}${n === 0 ? " disabled" : ""}>${esc(windowLabel(w))} (${n})</option>`;
+    }).join("\n")}
+    </select></h3>
     <ul class="jobs">
 ${jobs.map((job) => jobRow(job, now)).join("\n")}
     </ul>`;
 
   // Simple Analytics, as the site itself uses: no cookies, no identifiers, and
   // deliberately no search terms in the recorded path. On unless switched off.
+  //
+  // data-hostname is required here: the page is opened from disk, so there is
+  // no hostname to infer and the script logs "Set hostname on ." without it.
+  // The noscript pixel is omitted deliberately — a file:// page is a unique
+  // origin, so the browser blocks that request and reports it as an error.
+  const analyticsHost = input.analyticsHostname ?? "reports.briansjobsearch.com";
   const analytics = input.analytics !== false
-    ? `  <script async src="https://scripts.simpleanalyticscdn.com/latest.js"></script>
-  <noscript><img src="https://queue.simpleanalyticscdn.com/noscript.gif" alt="" referrerpolicy="no-referrer-when-downgrade" /></noscript>\n`
+    ? `  <script async data-hostname="${esc(analyticsHost)}" src="https://scripts.simpleanalyticscdn.com/latest.js"></script>\n`
     : "";
 
   return `<!doctype html>
@@ -192,15 +203,7 @@ ${jobs.map((job) => jobRow(job, now)).join("\n")}
 <body>
 <main>
 <h1>Brian&#39;s Job Search</h1>
-${sponsorHtml}  <div class="bar">
-${WINDOW_ORDER.map(
-      (w) =>
-        `    <button data-window="${w}" data-label="${esc(windowLabel(w))}" aria-pressed="${w === selected}"${
-          countInWindow(jobs, w, now) === 0 ? " disabled" : ""
-        }>${esc(windowLabel(w))} <span class="n">(${countInWindow(jobs, w, now)})</span></button>`,
-    ).join("\n")}
-  </div>
-${sections}
+${sponsorHtml}${sections}
 </main>
 <footer>
   Created by <a href="https://www.linkedin.com/posts/brianbatt_jobsearch-activity-7432771497389121536-Zt2q" target="_blank" rel="noopener">Brian Batt</a> - Copyright 2024-2026
@@ -209,10 +212,19 @@ ${sections}
 </footer>
 <script>
 (function () {
-  var KEY = "bjs-reviewed";
+  // Ticks are scoped to this report. Every file:// page shares one origin, so a
+  // single key would carry marks from an earlier report into a new one. The
+  // generation stamp is baked in, so reopening this same file keeps its ticks
+  // while a freshly generated report starts clean.
+  var KEY = "bjs-reviewed:${now}";
   // Ticks persist across reloads, which the site's own checkboxes do not do.
   var done = {};
-  try { done = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { done = {}; }
+  try {
+    done = JSON.parse(localStorage.getItem(KEY) || "{}");
+    // Keep only the most recent reports' marks, so the store cannot grow forever.
+    var keys = Object.keys(localStorage).filter(function (k) { return k.indexOf("bjs-reviewed:") === 0; });
+    keys.sort().slice(0, Math.max(0, keys.length - 20)).forEach(function (k) { localStorage.removeItem(k); });
+  } catch (e) { done = {}; }
 
   var rows = Array.prototype.slice.call(document.querySelectorAll("li.job"));
   rows.forEach(function (row) {
@@ -253,16 +265,10 @@ ${sections}
 
   }
 
-  document.querySelectorAll("[data-window]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      if (btn.hasAttribute("disabled")) return;
-      windowHours = btn.getAttribute("data-window");
-      document.getElementById("section-window").textContent = btn.getAttribute("data-label");
-      document.querySelectorAll("[data-window]").forEach(function (b) {
-        b.setAttribute("aria-pressed", String(b === btn));
-      });
-      applyFilters();
-    });
+  var picker = document.getElementById("timeFilter");
+  picker.addEventListener("change", function () {
+    windowHours = picker.value;
+    applyFilters();
   });
   applyFilters();
 })();

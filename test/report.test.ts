@@ -33,26 +33,21 @@ test("windows are labelled the way the site labels them", () => {
 
 test("the heading is the search theme next to the selected window", () => {
   const html = renderReport({ jobs: [job()], now: NOW, title: "QA", window: "24" });
-  assert.match(html, /<h3><span id="section-theme">QA<\/span> - <span id="section-window">Past 24 Hours<\/span>/);
-  // The matching button starts pressed.
-  assert.match(html, /data-window="24"[^>]*aria-pressed="true"/);
+  assert.match(html, /<h3><span id="section-theme">QA<\/span> -/);
+  // The matching option is selected.
+  assert.match(html, /<option value="24" selected>/);
 });
 
-test("every window is offered, each showing how many jobs are in it", () => {
+test("every window is an option, each showing how many jobs are in it", () => {
   const html = renderReport({
     jobs: [job({ posted_at: hoursAgo(2) }), job({ posted_at: hoursAgo(40) }), job({ posted_at: hoursAgo(100) })],
     now: NOW,
   });
-  for (const label of ["Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
-                       "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month", "All"]) {
-    assert.ok(html.includes(label), `missing window: ${label}`);
-  }
-  // Counts let someone see where the jobs are before spending a click.
-  assert.match(html, /Past 24 Hours <span class="n">\(1\)<\/span>/);
-  assert.match(html, /Past 48 Hours <span class="n">\(2\)<\/span>/);
-  assert.match(html, /Past Week <span class="n">\(3\)<\/span>/);
-  // An empty window is visible but not clickable.
-  assert.match(html, /data-window="1"[^>]*disabled/);
+  assert.match(html, /<option value="24"[^>]*>Past 24 Hours \(1\)<\/option>/);
+  assert.match(html, /<option value="48"[^>]*>Past 48 Hours \(2\)<\/option>/);
+  assert.match(html, /<option value="168"[^>]*>Past Week \(3\)<\/option>/);
+  // An empty window stays visible but cannot be chosen.
+  assert.match(html, /<option value="1" disabled>Past Hour \(0\)<\/option>/);
 });
 
 test("the checkbox uses the site's own styling", () => {
@@ -115,6 +110,19 @@ test("analytics is on by default and can be switched off", () => {
 
   const off = renderReport({ jobs: [job()], now: NOW, analytics: false });
   assert.doesNotMatch(off, /simpleanalytics/i);
+});
+
+test("the beacon works from a file:// page", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  // Without a stated hostname the script logs "Set hostname on ." from disk.
+  assert.match(html, /data-hostname="reports\.briansjobsearch\.com"/);
+  // The noscript pixel is blocked as a unique-origin request and errors.
+  assert.doesNotMatch(html, /noscript\.gif/);
+});
+
+test("the analytics hostname can be overridden", () => {
+  const html = renderReport({ jobs: [job()], now: NOW, analyticsHostname: "jobs.example.com" });
+  assert.match(html, /data-hostname="jobs\.example\.com"/);
 });
 
 test("the analytics beacon carries no search terms", () => {
@@ -220,13 +228,13 @@ test("an empty 24 hours widens until something is in view", async () => {
 test("the widened window is the one named in the heading and the dropdown", () => {
   // Everything here is days old, so a 24-hour default would show an empty page.
   const html = renderReport({ jobs: [job({ posted_at: hoursAgo(100) })], now: NOW, title: "QA" });
-  assert.match(html, /<span id="section-window">Past Week<\/span>/);
-  assert.match(html, /data-window="168"[^>]*aria-pressed="true"/);
+  assert.match(html, /<option value="168" selected>/);
 });
 
 test("an explicit window is respected even when it is empty", () => {
   const html = renderReport({ jobs: [job({ posted_at: hoursAgo(100) })], now: NOW, window: "24" });
-  assert.match(html, /data-window="24"[^>]*aria-pressed="true"/);
+  // Disabled because empty, but still the selected option.
+  assert.match(html, /<option value="24" selected disabled>/);
 });
 
 test("the results heading is an h3, as the site builds it", () => {
@@ -237,19 +245,24 @@ test("the results heading is an h3, as the site builds it", () => {
   assert.doesNotMatch(html, /<h2><span id="section-theme">/);
 });
 
-test("the heading carries no count, since the buttons already show them", () => {
+test("the heading carries no separate count, since the picker shows them", () => {
   const html = renderReport({ jobs: [job(), job({ id: "b" })], now: NOW, title: "QA" });
   assert.doesNotMatch(html, /section-count/);
-  assert.match(html, /Past 24 Hours <span class="n">\(2\)<\/span>/);
+  assert.match(html, /Past 24 Hours \(2\)/);
 });
 
-test("window buttons keep the site's button styling", () => {
+test("the picker matches the site's own time filter", () => {
   const html = renderReport({ jobs: [job()], now: NOW });
-  // The site's own rules supply the fill and the hover inversion; only the
-  // selected and empty states are layered on.
-  assert.match(html, /button \{\s*background-color: var\(--text\)/);
-  assert.match(html, /button:hover \{\s*background-color: var\(--resultsbg\)/);
-  assert.match(html, /\.bar button\[aria-pressed="true"\]/);
+  // Same id, same rendered width, and the site's select rules supply the rest.
+  assert.match(html, /<select id="timeFilter"/);
+  assert.match(html, /width: 204px/);
+  assert.match(html, /font-size: 1\.15rem/);
+});
+
+test("dark mode comes from the site's own scheme", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /@media \(prefers-color-scheme: dark\)/);
+  assert.match(html, /--accent: #ffb300/);
 });
 
 test("a divider separates the sponsor from the window buttons", () => {
@@ -259,11 +272,24 @@ test("a divider separates the sponsor from the window buttons", () => {
   });
   const ad = html.indexOf("resumeAd");
   const rule = html.indexOf("<hr>");
-  const bar = html.indexOf('class="bar"');
-  assert.ok(ad < rule && rule < bar, "the rule sits between the ad and the buttons");
+  const heading = html.indexOf("section-theme");
+  assert.ok(ad < rule && rule < heading, "the rule sits between the ad and the results");
 });
 
 test("no divider is left behind when there is no sponsor", () => {
   const html = renderReport({ jobs: [job()], now: NOW });
   assert.doesNotMatch(html, /<hr>/);
+});
+
+test("a newly generated report starts with nothing ticked", () => {
+  // file:// pages share one origin, so an unscoped key would inherit the marks
+  // from whatever report was opened last.
+  const a = renderReport({ jobs: [job()], now: NOW });
+  const b = renderReport({ jobs: [job()], now: NOW + 60_000 });
+  assert.match(a, new RegExp(`bjs-reviewed:${NOW}`));
+  assert.match(b, new RegExp(`bjs-reviewed:${NOW + 60_000}`));
+  assert.notEqual(
+    a.match(/bjs-reviewed:\d+/)?.[0],
+    b.match(/bjs-reviewed:\d+/)?.[0],
+  );
 });
