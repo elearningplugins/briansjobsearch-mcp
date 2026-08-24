@@ -281,3 +281,95 @@ test("board tokens are made presentable without guessing", async () => {
   // Existing capitalisation is respected.
   assert.equal(companyFromToken("ADCEnergy"), "ADCEnergy");
 });
+
+test("ADP requisitions are read with their post dates", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(), text: async () => "",
+    json: async () => ({
+      jobRequisitions: [{
+        itemID: "9205227542328_1",
+        requisitionTitle: "Flagger Supervisor",
+        postDate: hoursAgo(5),
+        requisitionLocations: [{ nameCode: { shortName: " Kingston, NY, US" } }],
+      }],
+    }),
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715" }],
+    include_salary: false,
+  });
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0].title, "Flagger Supervisor");
+  assert.equal(result.jobs[0].freshness_confidence, "high");
+  assert.equal(result.jobs[0].location, "Kingston, NY, US");
+  assert.match(result.jobs[0].apply_url, /cid=33574b24.*jobId=9205227542328_1/);
+});
+
+test("an ADP career URL yields its cid", () => {
+  assert.deepEqual(
+    boardFromUrl("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=33574b24-a1c3-467a-bbff-bb9062661715"),
+    { source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715" },
+  );
+  // No cid means no board to expand.
+  assert.equal(boardFromUrl("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"), null);
+});
+
+test("a posting dated in the future is a broken feed, not a fresh job", async () => {
+  stubGreenhouse([
+    { title: "From the future", hours: -48 },
+    { title: "Real", hours: 2 },
+  ]);
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_salary: false,
+  });
+  assert.deepEqual(result.jobs.map((j) => j.title), ["Real"]);
+});
+
+test("a small clock skew is tolerated rather than treated as future-dated", async () => {
+  // Minutes ahead is drift between systems; days ahead is a bad feed.
+  stubGreenhouse([{ title: "Slightly ahead", hours: -0.2 }]);
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_salary: false,
+  });
+  assert.equal(result.jobs.length, 1);
+});
+
+// A board that 404s and a board with no openings both yielded zero postings and
+// were reported identically, so a broken expansion was indistinguishable from a
+// company that simply is not hiring.
+test("an unreachable board is reported separately from an empty one", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    // Ashby: one token 404s, the other returns a real but empty board.
+    if (url.includes("/gone")) return new Response("no", { status: 404 });
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await expandBoards({
+      urls: [
+        "https://jobs.ashbyhq.com/gone/11111111-1111-1111-1111-111111111111",
+        "https://jobs.ashbyhq.com/quiet/22222222-2222-2222-2222-222222222222",
+      ],
+      freshness_hours: 24,
+    });
+
+    const gone = result.meta.boards.find((b) => b.token === "gone");
+    const quiet = result.meta.boards.find((b) => b.token === "quiet");
+    assert.equal(gone?.reachable, false, "a 404 board is not reachable");
+    assert.equal(quiet?.reachable, true, "an empty board is still reachable");
+
+    const unreadable = result.warnings.find((w) => w.includes("could not be read"));
+    const empty = result.warnings.find((w) => w.includes("list no postings"));
+    assert.ok(unreadable?.includes("gone"), "the 404 board is named as unreadable");
+    assert.ok(!unreadable?.includes("quiet"), "the empty board is not called unreadable");
+    assert.ok(empty?.includes("quiet"), "the empty board is named as empty");
+    assert.ok(!empty?.includes("gone"), "the 404 board is not called empty");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

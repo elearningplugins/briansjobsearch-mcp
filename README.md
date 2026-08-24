@@ -250,7 +250,23 @@ web results.
 
 Requires Node.js 20 or newer. Runs on macOS, Linux, and Windows.
 
-### Claude Code
+> **The repository is currently private.** The `npx github:` commands below only
+> work once it is public — until then use the local build, which is what the
+> maintainer runs.
+
+### Claude Code — local build
+
+```bash
+git clone https://github.com/elearningplugins/briansjobsearch-mcp
+cd briansjobsearch-mcp
+npm install && npm run build
+claude mcp add briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
+```
+
+Add a key if you have one: `claude mcp add briansjobsearch -e BRAVE_API_KEY=... -- node "$PWD/dist/src/mcp/index.js"`.
+Remove it again with `claude mcp remove briansjobsearch`.
+
+### Claude Code — once the repo is public
 
 ```bash
 claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch-mcp
@@ -259,27 +275,33 @@ claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch
 ### Claude Desktop
 
 `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows:
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows. Point it at your
+local build (absolute path required):
 
 ```json
 {
   "mcpServers": {
     "briansjobsearch": {
-      "command": "npx",
-      "args": ["-y", "github:elearningplugins/briansjobsearch-mcp"],
+      "command": "node",
+      "args": ["/absolute/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"],
       "env": { "SERPER_API_KEY": "" }
     }
   }
 }
 ```
 
+Once the repo is public, `"command": "npx"` with
+`"args": ["-y", "github:elearningplugins/briansjobsearch-mcp"]` works instead.
+
 ### Cursor
 
 `.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` globally — same
 shape as the Claude Desktop snippet above.
 
-Restart the client, then ask it to list its tools. You should see `find_jobs`,
-`list_sources`, and `refine_search`.
+Restart the client, then ask it to list its tools. All six should appear:
+`find_jobs`, `plan_search`, `verify_jobs`, `expand_boards`, `list_sources` and
+`refine_search`. `plan_search` and `list_sources` need no network, so they are
+the quickest check that the server is wired up correctly.
 
 ### From a clone
 
@@ -402,6 +424,11 @@ run, so this adds no company list to maintain.
 
 ### Which ATS platforms it can expand
 
+Coverage figures below are measured against a public companies dataset that
+**this code does not read** — see [ATS-COVERAGE.md](ATS-COVERAGE.md) for what it
+was used for, how each platform was found, and the procedure for adding the next
+one.
+
 Twelve, covering about 35% of the 109k companies in the public
 [jobs dataset](https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket):
 
@@ -417,6 +444,7 @@ Twelve, covering about 35% of the 109k companies in the public
 | ashbyhq | 2,477 | public board API | `publishedAt` |
 | lever | 1,954 | public board API | `createdAt` |
 | rippling | 1,469 | board API + a page fetch per job | `createdOn` |
+| adp | 10,517 | public career-centre API | `postDate` |
 | join | 16,692 | `__NEXT_DATA__` in the page | `createdAt` |
 | jobvite | 545 | JSON-LD, a page fetch per job | `datePosted` |
 
@@ -424,10 +452,81 @@ Workday is the only one that cannot state a time of day, so its postings are
 reported at `medium` confidence — it says "Posted 2 Days Ago", which cannot
 support an hours-old claim.
 
-The rest of the dataset's platforms — adp (10.5k), bamboohr (8.3k),
-paycom (6.5k), zoho (4.3k), isolved, applicantpro and others — render their job
-lists in JavaScript and expose no endpoint that could be found from the outside,
-so they still need `verify_jobs` posting by posting.
+The rest — bamboohr (8.3k), paycom (6.5k), zoho (4.3k), isolved, applicantpro
+and others — still need `verify_jobs` posting by posting. Two of them were
+investigated and rejected for a specific reason rather than for lack of an API:
+
+- **bamboohr** serves a board listing, but no posting carries a date.
+- **paycom** has a usable API (the JWT its page needs is in the HTML, so no
+  browser is required) and returns a `postedOn` field — which is empty on every
+  posting checked, across companies. A source that cannot say when a job was
+  posted cannot answer the only question this tool asks.
+
+### Caching
+
+Board fetches share a request cache with two separable behaviours, because they
+carry very different risk.
+
+**Coalescing (always on, no risk).** The same URL requested while a request is
+already in flight shares that response. Nothing can have changed in the interval
+because there is no interval. This is not an optimisation so much as a bug fix:
+the salary pass fires five concurrent lookups at the same board, and each one
+used to open its own connection.
+
+**Reuse with a TTL (off by default).** `BJS_CACHE_TTL_MS` answers from a recent
+response. Measured over two searches in one session:
+
+| TTL | requests | vs no cache | worst-case blind spot |
+| --- | ---: | ---: | --- |
+| none (before) | 36 | — | none |
+| coalescing only *(default)* | 22 | **39% fewer** | **none** |
+| 30s | 15 | 58% fewer | 1.6% on the busiest board |
+| 5m | 15 | 58% fewer | 15% on the busiest board |
+| 30m | 15 | 58% fewer | 61% on the busiest board |
+
+**A longer TTL buys nothing.** 30s, 5m and 30m all reach 15 requests, because
+the duplication is all within seconds of itself. Past 30s the risk grows and the
+benefit does not, so anything longer is pure downside.
+
+The blind spot is the chance a board gains a posting during the TTL, from
+measured rates across 8,021 boards (mean 0.24 postings/day, busiest 45.2). At
+30s a typical board is at 0.008%; the busiest is at 1.6%.
+
+Nothing is written to disk and nothing survives the process, so the stateless
+design holds — this is a request cache, not a job store. Failed responses are
+never retained: caching a 429 would turn one bad moment into minutes of them.
+
+**Is it better than the site?** `npm run compare <oracle.json>` takes the site's
+own results as ground truth, expands the same employers through their board APIs
+and measures both sides. Over 19 employer boards in a 168-hour window:
+
+| | site | mcp |
+| --- | ---: | ---: |
+| postings surfaced | 21 | 470 |
+| still live | 9 | 42 |
+| inside the window | 2 | 42 |
+| dead-link rate | **43%** | **0%** |
+| found only by this | 0 | **40** |
+
+Read it carefully: the site *discovered those employers*, across platforms this
+cannot reach. What board expansion adds is reading them exhaustively and
+returning nothing dead.
+
+**Checking a platform has not broken.** The unit tests stub the network, so they
+prove the parsing handles a known response — they cannot notice a platform
+moving an endpoint or dropping a field. `npm run check:ats` hits every source
+for real against a known-live board and fails when the contract changes:
+
+```
+ok    greenhouse       Wellhub            101 postings, 87 dated
+ok    adp              ADA Bureau         20 postings, 4 dated
+…
+13/13 sources healthy
+```
+
+It is deliberately outside `npm test`: it needs network, it is slow, and a third
+party being briefly down should not fail a build. Run it on a schedule and
+before releases.
 
 **Finding the date on a new platform** is mostly mechanical: fetch a posting,
 search the HTML for the current year, and see which field it belongs to. That is

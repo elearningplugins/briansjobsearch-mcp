@@ -4,20 +4,29 @@
   "description": "MCP server that finds fresh, live job postings straight from company ATS platforms, using the Brian's Job Search methodology.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "bjs": "dist/src/cli/index.js",
     "briansjobsearch-mcp": "dist/src/mcp/index.js"
   },
   "main": "dist/src/core/findJobs.js",
-  "files": ["dist", "README.md", "METHODOLOGY.md"],
+  "files": [
+    "dist",
+    "README.md",
+    "METHODOLOGY.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json && chmod +x dist/src/cli/index.js dist/src/mcp/index.js",
+    "prepare": "npm run build",
     "start": "node dist/src/mcp/index.js",
     "cli": "node dist/src/cli/index.js",
     "test": "npm run build && node --test dist/test/*.test.js",
     "validate": "npm run build && node dist/scripts/validate.js",
-    "bench": "npm run build && node dist/scripts/bench.js"
+    "bench": "npm run build && node dist/scripts/bench.js",
+    "check:ats": "npm run build && node dist/scripts/checkAts.js",
+    "compare": "npm run build && node dist/scripts/compare.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
@@ -25,6 +34,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "fast-check": "^4.9.0",
     "typescript": "^5.6.0"
   }
 }

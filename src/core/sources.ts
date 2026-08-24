@@ -29,7 +29,9 @@ export const SOURCES: SourceDef[] = [
   { slug: "icims", label: "iCIMS", domains: ["icims.com"], siteClause: "site:icims.com" },
   { slug: "smartrecruiters", label: "SmartRecruiters", domains: ["jobs.smartrecruiters.com"], siteClause: "site:jobs.smartrecruiters.com" },
   { slug: "workable", label: "Workable", domains: ["jobs.workable.com"], siteClause: "site:jobs.workable.com" },
-  { slug: "recruitee", label: "Recruitee", domains: ["recruitee.com"], siteClause: "site:recruitee.com" },
+  // careers.tellent.com serves Recruitee boards at Recruitee's own /o/{slug} path
+  // under its parent company's domain; site:recruitee.com does not reach them.
+  { slug: "recruitee", label: "Recruitee", domains: ["recruitee.com", "careers.tellent.com"], siteClause: "(site:recruitee.com OR site:careers.tellent.com)" },
   { slug: "breezy", label: "BreezyHR", domains: ["breezy.hr"], siteClause: "site:breezy.hr" },
   { slug: "paylocity", label: "Paylocity", domains: ["recruiting.paylocity.com"], siteClause: "site:recruiting.paylocity.com" },
   { slug: "jazzhr", label: "JazzHR", domains: ["applytojob.com"], siteClause: "site:applytojob.com" },
@@ -42,7 +44,9 @@ export const SOURCES: SourceDef[] = [
   { slug: "keka", label: "Keka", domains: ["keka.com"], siteClause: "site:keka.com" },
   { slug: "homerun", label: "Homerun", domains: ["homerun.co"], siteClause: "site:homerun.co" },
   { slug: "gem", label: "Gem", domains: ["gem.com"], siteClause: "site:gem.com" },
-  { slug: "dover", label: "Dover", domains: ["dover.io"], siteClause: "site:dover.io" },
+  // dover.io 301s to dover.com and holds no postings; applications live at
+  // app.dover.com/apply/{uuid}, which robots.txt leaves crawlable.
+  { slug: "dover", label: "Dover", domains: ["app.dover.com", "dover.io"], siteClause: "site:app.dover.com/apply/" },
   { slug: "trakstar", label: "Trakstar", domains: ["trakstar.com"], siteClause: "site:trakstar.com" },
   { slug: "cats", label: "CATS", domains: ["catsone.com"], siteClause: "site:catsone.com" },
   { slug: "careerpuck", label: "CareerPuck", domains: ["careerpuck.com"], siteClause: "site:careerpuck.com" },
@@ -77,6 +81,10 @@ export const SOURCES: SourceDef[] = [
   { slug: "careers-pages", label: "Careers pages", domains: [], siteClause: "(site:careers.* OR site:*/careers/* OR site:*/career/*)" },
   { slug: "jobs-subdomain", label: "Jobs subdomain", domains: [], siteClause: "site:jobs.*" },
   { slug: "other-pages", label: "Other job pages", domains: [], siteClause: "(site:*/employment/* OR site:*/vacancies/* OR site:*/opportunities/* OR site:*/openings/* OR site:*/join-us/* OR site:*/work-with-us/*)" },
+  // Staffing-agency reqs (C2C/contract). Indexed heavily (~95,600 pages), and the
+  // listing table carries a real per-row timestamp, but no posting names its end
+  // client, so a hit can never be attributed to an employer: aggregator only.
+  { slug: "nvoids", label: "Nvoids (staffing)", domains: ["jobs.nvoids.com"], siteClause: "site:jobs.nvoids.com/job_details.jsp", aggregator: true },
   { slug: "builtin", label: "Built In", domains: ["builtin.com"], siteClause: "site:builtin.com/job/", aggregator: true },
   { slug: "glassdoor", label: "Glassdoor", domains: ["glassdoor.com"], siteClause: "site:glassdoor.com/job-listing/", aggregator: true },
 ];

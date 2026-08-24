@@ -43,6 +43,9 @@ export interface SearchPlan {
 
 /** Google's recency parameter, matching what briansjobsearch.com emits. */
 export function googleTimeParam(hours: number): string {
+  // 0 means "no window" everywhere else (verify_jobs, filterFreshness), so it
+  // must not fall through to qdr:h — the tightest filter Google offers.
+  if (hours <= 0) return "";
   if (hours <= 1) return "&tbs=qdr:h";
   if (hours <= 4) return "&tbs=qdr:h4";
   if (hours <= 12) return "&tbs=qdr:h12";
