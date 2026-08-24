@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { salaryFromLd } from "../src/enrich/page.js";
+import { salaryFromLd, isRemote } from "../src/enrich/page.js";
 
 // The 35 platforms without a board API silently reported no salary even when the
 // posting stated one plainly. enrichPage fetched the whole page, stripped it to
@@ -50,4 +50,25 @@ test("malformed or absent baseSalary is not an error", () => {
   assert.equal(salaryFromLd(undefined), null);
   assert.equal(salaryFromLd("nonsense"), null);
   assert.equal(salaryFromLd({}), null);
+});
+
+// --- Remote detection --------------------------------------------------------
+// TELECOMMUTE is schema.org's own word for remote and contains no "remote"
+// substring. Matching on the word alone marked HomeTeams' "Remote (Work from
+// Home)" posting as onsite, which would have filtered it out of a remote search.
+
+test("schema.org TELECOMMUTE means remote, whatever the city says", () => {
+  assert.equal(isRemote("TELECOMMUTE", "Las Vegas, Nevada, United States", "Senior QA Engineer"), true);
+});
+
+test("the usual English phrasings still count", () => {
+  assert.equal(isRemote(undefined, "Remote - United States", "QA Engineer"), true);
+  assert.equal(isRemote(undefined, "Austin, TX", "Work From Home QA Analyst"), true);
+  assert.equal(isRemote("", "Anywhere in the World", "QA Engineer"), true);
+});
+
+test("an onsite posting is not talked into being remote", () => {
+  assert.equal(isRemote(undefined, "Torrance, California, United States", "Quality Engineer"), false);
+  // "Remotely operated vehicle" is not a remote job.
+  assert.equal(isRemote(undefined, "Remotely operated vehicle base, TX", "ROV Technician"), false);
 });

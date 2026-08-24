@@ -139,9 +139,20 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     // which is why every platform without a board API silently reported no
     // salary even when the posting stated one plainly.
     salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(bodyText) ?? null,
-    remote: /remote/i.test(`${ld?.jobLocationType ?? ""} ${locationText(ld?.jobLocation)} ${hit.title}`),
+    // TELECOMMUTE is schema.org's own word for remote and contains no "remote"
+    // substring, so matching on the word alone marked fully-remote postings as
+    // onsite — HomeTeams' "Remote (Work from Home)" role among them.
+    remote: isRemote(ld?.jobLocationType, locationText(ld?.jobLocation), hit.title),
     closed: expired,
   };
+}
+
+/** Whether a posting is remote, in the several vocabularies used to say so. */
+export function isRemote(jobLocationType: unknown, location: string, title: string): boolean {
+  const declared = String(jobLocationType ?? "").toUpperCase();
+  // The structured field is authoritative when present.
+  if (declared.includes("TELECOMMUTE")) return true;
+  return /\bremote\b|work from home|\bwfh\b|distributed|anywhere/i.test(`${location} ${title}`);
 }
 
 /**
