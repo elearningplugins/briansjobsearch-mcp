@@ -33,8 +33,17 @@ export function jobId(applyUrl: string): string {
 const NOISE_WORDS = /\b(remote|hybrid|onsite|on-site|full[- ]time|part[- ]time|contract|w2|usa?|united states|hiring|apply|job|jobs|career|careers)\b/gi;
 
 /** Loose key for fuzzy company+title matching. Order-insensitive, noise-stripped. */
-export function fuzzyKey(company: string, title: string): string {
-  return `${slugWords(company)}|${slugWords(canonicalTitle(title))}`;
+export function fuzzyKey(company: string, title: string, location?: string): string {
+  // Location belongs in the key. BrainStation ran three Business Development
+  // Representative roles at once — London, Toronto and New York, three job ids —
+  // and a company+title key collapsed them to whichever came first, so a reader
+  // in New York saw only London and concluded there was nothing for them.
+  //
+  // It does cost the odd genuine duplicate: one opening posted to two regions
+  // survives as two rows. That is the right way round — a missing job is a worse
+  // failure than a repeated one.
+  const where = location ? slugWords(location) : "";
+  return `${slugWords(company)}|${slugWords(canonicalTitle(title))}|${where}`;
 }
 
 /**

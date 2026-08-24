@@ -107,8 +107,26 @@ test("a hit must live on the platform its query targeted", async () => {
 
 test("engineer and developer name the same job", () => {
   assert.equal(
-    fuzzyKey("Upgrade", "Senior QA Automation Engineer (Platform)"),
-    fuzzyKey("Upgrade", "Senior QA Automation Developer (Platform)"),
+    fuzzyKey("Upgrade", "Senior QA Automation Engineer (Platform)", "Remote"),
+    fuzzyKey("Upgrade", "Senior QA Automation Developer (Platform)", "Remote"),
+  );
+});
+
+test("one title in several cities is several jobs", () => {
+  // BrainStation ran three Business Development Representative roles at once,
+  // in London, Toronto and New York — three job ids, two of them dropped by a
+  // company+title key, so a reader in New York saw only London.
+  const keys = ["London", "Toronto", "New York"].map((city) =>
+    fuzzyKey("BrainStation", "Business Development Representative", city),
+  );
+  assert.equal(new Set(keys).size, 3, "cities must not collapse into one row");
+});
+
+test("the same role in the same city still collapses", () => {
+  // Location widens the key; it must not stop a genuine repeat collapsing.
+  assert.equal(
+    fuzzyKey("BrainStation", "Business Development Representative", "New York"),
+    fuzzyKey("brainstation", "business development representative", "new york"),
   );
 });
 

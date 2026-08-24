@@ -46,7 +46,7 @@ export function dedupe(jobs: Job[]): Job[] {
       byPosting.set(`url:${normalizeUrl(job.apply_url)}`, job);
       continue;
     }
-    const key = fuzzyKey(job.company, job.title);
+    const key = fuzzyKey(job.company, job.title, job.location);
     const existing = byPosting.get(key);
     if (!existing || better(job, existing)) byPosting.set(key, job);
   }
