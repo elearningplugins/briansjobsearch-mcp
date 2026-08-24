@@ -1,15 +1,28 @@
 import { dedupe } from "./dedupe.js";
 import { httpFetch, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
+import { extractSalary } from "../enrich/salary.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 
-/** The ATS platforms that publish a whole board in one request. */
-export type BoardSource = "greenhouse" | "lever" | "ashby";
+/**
+ * The ATS platforms that publish a whole board in one request *with a publish
+ * timestamp*. The timestamp is the requirement: BambooHR serves a board listing
+ * too, but without a date it cannot answer "posted today", which is the only
+ * question this tool exists to answer.
+ */
+/** Rippling needs one page fetch per posting, so the batch is bounded. */
+const MAX_RIPPLING_DATE_LOOKUPS = 40;
+
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite";
 
 export interface BoardRef {
   source: BoardSource;
-  /** The board/company token, e.g. "gympass". */
+  /**
+   * The board token. Usually the company slug; for Workday it is
+   * "<tenant>.<wdN>/<site>", and for Paylocity the UUID that its URLs use —
+   * the human-readable name in those URLs is decorative.
+   */
   token: string;
 }
 
@@ -67,6 +80,54 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   if (host.endsWith("lever.co")) return { source: "lever", token };
   if (host.endsWith("ashbyhq.com")) return { source: "ashby", token };
+  if (host === "jobs.smartrecruiters.com") return { source: "smartrecruiters", token };
+  if (host === "ats.rippling.com") return { source: "rippling", token };
+  if (host === "join.com" && segments[0] === "companies" && segments[1]) {
+    return { source: "join", token: segments[1] };
+  }
+  if (host.endsWith("jobs.personio.de")) {
+    return { source: "personio", token: host.replace(/\.jobs\.personio\.de$/, "") };
+  }
+  if (host === "jobs.jobvite.com" && segments[0]) return { source: "jobvite", token: segments[0] };
+  if (host.endsWith("ultipro.com")) {
+    // /<tenant>/JobBoard/<uuid>
+    const boardIndex = segments.findIndex((s2) => s2.toLowerCase() === "jobboard");
+    return boardIndex > 0 && segments[boardIndex + 1]
+      ? { source: "ultipro", token: `${segments[0]}/${segments[boardIndex + 1]}` }
+      : null;
+  }
+  if (host === "recruiting.paylocity.com") {
+    // /recruiting/jobs/All/<uuid>/<name>/... — the uuid is the board.
+    const uuid = segments.find((s2) => /^[0-9a-f-]{36}$/i.test(s2));
+    return uuid ? { source: "paylocity", token: uuid } : null;
+  }
+  if (host.endsWith("myworkdayjobs.com")) {
+    // .../en-US/<site>/job/... — the tenant lives in the hostname.
+    const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
+    const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
+    return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  // Breezy puts the company in the subdomain, not the path.
+  if (host.endsWith("breezy.hr")) {
+    const sub = host.replace(/\.breezy\.hr$/, "");
+    return sub && sub !== "app" ? { source: "breezy", token: sub } : null;
+  }
+  return null;
+}
+
+/**
+ * Workday states age as prose — "Posted Today", "Posted 2 Days Ago" — so the
+ * best it can give is a date, never a time. Returns null for anything it cannot
+ * read, including "Posted 30+ Days Ago", which is a floor rather than a date.
+ */
+export function parseWorkdayPostedOn(text: string | undefined, now = Date.now()): string | null {
+  if (!text) return null;
+  const t = text.toLowerCase();
+  if (/posted\s+today/.test(t)) return new Date(now).toISOString();
+  if (/posted\s+yesterday/.test(t)) return new Date(now - 86_400_000).toISOString();
+  const days = t.match(/posted\s+(\d+)\+?\s+days?\s+ago/);
+  // A "30+" bucket is open-ended; treating it as exactly 30 would be a guess.
+  if (days && !/\+/.test(days[0])) return new Date(now - Number(days[1]) * 86_400_000).toISOString();
   return null;
 }
 
@@ -78,6 +139,10 @@ interface RawPosting {
   apply_url: string;
   snippet: string;
   remote?: boolean;
+  /** Pay text, where the platform states it outright. */
+  salary?: string | null;
+  /** True when the platform dates postings by day, not by timestamp. */
+  dayResolutionOnly?: boolean;
 }
 
 /** Greenhouse publishes `first_published` right in the board listing. */
@@ -152,10 +217,360 @@ async function fetchAshby(token: string): Promise<RawPosting[]> {
     }));
 }
 
+/** SmartRecruiters is the largest ATS by job count, and its board API is public. */
+async function fetchSmartRecruiters(token: string): Promise<RawPosting[]> {
+  const response = await httpFetch(
+    `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100`,
+    { timeoutMs: 20_000, retries: 1 },
+  );
+  if (!response.ok) return [];
+  const body = (await response.json()) as {
+    content?: Array<{
+      id?: string; name?: string; releasedDate?: string; company?: { name?: string };
+      location?: { city?: string; region?: string; country?: string; remote?: boolean };
+    }>;
+  };
+  return (body.content ?? []).map((job) => ({
+    title: job.name ?? "",
+    company: job.company?.name ?? token.replace(/[-_]/g, " "),
+    location: [job.location?.city, job.location?.region, job.location?.country].filter(Boolean).join(", "),
+    posted_at: job.releasedDate ?? null,
+    apply_url: job.id ? `https://jobs.smartrecruiters.com/${encodeURIComponent(token)}/${job.id}` : "",
+    snippet: "",
+    remote: Boolean(job.location?.remote),
+  }));
+}
+
+/** Breezy is the one board API that states pay as a field rather than prose. */
+async function fetchBreezy(token: string): Promise<RawPosting[]> {
+  const response = await httpFetch(`https://${encodeURIComponent(token)}.breezy.hr/json`, {
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return [];
+  const body = (await response.json()) as Array<{
+    name?: string; url?: string; published_date?: string; salary?: unknown;
+    location?: { name?: string; is_remote?: boolean; city?: string; country?: { name?: string } } | string;
+    company?: { name?: string };
+  }>;
+  if (!Array.isArray(body)) return [];
+
+  return body.map((job) => {
+    const loc = job.location;
+    const locationText =
+      typeof loc === "string"
+        ? loc
+        : [loc?.name, loc?.city, loc?.country?.name].filter(Boolean).join(", ");
+    return {
+      title: job.name ?? "",
+      company: job.company?.name ?? token.replace(/[-_]/g, " "),
+      location: locationText,
+      posted_at: job.published_date ?? null,
+      apply_url: job.url ?? "",
+      snippet: "",
+      remote: typeof loc === "object" ? Boolean(loc?.is_remote) : /remote/i.test(locationText),
+      salary: typeof job.salary === "string" && job.salary.trim() ? job.salary.trim() : null,
+    };
+  });
+}
+
+/**
+ * Workday. The token is "<tenant>.<wdN>/<site>", as the dataset stores it.
+ * Its dates are day-resolution prose, so postings from here are reported at
+ * medium confidence rather than high.
+ */
+async function fetchWorkday(token: string): Promise<RawPosting[]> {
+  const [host, site] = token.split("/");
+  const tenant = host?.split(".")[0];
+  if (!host || !site || !tenant) return [];
+
+  const base = `https://${host}.myworkdayjobs.com`;
+  // Workday rejects a page size above 20 with a bare HTTP 400, so page through
+  // rather than asking for the lot. Newest first, so stop once we are past the
+  // window the caller asked about.
+  type WorkdayPosting = { title?: string; externalPath?: string; locationsText?: string; postedOn?: string };
+  const collected: WorkdayPosting[] = [];
+
+  for (let offset = 0; offset < 200; offset += 20) {
+    const response = await httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ limit: 20, offset, searchText: "" }),
+      timeoutMs: 25_000,
+      retries: 1,
+    });
+    if (!response.ok) break;
+
+    const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
+    const postings = page.jobPostings ?? [];
+    collected.push(...postings);
+    if (postings.length < 20 || collected.length >= (page.total ?? 0)) break;
+  }
+
+  return collected.map((job) => ({
+    title: job.title ?? "",
+    company: tenant.replace(/[-_]/g, " "),
+    location: job.locationsText ?? "",
+    posted_at: parseWorkdayPostedOn(job.postedOn),
+    apply_url: job.externalPath ? `${base}/en-US/${site}${job.externalPath}` : "",
+    snippet: "",
+    remote: /remote/i.test(job.locationsText ?? ""),
+    dayResolutionOnly: true,
+  }));
+}
+
+/** Rippling's board carries no dates, but each posting page states createdOn. */
+export function parseRipplingCreatedOn(html: string): string | null {
+  const match = html.match(/createdOn["'\s:]+["']?(\d{4}-\d{2}-\d{2}T[\d:.]+(?:[+-]\d{2}:?\d{2}|Z)?)/i);
+  if (!match) return null;
+  const stamp = Date.parse(match[1]);
+  return Number.isNaN(stamp) ? null : new Date(stamp).toISOString();
+}
+
+/**
+ * Rippling. The board listing has no timestamps, so each posting page is
+ * fetched for its `createdOn` — one request per job rather than per board.
+ * Capped, because a large board would otherwise cost hundreds of requests.
+ */
+async function fetchRippling(token: string): Promise<RawPosting[]> {
+  const response = await httpFetch(
+    `https://api.rippling.com/platform/api/ats/v1/board/${encodeURIComponent(token)}/jobs`,
+    { timeoutMs: 20_000, retries: 1 },
+  );
+  if (!response.ok) return [];
+
+  const body = (await response.json()) as Array<{
+    uuid?: string; name?: string; url?: string;
+    workLocation?: { label?: string };
+  }>;
+  if (!Array.isArray(body)) return [];
+
+  const listed = body.filter((job) => job.url && job.name).slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+  const dates = await mapLimit(listed, 4, async (job) => {
+    try {
+      const page = await httpFetch(job.url!, { timeoutMs: 15_000, retries: 0 });
+      return page.ok ? parseRipplingCreatedOn((await page.text()).slice(0, 400_000)) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  return listed.map((job, index) => ({
+    title: job.name ?? "",
+    company: token.replace(/[-_]/g, " "),
+    location: job.workLocation?.label ?? "",
+    posted_at: dates[index],
+    apply_url: job.url ?? "",
+    snippet: "",
+    remote: /remote/i.test(job.workLocation?.label ?? ""),
+  }));
+}
+
+/**
+ * Paylocity. Its listing page has no API, but it embeds the whole board as JSON
+ * with a real `PublishedDate` per job — found by looking through the HTML for a
+ * year and seeing which field it belonged to.
+ */
+export function parsePaylocityJobs(html: string): Array<Record<string, unknown>> {
+  const match = html.match(/"Jobs":(\[.*?\}\])\s*[,}]/s);
+  if (!match) return [];
+  try {
+    const parsed = JSON.parse(match[1]);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchPaylocity(token: string): Promise<RawPosting[]> {
+  // The company id is a UUID; the slug in the URL is ignored by Paylocity.
+  const url = `https://recruiting.paylocity.com/recruiting/jobs/All/${encodeURIComponent(token)}/x/Available-Positions`;
+  const response = await httpFetch(url, {
+    headers: { accept: "text/html" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return [];
+
+  return parsePaylocityJobs((await response.text()).slice(0, 500_000)).map((job) => {
+    const location = String(job.LocationName ?? "");
+    return {
+      title: String(job.JobTitle ?? ""),
+      company: token,
+      location,
+      posted_at: job.PublishedDate ? new Date(String(job.PublishedDate)).toISOString() : null,
+      apply_url: job.JobId
+        ? `https://recruiting.paylocity.com/recruiting/jobs/Details/${job.JobId}`
+        : "",
+      snippet: String(job.Description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
+      remote: /remote/i.test(location),
+    };
+  });
+}
+
+/** join.com is a Next.js app that ships its job list inside __NEXT_DATA__. */
+export function parseNextData(html: string): Record<string, any> | null {
+  const match = html.match(/__NEXT_DATA__[^>]*>(\{[\s\S]*?\})<\/script>/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJoin(token: string): Promise<RawPosting[]> {
+  const response = await httpFetch(`https://join.com/companies/${encodeURIComponent(token)}`, {
+    headers: { accept: "text/html" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return [];
+
+  const data = parseNextData((await response.text()).slice(0, 600_000));
+  const items: any[] = data?.props?.pageProps?.initialState?.jobs?.items ?? [];
+  return items.map((job) => {
+    const city = job.city?.cityName ?? "";
+    const country = job.city?.countryName ?? job.country?.iso3166 ?? "";
+    const location = [city, country].filter(Boolean).join(", ");
+    return {
+      title: String(job.title ?? ""),
+      company: token.replace(/[-_]/g, " "),
+      location,
+      posted_at: job.createdAt ? new Date(String(job.createdAt)).toISOString() : null,
+      apply_url: job.idParam ? `https://join.com/companies/${token}/${job.idParam}` : "",
+      snippet: "",
+      remote: String(job.workplaceType ?? "").toUpperCase() === "REMOTE",
+    };
+  });
+}
+
+/**
+ * UltiPro/UKG. The token is "<tenant>/<boardId>"; its board view takes a POST
+ * and answers with PostedDate per opportunity.
+ */
+async function fetchUltipro(token: string): Promise<RawPosting[]> {
+  const [tenant, boardId] = token.split("/");
+  if (!tenant || !boardId) return [];
+
+  const base = `https://recruiting2.ultipro.com/${encodeURIComponent(tenant)}/JobBoard/${encodeURIComponent(boardId)}`;
+  const response = await httpFetch(`${base}/JobBoardView/LoadSearchResults`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      opportunitySearch: { Top: 100, Skip: 0, QueryString: "", OrderBy: [{ Value: "postedDateDesc" }] },
+    }),
+    timeoutMs: 25_000,
+    retries: 1,
+  });
+  if (!response.ok) return [];
+
+  const body = (await response.json()) as {
+    opportunities?: Array<{
+      Id?: string; Title?: string; PostedDate?: string; BriefDescription?: string;
+      Locations?: Array<{ LocalizedDescription?: string }>; JobLocationType?: string;
+    }>;
+  };
+  return (body.opportunities ?? []).map((job) => {
+    const location = job.Locations?.map((l) => l.LocalizedDescription).filter(Boolean).join("; ") ?? "";
+    return {
+      title: job.Title ?? "",
+      company: tenant,
+      location,
+      posted_at: job.PostedDate ? new Date(job.PostedDate).toISOString() : null,
+      apply_url: job.Id ? `${base}/OpportunityDetail?opportunityId=${job.Id}` : "",
+      snippet: (job.BriefDescription ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
+      remote: /remote/i.test(`${job.JobLocationType ?? ""} ${location}`),
+    };
+  });
+}
+
+/** Personio publishes an XML feed per board, with createdAt on each position. */
+export function parsePersonioXml(xml: string): Array<Record<string, string>> {
+  const out: Array<Record<string, string>> = [];
+  for (const block of xml.matchAll(/<position>([\s\S]*?)<\/position>/g)) {
+    const field = (name: string) =>
+      block[1].match(new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`))?.[1]?.trim() ?? "";
+    out.push({
+      id: field("id"),
+      name: field("name"),
+      createdAt: field("createdAt"),
+      office: field("office"),
+      schedule: field("schedule"),
+      description: field("jobDescription").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+    });
+  }
+  return out;
+}
+
+async function fetchPersonio(token: string): Promise<RawPosting[]> {
+  const response = await httpFetch(`https://${encodeURIComponent(token)}.jobs.personio.de/xml`, {
+    headers: { accept: "application/xml,text/xml" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return [];
+
+  return parsePersonioXml((await response.text()).slice(0, 800_000)).map((job) => ({
+    title: job.name,
+    company: token.replace(/[-_]/g, " "),
+    location: job.office,
+    posted_at: job.createdAt ? new Date(job.createdAt).toISOString() : null,
+    apply_url: job.id ? `https://${token}.jobs.personio.de/job/${job.id}` : "",
+    snippet: job.description.slice(0, 300),
+    remote: /remote/i.test(`${job.office} ${job.name}`),
+  }));
+}
+
+/** Jobvite states datePosted in JSON-LD on each posting, so pages are fetched. */
+async function fetchJobvite(token: string): Promise<RawPosting[]> {
+  const response = await httpFetch(`https://jobs.jobvite.com/${encodeURIComponent(token)}`, {
+    headers: { accept: "text/html" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return [];
+
+  const html = (await response.text()).slice(0, 500_000);
+  const links = [...new Set([...html.matchAll(/href="([^"]*\/job\/[A-Za-z0-9]+)"/g)].map((m) => m[1]))]
+    .slice(0, MAX_RIPPLING_DATE_LOOKUPS)
+    .map((href) => (href.startsWith("http") ? href : `https://jobs.jobvite.com${href}`));
+
+  return await mapLimit(links, 4, async (url) => {
+    try {
+      const page = await httpFetch(url, { timeoutMs: 15_000, retries: 0 });
+      const body = page.ok ? await page.text() : "";
+      const ld = body.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1];
+      const title = body.match(/"title"\s*:\s*"([^"]+)"/)?.[1] ?? "";
+      const location = body.match(/"addressLocality"\s*:\s*"([^"]+)"/)?.[1] ?? "";
+      return {
+        title,
+        company: token.replace(/[-_]/g, " "),
+        location,
+        posted_at: ld ? new Date(ld).toISOString() : null,
+        apply_url: url,
+        snippet: "",
+        remote: /remote/i.test(`${location} ${title}`),
+      } satisfies RawPosting;
+    } catch {
+      return { title: "", company: token, location: "", posted_at: null, apply_url: url, snippet: "" } satisfies RawPosting;
+    }
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[]>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
+  smartrecruiters: fetchSmartRecruiters,
+  breezy: fetchBreezy,
+  workday: fetchWorkday,
+  rippling: fetchRippling,
+  paylocity: fetchPaylocity,
+  join: fetchJoin,
+  ultipro: fetchUltipro,
+  personio: fetchPersonio,
+  jobvite: fetchJobvite,
 };
 
 /** Loose title match: every word of some role term appears in the title. */
@@ -202,9 +617,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   if (!boards.length) {
     return empty(
       warnings.concat(
-        "No Greenhouse, Lever or Ashby boards could be identified from those URLs. " +
-          "Only those three publish a whole board in one request; other ATS platforms " +
-          "have to be verified posting by posting with verify_jobs.",
+        "No board could be identified from those URLs. Greenhouse, Lever, Ashby, " +
+          "SmartRecruiters and Breezy publish a whole board with publish timestamps; " +
+          "other ATS platforms have to be verified posting by posting with verify_jobs.",
       ),
       started,
     );
@@ -250,11 +665,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         location: posting.location,
         remote,
         posted_at: new Date(stamp).toISOString(),
-        // Straight from the ATS, which is the most trustworthy source there is.
-        freshness_confidence: "high",
+        // Straight from the ATS — but only "high" when the ATS gave a real
+        // timestamp. Workday says "Posted 2 Days Ago", which cannot support an
+        // hours-old claim.
+        freshness_confidence: posting.dayResolutionOnly ? "medium" : "high",
         source: board.source,
         apply_url: posting.apply_url,
         snippet: posting.snippet,
+        // Prefer what the platform states outright; fall back to reading the text.
+        salary: posting.salary || extractSalary(posting.snippet) || null,
       });
     }
     boardStats.push({ ...board, postings: postings.length, fresh });

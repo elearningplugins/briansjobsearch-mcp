@@ -7,6 +7,7 @@ import { RateLimitedError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
+import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
@@ -204,6 +205,7 @@ async function runPipeline(
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
+      salary: extractSalary(fields.snippet) || null,
     };
     return { job, closed: Boolean(fields.closed) };
   });

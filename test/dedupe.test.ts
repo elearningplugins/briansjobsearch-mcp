@@ -17,6 +17,7 @@ function job(overrides: Partial<Job> = {}): Job {
     source: "greenhouse",
     apply_url: "https://job-boards.greenhouse.io/acme/jobs/1",
     snippet: "snippet",
+    salary: null,
     ...overrides,
   };
   return { ...base, id: jobId(base.apply_url) };

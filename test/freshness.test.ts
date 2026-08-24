@@ -19,6 +19,7 @@ function job(posted_at: string | null, id = "x"): Job {
     source: "greenhouse",
     apply_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
     snippet: "",
+    salary: null,
   };
 }
 

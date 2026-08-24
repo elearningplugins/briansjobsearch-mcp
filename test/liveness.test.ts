@@ -95,6 +95,7 @@ test("filterLive splits a batch into live and dead", async () => {
     source: "lever",
     apply_url: `https://jobs.lever.co/acme/${n}`,
     snippet: "",
+    salary: null,
   }));
 
   const result = await filterLive(jobs, 2);

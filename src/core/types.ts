@@ -12,6 +12,12 @@ export interface Job {
   source: string;
   apply_url: string;
   snippet: string;
+  /**
+   * Pay as the posting states it, verbatim — "$135,000-$170,000", "€70K - €95K",
+   * "$35 - $42 per hour". Null when the posting does not say. Never inferred or
+   * estimated: a wrong salary is worse than no salary.
+   */
+  salary: string | null;
 }
 
 export interface FindJobsInput {

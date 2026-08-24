@@ -388,8 +388,38 @@ Every result is `freshness_confidence: "high"` — the timestamp is the ATS's ow
 Nothing is stored between calls: board names are rediscovered from the URLs each
 run, so this adds no company list to maintain.
 
-It only covers the three platforms with a public board API. For the other ~37,
-`verify_jobs` still checks postings one at a time.
+### Which ATS platforms it can expand
+
+Twelve, covering about 35% of the 109k companies in the public
+[jobs dataset](https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket):
+
+| ATS | companies | how | date |
+| --- | --- | --- | --- |
+| paylocity | 6,810 | JSON embedded in the listing page | `PublishedDate` |
+| smartrecruiters | 5,137 | public board API | `releasedDate` |
+| personio | 5,461 | XML feed per board | `createdAt` |
+| greenhouse | 4,513 | public board API | `first_published` |
+| workday | 4,454 | POST board API (pages of 20) | *"Posted 2 Days Ago"* — **medium** |
+| ultipro | 3,214 | POST board view | `PostedDate` |
+| breezy | 2,518 | public board API | `published_date` (+ salary) |
+| ashbyhq | 2,477 | public board API | `publishedAt` |
+| lever | 1,954 | public board API | `createdAt` |
+| rippling | 1,469 | board API + a page fetch per job | `createdOn` |
+| join | 16,692 | `__NEXT_DATA__` in the page | `createdAt` |
+| jobvite | 545 | JSON-LD, a page fetch per job | `datePosted` |
+
+Workday is the only one that cannot state a time of day, so its postings are
+reported at `medium` confidence — it says "Posted 2 Days Ago", which cannot
+support an hours-old claim.
+
+The rest of the dataset's platforms — adp (10.5k), bamboohr (8.3k),
+paycom (6.5k), zoho (4.3k), isolved, applicantpro and others — render their job
+lists in JavaScript and expose no endpoint that could be found from the outside,
+so they still need `verify_jobs` posting by posting.
+
+**Finding the date on a new platform** is mostly mechanical: fetch a posting,
+search the HTML for the current year, and see which field it belongs to. That is
+how paylocity, rippling, personio and jobvite were added.
 
 ### `verify_jobs`
 

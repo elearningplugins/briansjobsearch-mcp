@@ -6,6 +6,7 @@ import { mapLimit } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { sourceForUrl } from "./sources.js";
+import { extractSalary } from "../enrich/salary.js";
 import type { Job } from "./types.js";
 
 export const MAX_VERIFY_URLS = 100;
@@ -117,6 +118,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
+      salary: extractSalary(fields.snippet) || null,
     };
     return { job, closed: Boolean(fields.closed), url: candidate.url };
   });

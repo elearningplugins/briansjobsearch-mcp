@@ -33,6 +33,12 @@ function stubGreenhouse(jobs: Array<{ title: string; hours: number }>) {
   return seen;
 }
 
+test("SmartRecruiters and Breezy board tokens are recognised", () => {
+  assert.deepEqual(boardFromUrl("https://jobs.smartrecruiters.com/ADCEnergy/743999848103226"), { source: "smartrecruiters", token: "ADCEnergy" });
+  // Breezy identifies the company by subdomain rather than path.
+  assert.deepEqual(boardFromUrl("https://adbro.breezy.hr/p/abc123-role"), { source: "breezy", token: "adbro" });
+});
+
 test("board tokens are read from posting URLs of each supported ATS", () => {
   assert.deepEqual(boardFromUrl("https://job-boards.greenhouse.io/gympass/jobs/8733968002"), { source: "greenhouse", token: "gympass" });
   assert.deepEqual(boardFromUrl("https://boards.greenhouse.io/acme/jobs/1"), { source: "greenhouse", token: "acme" });
@@ -45,8 +51,9 @@ test("an encoded board name is decoded", () => {
 });
 
 test("URLs from ATS platforms without a board API are ignored", () => {
-  assert.equal(boardFromUrl("https://acme.myworkdayjobs.com/careers/job/123"), null);
+  // Paylocity, iCIMS and the rest have no public board listing to expand.
   assert.equal(boardFromUrl("https://recruiting.paylocity.com/Recruiting/jobs/Apply/123"), null);
+  assert.equal(boardFromUrl("https://careers.icims.com/jobs/123/x/job"), null);
   assert.equal(boardFromUrl("not a url"), null);
 });
 
@@ -105,9 +112,9 @@ test("titleMatches needs all words present, in any order", () => {
 });
 
 test("URLs with no supported board explain why, rather than failing silently", async () => {
-  const result = await expandBoards({ urls: ["https://acme.myworkdayjobs.com/careers/job/1"] });
+  const result = await expandBoards({ urls: ["https://recruiting.paylocity.com/Recruiting/jobs/Apply/1"] });
   assert.equal(result.jobs.length, 0);
-  assert.match(result.warnings.join(" "), /Only those three publish a whole board/);
+  assert.match(result.warnings.join(" "), /publish a whole board with publish timestamps/);
 });
 
 test("an undated posting is never presented as fresh", async () => {
@@ -156,4 +163,74 @@ test("genuinely different roles at one company are kept apart", async () => {
   ]);
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/clara/jobs/1"] });
   assert.equal(result.jobs.length, 2);
+});
+
+test("Workday's prose dates are parsed, and vague ones refused", async () => {
+  const { parseWorkdayPostedOn } = await import("../src/core/expandBoards.js");
+  const now = Date.parse("2026-08-24T12:00:00Z");
+  const days = (iso: string | null) => (iso ? Math.round((now - Date.parse(iso)) / 86400000) : null);
+
+  assert.equal(days(parseWorkdayPostedOn("Posted Today", now)), 0);
+  assert.equal(days(parseWorkdayPostedOn("Posted Yesterday", now)), 1);
+  assert.equal(days(parseWorkdayPostedOn("Posted 2 Days Ago", now)), 2);
+  assert.equal(days(parseWorkdayPostedOn("Posted 30 Days Ago", now)), 30);
+  // "30+" is an open-ended bucket, so calling it exactly 30 would be a guess.
+  assert.equal(parseWorkdayPostedOn("Posted 30+ Days Ago", now), null);
+  assert.equal(parseWorkdayPostedOn(undefined, now), null);
+});
+
+test("a day-resolution source is reported as medium confidence, not high", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({ jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Remote", postedOn: "Posted Today" }] }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
+  assert.equal(result.jobs.length, 1);
+  // It cannot support an hours-old claim, so it must not claim high confidence.
+  assert.equal(result.jobs[0].freshness_confidence, "medium");
+});
+
+test("a Workday posting URL yields its tenant and site", () => {
+  assert.deepEqual(
+    boardFromUrl("https://aderant.wd5.myworkdayjobs.com/en-US/aderant_external_careers/job/Auckland/Engineer_REQ-1"),
+    { source: "workday", token: "aderant.wd5/aderant_external_careers" },
+  );
+});
+
+test("join.com jobs are read out of the embedded Next.js payload", async () => {
+  const { parseNextData } = await import("../src/core/expandBoards.js");
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: { pageProps: { initialState: { jobs: { items: [{ id: "1", title: "Engineer", createdAt: "2026-08-20T10:00:00Z" }] } } } },
+  })}</script>`;
+  const data = parseNextData(html);
+  assert.equal(data?.props.pageProps.initialState.jobs.items[0].title, "Engineer");
+  assert.equal(parseNextData("<html>no payload</html>"), null);
+});
+
+test("Personio's XML feed yields positions with createdAt", async () => {
+  const { parsePersonioXml } = await import("../src/core/expandBoards.js");
+  const xml = `<positions>
+    <position><id>2742319</id><name>Marketing Manager</name><createdAt>2026-08-05T10:22:57+00:00</createdAt><office>Berlin</office><jobDescription>&lt;p&gt;Do things&lt;/p&gt;</jobDescription></position>
+    <position><id>9</id><name>Analyst</name><createdAt>2026-06-30T09:53:09+00:00</createdAt><office>Remote</office><jobDescription></jobDescription></position>
+  </positions>`;
+  const positions = parsePersonioXml(xml);
+  assert.equal(positions.length, 2);
+  assert.equal(positions[0].name, "Marketing Manager");
+  assert.equal(positions[0].createdAt, "2026-08-05T10:22:57+00:00");
+});
+
+test("board URLs resolve for the newly supported platforms", () => {
+  assert.deepEqual(boardFromUrl("https://join.com/companies/adcell/1660-trainee"), { source: "join", token: "adcell" });
+  assert.deepEqual(boardFromUrl("https://add2-gmbh.jobs.personio.de/job/2742319"), { source: "personio", token: "add2-gmbh" });
+  assert.deepEqual(boardFromUrl("https://jobs.jobvite.com/adeptgroup/job/oYkezfwP"), { source: "jobvite", token: "adeptgroup" });
+  assert.deepEqual(
+    boardFromUrl("https://recruiting2.ultipro.com/ada1005adamc/JobBoard/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd/OpportunityDetail?opportunityId=x"),
+    { source: "ultipro", token: "ada1005adamc/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd" },
+  );
+  assert.deepEqual(
+    boardFromUrl("https://recruiting.paylocity.com/recruiting/jobs/All/8759d8d9-b6f5-49b5-b817-f3c4f69a25ed/ADC/Available-Positions"),
+    { source: "paylocity", token: "8759d8d9-b6f5-49b5-b817-f3c4f69a25ed" },
+  );
 });
