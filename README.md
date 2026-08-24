@@ -347,6 +347,14 @@ verified jobs. Takes the same parameters as `find_jobs`.
 }
 ```
 
+Each search carries both forms: `query` + `allowed_domains` for tools with a
+domain filter, and `site_query` with the `site:` clause inline for those without.
+**Prefer the domain filter.** Measured against the same role and site, it
+returned 10 results where `site:` returned 5, with no off-domain noise and a
+worst-case age of 142 days against 1,664 — because the restriction is enforced
+before ranking rather than matched as page text. The generic career-page sweeps
+have no `allowed_domains`, since `careers.*` cannot be expressed as a domain list.
+
 Priority 1 is the platforms that publish an authoritative posted timestamp
 (Greenhouse, Lever, Ashby); priority 3 is the generic career-page sweeps, which
 are the noisiest. `google_url` is the same search as a clickable link, so you

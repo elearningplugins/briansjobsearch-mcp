@@ -3,19 +3,41 @@ import assert from "node:assert/strict";
 
 import { buildSearchPlan, googleTimeParam } from "../src/core/searchPlan.js";
 
-test("the plan reproduces BJS's query shape: quoted title, site clause, remote", () => {
+test("the plan reproduces BJS's query shape in site_query", () => {
   const plan = buildSearchPlan({ roles: ["Product Manager"], sources: ["greenhouse"] });
   assert.equal(plan.searches.length, 1);
-  assert.equal(plan.searches[0].query, '"Product Manager" site:greenhouse.io remote');
+  assert.equal(plan.searches[0].site_query, '"Product Manager" site:greenhouse.io remote');
+});
+
+test("the domain restriction moves out of the query and into allowed_domains", () => {
+  const [search] = buildSearchPlan({ roles: ["Product Manager"], sources: ["greenhouse"] }).searches;
+  assert.deepEqual(search.allowed_domains, ["greenhouse.io"]);
+  // Enforced as a parameter, so it must not also be matched as text.
+  assert.doesNotMatch(search.query, /site:/);
+  assert.equal(search.query, '"Product Manager" remote');
+});
+
+test("a source spanning several domains lists them all", () => {
+  const [search] = buildSearchPlan({ roles: ["PM"], sources: ["adp"] }).searches;
+  assert.deepEqual(search.allowed_domains, ["workforcenow.adp.com", "myjobs.adp.com"]);
+  assert.doesNotMatch(search.query, /site:/);
+});
+
+test("wildcard sweeps keep their site: clause, having no domain list to use", () => {
+  const [search] = buildSearchPlan({ roles: ["PM"], sources: ["careers-pages"] }).searches;
+  assert.equal(search.allowed_domains, undefined);
+  assert.match(search.query, /site:careers\.\*/);
 });
 
 test("excluding remote drops the literal remote term", () => {
   const plan = buildSearchPlan({ roles: ["Product Manager"], remote: false, sources: ["greenhouse"] });
-  assert.equal(plan.searches[0].query, '"Product Manager" site:greenhouse.io');
+  assert.equal(plan.searches[0].site_query, '"Product Manager" site:greenhouse.io');
+  assert.equal(plan.searches[0].query, '"Product Manager"');
 });
 
 test("Lever keeps its -jobgether reposter exclusion", () => {
   const plan = buildSearchPlan({ roles: ["Product Manager"], sources: ["lever"] });
+  assert.match(plan.searches[0].site_query, /-jobgether$/);
   assert.match(plan.searches[0].query, /-jobgether$/);
 });
 
@@ -54,6 +76,12 @@ test("googleTimeParam matches the site's own mapping", () => {
   assert.equal(googleTimeParam(48), "&tbs=qdr:h48");
   assert.equal(googleTimeParam(72), "&tbs=qdr:h72");
   assert.equal(googleTimeParam(24 * 7), "&tbs=qdr:w");
+});
+
+test("the guidance tells the host to prefer the domain filter", () => {
+  const plan = buildSearchPlan({ roles: ["PM"] });
+  assert.match(plan.guidance.join(" "), /allowed_domains/);
+  assert.match(plan.guidance.join(" "), /site_query/);
 });
 
 test("the plan tells the host to verify liveness and prefer the employer's ATS", () => {

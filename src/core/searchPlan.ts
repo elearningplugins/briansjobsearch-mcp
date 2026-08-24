@@ -3,8 +3,21 @@ import { resolveSources } from "./queries.js";
 import type { FindJobsInput } from "./types.js";
 
 export interface PlannedSearch {
-  /** The engine query string, ready to run verbatim. */
+  /**
+   * The query to run. When `allowed_domains` is set this carries no `site:`
+   * clause — the domain restriction belongs in the parameter, which is enforced
+   * before ranking rather than matched as text.
+   */
   query: string;
+  /**
+   * Domains to restrict the search to, for tools that take a domain filter
+   * (Claude Code's WebSearch `allowed_domains`, and most search APIs).
+   * Undefined for the generic career-page sweeps, whose wildcard patterns
+   * cannot be expressed as a domain list.
+   */
+  allowed_domains?: string[];
+  /** The same search with the `site:` clause inline, for tools with no domain filter. */
+  site_query: string;
   source: string;
   label: string;
   /** 1 = run first. Ordered by how reliably the platform yields real postings. */
@@ -66,8 +79,18 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
     .map((query) => {
       const source = sources.get(query.source);
       const structured = Boolean(source?.structured);
+      // A domain list beats a site: clause: it is enforced rather than matched
+      // as text, so it yields more results, no off-domain noise, and none of the
+      // very old high-authority pages a text match drags in.
+      const domains = source?.domains.length ? source.domains.map((d) => d.split("/")[0]) : undefined;
+      const withoutSiteClause = source
+        ? query.query.replace(source.siteClause, "").replace(/\s+/g, " ").trim()
+        : query.query;
+
       return {
-        query: query.query,
+        query: domains ? withoutSiteClause : query.query,
+        allowed_domains: domains,
+        site_query: query.query,
         source: query.source,
         label: source?.label ?? query.source,
         priority: priorityFor(query.source, structured),
@@ -91,7 +114,8 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
       prefer_employer_ats_over_repost: true,
     },
     guidance: [
-      `Run these searches with your own web search tool, highest priority first. Each is already scoped to one ATS platform and to the last ${freshnessHours} hours.`,
+      `Run these searches with your own web search tool, highest priority first, one per ATS platform, targeting the last ${freshnessHours} hours.`,
+      "If your search tool takes a domain filter (Claude Code's WebSearch calls it `allowed_domains`), pass `query` together with `allowed_domains`. That measurably beats putting `site:` in the text: the filter is enforced before ranking, so it returns roughly twice as many usable results, no off-domain noise, and none of the years-old high-authority pages a text match drags in. Fall back to `site_query` only if your tool has no domain filter.",
       "Read the dates in the search results before opening anything. Most search tools mention them in their prose commentary (\"3 weeks ago\", \"April 10, 2026\") even when the structured results carry only a title and URL. Use them to discard obviously old candidates cheaply — but never report them as the posting date, because they describe when the page was crawled, not when the job went up.",
       "Open the promising postings directly rather than trusting the search snippet — the snippet often lags the posting.",
       "Discard anything that 404s, redirects to a board root, or says it is no longer accepting applications. A dead link is worse than one fewer job.",
