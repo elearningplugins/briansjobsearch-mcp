@@ -5,6 +5,8 @@ import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { renderReport } from "../report/html.js";
+import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
@@ -14,6 +16,7 @@ Usage:
   bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
   bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
+  bjs report --in jobs.json --out report.html [--title "QA jobs"] [--analytics]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -141,6 +144,31 @@ async function main() {
       ].filter(Boolean);
       process.stdout.write(`${source.slug.padEnd(18)} ${source.label.padEnd(34)} ${marks.join(", ")}\n`);
     }
+    return;
+  }
+
+  if (command === "report") {
+    const raw = typeof flags.in === "string"
+      ? readFileSync(flags.in, "utf8")
+      : await readStdin();
+    const parsed = JSON.parse(raw) as { jobs?: unknown; warnings?: string[] };
+    const jobs = (Array.isArray(parsed) ? parsed : parsed.jobs ?? []) as Parameters<typeof renderReport>[0]["jobs"];
+
+    const html = renderReport({
+      jobs,
+      warnings: Array.isArray(parsed) ? [] : parsed.warnings,
+      title: typeof flags.title === "string" ? flags.title : undefined,
+      query: typeof flags.query === "string" ? flags.query : undefined,
+      // Off unless asked for: a local file phoning home should be a choice.
+      analytics: Boolean(flags.analytics),
+      sponsors: typeof flags.sponsors === "string"
+        ? JSON.parse(readFileSync(flags.sponsors, "utf8"))
+        : undefined,
+    });
+
+    const out = typeof flags.out === "string" ? flags.out : "report.html";
+    writeFileSync(out, html);
+    process.stderr.write(`wrote ${out} (${jobs.length} jobs)\n`);
     return;
   }
 

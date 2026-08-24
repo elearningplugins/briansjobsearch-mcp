@@ -11,6 +11,9 @@ import type { Job } from "./types.js";
  * too, but without a date it cannot answer "posted today", which is the only
  * question this tool exists to answer.
  */
+/** join.com serves five jobs a page; cap the paging so one board cannot run away. */
+const MAX_JOIN_PAGES = 20;
+
 /** Rippling needs one page fetch per posting, so the batch is bounded. */
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
@@ -420,15 +423,27 @@ export function parseNextData(html: string): Record<string, any> | null {
 }
 
 async function fetchJoin(token: string): Promise<RawPosting[]> {
-  const response = await httpFetch(`https://join.com/companies/${encodeURIComponent(token)}`, {
-    headers: { accept: "text/html" },
-    timeoutMs: 20_000,
-    retries: 1,
-  });
-  if (!response.ok) return [];
+  // join.com serves five jobs a page and states the page count, so follow it —
+  // a single page would silently miss four fifths of a busy board.
+  const items: any[] = [];
+  let pageCount = 1;
 
-  const data = parseNextData((await response.text()).slice(0, 600_000));
-  const items: any[] = data?.props?.pageProps?.initialState?.jobs?.items ?? [];
+  for (let page = 1; page <= Math.min(pageCount, MAX_JOIN_PAGES); page++) {
+    const suffix = page === 1 ? "" : `?page=${page}`;
+    const response = await httpFetch(
+      `https://join.com/companies/${encodeURIComponent(token)}${suffix}`,
+      { headers: { accept: "text/html" }, timeoutMs: 20_000, retries: 1 },
+    );
+    if (!response.ok) break;
+
+    const data = parseNextData((await response.text()).slice(0, 600_000));
+    const jobs = data?.props?.pageProps?.initialState?.jobs;
+    const batch: any[] = jobs?.items ?? [];
+    if (!batch.length) break;
+    items.push(...batch);
+    pageCount = Number(jobs?.pagination?.pageCount ?? 1);
+  }
+
   return items.map((job) => {
     const city = job.city?.cityName ?? "";
     const country = job.city?.countryName ?? job.country?.iso3166 ?? "";

@@ -514,6 +514,46 @@ too thin or too noisy. It does not search on its own.
 There is deliberately **no resume-parsing tool**. The assistant reads the resume;
 the server only searches.
 
+## HTML report
+
+`bjs report` turns a result set into a standalone page styled like
+briansjobsearch.com — one file, no server, no build step, opens from disk.
+
+```bash
+bjs find --roles "QA Engineer" --json > jobs.json
+bjs report --in jobs.json --out report.html --title "QA jobs, remote"
+```
+
+| Flag | Notes |
+| --- | --- |
+| `--in` | A `find`/`verify`/`expand` JSON result. Reads stdin when omitted. |
+| `--out` | Output path. Default `report.html`. |
+| `--title` / `--query` | Heading and the search echoed back. |
+| `--sponsors` | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight. |
+| `--analytics` | **Off by default.** Adds the Simple Analytics pageview beacon. |
+
+It groups by **how new a posting is**, not by ATS. The site groups by platform
+because it generates links and the platform is all it knows; these records carry
+real publish timestamps, so "Posted today / Yesterday / Earlier this week"
+answers the question the reader actually arrived with. Window buttons re-filter
+client-side, and the reviewed checkboxes persist in `localStorage` — the site's
+own checkboxes reset on reload.
+
+Every posting states its salary or says it is not stated, and any date weaker
+than an authoritative ATS timestamp is labelled as such.
+
+### Sponsors and analytics
+
+The sponsor slot takes the same shape the site uses — a weighted rotation, one
+shown per load, marked `rel="sponsored"`. Passing `--sponsors` is all it needs.
+
+`--analytics` is **opt-in rather than default**, and worth a deliberate decision:
+this file lives on someone's disk, and a local file calling out to a server is a
+different proposition from a website doing it. Simple Analytics sets no cookies
+and collects no identifiers, and the report deliberately keeps search terms out
+of the recorded URL — but it is still a network call the reader did not ask for,
+so it only happens when you turn it on.
+
 ## CLI
 
 The same core, without an MCP client:
