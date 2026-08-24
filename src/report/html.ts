@@ -95,7 +95,9 @@ h2 .count { color: var(--text-light); font-weight: 400; font-size: 1rem; }
 ul.jobs { list-style: none; margin: 0; padding: 0; text-align: left; }
 li.job { background: var(--resultsbg); border: 1px solid var(--border);
   border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin-bottom: .5rem;
-  display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem; }
+  display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem;
+  /* Without this the checkbox stretches to the full row height. */
+  align-items: start; }
 /* Checkbox styling lifted from briansjobsearch.com so the tick is identical. */
 input, progress, select, textarea {
   appearance: none; -webkit-appearance: none; -moz-appearance: none;
@@ -104,6 +106,14 @@ input, select {
   font-size: inherit; font-family: inherit; padding: .5rem;
   border-radius: var(--standard-border-radius); box-shadow: none; max-width: 100%;
   color: var(--text); background-color: var(--resultsbg); border: 1px solid var(--border);
+}
+select:not([multiple]) {
+  background-image: linear-gradient(45deg, transparent 49%, var(--text) 51%),
+                    linear-gradient(135deg, var(--text) 51%, transparent 49%);
+  background-position: calc(100% - 15px), calc(100% - 10px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-inline-end: 25px;
 }
 input[type=checkbox] {
   vertical-align: middle; position: relative; width: min-content;

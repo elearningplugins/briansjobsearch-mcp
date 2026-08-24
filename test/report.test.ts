@@ -176,3 +176,15 @@ test("the footer matches the site's", () => {
   assert.match(html, /briansjobsearch\.beehiiv\.com/);
   assert.match(html, /advertise\.html/);
 });
+
+test("the time filter looks like a dropdown, not a button", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  // appearance:none removes the native arrow, so the site draws its own.
+  assert.match(html, /select:not\(\[multiple\]\)/);
+  assert.match(html, /linear-gradient\(45deg, transparent 49%/);
+});
+
+test("the checkbox is not stretched by the row layout", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /align-items: start/);
+});
