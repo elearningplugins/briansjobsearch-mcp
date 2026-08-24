@@ -13,7 +13,6 @@ import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
-import { createProvider } from "../providers/index.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
@@ -398,7 +397,14 @@ export function createServer(): McpServer {
           aggregator: Boolean(source.aggregator),
         })),
         default_sources: DEFAULT_SOURCES,
-        search_provider: createProvider().name,
+        // The configured search backend is deliberately not reported here.
+        // Which provider is wired up — a local browser over CDP, a Brave or
+        // Serper key, a SearXNG instance — is an operator's concern, set by
+        // environment and chosen for local testing. Naming it over MCP invites
+        // an assistant to treat it as a knob to reach for or to suggest to the
+        // user, when the honest answer to a bad run is a better query, not a
+        // different backend. It also constructed a provider as a side effect of
+        // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
       }),
   );
