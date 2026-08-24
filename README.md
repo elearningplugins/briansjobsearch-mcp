@@ -360,6 +360,37 @@ Priority 1 is the platforms that publish an authoritative posted timestamp
 are the noisiest. `google_url` is the same search as a clickable link, so you
 can spot-check any query by hand.
 
+### `expand_boards`
+
+**The only reliable way to find jobs posted today.** Takes the URLs your
+searches returned and pulls the *entire* board each one came from, keeping only
+what was genuinely published inside the window.
+
+Search ranks by relevance, which rewards links and engagement that a posting can
+only accumulate over time — so a job posted an hour ago effectively never
+appears. The company that posted it does, though. Greenhouse, Lever and Ashby
+each publish a whole board in one request with an authoritative timestamp per
+posting, so a stale hit is a pointer rather than a dead end.
+
+Measured: six search hits aged 11 to 320 days expanded to **844 postings**, of
+which exactly one was under 24 hours old — a role published **0.9 hours** before
+the run, which no search returned. That ratio, roughly 1 in 800, is precisely why
+ranking never surfaces them.
+
+| Parameter | Default | Notes |
+| --- | --- | --- |
+| `urls` | required | Search results. Greenhouse/Lever/Ashby URLs identify boards; others are ignored. Stale URLs are fine. |
+| `freshness_hours` | `24` | Only return postings published inside this window. |
+| `roles` | — | Keep titles containing all the words of one term, e.g. `["Product Manager"]`. |
+| `exclude` / `remote` / `limit` | — | As elsewhere; `limit` defaults to 50. |
+
+Every result is `freshness_confidence: "high"` — the timestamp is the ATS's own.
+Nothing is stored between calls: board names are rediscovered from the URLs each
+run, so this adds no company list to maintain.
+
+It only covers the three platforms with a public board API. For the other ~37,
+`verify_jobs` still checks postings one at a time.
+
 ### `verify_jobs`
 
 Turns candidate posting URLs into verified job records. The other half of
@@ -459,6 +490,7 @@ The same core, without an MCP client:
 
 ```bash
 bjs plan --roles "Product Manager" --freshness 24    # the search plan, as JSON
+bjs expand --urls "https://jobs.ashbyhq.com/acme/abc" --roles "Product Manager" --freshness 24
 bjs verify --urls "https://job-boards.greenhouse.io/acme/jobs/1,https://..."
 cat urls.txt | bjs verify --freshness 24             # or pipe URLs in
 bjs find --roles "Product Manager" --remote --freshness 24

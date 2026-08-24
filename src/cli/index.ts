@@ -4,6 +4,7 @@ import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
+import { expandBoards } from "../core/expandBoards.js";
 import type { FindJobsInput } from "../core/types.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
@@ -12,6 +13,7 @@ Usage:
   bjs find --roles "Product Manager,Product Lead" [options]
   bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
+  bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -138,6 +140,35 @@ async function main() {
         source.structured ? "authoritative timestamp" : "",
       ].filter(Boolean);
       process.stdout.write(`${source.slug.padEnd(18)} ${source.label.padEnd(34)} ${marks.join(", ")}\n`);
+    }
+    return;
+  }
+
+  if (command === "expand") {
+    const fromFlag = list(flags.urls) ?? [];
+    const fromStdin = process.stdin.isTTY
+      ? []
+      : (await readStdin()).split(/\s+/).filter((line) => /^https?:\/\//.test(line));
+    const urls = [...fromFlag, ...fromStdin];
+    if (!urls.length) {
+      process.stderr.write("error: expand needs --urls or URLs on stdin\n");
+      process.exit(2);
+    }
+    const result = await expandBoards({
+      urls,
+      freshness_hours: flags.freshness ? Number(flags.freshness) : undefined,
+      roles: list(flags.roles),
+      exclude: list(flags.exclude),
+      remote: flags["no-remote"] ? false : undefined,
+      limit: flags.limit ? Number(flags.limit) : undefined,
+    });
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else {
+      process.stdout.write(`${renderJobs(result.jobs)}\n`);
+      const m = result.meta;
+      process.stdout.write(`boards=${m.boards_expanded} postings=${m.postings_seen} fresh=${m.fresh} returned=${m.returned} in ${m.elapsed_ms}ms\n`);
+      for (const w of result.warnings) process.stdout.write(`  ! ${w}\n`);
     }
     return;
   }

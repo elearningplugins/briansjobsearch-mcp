@@ -129,6 +129,26 @@ against letting a markup change read as "no results".
 Both share the same registry, query construction, enrichment rules, and freshness
 policy. They differ only in who issues the HTTP request.
 
+## Working around what search cannot do
+
+Search engines rank by relevance, and relevance rewards the inbound links and
+engagement that a posting only accumulates with age. Measured across ten query
+strategies and thirty-odd verified postings, **not one result was under 24 hours
+old**, and a four-and-a-half-year-old posting still ranked. Recency wording makes
+it worse, not better: the literal phrase "posted in the past 24 hours" moved the
+median result age from 23 days to 1143.
+
+Nor are the engines' own dates reliable. Three postings that a date-filtered
+Google search labelled 9, 20 and 23 hours old were, by their ATS timestamps,
+264, 410 and 34 hours old. Those labels describe a crawl, not a publication.
+
+What survives is this: search reliably finds the *company*, even when it cannot
+surface the *posting*. Greenhouse, Lever and Ashby each publish an entire board
+in one request, with an authoritative publish timestamp on every job. So one
+stale hit is enough to read everything that employer posted today — `expand_boards`
+turns a 320-day-old search result into a job published an hour ago, and stores
+nothing to do it.
+
 ## Coverage, and how it is measured
 
 Because BJS generates searches rather than serving a result set, the ground

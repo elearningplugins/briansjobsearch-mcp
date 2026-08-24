@@ -91,3 +91,17 @@ test("the plan tells the host to verify liveness and prefer the employer's ATS",
   assert.equal(plan.instructions.ignore_aggregators, true);
   assert.match(plan.guidance.join(" "), /no longer accepting applications/i);
 });
+
+test("the guidance asks for page_age but only as a reject signal", () => {
+  const guidance = buildSearchPlan({ roles: ["PM"] }).guidance.join(" ");
+  assert.match(guidance, /page_age/);
+  // It understates age, so it must never be presented as the posting date.
+  assert.match(guidance, /floor, not a measurement/);
+  assert.match(guidance, /never report these ages to the user as the posting date/);
+});
+
+test("asking for ages is distinguished from constraining by date", () => {
+  const guidance = buildSearchPlan({ roles: ["PM"] }).guidance.join(" ");
+  assert.match(guidance, /Never try to \*constrain\* the search by date/);
+  assert.match(guidance, /different from asking it to report ages/);
+});

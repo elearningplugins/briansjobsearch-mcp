@@ -7,6 +7,7 @@ import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
+import { expandBoards } from "../core/expandBoards.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { createProvider } from "../providers/index.js";
 import { log } from "../log.js";
@@ -41,11 +42,23 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "Each search comes with `allowed_domains`. If your web search tool accepts a domain filter, pass `query` plus `allowed_domains` rather than the `site:`-style `site_query` — it returns about twice as many usable results with far less noise, because the filter is applied before ranking instead of matched as text.",
   "",
-  "Run the searches exactly as given — do not add dates or recency words to them, which measurably makes results older, and do not trust negative operators, which are commonly ignored. Where your search tool mentions dates in its commentary (\"3 weeks ago\"), use those to skip obviously old candidates before verifying.",
+  "Then pass every URL you found to expand_boards. Greenhouse, Lever and Ashby publish whole boards with real publish timestamps, so a stale hit still reveals a company whose brand-new postings you can then read directly — that is how you find jobs posted in the last few hours, which ranking will never show you.",
+  "",
+  "Run the searches exactly as given — do not add dates or recency words to them, which measurably makes results older, and do not trust negative operators, which are commonly ignored. Ask the search to report each result's page_age, and use it only to discard: it understates age (it is a crawl date), so a small value proves nothing, but a large one reliably marks a posting that is already gone.",
   "",
   "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open, which is the part you cannot do from search results alone.",
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
+].join("\n");
+
+const EXPAND_BOARDS_DESCRIPTION = [
+  "Turn search results into the *whole* job board they came from, and return only what was genuinely posted inside the freshness window. This is the most reliable way to find jobs posted today.",
+  "",
+  "Why it works: search engines rank by relevance, which rewards the links and engagement a posting only accumulates over time — so a job posted an hour ago almost never appears, while the company that posted it does. Greenhouse, Lever and Ashby each publish their entire board in one request with an authoritative publish timestamp per posting. So a stale search hit is not a dead end, it is a pointer: one 11-day-old result led to a posting 0.9 hours old that no search would return.",
+  "",
+  "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for the other ATS platforms, which have no board API and must be checked posting by posting.",
+  "",
+  "Every result carries freshness_confidence \"high\", because the timestamp comes from the ATS itself rather than from a search engine's crawl date. Nothing is stored between calls; board names are rediscovered from the URLs each time.",
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
@@ -147,6 +160,33 @@ export function createServer(): McpServer {
           isError: true,
           content: [{ type: "text" as const, text: `verify_jobs failed: ${String(error)}` }],
         };
+      }
+    },
+  );
+
+  server.registerTool(
+    "expand_boards",
+    {
+      title: "Expand search hits into full ATS boards",
+      description: EXPAND_BOARDS_DESCRIPTION,
+      inputSchema: {
+        urls: z.array(z.string()).min(1)
+          .describe("Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company."),
+        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+          .describe("Only return postings published within this window. Default 24."),
+        roles: z.array(z.string()).optional()
+          .describe("Keep only postings whose title contains all the words of one of these terms, e.g. [\"Product Manager\"]. Omit to get everything posted in the window."),
+        exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
+        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
+        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+      },
+    },
+    async (args) => {
+      try {
+        return textResult(await expandBoards(args));
+      } catch (error) {
+        log.error("expand_boards failed", String(error));
+        return { isError: true, content: [{ type: "text" as const, text: `expand_boards failed: ${String(error)}` }] };
       }
     },
   );
