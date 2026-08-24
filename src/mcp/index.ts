@@ -87,10 +87,28 @@ function textResult(payload: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
 }
 
+/**
+ * Sent on initialize. The client injects it as server-level guidance before any
+ * tool is called, which is the only place to state the things a caller has to
+ * know *before* choosing a tool.
+ */
+const SERVER_INSTRUCTIONS = [
+  "Brian's Job Search finds job postings that are genuinely fresh, by searching ATS platforms directly rather than a job aggregator.",
+  "",
+  "Two rules matter more than anything else here:",
+  "",
+  "1. Never state a posting age from search results alone. Google's `qdr:` filter restricts by *crawl* date, not posting date — a months-old posting re-enters it whenever Google recrawls. Only `posted_at` with `freshness_confidence: \"high\"` comes from the ATS's own timestamp. Anything else is unverified; say so rather than implying a posting is new.",
+  "2. Never infer a salary. `salary` is null unless the posting states pay verbatim. A wrong salary is worse than no salary.",
+  "",
+  "The intended flow is find_jobs for a complete run, or plan_search -> (run the searches yourself) -> verify_jobs when you want to control discovery. verify_jobs is also the way to check any posting URL a user pastes.",
+  "",
+  "Results are not a ranking. Sources flagged as aggregators (Built In, Glassdoor, staffing boards) always lose to a first-party ATS posting for the same job, and a staffing-agency listing usually does not name the employer at all.",
+].join("\n");
+
 export function createServer(): McpServer {
   const server = new McpServer(
     { name: "briansjobsearch-mcp", version: "0.1.0" },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 
   server.registerTool(
