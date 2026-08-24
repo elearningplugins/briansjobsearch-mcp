@@ -336,3 +336,40 @@ test("a small clock skew is tolerated rather than treated as future-dated", asyn
   });
   assert.equal(result.jobs.length, 1);
 });
+
+// A board that 404s and a board with no openings both yielded zero postings and
+// were reported identically, so a broken expansion was indistinguishable from a
+// company that simply is not hiring.
+test("an unreachable board is reported separately from an empty one", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    // Ashby: one token 404s, the other returns a real but empty board.
+    if (url.includes("/gone")) return new Response("no", { status: 404 });
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await expandBoards({
+      urls: [
+        "https://jobs.ashbyhq.com/gone/11111111-1111-1111-1111-111111111111",
+        "https://jobs.ashbyhq.com/quiet/22222222-2222-2222-2222-222222222222",
+      ],
+      freshness_hours: 24,
+    });
+
+    const gone = result.meta.boards.find((b) => b.token === "gone");
+    const quiet = result.meta.boards.find((b) => b.token === "quiet");
+    assert.equal(gone?.reachable, false, "a 404 board is not reachable");
+    assert.equal(quiet?.reachable, true, "an empty board is still reachable");
+
+    const unreadable = result.warnings.find((w) => w.includes("could not be read"));
+    const empty = result.warnings.find((w) => w.includes("list no postings"));
+    assert.ok(unreadable?.includes("gone"), "the 404 board is named as unreadable");
+    assert.ok(!unreadable?.includes("quiet"), "the empty board is not called unreadable");
+    assert.ok(empty?.includes("quiet"), "the empty board is named as empty");
+    assert.ok(!empty?.includes("gone"), "the 404 board is not called empty");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

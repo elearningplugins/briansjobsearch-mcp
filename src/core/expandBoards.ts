@@ -84,7 +84,7 @@ export interface ExpandBoardsResult {
   jobs: Job[];
   warnings: string[];
   meta: {
-    boards: Array<{ source: BoardSource; token: string; postings: number; fresh: number }>;
+    boards: Array<{ source: BoardSource; token: string; postings: number; fresh: number; reachable: boolean }>;
     boards_expanded: number;
     postings_seen: number;
     fresh: number;
@@ -191,12 +191,12 @@ interface RawPosting {
 }
 
 /** Greenhouse publishes `first_published` right in the board listing. */
-async function fetchGreenhouse(token: string): Promise<RawPosting[]> {
+async function fetchGreenhouse(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs`,
     { timeoutMs: 20_000, retries: 1 },
   );
-  if (!response.ok) return [];
+  if (!response.ok) return null;
   const body = (await response.json()) as {
     jobs?: Array<{
       title?: string; company_name?: string; absolute_url?: string;
@@ -213,12 +213,12 @@ async function fetchGreenhouse(token: string): Promise<RawPosting[]> {
   }));
 }
 
-async function fetchLever(token: string): Promise<RawPosting[]> {
+async function fetchLever(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`,
     { timeoutMs: 20_000, retries: 1 },
   );
-  if (!response.ok) return [];
+  if (!response.ok) return null;
   const body = (await response.json()) as Array<{
     text?: string; createdAt?: number; hostedUrl?: string; applyUrl?: string;
     descriptionPlain?: string; workplaceType?: string;
@@ -236,12 +236,12 @@ async function fetchLever(token: string): Promise<RawPosting[]> {
   }));
 }
 
-async function fetchAshby(token: string): Promise<RawPosting[]> {
+async function fetchAshby(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`,
     { timeoutMs: 20_000, retries: 1 },
   );
-  if (!response.ok) return [];
+  if (!response.ok) return null;
   const body = (await response.json()) as {
     jobs?: Array<{
       title?: string; location?: string; publishedAt?: string; isListed?: boolean;
@@ -263,12 +263,12 @@ async function fetchAshby(token: string): Promise<RawPosting[]> {
 }
 
 /** SmartRecruiters is the largest ATS by job count, and its board API is public. */
-async function fetchSmartRecruiters(token: string): Promise<RawPosting[]> {
+async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100`,
     { timeoutMs: 20_000, retries: 1 },
   );
-  if (!response.ok) return [];
+  if (!response.ok) return null;
   const body = (await response.json()) as {
     content?: Array<{
       id?: string; name?: string; releasedDate?: string; company?: { name?: string };
@@ -287,12 +287,12 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[]> {
 }
 
 /** Breezy is the one board API that states pay as a field rather than prose. */
-async function fetchBreezy(token: string): Promise<RawPosting[]> {
+async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(`https://${encodeURIComponent(token)}.breezy.hr/json`, {
     timeoutMs: 20_000,
     retries: 1,
   });
-  if (!response.ok) return [];
+  if (!response.ok) return null;
   const body = (await response.json()) as Array<{
     name?: string; url?: string; published_date?: string; salary?: unknown;
     location?: { name?: string; is_remote?: boolean; city?: string; country?: { name?: string } } | string;
@@ -324,7 +324,7 @@ async function fetchBreezy(token: string): Promise<RawPosting[]> {
  * Its dates are day-resolution prose, so postings from here are reported at
  * medium confidence rather than high.
  */
-async function fetchWorkday(token: string): Promise<RawPosting[]> {
+async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
   const [host, site] = token.split("/");
   const tenant = host?.split(".")[0];
   if (!host || !site || !tenant) return [];
@@ -377,12 +377,12 @@ export function parseRipplingCreatedOn(html: string): string | null {
  * fetched for its `createdOn` — one request per job rather than per board.
  * Capped, because a large board would otherwise cost hundreds of requests.
  */
-async function fetchRippling(token: string): Promise<RawPosting[]> {
+async function fetchRippling(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.rippling.com/platform/api/ats/v1/board/${encodeURIComponent(token)}/jobs`,
     { timeoutMs: 20_000, retries: 1 },
   );
-  if (!response.ok) return [];
+  if (!response.ok) return null;
 
   const body = (await response.json()) as Array<{
     uuid?: string; name?: string; url?: string;
@@ -427,7 +427,7 @@ export function parsePaylocityJobs(html: string): Array<Record<string, unknown>>
   }
 }
 
-async function fetchPaylocity(token: string): Promise<RawPosting[]> {
+async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
   // The company id is a UUID; the slug in the URL is ignored by Paylocity.
   const url = `https://recruiting.paylocity.com/recruiting/jobs/All/${encodeURIComponent(token)}/x/Available-Positions`;
   const response = await httpFetch(url, {
@@ -435,7 +435,7 @@ async function fetchPaylocity(token: string): Promise<RawPosting[]> {
     timeoutMs: 20_000,
     retries: 1,
   });
-  if (!response.ok) return [];
+  if (!response.ok) return null;
 
   return parsePaylocityJobs((await response.text()).slice(0, 500_000)).map((job) => {
     const location = String(job.LocationName ?? "");
@@ -464,7 +464,7 @@ export function parseNextData(html: string): Record<string, any> | null {
   }
 }
 
-async function fetchJoin(token: string): Promise<RawPosting[]> {
+async function fetchJoin(token: string): Promise<RawPosting[] | null> {
   // join.com serves five jobs a page and states the page count, so follow it —
   // a single page would silently miss four fifths of a busy board.
   const items: any[] = [];
@@ -506,7 +506,7 @@ async function fetchJoin(token: string): Promise<RawPosting[]> {
  * UltiPro/UKG. The token is "<tenant>/<boardId>"; its board view takes a POST
  * and answers with PostedDate per opportunity.
  */
-async function fetchUltipro(token: string): Promise<RawPosting[]> {
+async function fetchUltipro(token: string): Promise<RawPosting[] | null> {
   const [tenant, boardId] = token.split("/");
   if (!tenant || !boardId) return [];
 
@@ -520,7 +520,7 @@ async function fetchUltipro(token: string): Promise<RawPosting[]> {
     timeoutMs: 25_000,
     retries: 1,
   });
-  if (!response.ok) return [];
+  if (!response.ok) return null;
 
   const body = (await response.json()) as {
     opportunities?: Array<{
@@ -560,13 +560,13 @@ export function parsePersonioXml(xml: string): Array<Record<string, string>> {
   return out;
 }
 
-async function fetchPersonio(token: string): Promise<RawPosting[]> {
+async function fetchPersonio(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(`https://${encodeURIComponent(token)}.jobs.personio.de/xml`, {
     headers: { accept: "application/xml,text/xml" },
     timeoutMs: 20_000,
     retries: 1,
   });
-  if (!response.ok) return [];
+  if (!response.ok) return null;
 
   return parsePersonioXml((await response.text()).slice(0, 800_000)).map((job) => ({
     title: job.name,
@@ -580,13 +580,13 @@ async function fetchPersonio(token: string): Promise<RawPosting[]> {
 }
 
 /** Jobvite states datePosted in JSON-LD on each posting, so pages are fetched. */
-async function fetchJobvite(token: string): Promise<RawPosting[]> {
+async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(`https://jobs.jobvite.com/${encodeURIComponent(token)}`, {
     headers: { accept: "text/html" },
     timeoutMs: 20_000,
     retries: 1,
   });
-  if (!response.ok) return [];
+  if (!response.ok) return null;
 
   const html = (await response.text()).slice(0, 500_000);
   const links = [...new Set([...html.matchAll(/href="([^"]*\/job\/[A-Za-z0-9]+)"/g)].map((m) => m[1]))]
@@ -623,13 +623,13 @@ async function fetchJobvite(token: string): Promise<RawPosting[]> {
  * page renders nothing without JavaScript, so nothing could be read from it
  * directly. It is also the largest ATS in the dataset by company count.
  */
-async function fetchAdp(token: string): Promise<RawPosting[]> {
+async function fetchAdp(token: string): Promise<RawPosting[] | null> {
   const base = "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1";
   const response = await httpFetch(
     `${base}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`,
     { headers: { accept: "application/json" }, timeoutMs: 25_000, retries: 1 },
   );
-  if (!response.ok) return [];
+  if (!response.ok) return null;
 
   const body = (await response.json()) as {
     jobRequisitions?: Array<{
@@ -657,7 +657,8 @@ async function fetchAdp(token: string): Promise<RawPosting[]> {
   });
 }
 
-const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[]>> = {
+/** A fetcher returns null when the board could not be read at all, [] when it is genuinely empty. */
+const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -744,10 +745,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const perBoard = await mapLimit(boards, 4, async (board) => {
     try {
       const postings = await FETCHERS[board.source](board.token);
-      return { board, postings };
+      // null means the board could not be read; [] means it has no openings.
+      return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
       log.debug("board fetch failed", { ...board, error: String(error) });
-      return { board, postings: [] as RawPosting[] };
+      return { board, postings: [] as RawPosting[], reachable: false };
     }
   });
 
@@ -757,7 +759,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
   let seen = 0;
 
-  for (const { board, postings } of perBoard) {
+  for (const { board, postings, reachable } of perBoard) {
     seen += postings.length;
     let fresh = 0;
 
@@ -801,12 +803,20 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         salary: posting.salary || extractSalary(posting.snippet) || null,
       });
     }
-    boardStats.push({ ...board, postings: postings.length, fresh });
+    boardStats.push({ ...board, postings: postings.length, fresh, reachable });
   }
 
-  const empties = boardStats.filter((b) => b.postings === 0);
+  // "We could not read this board" and "this company has no openings" are very
+  // different facts for a caller, and collapsing them hides broken expansions.
+  const unreachable = boardStats.filter((b) => !b.reachable);
+  if (unreachable.length) {
+    warnings.push(
+      `${unreachable.length} board(s) could not be read — the token may be wrong, or the board may not be public: ${unreachable.map((b) => b.token).join(", ")}.`,
+    );
+  }
+  const empties = boardStats.filter((b) => b.reachable && b.postings === 0);
   if (empties.length) {
-    warnings.push(`${empties.length} board(s) returned nothing: ${empties.map((b) => b.token).join(", ")}.`);
+    warnings.push(`${empties.length} board(s) are open but list no postings: ${empties.map((b) => b.token).join(", ")}.`);
   }
 
   // A board commonly carries one role several times, once per location, each
