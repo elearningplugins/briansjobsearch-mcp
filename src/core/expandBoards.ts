@@ -171,7 +171,7 @@ async function fetchGreenhouse(token: string): Promise<RawPosting[]> {
   };
   return (body.jobs ?? []).map((job) => ({
     title: job.title ?? "",
-    company: job.company_name ?? token.replace(/[-_]/g, " "),
+    company: job.company_name ?? companyFromToken(token),
     location: job.location?.name ?? "",
     posted_at: job.first_published ?? job.updated_at ?? null,
     apply_url: job.absolute_url ?? "",
@@ -193,7 +193,7 @@ async function fetchLever(token: string): Promise<RawPosting[]> {
   if (!Array.isArray(body)) return [];
   return body.map((posting) => ({
     title: posting.text ?? "",
-    company: token.replace(/[-_]/g, " "),
+    company: companyFromToken(token),
     location: posting.categories?.location ?? "",
     posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? "",
@@ -219,7 +219,7 @@ async function fetchAshby(token: string): Promise<RawPosting[]> {
     .filter((job) => job.isListed !== false)
     .map((job) => ({
       title: (job.title ?? "").trim(),
-      company: token.replace(/[-_]/g, " "),
+      company: companyFromToken(token),
       location: job.location ?? "",
       posted_at: job.publishedAt ?? null,
       apply_url: job.jobUrl ?? job.applyUrl ?? "",
@@ -243,7 +243,7 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[]> {
   };
   return (body.content ?? []).map((job) => ({
     title: job.name ?? "",
-    company: job.company?.name ?? token.replace(/[-_]/g, " "),
+    company: job.company?.name ?? companyFromToken(token),
     location: [job.location?.city, job.location?.region, job.location?.country].filter(Boolean).join(", "),
     posted_at: job.releasedDate ?? null,
     apply_url: job.id ? `https://jobs.smartrecruiters.com/${encodeURIComponent(token)}/${job.id}` : "",
@@ -274,7 +274,7 @@ async function fetchBreezy(token: string): Promise<RawPosting[]> {
         : [loc?.name, loc?.city, loc?.country?.name].filter(Boolean).join(", ");
     return {
       title: job.name ?? "",
-      company: job.company?.name ?? token.replace(/[-_]/g, " "),
+      company: job.company?.name ?? companyFromToken(token),
       location: locationText,
       posted_at: job.published_date ?? null,
       apply_url: job.url ?? "",
@@ -368,7 +368,7 @@ async function fetchRippling(token: string): Promise<RawPosting[]> {
 
   return listed.map((job, index) => ({
     title: job.name ?? "",
-    company: token.replace(/[-_]/g, " "),
+    company: companyFromToken(token),
     location: job.workLocation?.label ?? "",
     posted_at: dates[index],
     apply_url: job.url ?? "",
@@ -407,7 +407,7 @@ async function fetchPaylocity(token: string): Promise<RawPosting[]> {
     const location = String(job.LocationName ?? "");
     return {
       title: String(job.JobTitle ?? ""),
-      company: token,
+      company: companyFromToken(token),
       location,
       posted_at: job.PublishedDate ? new Date(String(job.PublishedDate)).toISOString() : null,
       apply_url: job.JobId
@@ -458,7 +458,7 @@ async function fetchJoin(token: string): Promise<RawPosting[]> {
     const location = [city, country].filter(Boolean).join(", ");
     return {
       title: String(job.title ?? ""),
-      company: token.replace(/[-_]/g, " "),
+      company: companyFromToken(token),
       location,
       posted_at: job.createdAt ? new Date(String(job.createdAt)).toISOString() : null,
       apply_url: job.idParam ? `https://join.com/companies/${token}/${job.idParam}` : "",
@@ -536,7 +536,7 @@ async function fetchPersonio(token: string): Promise<RawPosting[]> {
 
   return parsePersonioXml((await response.text()).slice(0, 800_000)).map((job) => ({
     title: job.name,
-    company: token.replace(/[-_]/g, " "),
+    company: companyFromToken(token),
     location: job.office,
     posted_at: job.createdAt ? new Date(job.createdAt).toISOString() : null,
     apply_url: job.id ? `https://${token}.jobs.personio.de/job/${job.id}` : "",
@@ -568,7 +568,7 @@ async function fetchJobvite(token: string): Promise<RawPosting[]> {
       const location = body.match(/"addressLocality"\s*:\s*"([^"]+)"/)?.[1] ?? "";
       return {
         title,
-        company: token.replace(/[-_]/g, " "),
+        company: companyFromToken(token),
         location,
         posted_at: ld ? new Date(ld).toISOString() : null,
         apply_url: url,
@@ -595,6 +595,21 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[]>> = 
   personio: fetchPersonio,
   jobvite: fetchJobvite,
 };
+
+/**
+ * Turns a board token into something presentable — "finni-health" reads as
+ * "Finni Health". Only separators and casing are touched: a run-together slug
+ * like "redcellpartners" cannot be split without guessing, and a wrong guess
+ * would be worse than a lowercase name.
+ */
+export function companyFromToken(token: string): string {
+  return token
+    .replace(/[-_]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .map((word) => (word.length > 3 && word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word))
+    .join(" ");
+}
 
 /** Loose title match: every word of some role term appears in the title. */
 export function titleMatches(title: string, roles: string[]): boolean {

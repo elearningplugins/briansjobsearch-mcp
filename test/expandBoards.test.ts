@@ -271,3 +271,13 @@ test("include_salary: false skips the extra request", async () => {
   assert.equal(result.jobs[0].salary, null);
   assert.equal(requested.length, 1);
 });
+
+test("board tokens are made presentable without guessing", async () => {
+  const { companyFromToken } = await import("../src/core/expandBoards.js");
+  assert.equal(companyFromToken("finni-health"), "Finni Health");
+  assert.equal(companyFromToken("prominent_edge"), "Prominent Edge");
+  // No separators to work from, so it is left alone rather than mis-split.
+  assert.equal(companyFromToken("redcellpartners"), "Redcellpartners");
+  // Existing capitalisation is respected.
+  assert.equal(companyFromToken("ADCEnergy"), "ADCEnergy");
+});

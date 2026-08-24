@@ -87,10 +87,12 @@ test("the sponsor rotation honours weights", () => {
 test("the report is self-contained and shows the essentials", () => {
   const html = renderReport({ jobs: [job()], now: NOW, title: "QA jobs", query: "qa remote" });
   assert.match(html, /<!doctype html>/i);
-  assert.match(html, /QA Engineer — Acme/);
+  assert.match(html, /QA Engineer<\/a>/);
+  assert.match(html, /class="company">Acme</);
   assert.match(html, /\$135,000-\$170,000/);
   assert.match(html, /3h ago/);
   assert.match(html, /job-boards\.greenhouse\.io\/acme\/jobs\/1/);
+  assert.match(html, /View job/);
   // No external CSS or JS: it has to work from a file:// URL.
   assert.doesNotMatch(html, /<link[^>]+stylesheet/);
 });
@@ -333,4 +335,19 @@ test("a report never opens on an older-than range", async () => {
   const { pickWindow } = await import("../src/report/html.js");
   // Everything is months old, but the answer is "All", not "Older than 3 months".
   assert.equal(pickWindow([job({ posted_at: hoursAgo(24 * 200) })], NOW), "all");
+});
+
+test("the whole card opens the job, without nesting a control in a link", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  // A stretched pseudo-element covers the card, so the checkbox stays a
+  // sibling of the link rather than being nested inside it (invalid, and it
+  // would break keyboard use).
+  assert.match(html, /a\.title::after \{ content: ""; position: absolute; inset: 0/);
+  assert.doesNotMatch(html, /<a[^>]*>\s*<input/);
+});
+
+test("salary sits in its own column, alongside the action", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /<div class="job-side">/);
+  assert.match(html, /class="salary">\$135,000-\$170,000</);
 });

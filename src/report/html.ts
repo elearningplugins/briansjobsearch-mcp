@@ -132,41 +132,68 @@ h3 select { font-weight: normal; vertical-align: middle; cursor: pointer;
      that rather than sizing to whichever label happens to be selected. */
   font-size: 1.15rem; width: 204px; }
 ul.jobs { list-style-type: none; padding: 0; text-align: left; }
-li.job { background-color: var(--resultsbg); padding: 10px; margin-bottom: 10px;
-  border-radius: 4px; border: 1px solid #ddd; text-align: left;
-  display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem; align-items: start; }
-li.job input { width: min-content; margin: .2rem 0 0; cursor: pointer; }
-.title { font-weight: 600; }
-.meta { color: var(--text-light); font-size: .88rem; }
+li.job { position: relative; background-color: var(--resultsbg); border: 1px solid var(--border);
+  border-radius: var(--standard-border-radius); padding: 14px 16px; margin-bottom: 10px;
+  display: grid; grid-template-columns: auto 1fr auto; gap: 0 14px; align-items: start;
+  transition: border-color .15s ease, box-shadow .15s ease; }
+li.job:hover { border-color: var(--text); box-shadow: 0 4px 16px rgba(0,0,0,.06); }
+/* The checkbox sits above the stretched link so it stays clickable. */
+li.job input { width: min-content; margin: 2px 0 0; cursor: pointer; position: relative; z-index: 1; }
+.job-main { min-width: 0; }
+/* The title link covers the whole card, so anywhere on the row opens the job. */
+a.title { font-weight: 600; color: var(--text); display: inline-block; margin-bottom: 2px; }
+a.title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+a.title:hover { text-decoration: none; color: var(--accent); }
+.meta { color: var(--text-light); font-size: .85rem; }
+.meta .company { color: var(--text); font-weight: 600; }
 .meta .age { color: var(--accent); font-weight: 600; }
-.salary { font-family: var(--mono-font); font-size: .85rem; }
-.badge { display: inline-block; font-size: .72rem; text-transform: uppercase;
-  letter-spacing: .03em; border: 1px solid var(--border); border-radius: 3px;
-  padding: 0 .3rem; color: var(--text-light); }
-.badge.medium { border-style: dashed; }
-a.apply { font-family: var(--mono-font); font-size: .82rem; word-break: break-all; }
+.tag-row { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.badge { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--accent); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
+.badge.medium { background: none; border: 1px dashed var(--border); color: var(--text-light); }
+.source { font-size: .78rem; color: var(--text-light); }
+.job-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between;
+  height: 100%; gap: 12px; text-align: right; }
+.salary { font-weight: 700; white-space: nowrap; }
+.view { font-size: .8rem; font-weight: 600; color: var(--accent); white-space: nowrap;
+  opacity: .55; transition: opacity .15s ease; }
+li.job:hover .view { opacity: 1; }
+.view .arrow { display: inline-block; transition: transform .15s ease; }
+li.job:hover .view .arrow { transform: translateX(3px); }
+@media (max-width: 560px) {
+  li.job { grid-template-columns: auto 1fr; grid-template-areas: "box main" "side side"; }
+  li.job input { grid-area: box; }
+  .job-main { grid-area: main; }
+  .job-side { grid-area: side; flex-direction: row; align-items: center; height: auto;
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .view { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
 
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
   const ageHours = job.posted_at ? (now - Date.parse(job.posted_at)) / 3_600_000 : Number.NaN;
-  const remote = job.remote ? ' · <span class="badge">remote</span>' : "";
+  const remote = job.remote ? '<span class="badge">remote</span>' : "";
   const confidence =
     job.freshness_confidence === "high"
       ? ""
-      : ` <span class="badge ${esc(job.freshness_confidence)}">${esc(job.freshness_confidence)} confidence</span>`;
+      : `<span class="badge medium">${esc(job.freshness_confidence)} confidence</span>`;
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`
     : `<span class="meta">salary not stated</span>`;
 
   return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? ageHours.toFixed(1) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
-        <div>
-          <div class="title">${esc(job.title)} — ${esc(job.company)}</div>
-          <div class="meta"><span class="age">${esc(relativeAge(job.posted_at, now))}</span> · ${esc(job.location || "location not stated")}${remote} · <span class="badge">${esc(job.source)}</span>${confidence}</div>
-          <div>${salary}</div>
-          <a class="apply" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.apply_url)}</a>
+        <div class="job-main">
+          <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
+          <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(job.location || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
+          <div class="tag-row">${remote}${confidence}<span class="source">via ${esc(job.source)}</span></div>
+        </div>
+        <div class="job-side">
+          ${salary}
+          <span class="view">View job <span class="arrow">&rarr;</span></span>
         </div>
       </li>`;
 }
@@ -262,7 +289,7 @@ ${sponsorHtml}${sections}
   rows.forEach(function (row) {
     var id = row.getAttribute("data-id");
     var box = row.querySelector("input");
-    var link = row.querySelector("a.apply");
+    var link = row.querySelector("a.title");
 
     if (done[id]) { box.checked = true; }
 
