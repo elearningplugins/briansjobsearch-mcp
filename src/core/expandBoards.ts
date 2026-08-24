@@ -17,7 +17,7 @@ const MAX_JOIN_PAGES = 20;
 /** Rippling needs one page fetch per posting, so the batch is bounded. */
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp";
 
 export interface BoardRef {
   source: BoardSource;
@@ -93,6 +93,10 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("ashbyhq.com")) return { source: "ashby", token };
   if (host === "jobs.smartrecruiters.com") return { source: "smartrecruiters", token };
   if (host === "ats.rippling.com") return { source: "rippling", token };
+  if (host === "workforcenow.adp.com") {
+    const cid = parsed.searchParams.get("cid");
+    return cid ? { source: "adp", token: cid } : null;
+  }
   if (host === "join.com" && segments[0] === "companies" && segments[1]) {
     return { source: "join", token: segments[1] };
   }
@@ -581,6 +585,48 @@ async function fetchJobvite(token: string): Promise<RawPosting[]> {
   });
 }
 
+/**
+ * ADP. The token is the `cid` UUID its career pages carry.
+ *
+ * The public career-centre endpoint the page itself calls returns requisitions
+ * with a real `postDate`, which is what makes ADP usable here — its careers
+ * page renders nothing without JavaScript, so nothing could be read from it
+ * directly. It is also the largest ATS in the dataset by company count.
+ */
+async function fetchAdp(token: string): Promise<RawPosting[]> {
+  const base = "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1";
+  const response = await httpFetch(
+    `${base}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`,
+    { headers: { accept: "application/json" }, timeoutMs: 25_000, retries: 1 },
+  );
+  if (!response.ok) return [];
+
+  const body = (await response.json()) as {
+    jobRequisitions?: Array<{
+      itemID?: string; requisitionTitle?: string; postDate?: string;
+      requisitionLocations?: Array<{ nameCode?: { shortName?: string } }>;
+    }>;
+  };
+
+  return (body.jobRequisitions ?? []).map((job) => {
+    const location = (job.requisitionLocations ?? [])
+      .map((l) => l.nameCode?.shortName?.trim())
+      .filter(Boolean)
+      .join("; ");
+    return {
+      title: job.requisitionTitle ?? "",
+      company: companyFromToken(token),
+      location,
+      posted_at: job.postDate ? new Date(job.postDate).toISOString() : null,
+      apply_url: job.itemID
+        ? `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${encodeURIComponent(token)}&jobId=${encodeURIComponent(job.itemID)}`
+        : "",
+      snippet: "",
+      remote: /remote/i.test(`${location} ${job.requisitionTitle ?? ""}`),
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[]>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -594,6 +640,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[]>> = 
   ultipro: fetchUltipro,
   personio: fetchPersonio,
   jobvite: fetchJobvite,
+  adp: fetchAdp,
 };
 
 /**

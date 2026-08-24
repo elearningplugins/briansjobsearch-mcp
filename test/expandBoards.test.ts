@@ -281,3 +281,36 @@ test("board tokens are made presentable without guessing", async () => {
   // Existing capitalisation is respected.
   assert.equal(companyFromToken("ADCEnergy"), "ADCEnergy");
 });
+
+test("ADP requisitions are read with their post dates", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(), text: async () => "",
+    json: async () => ({
+      jobRequisitions: [{
+        itemID: "9205227542328_1",
+        requisitionTitle: "Flagger Supervisor",
+        postDate: hoursAgo(5),
+        requisitionLocations: [{ nameCode: { shortName: " Kingston, NY, US" } }],
+      }],
+    }),
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715" }],
+    include_salary: false,
+  });
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0].title, "Flagger Supervisor");
+  assert.equal(result.jobs[0].freshness_confidence, "high");
+  assert.equal(result.jobs[0].location, "Kingston, NY, US");
+  assert.match(result.jobs[0].apply_url, /cid=33574b24.*jobId=9205227542328_1/);
+});
+
+test("an ADP career URL yields its cid", () => {
+  assert.deepEqual(
+    boardFromUrl("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=33574b24-a1c3-467a-bbff-bb9062661715"),
+    { source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715" },
+  );
+  // No cid means no board to expand.
+  assert.equal(boardFromUrl("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"), null);
+});

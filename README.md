@@ -417,6 +417,7 @@ Twelve, covering about 35% of the 109k companies in the public
 | ashbyhq | 2,477 | public board API | `publishedAt` |
 | lever | 1,954 | public board API | `createdAt` |
 | rippling | 1,469 | board API + a page fetch per job | `createdOn` |
+| adp | 10,517 | public career-centre API | `postDate` |
 | join | 16,692 | `__NEXT_DATA__` in the page | `createdAt` |
 | jobvite | 545 | JSON-LD, a page fetch per job | `datePosted` |
 
@@ -424,10 +425,31 @@ Workday is the only one that cannot state a time of day, so its postings are
 reported at `medium` confidence — it says "Posted 2 Days Ago", which cannot
 support an hours-old claim.
 
-The rest of the dataset's platforms — adp (10.5k), bamboohr (8.3k),
-paycom (6.5k), zoho (4.3k), isolved, applicantpro and others — render their job
-lists in JavaScript and expose no endpoint that could be found from the outside,
-so they still need `verify_jobs` posting by posting.
+The rest — bamboohr (8.3k), paycom (6.5k), zoho (4.3k), isolved, applicantpro
+and others — still need `verify_jobs` posting by posting. Two of them were
+investigated and rejected for a specific reason rather than for lack of an API:
+
+- **bamboohr** serves a board listing, but no posting carries a date.
+- **paycom** has a usable API (the JWT its page needs is in the HTML, so no
+  browser is required) and returns a `postedOn` field — which is empty on every
+  posting checked, across companies. A source that cannot say when a job was
+  posted cannot answer the only question this tool asks.
+
+**Checking a platform has not broken.** The unit tests stub the network, so they
+prove the parsing handles a known response — they cannot notice a platform
+moving an endpoint or dropping a field. `npm run check:ats` hits every source
+for real against a known-live board and fails when the contract changes:
+
+```
+ok    greenhouse       Wellhub            101 postings, 87 dated
+ok    adp              ADA Bureau         20 postings, 4 dated
+…
+13/13 sources healthy
+```
+
+It is deliberately outside `npm test`: it needs network, it is slow, and a third
+party being briefly down should not fail a build. Run it on a schedule and
+before releases.
 
 **Finding the date on a new platform** is mostly mechanical: fetch a posting,
 search the HTML for the current year, and see which field it belongs to. That is
