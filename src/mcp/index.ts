@@ -179,6 +179,8 @@ export function createServer(): McpServer {
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
         limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        include_salary: z.boolean().optional()
+          .describe("Fetch pay for the postings that pass the filters. Board listings rarely carry salary even when the posting states it. Costs one request per returned job. Default true."),
       },
     },
     async (args) => {

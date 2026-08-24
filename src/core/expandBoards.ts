@@ -40,6 +40,14 @@ export interface ExpandBoardsInput {
   exclude?: string[];
   remote?: boolean;
   limit?: number;
+  /**
+   * Fetch pay for the postings that survive filtering. Board listings rarely
+   * carry salary even when the posting states it, so without this most results
+   * come back saying "not stated" when they do in fact state it. Costs one
+   * request per returned job, which is why it runs last and only on the
+   * survivors. Default true.
+   */
+  include_salary?: boolean;
 }
 
 export interface ExpandBoardsResult {
@@ -709,6 +717,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   unique.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
   const returned = unique.slice(0, limit);
+
+  if (input.include_salary !== false && returned.length) {
+    await attachSalaries(returned);
+  }
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
 
   if (!returned.length) {
@@ -729,6 +741,71 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       elapsed_ms: Date.now() - started,
     },
   };
+}
+
+/**
+ * Reads pay for jobs that already passed every filter.
+ *
+ * Ashby states compensation as a field; the others bury it in the description,
+ * where the extractor is deliberately strict — a "$30M Series A" in a company
+ * blurb must not be reported as a salary.
+ */
+async function attachSalaries(jobs: Job[]): Promise<void> {
+  const ashbyBoards = new Map<string, any[]>();
+
+  await mapLimit(jobs, 5, async (job) => {
+    if (job.salary) return;
+    try {
+      if (job.source === "ashby") {
+        const board = job.company.replace(/ /g, "-");
+        if (!ashbyBoards.has(board)) {
+          const r = await httpFetch(
+            `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board)}?includeCompensation=true`,
+            { timeoutMs: 15_000, retries: 0 },
+          );
+          ashbyBoards.set(board, r.ok ? ((await r.json()) as any).jobs ?? [] : []);
+        }
+        const posting = ashbyBoards.get(board)?.find((p) => p.jobUrl === job.apply_url || p.title === job.title);
+        job.salary =
+          posting?.compensation?.scrapeableCompensationSalarySummary ||
+          extractSalary(posting?.compensation?.compensationTierSummary) ||
+          extractSalary(posting?.descriptionPlain) ||
+          null;
+        return;
+      }
+
+      if (job.source === "lever") {
+        const r = await httpFetch(
+          `https://api.lever.co/v0/postings/${encodeURIComponent(job.company.replace(/ /g, "-"))}?mode=json`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        if (!r.ok) return;
+        const posting = ((await r.json()) as any[]).find((p) => p.hostedUrl === job.apply_url);
+        if (posting?.salaryRange?.min) {
+          job.salary = `$${Number(posting.salaryRange.min).toLocaleString()} - $${Number(posting.salaryRange.max).toLocaleString()}`;
+          return;
+        }
+        job.salary = extractSalary(`${posting?.descriptionPlain ?? ""} ${posting?.additionalPlain ?? ""}`) || null;
+        return;
+      }
+
+      if (job.source === "greenhouse") {
+        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1];
+        if (!id) return;
+        const r = await httpFetch(
+          `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(job.company.replace(/ /g, "-"))}/jobs/${id}`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        if (!r.ok) return;
+        const content = String(((await r.json()) as any).content ?? "")
+          .replace(/&[a-z]+;/g, " ")
+          .replace(/<[^>]+>/g, " ");
+        job.salary = extractSalary(content) || null;
+      }
+    } catch {
+      // Pay is a bonus; never fail a run over it.
+    }
+  });
 }
 
 function empty(warnings: string[], started: number): ExpandBoardsResult {

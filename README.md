@@ -382,7 +382,19 @@ ranking never surfaces them.
 | `urls` | required | Search results. Greenhouse/Lever/Ashby URLs identify boards; others are ignored. Stale URLs are fine. |
 | `freshness_hours` | `24` | Only return postings published inside this window. |
 | `roles` | — | Keep titles containing all the words of one term, e.g. `["Product Manager"]`. |
+| `include_salary` | `true` | Fetch pay for the postings that pass the filters. |
 | `exclude` / `remote` / `limit` | — | As elsewhere; `limit` defaults to 50. |
+
+**Salary needs a second request, and it is worth it.** Board listings almost
+never carry pay even when the posting states it, so `include_salary` opens each
+surviving posting — Ashby states compensation as a field, the rest bury it in
+the description. Across a real run of 37 remote QA jobs this took salary
+coverage from 0 to 17.
+
+The extractor is deliberately strict about what counts as pay: three of those
+postings mentioned money that it refused — "$10M Series A", "$42 billion in
+consumer credit", "$30M Series A". A looser pattern would have reported a
+funding round as a salary.
 
 Every result is `freshness_confidence: "high"` — the timestamp is the ATS's own.
 Nothing is stored between calls: board names are rediscovered from the URLs each

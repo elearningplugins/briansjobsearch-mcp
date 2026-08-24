@@ -88,6 +88,7 @@ test("many hits at one company expand that board only once", async () => {
       "https://job-boards.greenhouse.io/acme/jobs/2",
       "https://boards.greenhouse.io/acme/jobs/3",
     ],
+    include_salary: false,
   });
   assert.equal(seen.length, 1, "one request per board, not per URL");
 });
@@ -233,4 +234,40 @@ test("board URLs resolve for the newly supported platforms", () => {
     boardFromUrl("https://recruiting.paylocity.com/recruiting/jobs/All/8759d8d9-b6f5-49b5-b817-f3c4f69a25ed/ADC/Available-Positions"),
     { source: "paylocity", token: "8759d8d9-b6f5-49b5-b817-f3c4f69a25ed" },
   );
+});
+
+test("pay is fetched for the survivors, since board listings omit it", async () => {
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    requested.push(url);
+    // The board listing carries no pay at all.
+    if (url.includes("/boards/acme/jobs") && !/jobs\/\d+$/.test(url)) {
+      return { status: 200, ok: true, url, text: async () => "", json: async () => ({
+        jobs: [{ title: "QA Engineer", company_name: "Acme", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/7", location: { name: "Remote" }, first_published: hoursAgo(2) }],
+      }) } as Response;
+    }
+    // The posting itself states it.
+    return { status: 200, ok: true, url, text: async () => "", json: async () => ({
+      content: "&lt;p&gt;The range is $135,000-$170,000 per year.&lt;/p&gt;",
+    }) } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"] });
+  assert.equal(result.jobs[0].salary, "$135,000-$170,000 per year");
+  assert.ok(requested.some((u) => /jobs\/7$/.test(u)), "it must open the posting to find pay");
+});
+
+test("include_salary: false skips the extra request", async () => {
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requested.push(input.toString());
+    return { status: 200, ok: true, url: input.toString(), text: async () => "", json: async () => ({
+      jobs: [{ title: "QA Engineer", company_name: "Acme", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/7", location: { name: "Remote" }, first_published: hoursAgo(2) }],
+    }) } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"], include_salary: false });
+  assert.equal(result.jobs[0].salary, null);
+  assert.equal(requested.length, 1);
 });
