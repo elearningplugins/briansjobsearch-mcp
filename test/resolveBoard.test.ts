@@ -28,8 +28,17 @@ test("hyphenated and single-word forms are both offered", () => {
   assert.ok(candidates.includes("blue-coding"));
 });
 
-test("a one-word company yields itself and nothing silly", () => {
-  assert.deepEqual(tokenCandidates("Tailscale"), ["tailscale"]);
+test("suffixes are tried in both directions", () => {
+  // Stripping alone found Alteva RCM at "altevarcm" and missed Machinify, whose
+  // board is "machinifyinc" because "machinify" was already taken.
+  const candidates = tokenCandidates("Machinify");
+  assert.ok(candidates.includes("machinify"));
+  assert.ok(candidates.includes("machinifyinc"), `missing machinifyinc: ${candidates}`);
+  assert.ok(candidates.indexOf("machinify") < candidates.indexOf("machinifyinc"), "bare name first");
+});
+
+test("a one-word company still tries itself first", () => {
+  assert.equal(tokenCandidates("Tailscale")[0], "tailscale");
 });
 
 test("punctuation and case do not leak into a token", () => {

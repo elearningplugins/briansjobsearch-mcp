@@ -46,7 +46,14 @@ export function tokenCandidates(company: string): string[] {
   const out = [joined, hyphenated, first];
   // A company that trades under a division name often registers the two run
   // together — "Alteva RCM" is served at "altevarcm", not "alteva".
-  if (base.length > 1) out.push(base.join("") + "careers", first + base.slice(1).join(""));
+  if (base.length > 1) out.push(first + base.slice(1).join(""));
+  // Suffixes are stripped above because they are usually absent from a token,
+  // but plenty of boards add one back to claim a name already taken:
+  // "Machinify" is served at "machinifyinc", and "machinify" 404s. Stripping
+  // alone found Alteva and missed Machinify, so try both directions.
+  for (const suffix of ["inc", "careers", "jobs", "hq"]) {
+    out.push(joined + suffix);
+  }
   return [...new Set(out.filter((t) => t && t.length >= 2))];
 }
 
