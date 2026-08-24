@@ -81,17 +81,69 @@ BJS's value is knowing **which searches to run**, not holding a job database.
 That leaves two ways to get from a role to a list of jobs, and this server
 supports both.
 
-| | `plan_search` + `verify_jobs` — delegated | `find_jobs` — direct |
+| | `plan_search` + `expand_boards` + `verify_jobs` — delegated | `find_jobs` — direct |
 | --- | --- | --- |
 | Who searches | Your assistant, with its own web search | The server, through a local browser or a search API |
 | Reliability | High — no scraping, no CAPTCHAs | High with a real browser; poor when it falls back to scraping |
 | Cost | None | Free with a local Chrome; a Serper key is ~$0.30/1k searches |
 | Returns | The queries, then verified `Job` objects | Finished, verified `Job` objects |
+| Board expansion | you call `expand_boards` | done for you, unless `expand_boards: false` |
 
 The delegated pair splits the work where each side is strong. Your assistant
 already has a web search that never meets a CAPTCHA, so it does the searching.
 It cannot read Greenhouse's `first_published` or tell whether a posting has been
 filled — so `verify_jobs` does that.
+
+### The full delegated pipeline
+
+```
+plan_search -> board_discovery sweeps -> precise searches -> expand_boards -> verify_jobs -> render_report
+```
+
+`find_jobs` performs all of this internally — it expands boards on its own, so a
+direct run is not the degraded one. The delegated route exists because your own
+web search beats a scraper, not because it does more.
+
+`plan_search` returns two lists of queries, and they answer different questions.
+`board_discovery` is one deliberately broad sweep per platform — `qa remote`
+rather than `"Senior QA Engineer"` — whose job is revealing **which companies**
+are hiring. It covers every non-aggregator platform, with the board-publishing
+three first, since one hit on Greenhouse is worth an entire board while a hit on
+Workday is worth exactly one posting. Judge them by how many distinct boards
+they turn up; a stale, off-title hit is a complete success, because it names a
+board and that is all `expand_boards` needs.
+
+This matters because an exact phrase can only ever find boards whose posting
+titles contain that phrase. `"Software Engineer in Test"` does not match Keeper
+Security's *Software **Development** Engineer in Test*, and no QA phrase matches
+Sauce Labs' *Playwright Specialist Sales Engineer*. Measured on one run, two
+bare sweeps surfaced **eight Greenhouse boards that five precise QA queries
+missed**, carrying jobs the precise queries never saw.
+
+There is no way to enumerate boards directly — Greenhouse serves a per-board API
+but publishes no index of boards, and BJS deliberately stores no company list
+(`expandBoards` rediscovers tokens from URLs on every run). Broad sweeps are the
+cheapest available substitute for an index.
+
+**`expand_boards` is the step it is tempting to skip, and the one that costs the
+most to skip.** Search engines rank on accumulated links, so a job posted today
+is effectively invisible to them — while the company that posted it ranks fine.
+`expand_boards` turns that stale hit into the company's entire board, read from
+the ATS with authoritative timestamps.
+
+Skipping it fails *silently*: you still get jobs, the run still looks like it
+worked, and everything published in the last day or two is simply absent. In one
+real run a five-title QA search across Greenhouse, Lever and Ashby returned six
+live jobs and missed a posting that had gone up four hours earlier at Sauce Labs
+— a company whose board holds seven postings total. Adding `expand_boards` over
+the same result URLs read 52 boards and 1,821 postings in 3.7 seconds and found
+it immediately, along with four others.
+
+The other half of what gets missed is **too narrow a role list**. Employers name
+the same job many ways, and searching only the phrase the user said loses the
+rest. `plan_search` returns `suggested_adjacent_roles`; search those too.
+`expand_boards` widens automatically, since matching more titles against
+postings already in memory costs nothing.
 
 That division matters more than it sounds. Search engines serve dead postings
 routinely: of five Greenhouse links returned for a real query, **two had already
@@ -322,9 +374,11 @@ This is the flow the tool is designed around:
    target titles including adjacent ones, seniority, key skills and domains, and
    your location or remote preference. The server never sees the resume.
 3. **The assistant** calls `plan_search` (or `find_jobs`) with those parameters
-   and `freshness_hours: 24`, then runs the searches and verifies the postings.
-4. **The assistant** ranks what comes back against your resume and shows the
-   best few.
+   and `freshness_hours: 24`, runs the searches, then passes every URL through
+   `expand_boards` — without which nothing posted today can appear — and
+   verifies what comes back.
+4. **The assistant** ranks what comes back against your resume, shows the best
+   few, and calls `render_report` to leave you an HTML report you can keep.
 
 A good prompt:
 
@@ -627,8 +681,44 @@ the server only searches.
 
 ## HTML report
 
-`bjs report` turns a result set into a standalone page styled like
-briansjobsearch.com — one file, no server, no build step, opens from disk.
+A result set becomes a standalone page styled like briansjobsearch.com — one
+file, no server, no build step, opens from disk. Reachable two ways: the
+`render_report` MCP tool, and the `bjs report` CLI.
+
+### `render_report` (MCP)
+
+The last step of every run that produced more than a couple of jobs. It renders,
+writes the file, and **opens it in the user's browser**.
+
+```jsonc
+{
+  "jobs": [ /* straight from verify_jobs or expand_boards, unchanged */ ],
+  "title": "QA / SDET — Remote US",
+  "window": "168",
+  "query": "QA roles, remote US, past 7 days"
+}
+```
+
+| Parameter | Default | Notes |
+| --- | --- | --- |
+| `jobs` | — | Pass through what the other tools returned. This renders what it is given, so anything invented here reaches the reader looking authoritative. |
+| `title` | — | Heads the report. |
+| `window` | narrowest with jobs | **Set this to the window the search used.** The page filters client-side and defaults to 24h, so a 7-day search rendered without it opens empty. |
+| `query` | — | The search, echoed back for context. |
+| `path` | timestamped file in the temp dir | Timestamped so a second run never overwrites a report still open. |
+| `open` | `true` | Opens in the desktop's default browser. |
+
+Opening is **best-effort by design**. An MCP server can run in a container, in
+CI, or over SSH, where there is no browser and nobody watching; on Linux without
+`DISPLAY` or `WAYLAND_DISPLAY` it does not even try, since `xdg-open` would exit
+0 having done nothing. The file is on disk before any of this is attempted, so a
+failure to open costs nothing — the tool still succeeds and returns `opened:
+false` with the reason. Give the user the path either way.
+
+Analytics are off for this tool: a local file has no hostname to report under,
+and opening a file is not a site visit.
+
+### `bjs report` (CLI)
 
 ```bash
 bjs find --roles "QA Engineer" --json > jobs.json

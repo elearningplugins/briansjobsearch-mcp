@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderReport, windowLabel, relativeAge, pickSponsor, esc } from "../src/report/html.js";
+import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow } from "../src/report/html.js";
 import type { Job } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-08-24T12:00:00Z");
@@ -400,4 +400,47 @@ test("the window picker counts only dated jobs", () => {
   });
   // An undated job cannot belong to "Past 24 Hours".
   assert.match(html, /Past 24 Hours \(1\)/);
+});
+
+// --- Off-list windows -------------------------------------------------------
+// The page offers ten fixed ranges. Asking for anything else — "336" for a
+// fortnight — used to select no option at all, so the browser fell back to the
+// first one and silently showed a different set of jobs than was asked for.
+
+test("an off-list window widens to the next range up, never down", () => {
+  // Widening keeps every job that was asked for, merely labelled generously.
+  // Narrowing would hide half of them, which is the failure that matters.
+  assert.equal(snapWindow("336"), "720");
+  assert.equal(snapWindow("100"), "168");
+  assert.equal(snapWindow("30"), "48");
+});
+
+test("windows the page already offers pass through untouched", () => {
+  for (const w of ["1", "24", "72", "168", "720", "all"]) assert.equal(snapWindow(w), w);
+});
+
+test("a window wider than every range becomes all", () => {
+  assert.equal(snapWindow("2000"), "all");
+  assert.equal(snapWindow("99999"), "all");
+});
+
+test("nonsense and absent windows fall back to the automatic choice", () => {
+  assert.equal(snapWindow("nonsense"), undefined);
+  assert.equal(snapWindow(""), undefined);
+  assert.equal(snapWindow(undefined), undefined);
+  assert.equal(snapWindow("-5"), undefined);
+});
+
+test("a rendered report always has exactly one selected window", () => {
+  const jobs = [{
+    id: "x", title: "QA Engineer", company: "Co", location: "Remote", remote: true,
+    posted_at: new Date(Date.now() - 200 * 3600_000).toISOString(),
+    freshness_confidence: "high" as const, source: "greenhouse",
+    apply_url: "https://job-boards.greenhouse.io/co/jobs/1", snippet: "", salary: null,
+  }];
+  for (const w of ["336", "24", "all", "nonsense", undefined]) {
+    const html = renderReport({ jobs, window: w as never, analytics: false });
+    const selected = (html.match(/<option[^>]*\sselected[^>]*>/g) ?? []).length;
+    assert.equal(selected, 1, `window ${w} produced ${selected} selected options`);
+  }
 });
