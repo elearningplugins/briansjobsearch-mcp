@@ -105,3 +105,10 @@ test("job text is escaped, so a posting cannot inject markup", () => {
 test("esc covers the characters that matter", () => {
   assert.equal(esc(`<&">'`), "&lt;&amp;&quot;&gt;&#39;");
 });
+
+test("operator diagnostics never reach the reader's page", () => {
+  // A job seeker has no use for sweep counts or rate-limit notices.
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /Notes:/);
+  assert.doesNotMatch(html, /class="warn"/);
+});

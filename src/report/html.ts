@@ -119,8 +119,6 @@ li.job input { margin-top: .3rem; width: 1.05rem; height: 1.05rem; cursor: point
   padding: 0 .3rem; color: var(--text-light); }
 .badge.medium { border-style: dashed; }
 a.apply { font-family: var(--mono-font); font-size: .82rem; word-break: break-all; color: var(--accent); }
-.warn { background: var(--accent-bg); border-left: 3px solid var(--code);
-  padding: .5rem .7rem; margin: .8rem 0; font-size: .88rem; }
 footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--border);
   color: var(--text-light); font-size: .85rem; }
 footer a { color: var(--accent); }
@@ -166,12 +164,6 @@ export function renderReport(input: ReportInput): string {
   </div>\n`
     : "";
 
-  const warnings = (input.warnings ?? []).length
-    ? `  <div class="warn"><strong>Notes:</strong><ul>${(input.warnings ?? [])
-        .map((w) => `<li>${esc(w)}</li>`)
-        .join("")}</ul></div>\n`
-    : "";
-
   const sections = buckets
     .map(
       (bucket) => `  <h2>${esc(bucket.label)} <span class="count">(${bucket.jobs.length})</span></h2>
@@ -204,7 +196,7 @@ ${bucket.jobs.map((job) => jobRow(job, now)).join("\n")}
     input.query ? ` for <strong>${esc(input.query)}</strong>` : ""
   } · ${withSalary} with salary · generated ${esc(new Date(now).toISOString().replace("T", " ").slice(0, 16))} UTC</div>
 </header>
-${sponsorHtml}${warnings}  <div class="bar">
+${sponsorHtml}  <div class="bar">
     <span class="meta">Show:</span>
     <button data-window="24" aria-pressed="false">24h</button>
     <button data-window="48" aria-pressed="false">48h</button>

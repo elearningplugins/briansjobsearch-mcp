@@ -151,12 +151,11 @@ async function main() {
     const raw = typeof flags.in === "string"
       ? readFileSync(flags.in, "utf8")
       : await readStdin();
-    const parsed = JSON.parse(raw) as { jobs?: unknown; warnings?: string[] };
+    const parsed = JSON.parse(raw) as { jobs?: unknown };
     const jobs = (Array.isArray(parsed) ? parsed : parsed.jobs ?? []) as Parameters<typeof renderReport>[0]["jobs"];
 
     const html = renderReport({
       jobs,
-      warnings: Array.isArray(parsed) ? [] : parsed.warnings,
       title: typeof flags.title === "string" ? flags.title : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
       analytics: !flags["no-analytics"],

@@ -29,5 +29,4 @@ export interface ReportOptions {
 
 export interface ReportInput extends ReportOptions {
   jobs: Job[];
-  warnings?: string[];
 }
