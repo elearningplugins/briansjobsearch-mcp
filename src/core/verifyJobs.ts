@@ -2,7 +2,7 @@ import { enrich } from "../enrich/index.js";
 import { log } from "../log.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { mapLimit } from "./http.js";
+import { mapLimit, RateLimitedError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { sourceForUrl } from "./sources.js";
@@ -100,13 +100,23 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   // --- enrichment ---------------------------------------------------------
+  let blocked = 0;
   const enriched = await mapLimit(examined, 6, async (candidate) => {
-    const fields = await enrich({
+    let fields;
+    try {
+      fields = await enrich({
       url: candidate.url,
       title: candidate.title,
       snippet: candidate.snippet,
-      source: sourceForUrl(candidate.url),
-    });
+        source: sourceForUrl(candidate.url),
+      });
+    } catch (error) {
+      if (error instanceof RateLimitedError) {
+        blocked++;
+        return { job: null, closed: false, url: candidate.url, blocked: true };
+      }
+      throw error;
+    }
     const job: Job = {
       id: jobId(fields.apply_url),
       title: fields.title,
@@ -122,14 +132,25 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       // almost never reaches the pay, which is usually stated at the foot.
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
-    return { job, closed: Boolean(fields.closed), url: candidate.url };
+    return { job, closed: Boolean(fields.closed), url: candidate.url, blocked: false };
   });
 
   const open: Job[] = [];
   for (const entry of enriched) {
-    if (entry.closed) rejected.push({ url: entry.url, reason: "the posting is closed" });
+    if (entry.blocked || !entry.job) {
+      rejected.push({ url: entry.url, reason: "the host rate-limited or blocked the request; try again later" });
+    } else if (entry.closed) rejected.push({ url: entry.url, reason: "the posting is closed" });
     else if (!entry.job.title) rejected.push({ url: entry.url, reason: "no job posting could be read from the page" });
     else open.push(entry.job);
+  }
+
+  if (blocked) {
+    // Worth saying loudly: these postings are not gone, and a caller who reads
+    // the rejections as "dead" will wrongly drop live jobs.
+    warnings.push(
+      `${blocked} posting(s) could not be read because the host rate-limited the request. ` +
+        "They are not closed — slow down and retry rather than treating them as gone.",
+    );
   }
 
   // --- dedupe / exclude ---------------------------------------------------

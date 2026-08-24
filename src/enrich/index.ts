@@ -1,3 +1,4 @@
+import { RateLimitedError } from "../core/http.js";
 import { log } from "../log.js";
 import { sourceForUrl } from "../core/sources.js";
 import type { RawHit } from "../core/types.js";
@@ -28,6 +29,11 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
     const page = await enrichPage(hit);
     if (page) return merge(hit, page);
   } catch (error) {
+    // A block is not an unreadable page. Swallowing it here made the two
+    // indistinguishable downstream, so a rate-limited run reported "no job
+    // posting could be read" for pages that read perfectly a minute earlier —
+    // telling the caller to give up when the right answer was to wait.
+    if (error instanceof RateLimitedError) throw error;
     log.debug("enrich failed", { url: hit.url, error: String(error) });
   }
   return fallback(hit);

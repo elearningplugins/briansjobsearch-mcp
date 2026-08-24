@@ -11,6 +11,7 @@ import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { createProvider } from "../providers/index.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -99,6 +100,27 @@ function textResult(payload: unknown) {
  * tool is called, which is the only place to state the things a caller has to
  * know *before* choosing a tool.
  */
+const discoverWellfoundShape = {
+  roles: z.array(z.string()).min(1)
+    .describe('Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.'),
+  location: z.string().optional()
+    .describe('Optional location, e.g. "United States". Adds the located list alongside the remote one.'),
+  limit: z.number().int().positive().max(200).optional()
+    .describe("Maximum posting URLs to return. Default 100."),
+};
+
+const DISCOVER_WELLFOUND_DESCRIPTION = [
+  "Find Wellfound job postings, which no search and no board expansion can reach.",
+  "",
+  "Wellfound is the one source with no way in through the usual routes. It publishes no per-company board API, and /company/<name> answers 403 to anything that is not a browser — so a stale hit cannot be expanded into a board the way Greenhouse, Lever and Ashby allow. Search engines index it poorly: a posting three hours old is simply absent.",
+  "",
+  "Its /role/ browse pages do serve, and robots.txt permits them, so this reads those and returns posting URLs. Pass them straight to verify_jobs, which reads Wellfound postings perfectly — schema.org JobPosting with a real datePosted and baseSalary.",
+  "",
+  "Returns URLs rather than jobs on purpose: the browse page carries no trustworthy timestamp, so each posting still has to be read individually.",
+  "",
+  "Wellfound rate-limits hard. Discovery is paced and stops the moment it is refused; verify what it returns before asking for more, and if verify_jobs reports the host blocked the request, wait rather than treating those postings as gone.",
+].join("\n");
+
 const jobShape = z.object({
   id: z.string().optional(),
   title: z.string(),
@@ -167,6 +189,8 @@ const SERVER_INSTRUCTIONS = [
   "plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses \"Software Development Engineer in Test\" and \"Playwright Specialist Sales Engineer\" entirely. Then run the precise `searches`.",
   "",
   "Widen the roles before you start. Employers name the same job many ways, and searching only the phrase the user happened to say is the other half of what gets missed — asking for \"QA\" and not searching \"Software Engineer in Test\" or \"Test Engineer\" loses real jobs. plan_search returns `suggested_adjacent_roles`; search those too. expand_boards widens automatically, because there it costs nothing.",
+  "",
+  "Wellfound needs its own step: discover_wellfound. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it. Run it alongside the sweeps whenever Wellfound is in scope, then verify what it returns.",
   "",
   "Finish every multi-job run with render_report. It writes the HTML report the site itself uses — sortable, filterable by time window, with working apply links — and opens it. A list of jobs pasted into a terminal is not a deliverable the user can come back to; the report is.",
   "",
@@ -325,6 +349,32 @@ export function createServer(): McpServer {
         return {
           isError: true,
           content: [{ type: "text" as const, text: `render_report failed: ${String(error)}` }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    "discover_wellfound",
+    {
+      title: "Find Wellfound postings",
+      description: DISCOVER_WELLFOUND_DESCRIPTION,
+      inputSchema: discoverWellfoundShape,
+    },
+    async (args) => {
+      try {
+        const result = await discoverWellfound(args);
+        return textResult({
+          urls: result.urls,
+          count: result.urls.length,
+          pages: result.pages,
+          next_step: "Pass these to verify_jobs for dates, pay and liveness.",
+        });
+      } catch (error) {
+        log.error("discover_wellfound failed", String(error));
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: `discover_wellfound failed: ${String(error)}` }],
         };
       }
     },

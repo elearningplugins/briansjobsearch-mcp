@@ -718,6 +718,41 @@ false` with the reason. Give the user the path either way.
 Analytics are off for this tool: a local file has no hostname to report under,
 and opening a file is not a site visit.
 
+## Wellfound
+
+Wellfound is the one source neither route reaches. It publishes no per-company
+board API, and `/company/<name>` and `/company/<name>/jobs` answer **403** to
+anything that is not a browser — so the trick that makes Greenhouse, Lever and
+Ashby work, where one stale hit expands into a whole board, has nothing to grip.
+Search indexes it poorly: a posting hours old is simply absent, and four
+different queries for a real, live Senior QA Engineer role returned nothing.
+
+Its `/role/` browse pages do serve. `robots.txt` disallows `/search`, `/u/`,
+`/re/`, `/_jobs/` and the query-parameter job forms, and permits `/role/` and
+`/jobs/`; the sitemap it declares holds only marketing pages. So the browse
+pages are the one sanctioned way in, and `discover_wellfound` reads them:
+
+```
+/role/r/<role>              the remote list
+/role/l/<role>/<location>   the located list
+```
+
+Two things make this less simple than it looks. Seniority is not part of a role
+slug — `senior-qa-engineer` is not a page, `qa-engineer` is. And an unrecognised
+slug **does not 404**: `/role/r/nonsense-role-xyz` returns 200 with 51 unrelated
+jobs, so every result is filtered against the requested titles before being
+returned. Without that a typo yields a page of noise that looks like results.
+
+It returns URLs rather than jobs, because the browse page carries no trustworthy
+timestamp; `verify_jobs` then reads each posting, where Wellfound emits a proper
+schema.org `JobPosting` with `datePosted` and `baseSalary`.
+
+**Wellfound rate-limits hard.** A burst of about ninety requests earned a 429 on
+every subsequent call, including postings that had read perfectly a minute
+earlier. Discovery is paced and stops the moment it is refused. When `verify_jobs`
+reports the host blocked a request, those postings are *not* gone — wait and
+retry rather than recording them as dead.
+
 ### `bjs report` (CLI)
 
 ```bash
