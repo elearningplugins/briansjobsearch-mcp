@@ -1,3 +1,4 @@
+import { dedupe } from "./dedupe.js";
 import { httpFetch, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { log } from "../log.js";
@@ -264,8 +265,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(`${empties.length} board(s) returned nothing: ${empties.map((b) => b.token).join(", ")}.`);
   }
 
-  jobs.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const returned = jobs.slice(0, limit);
+  // A board commonly carries one role several times, once per location, each
+  // with its own posting id — so URL equality is not enough to collapse them.
+  const unique = dedupe(jobs);
+  const collapsed = jobs.length - unique.length;
+  if (collapsed > 0) {
+    warnings.push(`Collapsed ${collapsed} duplicate posting(s) of the same role.`);
+  }
+
+  unique.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
+  const returned = unique.slice(0, limit);
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
 
   if (!returned.length) {
@@ -281,7 +290,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       boards: boardStats,
       boards_expanded: boards.length,
       postings_seen: seen,
-      fresh: jobs.length,
+      fresh: unique.length,
       returned: returned.length,
       elapsed_ms: Date.now() - started,
     },

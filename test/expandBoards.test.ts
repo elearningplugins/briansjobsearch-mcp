@@ -127,3 +127,33 @@ test("a board with nothing new says so", async () => {
   assert.equal(result.jobs.length, 0);
   assert.match(result.warnings.join(" "), /None of the 1 postings/);
 });
+
+test("the same role posted once per location is collapsed", async () => {
+  // One role, three location-specific posting ids: distinct URLs, one job.
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({
+      jobs: [0, 1, 2].map((i) => ({
+        title: "Senior Strategist, Programmatic",
+        company_name: "Power Digital",
+        absolute_url: `https://job-boards.greenhouse.io/pd/jobs/${i}`,
+        location: { name: "Remote" },
+        first_published: hoursAgo(2),
+      })),
+    }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/pd/jobs/0"] });
+  assert.equal(result.jobs.length, 1);
+  assert.match(result.warnings.join(" "), /Collapsed 2 duplicate/);
+});
+
+test("genuinely different roles at one company are kept apart", async () => {
+  stubGreenhouse([
+    { title: "Customer Success Manager - Guadalajara", hours: 6 },
+    { title: "Customer Success Manager - Monterrey", hours: 6 },
+  ]);
+  const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/clara/jobs/1"] });
+  assert.equal(result.jobs.length, 2);
+});
