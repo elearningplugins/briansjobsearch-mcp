@@ -125,9 +125,14 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const posted = ld?.datePosted ? new Date(ld.datePosted) : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
+  const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
+
   return {
-    title: cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title),
-    company: org ?? metaContent(html, "og:site_name") ?? companyFromHost(hit.url),
+    // Platforms that put the employer in the <title> leave it on the front of
+    // the job title too, so a card reads "DCM SERVICES LLC - DCM SERVICES LLC
+    // - QA Engineer" once the company is shown beside it.
+    title: stripCompanyPrefix(cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title), company),
+    company: company,
     location: locationText(ld?.jobLocation),
     posted_at: postedValid ? postedValid.toISOString() : null,
     freshness_confidence: postedValid ? "medium" : "low",
@@ -145,6 +150,111 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     remote: isRemote(ld?.jobLocationType, locationText(ld?.jobLocation), hit.title),
     closed: expired,
   };
+}
+
+/**
+ * Names belonging to the ATS vendor rather than to the employer.
+ *
+ * Some platforms put their own brand where the company belongs. Rippling serves
+ * `og:site_name: "Rippling Recruiting"`, and Paylocity states nothing at all, so
+ * the hostname fallback produced the company name "recruiting". Both reached
+ * reports as the employer, which is worse than saying nothing: a reader cannot
+ * tell it is wrong.
+ */
+const VENDOR_NAMES =
+  /^(?:recruiting|careers?|jobs?|ats|apply|hiring|talent|workday|greenhouse|lever|ashby|rippling|paylocity|smartrecruiters|workable|jazzhr|icims|bamboohr|breezy|personio|jobvite|isolved|paycom|dayforce|adp|ultipro|oracle|zoho)\b/i;
+
+/**
+ * The employer behind a posting, preferring whoever is most likely to be right.
+ *
+ * schema.org `hiringOrganization` first, since the employer filled it in. Then
+ * the URL, because on every ATS the token names the employer even when the page
+ * does not. Only then the page's own metadata, and never a value that is really
+ * the ATS's brand.
+ */
+export function employerName(
+  url: string,
+  fromJsonLd: string | null | undefined,
+  fromMeta: string | null | undefined,
+  html: string,
+): string {
+  const usable = (value: string | undefined | null): string | null => {
+    const trimmed = (value ?? "").trim();
+    if (!trimmed || VENDOR_NAMES.test(trimmed)) return null;
+    return trimmed;
+  };
+
+  return (
+    usable(fromJsonLd) ??
+    usable(companyFromAtsUrl(url)) ??
+    usable(fromMeta) ??
+    usable(companyFromTitleTag(html)) ??
+    companyFromHost(url)
+  );
+}
+
+/**
+ * The employer as the URL states it.
+ *
+ * Paylocity's path carries a readable company name before the job title, and
+ * Rippling's first path segment is the employer's own slug — both are right
+ * where the page's metadata is wrong or missing.
+ */
+export function companyFromAtsUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+
+  if (host.endsWith("paylocity.com")) {
+    // /recruiting/jobs/Details/<id>/<COMPANY>/<Job-Title>
+    const index = segments.findIndex((s2) => /^\d+$/.test(s2));
+    return index >= 0 && segments[index + 1] ? prettify(segments[index + 1]) : null;
+  }
+  if (host.endsWith("rippling.com") || host.endsWith("rippling-ats.com")) {
+    return segments[0] ? prettify(segments[0]) : null;
+  }
+  if (host.endsWith("applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
+  if (host.endsWith("isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
+  return null;
+}
+
+/** Drops a leading company name from a job title, when it is exactly that. */
+export function stripCompanyPrefix(title: string, company: string): string {
+  if (!company || company.length < 2) return title;
+  const trimmed = title.trim();
+  const lowerTitle = trimmed.toLowerCase();
+  const lowerCompany = company.trim().toLowerCase();
+  if (!lowerTitle.startsWith(lowerCompany)) return trimmed;
+
+  const rest = trimmed.slice(company.length).replace(/^\s*[-|–—:]\s*/, "").trim();
+  // Only when something recognisable is left: a posting genuinely titled after
+  // the company must not be emptied.
+  return rest.length >= 3 ? rest : trimmed;
+}
+
+/** "DCM SERVICES LLC - QA Engineer" -> "DCM SERVICES LLC". */
+function companyFromTitleTag(html: string): string | null {
+  const title = html.match(/<title[^>]*>([^<]*)</i)?.[1];
+  if (!title) return null;
+  const [first] = title.split(/\s+[-|–]\s+/);
+  const trimmed = (first ?? "").trim();
+  return trimmed.length >= 2 && trimmed.length <= 60 ? trimmed : null;
+}
+
+/** "planhub-inc" -> "Planhub Inc". Separators and casing only, never guessing. */
+function prettify(slug: string): string {
+  return slug
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w) => (w === w.toUpperCase() && w.length > 1 ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
+    .join(" ");
 }
 
 /** Whether a posting is remote, in the several vocabularies used to say so. */
