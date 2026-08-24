@@ -112,3 +112,22 @@ test("operator diagnostics never reach the reader's page", () => {
   assert.doesNotMatch(html, /Notes:/);
   assert.doesNotMatch(html, /class="warn"/);
 });
+
+test("clicking a job marks it reviewed, and ticking it opens the job", () => {
+  const html = renderReport({ jobs: [job()], now: NOW });
+  // Both directions, as briansjobsearch.com wires them.
+  assert.match(html, /link\.addEventListener\("click"/);
+  assert.match(html, /box\.checked = true/);
+  assert.match(html, /window\.open\(link\.href/);
+  // Unticking must not open anything.
+  assert.match(html, /if \(box\.checked && link\)/);
+});
+
+test("the page is branded as the site, with the search as the subtitle", () => {
+  const html = renderReport({ jobs: [job()], now: NOW, title: "QA jobs", query: "past week" });
+  // The site's own title, centred at the top — not the query.
+  assert.match(html, /<h1>Brian&#39;s Job Search<\/h1>/);
+  assert.match(html, /h1 \{ font-size: 3rem; text-align: center/);
+  assert.match(html, /<strong>QA jobs<\/strong>/);
+  assert.match(html, /<main>/);
+});

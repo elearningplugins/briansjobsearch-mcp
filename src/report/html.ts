@@ -90,21 +90,29 @@ const CSS = `
 }
 * { box-sizing: border-box; }
 body { font-family: var(--sans-font); background: var(--bg); color: var(--text);
-  margin: 0 auto; max-width: 52rem; padding: 1.5rem 1rem 4rem; line-height: 1.5; }
-header h1 { margin: 0 0 .2rem; font-size: 1.6rem; }
-.sub { color: var(--text-light); font-size: .92rem; margin-bottom: 1rem; }
+  margin: 0 auto; max-width: 52rem; padding: 1.5rem 1rem 4rem; line-height: 1.5;
+  text-align: center; }
+main { padding-top: 0; }
+/* The site sets its title at 3rem, centred, and drops to 2.5rem when narrow. */
+h1 { font-size: 3rem; text-align: center; margin: 0 0 .3rem; }
+@media (max-width: 40rem) { h1 { font-size: 2.5rem; } }
+.sub { color: var(--text-light); font-size: .95rem; margin: 0 0 1.4rem; text-align: center; }
+a { text-decoration: none; color: var(--accent); }
+a:hover { text-decoration: underline; }
 .sponsor { background: var(--accent-bg); border: 1px solid var(--border);
-  border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin: 1rem 0;
-  font-size: .95rem; }
+  border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin: 1rem auto;
+  font-size: .95rem; text-align: center; max-width: 40rem; }
 .sponsor a { color: var(--accent); font-weight: 600; }
-.bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1rem 0; }
+.bar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: 1rem 0;
+  justify-content: center; }
 .bar button { font: inherit; font-size: .85rem; padding: .3rem .7rem; cursor: pointer;
   border: 1px solid var(--border); background: var(--resultsbg); color: var(--text);
   border-radius: var(--standard-border-radius); }
 .bar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-h2 { font-size: 1.05rem; margin: 1.6rem 0 .5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--border); }
-h2 .count { color: var(--text-light); font-weight: 400; font-size: .9rem; }
-ul.jobs { list-style: none; margin: 0; padding: 0; }
+/* Group headings echo the site's h3 scale. */
+h2 { font-size: 2rem; margin: 3rem 0 .8rem; text-align: center; }
+h2 .count { color: var(--text-light); font-weight: 400; font-size: 1rem; }
+ul.jobs { list-style: none; margin: 0; padding: 0; text-align: left; }
 li.job { background: var(--resultsbg); border: 1px solid var(--border);
   border-radius: var(--standard-border-radius); padding: .6rem .8rem; margin-bottom: .5rem;
   display: grid; grid-template-columns: auto 1fr; gap: .1rem .7rem; }
@@ -186,16 +194,17 @@ ${bucket.jobs.map((job) => jobRow(job, now)).join("\n")}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${esc(input.title ?? "Job report")} — Brian's Job Search</title>
+<title>${esc(input.title ?? "Jobs")} — Brian&#39;s Job Search</title>
 <style>${CSS}</style>
 </head>
 <body>
-<header>
-  <h1>${esc(input.title ?? "Job report")}</h1>
-  <div class="sub">${total} job${total === 1 ? "" : "s"}${
-    input.query ? ` for <strong>${esc(input.query)}</strong>` : ""
-  } · ${withSalary} with salary · generated ${esc(new Date(now).toISOString().replace("T", " ").slice(0, 16))} UTC</div>
-</header>
+<main>
+<h1>Brian&#39;s Job Search</h1>
+<div class="sub">${
+    input.title ? `<strong>${esc(input.title)}</strong> · ` : ""
+  }${total} job${total === 1 ? "" : "s"}${
+    input.query ? ` · ${esc(input.query)}` : ""
+  } · ${withSalary} with salary</div>
 ${sponsorHtml}  <div class="bar">
     <span class="meta">Show:</span>
     <button data-window="24" aria-pressed="false">24h</button>
@@ -206,6 +215,7 @@ ${sponsorHtml}  <div class="bar">
     <button id="hide-done" aria-pressed="false">Hide reviewed</button>
   </div>
 ${sections}
+</main>
 <footer>
   Posted dates come from each employer's applicant tracking system, not from a
   search engine's crawl date. Every link goes to the company's own application page.
@@ -223,12 +233,29 @@ ${sections}
   rows.forEach(function (row) {
     var id = row.getAttribute("data-id");
     var box = row.querySelector("input");
+    var link = row.querySelector("a.apply");
+
     if (done[id]) { box.checked = true; row.classList.add("done"); }
-    box.addEventListener("change", function () {
+
+    function save() {
       row.classList.toggle("done", box.checked);
       if (box.checked) { done[id] = 1; } else { delete done[id]; }
       try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
       applyFilters();
+    }
+
+    // Opening a job marks it reviewed, as the site does.
+    if (link) {
+      link.addEventListener("click", function () {
+        if (!box.checked) { box.checked = true; save(); }
+      });
+    }
+
+    box.addEventListener("change", function () {
+      save();
+      // Ticking the box opens the job too, matching the site. Unticking does
+      // not, or clearing a mistake would spawn a tab.
+      if (box.checked && link) window.open(link.href, "_blank", "noopener");
     });
   });
 
