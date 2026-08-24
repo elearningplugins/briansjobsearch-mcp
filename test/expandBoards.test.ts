@@ -314,3 +314,25 @@ test("an ADP career URL yields its cid", () => {
   // No cid means no board to expand.
   assert.equal(boardFromUrl("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"), null);
 });
+
+test("a posting dated in the future is a broken feed, not a fresh job", async () => {
+  stubGreenhouse([
+    { title: "From the future", hours: -48 },
+    { title: "Real", hours: 2 },
+  ]);
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_salary: false,
+  });
+  assert.deepEqual(result.jobs.map((j) => j.title), ["Real"]);
+});
+
+test("a small clock skew is tolerated rather than treated as future-dated", async () => {
+  // Minutes ahead is drift between systems; days ahead is a bad feed.
+  stubGreenhouse([{ title: "Slightly ahead", hours: -0.2 }]);
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_salary: false,
+  });
+  assert.equal(result.jobs.length, 1);
+});

@@ -688,7 +688,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const warnings: string[] = [];
   const freshnessHours = input.freshness_hours ?? 24;
   const limit = Math.max(1, input.limit ?? 50);
-  const cutoff = Date.now() - freshnessHours * 3600_000;
+  const now = Date.now();
+  const cutoff = now - freshnessHours * 3600_000;
 
   // Dedupe boards: many search hits point at the same company.
   const byKey = new Map<string, BoardRef>();
@@ -735,6 +736,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const stamp = posting.posted_at ? Date.parse(posting.posted_at) : Number.NaN;
       // No timestamp means we cannot claim it is new, so it does not belong here.
       if (Number.isNaN(stamp) || stamp < cutoff) continue;
+      // A timestamp ahead of now is a broken feed, not a very fresh job. An
+      // hour of slack absorbs clock and timezone drift between systems.
+      if (stamp > now + 3_600_000) continue;
       fresh++;
 
       if (!titleMatches(posting.title, roles)) continue;
