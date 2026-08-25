@@ -1,0 +1,68 @@
+# Triaging a market-share list
+
+A tech-detection list (BuiltWith and similar) is the best correction available
+for the HuggingFace survey, which has no label at all for platforms as large as
+Teamtailor. But it answers a different question than the one being asked.
+
+**It detects installed technology, not job boards.** Several of the largest
+entries are not places a job is ever posted, and chasing them wastes the effort
+that should go to platforms that are.
+
+Counts below are aggregated across four regional lists (US, UK, DE, AU-ish),
+which is why they differ from any single one.
+
+## Not a job board at all
+
+Roughly 1,700 detections, none of which can yield a posting.
+
+| Platform | Count | What it actually is |
+| --- | ---: | --- |
+| Herefish | 846 | Bullhorn Automation — recruiting workflow and messaging automation. Its presence means the company runs **Bullhorn**, so the board to chase is Bullhorn's, not this |
+| Submittable | 390 | Submission management for grants, contests and applications. Not hiring |
+| Phenom People | 226 | A career-site experience layer in front of another ATS. The postings belong to whatever sits behind it |
+| Paradox | 223 | Conversational AI ("Olivia"). A chat widget over another ATS |
+| TextRecruit | 59 | SMS messaging |
+
+The lesson generalises: before writing a parser, confirm the platform is where a
+posting *lives* rather than something bolted onto the page where one is shown.
+
+## Job-board software, not company boards
+
+`Smartjobboard`, `Jobboard.io`, `JobBoard.com`, `Recruiter Sites`, `Talos360`
+and similar sell software for *running a job board*. Each install is a separate
+site with its own schema. There is no shared API to write against, and the
+postings are usually aggregated from elsewhere anyway.
+
+## Discontinued
+
+- **Freshteam** — DNS resolves, connections refuse, freshteam.com answers 502.
+- **Google Hire** — shut down in 2020.
+
+## Reachable but gated
+
+| Platform | Count | What blocks it |
+| --- | ---: | --- |
+| SuccessFactors | 1,712 | Career portals are session-driven and carry a per-tenant CSRF token (`_s.crb`). No RSS, no JSON feed, and each tenant's site differs |
+| Haufe (umantis) | 2,523 | Tenants are opaque numbers (`recruitingapp-2814.umantis.com`), the listing is client-rendered, and there is no way to enumerate tenants |
+| Gupy | 323 | Official API needs a Bearer token; career pages are a JS shell |
+| Loxo | 345 | API requires a key |
+| Zoho Recruit | 135 | API needs auth; the public portal returns HTML |
+
+These are not rejected on principle — they are expensive, and each would be a
+bespoke, fragile scraper serving mostly one language region. Weigh that against
+what the tool is for before starting.
+
+## Worth doing, and why they were missed
+
+Both of these were already being *searched* and could not be *expanded*, so a
+search hit returned one posting instead of a whole board. Neither appears in the
+HuggingFace dataset under any label.
+
+| Platform | Count | Feed |
+| --- | ---: | --- |
+| Teamtailor | 1,411 | `/jobs.rss` on every career site, keyless |
+| Recruitee | 631 | `/api/offers/` — public, and the most complete feed of any platform surveyed |
+
+**Check the searched list and the expandable list separately.** They are not the
+same set, and a platform can sit in the first for a long time without anyone
+noticing it is missing from the second.

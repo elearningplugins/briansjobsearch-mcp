@@ -91,7 +91,9 @@ inferred from free text.
 
 ## What this survey found, and what it cost to assume
 
-Full results in `references/findings.md`. The shape of the errors matters more
+Full results in `references/findings.md`, endpoints in
+`references/verified-endpoints.md`, and the triage of a market-share list in
+`references/platform-triage.md`. The shape of the errors matters more
 than the specifics:
 
 | The dataset said | The platform actually does |
@@ -122,6 +124,18 @@ The mirror-image error is just as common. In the same audit, on platforms
 So audit supported platforms as carefully as unsupported ones. **The commonest
 defect is not a missing integration — it is an integration that ignores a field
 the platform is already sending.**
+
+## Correcting the dataset against a market-share list
+
+The dataset only knows the platforms its crawler met. It has no label at all for
+Teamtailor or Recruitee, both of which publish clean keyless feeds and one of
+which claims over 12,000 customers. So check a tech-detection list (BuiltWith
+and similar) against the labels before concluding a platform is missing.
+
+That list needs triage of its own, because it detects **installed technology,
+not job boards** — its largest entries include a workflow automation tool, a
+chat widget and a grants system, none of which ever hold a posting. See
+`references/platform-triage.md`.
 
 ## Traps
 
