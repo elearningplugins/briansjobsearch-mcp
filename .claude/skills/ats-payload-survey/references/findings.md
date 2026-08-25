@@ -99,6 +99,12 @@ read "CDC-Chamblee" for a fully remote job.
   freshteam.com itself answers 502. Worth stating plainly: DNS resolving is not
   evidence a platform is alive, and this one would otherwise look like a network
   problem rather than a shutdown.
+- **Paycor** (516 detections) — a live portal with 32 postings states **no date
+  on the listing and none on any job page**, and carries no JSON-LD. The listing
+  has an `updatedWithin` filter, so the server knows the dates and does not
+  publish them; the filter is a hidden form field and returned all 32 unchanged
+  for every value, so it cannot bracket them from outside.
+- **Crelate** — public API v1 and v2 answer `410 Gone`; v3 requires a key.
 - **Cornerstone (csod)** — API returns 401. Confirmed again in part 12: 73,054 postings with no
   date, pay or remote field surfaced.
 - **Rippling** (29,158) — no date, pay or remote fields in the payload.

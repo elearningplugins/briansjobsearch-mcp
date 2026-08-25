@@ -38,6 +38,13 @@ postings are usually aggregated from elsewhere anyway.
 - **Freshteam** — DNS resolves, connections refuse, freshteam.com answers 502.
 - **Google Hire** — shut down in 2020.
 
+## Relevance is a real criterion
+
+The US SMB tier - talentReef, Hireology, CareerPlug, ApplicantStack - is large
+by install count and made up overwhelmingly of hourly retail, restaurant and
+car-dealership roles. Weigh install count against what the tool is actually
+being asked to find before spending effort there.
+
 ## Reachable but gated
 
 | Platform | Count | What blocks it |
@@ -47,6 +54,7 @@ postings are usually aggregated from elsewhere anyway.
 | Gupy | 323 | Official API needs a Bearer token; career pages are a JS shell |
 | Loxo | 345 | API requires a key |
 | Zoho Recruit | 135 | API needs auth; the public portal returns HTML |
+| Crelate | 264 | Public API v1 and v2 answer 410 Gone; v3 requires a key |
 
 These are not rejected on principle — they are expensive, and each would be a
 bespoke, fragile scraper serving mostly one language region. Weigh that against
@@ -82,6 +90,31 @@ client on its own numbered hosts and puts the token in the portal URL in the
 open, so one posting link reveals the whole board. Bullhorn's identical-looking
 token is buried in a self-hosted config on the customer's own domain, and that
 single difference is why one is supported and the other is not.
+
+## Three states, not two
+
+"Supported" and "unsupported" is too coarse. A platform sits in one of three
+states, and the middle one is easy to miss:
+
+1. **Expandable** — one request yields the whole board, so a single stale search
+   hit reaches everything that company posted today.
+2. **Verifiable but not expandable** — no board feed, but each posting carries
+   schema.org `JobPosting`, so `verify_jobs` reads it correctly. A search hit
+   yields *that* posting, dated and complete, and nothing else on the board.
+3. **Neither** — the posting states no date anywhere, so it can be found but
+   never ranked as new.
+
+CareerPlug is a clean example of the middle state: no board feed could be found,
+but a posting page carries `datePosted` and reads end to end, title, employer
+and exact timestamp. Do not record such a platform as "missing" — the loss is
+board expansion, not the job.
+
+The third state is the one worth rejecting outright. **Paycor** is there: 32
+postings across a live portal, no date on the listing, none on any job page, and
+no JSON-LD at all. Its listing does carry an `updatedWithin` filter, which means
+the server knows each date and simply never publishes it — but the filter is a
+hidden form field and returned all 32 jobs unchanged for every value tried, so
+it cannot be driven from outside to bracket the dates.
 
 ## Bullhorn, and why a public API is not enough
 
