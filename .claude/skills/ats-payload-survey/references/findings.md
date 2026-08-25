@@ -25,6 +25,7 @@ wrong in both directions when this was written.
 | JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
 | isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
 | ApplicantPro | 40,652 | **`startDateRef`** (100% live) | **yes, added.** An isolved product, sharing its field names — the dataset's `posted_date` is not what the feed calls it |
+| Trakstar Hire | 1,497 companies | `pubDate` (RSS) | **yes, added.** The board page is client-rendered, but it links a plain RSS feed at `/jobfeeds/<token>` — whole board, one request, no key |
 | Jobvite | 35,478 | (75% dated) | |
 | Zoho | 69,251 | `date_opened` (53%) | API needs auth; portal endpoint returns HTML |
 | Gem | 5,075 | `firstPublishedTsSec` (47%) | Serving endpoint not found; public page is a JS shell |
@@ -57,7 +58,7 @@ read "CDC-Chamblee" for a fully remote job.
 | Ashby | `workplaceType`, `isRemote` | 45% |
 | Pinpoint | `workplace_type`, `workplace_type_text` | 60% |
 | ApplicantPro | `workplaceType` — "Onsite" / "Remote" / "Hybrid" | stated on most, null on some |
-| Trakstar Hire | `allows_remote` | 41% |
+| Trakstar Hire | `allows_remote` (41% in data) | **not in the RSS feed** — remoteness there comes from the posting text |
 | Oracle HCM | `WorkplaceType`, `WorkplaceTypeCode` | 21% |
 | Workday | `remoteType` (detail) | 14–17% |
 | Freshteam | `is_remote` | 11% |
@@ -82,6 +83,11 @@ read "CDC-Chamblee" for a fully remote job.
   "onsite" from "unstated", so remoteness there is inferred from the words.
 - **Betterteam** (36,624) — states `salary` and `is_remote` on 53%, but **no
   date field anywhere**, and the board page carries no schema.org JobPosting.
+- **Freshteam** (884 companies) — **the product is discontinued.** Board
+  subdomains still resolve in DNS but no longer accept connections, and
+  freshteam.com itself answers 502. Worth stating plainly: DNS resolving is not
+  evidence a platform is alive, and this one would otherwise look like a network
+  problem rather than a shutdown.
 - **Cornerstone (csod)** — API returns 401. Confirmed again in part 12: 73,054 postings with no
   date, pay or remote field surfaced.
 - **Rippling** (29,158) — no date, pay or remote fields in the payload.

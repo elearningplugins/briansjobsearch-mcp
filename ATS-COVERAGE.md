@@ -98,17 +98,17 @@ empty on every posting across every company tried.
 
 ## What the coverage figure does and does not mean
 
-**"20 platforms, 87,546 of 109,314 companies (80%)"** means: 80% of the
+**"21 platforms, 89,043 of 109,314 companies (81%)"** means: 81% of the
 companies *in that dataset* use a platform this can expand.
 
 It does **not** mean:
 
-- 80% of jobs. Company count is not job count; a Workday enterprise board and a
+- 81% of jobs. Company count is not job count; a Workday enterprise board and a
   two-person Breezy board count the same.
-- 80% of what a user will find. `expand_boards` only reaches employers a search
+- 81% of what a user will find. `expand_boards` only reaches employers a search
   surfaced first, so real coverage in a session is far lower and depends
   entirely on what the search returned.
-- 80% of the market. The dataset is itself a sample and may miss platforms
+- 81% of the market. The dataset is itself a sample and may miss platforms
   entirely — the figure is a lower bound on what is missing.
 
 The honest one-line version: *of the companies we can name, we can read the

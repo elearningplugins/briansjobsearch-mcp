@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -614,4 +614,37 @@ test("ApplicantPro postings take date, workplace type and pay from the board fee
   // Reading the words instead would call this job onsite.
   assert.equal(job!.remote, true);
   assert.equal(job!.salary, "$57,603.52 - $77,396.80 per year");
+});
+
+test("Trakstar board tokens are read from both its hosts", () => {
+  assert.deepEqual(boardFromUrl("https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4"), { source: "trakstar", token: "sunsetsignsoc" });
+  // Trakstar was Recruiterbox, and its own feeds still link the old domain.
+  assert.deepEqual(boardFromUrl("https://getharvest.recruiterbox.com/jobs/fk0csr/?apply=true"), { source: "trakstar", token: "getharvest" });
+});
+
+test("a Trakstar feed item yields a dated posting on the live host", async () => {
+  const xml = `<rss><channel><item>
+    <title>Sign Designer</title>
+    <link>http://sunsetsignsoc.recruiterbox.com/jobs/fk0p5a4</link>
+    <description>&lt;p&gt;Remote considered&lt;/p&gt;</description>
+    <pubDate>Wed, 28 Jan 2026 00:00:00 +0530</pubDate>
+    <job:locationCity>Anaheim</job:locationCity>
+    <job:locationState>California</job:locationState>
+    <job:locationCountry>United States</job:locationCountry>
+  </item></channel></rss>`;
+  globalThis.fetch = (async () => ({ ok: true, status: 200, text: async () => xml }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "trakstar", token: "sunsetsignsoc" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "Sign Designer");
+  assert.ok(job, "the feed item should survive the board expansion");
+  assert.equal(job!.location, "Anaheim, California, United States");
+  // +0530 midnight is the previous day in UTC; the feed dates by day only.
+  assert.equal(job!.posted_at, "2026-01-27T18:30:00.000Z");
+  // The old host still appears in the feed, but only the live one serves.
+  assert.equal(job!.apply_url, "https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4");
+  assert.equal(job!.remote, true);
+});
+
+test("a Trakstar feed with no items is an empty board, not a broken one", () => {
+  assert.deepEqual(parseTrakstarFeed("<rss><channel></channel></rss>"), []);
 });

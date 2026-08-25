@@ -12,6 +12,7 @@ are recorded so the next run starts from a checked list rather than a guess.
 | ApplicantPro (feed) | `https://<token>.applicantpro.com/core/jobs/<domainId>?getParams=<json>` | `startDateRef`, `workplaceType`, `minSalary`/`maxSalary`/`payTypeFrame`, `jobUrl` — **the `getParams` blob is required**, and omitting it returns a PHP type error, not a 400 |
 | BambooHR (list) | `https://<token>.bamboohr.com/careers/list` | job ids and titles, `isRemote`, `locationType` — **no date** |
 | BambooHR (detail) | `https://<token>.bamboohr.com/careers/<id>/detail` | `datePosted`, `compensation`, `location` |
+| Trakstar Hire | `https://<token>.hire.trakstar.com/jobfeeds/<token>` | RSS: `pubDate`, `job:locationCity/State/Country`, `job:positionType`. No salary, no remote flag |
 | Oracle HCM | `.../hcmRestApi/resources/latest/recruitingCEJobRequisitions` | `PostedDate`, `WorkplaceTypeCode` |
 | UltiPro | `.../JobBoardView/LoadSearchResults` (POST) | `PostedDate`, `PayRange` |
 | ADP | `.../careercenter/public/events/staffing/v1/job-requisitions` | `postDate`, `payGradeRange` |
@@ -26,3 +27,5 @@ Endpoints that did **not** work:
 - Greenhouse / Lever / Ashby board indexes and sitemaps — all 404. **There is no
   way to enumerate boards**, which is why `companies.parquet` matters.
 - Wellfound `/company/<name>` — 403 to anything that is not a browser.
+- Freshteam — every board subdomain resolves in DNS and then refuses the
+  connection; freshteam.com answers 502. The product was discontinued.

@@ -49,7 +49,7 @@ const MAX_RIPPLING_DATE_LOOKUPS = 40;
 /** BambooHR dates postings only on the detail endpoint, so likewise. */
 const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar";
 
 export interface BoardRef {
   source: BoardSource;
@@ -200,6 +200,16 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  // Trakstar Hire, formerly Recruiterbox — its own feeds still link to the old
+  // domain, so postings are found under both names.
+  if (host.endsWith(".hire.trakstar.com")) {
+    const sub = host.slice(0, -".hire.trakstar.com".length);
+    return sub ? { source: "trakstar", token: sub } : null;
+  }
+  if (host.endsWith(".recruiterbox.com")) {
+    const sub = host.slice(0, -".recruiterbox.com".length);
+    return sub && sub !== "www" ? { source: "trakstar", token: sub } : null;
   }
   if (host.endsWith(".applicantpro.com")) {
     const sub = host.slice(0, -".applicantpro.com".length);
@@ -1124,6 +1134,68 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/** One `<item>` of a Trakstar job feed, flattened. */
+export function parseTrakstarFeed(xml: string): Array<Record<string, string>> {
+  const out: Array<Record<string, string>> = [];
+  for (const block of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const field = (name: string) =>
+      block[1].match(new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`))?.[1]?.trim() ?? "";
+    out.push({
+      title: field("title"),
+      link: field("link"),
+      pubDate: field("pubDate"),
+      city: field("job:locationCity"),
+      state: field("job:locationState"),
+      country: field("job:locationCountry"),
+      positionType: field("job:positionType"),
+      description: field("description")
+        .replace(/&lt;[^&]*?&gt;/g, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&[a-z]+;/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    });
+  }
+  return out;
+}
+
+/**
+ * Trakstar Hire. The board page is rendered client-side, but it links a plain
+ * RSS feed at `/jobfeeds/<token>` that carries the whole board with a real
+ * `pubDate` — one request, no per-posting fetch, no API key.
+ *
+ * The feed states neither salary nor remoteness, so both come from the posting
+ * text the way they do for any other board without them.
+ */
+async function fetchTrakstar(token: string): Promise<RawPosting[] | null> {
+  const url = `https://${encodeURIComponent(token)}.hire.trakstar.com/jobfeeds/${encodeURIComponent(token)}`;
+  const feed = await boardCache.run(url, async () => {
+    const r = await httpFetch(url, { timeoutMs: 20_000, retries: 1 });
+    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
+  });
+  if (!feed.ok) return null;
+
+  return parseTrakstarFeed(feed.text).map((item) => {
+    const location = [item.city, item.state, item.country].filter(Boolean).join(", ");
+    const stamp = Date.parse(item.pubDate);
+    // The feed links the old recruiterbox.com host on some boards; the posting
+    // is the same one, but the live host is the one that will still serve it.
+    const apply = item.link.replace(/^http:/, "https:").replace(/\.recruiterbox\.com/, ".hire.trakstar.com");
+    return {
+      title: item.title,
+      company: companyFromToken(token),
+      location,
+      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
+      apply_url: apply,
+      snippet: item.description.slice(0, 300),
+      remote: /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title} ${item.description}`),
+      // Every pubDate seen was midnight in the board's timezone, so the feed
+      // dates a posting by day and nothing finer.
+      dayResolutionOnly: true,
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1145,6 +1217,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   gohire: fetchGoHire,
   bamboohr: fetchBambooHr,
   applicantpro: fetchApplicantPro,
+  trakstar: fetchTrakstar,
 };
 
 /**

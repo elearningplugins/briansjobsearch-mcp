@@ -47,7 +47,9 @@ export const SOURCES: SourceDef[] = [
   // dover.io 301s to dover.com and holds no postings; applications live at
   // app.dover.com/apply/{uuid}, which robots.txt leaves crawlable.
   { slug: "dover", label: "Dover", domains: ["app.dover.com", "dover.io"], siteClause: "site:app.dover.com/apply/" },
-  { slug: "trakstar", label: "Trakstar", domains: ["trakstar.com"], siteClause: "site:trakstar.com" },
+  // Boards live on hire.trakstar.com, and on recruiterbox.com under the old
+  // company name — the feeds still link it, so both are searched.
+  { slug: "trakstar", label: "Trakstar Hire", domains: ["hire.trakstar.com", "trakstar.com", "recruiterbox.com"], siteClause: "(site:hire.trakstar.com OR site:recruiterbox.com)" },
   { slug: "cats", label: "CATS", domains: ["catsone.com"], siteClause: "site:catsone.com" },
   { slug: "careerpuck", label: "CareerPuck", domains: ["careerpuck.com"], siteClause: "site:careerpuck.com" },
   { slug: "gusto", label: "Gusto", domains: ["jobs.gusto.com"], siteClause: "site:jobs.gusto.com" },
@@ -70,7 +72,7 @@ export const SOURCES: SourceDef[] = [
     label: "Other ATS platforms",
     domains: [
       "recruiting.ultipro.com", "careerplug.com", "paycomonline.net",
-      "successfactors.com", "taleo.net", "brassring.com", "csod.com", "freshteam.com",
+      "successfactors.com", "taleo.net", "brassring.com", "csod.com",
       "comeet.com", "careers-page.com", "jobscore.com", "applicantstack.com",
       "careers.hireology.com", "pageuppeople.com",
       "work.fountain.com", "workstream.us", "recruitingbypaycor.com",
@@ -78,7 +80,7 @@ export const SOURCES: SourceDef[] = [
     siteClause:
       "(site:recruiting.ultipro.com OR site:careerplug.com OR site:paycomonline.net" +
       " OR site:successfactors.com OR site:taleo.net OR site:brassring.com OR site:csod.com" +
-      " OR site:freshteam.com OR site:comeet.com OR site:careers-page.com OR site:jobscore.com" +
+      " OR site:comeet.com OR site:careers-page.com OR site:jobscore.com" +
       " OR site:applicantstack.com OR site:careers.hireology.com" +
       " OR site:pageuppeople.com OR site:work.fountain.com OR site:workstream.us" +
       " OR site:recruitingbypaycor.com)",
