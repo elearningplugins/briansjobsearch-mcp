@@ -105,7 +105,28 @@ export function extractSalary(text: string | null | undefined): string {
   const hasPer = /(\/|per\s)/i.test(whole);
   if (!isRange && !hasPer && !bigEnough(match[1])) return "";
 
-  return whole.replace(/\s+/g, " ");
+  return withTrailingCurrency(whole.replace(/\s+/g, " "), normalized);
+}
+
+/**
+ * Keeps a currency code that follows the figures rather than preceding them.
+ *
+ * The match itself only ever starts at a currency mark, so "$158,200 to
+ * $217,600 CAD" comes back as a bare dollar range and reads as US pay. A
+ * Canadian salary reported in the wrong currency is worse than one reported
+ * with no currency at all, and this shape is common wherever an employer writes
+ * the amount the way a person would.
+ *
+ * Only applied when the code sits immediately after the matched figures, so a
+ * currency named elsewhere in a long description cannot be attached to them.
+ */
+function withTrailingCurrency(matched: string, source: string): string {
+  if (/\b(USD|CAD|AUD|EUR|GBP|NZD)\b/i.test(matched)) return matched;
+  const index = source.indexOf(matched);
+  if (index < 0) return matched;
+  const after = source.slice(index + matched.length, index + matched.length + 6);
+  const code = after.match(/^\s*(USD|CAD|AUD|EUR|GBP|NZD)\b/i);
+  return code ? `${matched} ${code[1].toUpperCase()}` : matched;
 }
 
 /**

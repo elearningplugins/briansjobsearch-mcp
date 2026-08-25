@@ -134,3 +134,17 @@ test("funding rounds are still not salaries", () => {
   assert.equal(extractSalary("A $30M Series A. Salary $150,000 - $180,000"), "$150,000 - $180,000");
   assert.equal(extractSalary("We raised a $30M Series A last year"), "");
 });
+
+test("a currency code after the figures is kept", () => {
+  // "$158,200 to $217,600 CAD" otherwise reads as US pay, which is worse than
+  // reporting no currency at all.
+  assert.equal(
+    extractSalary("The base annual salary range for this full-time role is $158,200 to $217,600 CAD. This range reflects"),
+    "$158,200 to $217,600 CAD",
+  );
+  assert.equal(extractSalary("$80,000 to $95,000 AUD annually"), "$80,000 to $95,000 AUD");
+});
+
+test("a currency named away from the figures is not attached to them", () => {
+  assert.equal(extractSalary("We pay in USD and the range is $100,000 to $120,000"), "$100,000 to $120,000");
+});

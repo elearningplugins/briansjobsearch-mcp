@@ -37,7 +37,7 @@ export const SOURCES: SourceDef[] = [
   { slug: "jazzhr", label: "JazzHR", domains: ["applytojob.com"], siteClause: "site:applytojob.com" },
   { slug: "jobvite", label: "Jobvite", domains: ["jobvite.com"], siteClause: "site:jobvite.com" },
   { slug: "teamtailor", label: "Teamtailor", domains: ["teamtailor.com"], siteClause: "site:teamtailor.com" },
-  { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com" },
+  { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com/postings" },
   { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com" },
   { slug: "factorial", label: "Factorial", domains: ["factorialhr.com"], siteClause: "site:factorialhr.com" },
   { slug: "zoho", label: "Zoho Recruit", domains: ["zohorecruit.com"], siteClause: "site:zohorecruit.com" },

@@ -25,6 +25,7 @@ wrong in both directions when this was written.
 | JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
 | isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
 | ApplicantPro | 40,652 | **`startDateRef`** (100% live) | **yes, added.** An isolved product, sharing its field names — the dataset's `posted_date` is not what the feed calls it |
+| Pinpoint | 540 companies | schema.org `datePosted` (**posting page**) | **yes, added.** `/postings.json` is public and keyless but states no date at all — only `deadline_at` |
 | Trakstar Hire | 1,497 companies | `pubDate` (RSS) | **yes, added.** The board page is client-rendered, but it links a plain RSS feed at `/jobfeeds/<token>` — whole board, one request, no key |
 | Jobvite | 35,478 | (75% dated) | |
 | Zoho | 69,251 | `date_opened` (53%) | API needs auth; portal endpoint returns HTML |
@@ -40,7 +41,7 @@ wrong in both directions when this was written.
 | isolved | `minSalary` / `maxSalary` / `payTypeFrame` | 65% | via schema.org `baseSalary` on the posting page |
 | Dayforce | `salary_min` / `salary_max` / `pay_type` | 19–62% | no — and Dayforce states **no date at all** |
 | ApplicantPro | `minSalary` / `maxSalary` / `payTypeFrame` | most postings | **yes, added** — no currency field anywhere, so the figures are marked as dollars only when `iso3` says USA |
-| Pinpoint | `compensation_minimum/maximum/currency/frequency` | 31% | **unsupported platform** |
+| Pinpoint | `compensation_minimum/maximum/currency/frequency`, else the free-text `compensation` | 31% structured | **yes, added** — `compensation_visible: false` is the employer hiding pay, and is honoured |
 | BambooHR | `compensation` | 29% | **yes, added** — free text, not a range: `"$55,000 to $65,000 annually"` but also `"TBD"` and `"Volunteer (unpaid)"`, so it goes through the salary extractor |
 | Lever | `salaryRange` (31.5%), `salaryDescriptionPlain` (13.5%) | | yes, both |
 | join | `salaryAmountFrom` / `salaryAmountTo` | 31% | unverified |
@@ -56,7 +57,7 @@ read "CDC-Chamblee" for a fully remote job.
 | --- | --- | ---: |
 | Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
 | Ashby | `workplaceType`, `isRemote` | 45% |
-| Pinpoint | `workplace_type`, `workplace_type_text` | 60% |
+| Pinpoint | `workplace_type` — "onsite" / "remote" / "hybrid" | 60% |
 | ApplicantPro | `workplaceType` — "Onsite" / "Remote" / "Hybrid" | stated on most, null on some |
 | Trakstar Hire | `allows_remote` (41% in data) | **not in the RSS feed** — remoteness there comes from the posting text |
 | Oracle HCM | `WorkplaceType`, `WorkplaceTypeCode` | 21% |

@@ -12,6 +12,7 @@ are recorded so the next run starts from a checked list rather than a guess.
 | ApplicantPro (feed) | `https://<token>.applicantpro.com/core/jobs/<domainId>?getParams=<json>` | `startDateRef`, `workplaceType`, `minSalary`/`maxSalary`/`payTypeFrame`, `jobUrl` — **the `getParams` blob is required**, and omitting it returns a PHP type error, not a 400 |
 | BambooHR (list) | `https://<token>.bamboohr.com/careers/list` | job ids and titles, `isRemote`, `locationType` — **no date** |
 | BambooHR (detail) | `https://<token>.bamboohr.com/careers/<id>/detail` | `datePosted`, `compensation`, `location` |
+| Pinpoint | `https://<token>.pinpointhq.com/postings.json` | `workplace_type`, `compensation*`, `url` — **no date**; `/api/v1/jobs` needs an X-API-KEY, the `.json` feed does not |
 | Trakstar Hire | `https://<token>.hire.trakstar.com/jobfeeds/<token>` | RSS: `pubDate`, `job:locationCity/State/Country`, `job:positionType`. No salary, no remote flag |
 | Oracle HCM | `.../hcmRestApi/resources/latest/recruitingCEJobRequisitions` | `PostedDate`, `WorkplaceTypeCode` |
 | UltiPro | `.../JobBoardView/LoadSearchResults` (POST) | `PostedDate`, `PayRange` |

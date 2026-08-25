@@ -3,6 +3,7 @@ import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
+import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
@@ -49,7 +50,10 @@ const MAX_RIPPLING_DATE_LOOKUPS = 40;
 /** BambooHR dates postings only on the detail endpoint, so likewise. */
 const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar";
+/** Pinpoint dates postings only on the posting page, so likewise again. */
+const MAX_PINPOINT_DATE_LOOKUPS = 40;
+
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint";
 
 export interface BoardRef {
   source: BoardSource;
@@ -200,6 +204,10 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  if (host.endsWith(".pinpointhq.com")) {
+    const sub = host.slice(0, -".pinpointhq.com".length);
+    return sub && sub !== "www" ? { source: "pinpoint", token: sub } : null;
   }
   // Trakstar Hire, formerly Recruiterbox — its own feeds still link to the old
   // domain, so postings are found under both names.
@@ -1196,6 +1204,80 @@ async function fetchTrakstar(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * Pay as Pinpoint states it, preferring its structured fields to its prose.
+ *
+ * `compensation` is free text and often names a currency the extractor will
+ * drop — "$158,200 to $217,600 CAD" comes back as a plain dollar range. So when
+ * the structured minimum and maximum are filled in they win, because they carry
+ * the currency as its own field and cannot be misread.
+ */
+export function pinpointPay(job: Record<string, any>): string | null {
+  const min = String(job?.compensation_minimum ?? "").trim();
+  const max = String(job?.compensation_maximum ?? "").trim();
+  if (min || max) {
+    const currency = String(job?.compensation_currency ?? "").trim();
+    const frequency = String(job?.compensation_frequency ?? "").trim();
+    const figures = min && max ? `${min} - ${max}` : `from ${min || max}`;
+    return [figures, currency, frequency].filter(Boolean).join(" ");
+  }
+  // compensation_visible is the employer's own choice about showing pay; a
+  // posting that hides it should not have it scraped back out of the prose.
+  if (job?.compensation_visible === false) return null;
+  return extractSalary(String(job?.compensation ?? "")) || null;
+}
+
+/**
+ * Pinpoint. `/postings.json` returns the whole board without a key, stating a
+ * workplace type and often pay — but no date of any kind, only `deadline_at`.
+ *
+ * The date is on the posting page, as schema.org JobPosting, so it costs one
+ * request per posting the way Rippling and BambooHR do. Worth the requests:
+ * a board that cannot be dated cannot answer the only question being asked.
+ */
+async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
+  const feed = await cachedJson<{ data?: Array<Record<string, any>> }>(
+    `https://${encodeURIComponent(token)}.pinpointhq.com/postings.json`,
+    { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
+  );
+  if (!feed) return null;
+  const jobs = Array.isArray(feed.data) ? feed.data : [];
+  if (!jobs.length) return [];
+
+  const listed = jobs.filter((job) => job?.title).slice(0, MAX_PINPOINT_DATE_LOOKUPS);
+  const pages = await mapLimit(listed, 4, async (job) => {
+    // Boards on a custom domain state that host here; it serves the same page
+    // as the pinpointhq one, so whichever the board names is the one to read.
+    const url = String(job.url ?? "");
+    if (!url) return null;
+    try {
+      const page = await httpFetch(url, { timeoutMs: 15_000, retries: 0 });
+      return page.ok ? parseJobPostingJsonLd((await page.text()).slice(0, 400_000)) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  return listed.map((job, index) => {
+    const ld = pages[index];
+    const location = String(job?.location?.name ?? "").trim();
+    const city = String(job?.location?.city ?? "").trim();
+    const stamp = Date.parse(String(ld?.datePosted ?? ""));
+    const workplace = String(job.workplace_type ?? "").trim();
+    return {
+      title: String(job.title ?? "").trim(),
+      company: companyFromToken(token),
+      location: [city, location].filter(Boolean).join(", "),
+      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
+      apply_url: String(job.url ?? ""),
+      snippet: "",
+      // The platform states this outright, so it is not guessed at.
+      remote: workplace ? /remote|hybrid/i.test(workplace) : false,
+      salary: pinpointPay(job) ?? salaryFromLd(ld?.baseSalary),
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1218,6 +1300,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   bamboohr: fetchBambooHr,
   applicantpro: fetchApplicantPro,
   trakstar: fetchTrakstar,
+  pinpoint: fetchPinpoint,
 };
 
 /**

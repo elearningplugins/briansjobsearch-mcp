@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -647,4 +647,49 @@ test("a Trakstar feed item yields a dated posting on the live host", async () =>
 
 test("a Trakstar feed with no items is an empty board, not a broken one", () => {
   assert.deepEqual(parseTrakstarFeed("<rss><channel></channel></rss>"), []);
+});
+
+test("a Pinpoint board token is read from its subdomain", () => {
+  assert.deepEqual(boardFromUrl("https://photonic.pinpointhq.com/en/postings/1995ce7d"), { source: "pinpoint", token: "photonic" });
+});
+
+test("Pinpoint prefers its structured pay fields to its prose", () => {
+  assert.equal(
+    pinpointPay({ compensation_minimum: "80000", compensation_maximum: "95000", compensation_currency: "GBP", compensation_frequency: "annual" }),
+    "80000 - 95000 GBP annual",
+  );
+  // The prose is the fallback, and it carries the currency the fields would have.
+  assert.equal(
+    pinpointPay({ compensation: "The base annual salary range is $158,200 to $217,600 CAD.", compensation_visible: true }),
+    "$158,200 to $217,600 CAD",
+  );
+  // An employer who chose to hide pay should not have it scraped back out.
+  assert.equal(pinpointPay({ compensation: "$100,000 to $120,000", compensation_visible: false }), null);
+  assert.equal(pinpointPay({}), null);
+});
+
+test("Pinpoint dates a posting from its page, since the board feed states none", async () => {
+  const page = `<script type="application/ld+json">${JSON.stringify({
+    "@type": "JobPosting", title: "Test Engineer", datePosted: "2026-07-31T09:00:00+00:00",
+  })}</script>`;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.endsWith("/postings.json")
+      ? JSON.stringify({ data: [{
+          id: "1", title: "Test Engineer",
+          url: "https://photonic.pinpointhq.com/en/postings/abc",
+          workplace_type: "remote", workplace_type_text: "Remote",
+          location: { city: "Coquitlam", name: "British Columbia, Canada" },
+          compensation_visible: true, compensation: "$130,000 to $150,000 CAD",
+        }] })
+      : page;
+    return { ok: true, status: 200, text: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "pinpoint", token: "photonic" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "Test Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-07-31T09:00:00.000Z");
+  assert.equal(job!.remote, true);
+  assert.equal(job!.salary, "$130,000 to $150,000 CAD");
 });
