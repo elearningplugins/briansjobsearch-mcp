@@ -1169,6 +1169,28 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * Turns HTML entities back into the characters they stand for.
+ *
+ * Stripping tags is not the same as decoding text: an XML or RSS feed that
+ * escapes its content leaves `&amp;` behind once the tags are gone, so a title
+ * reaches the report reading "Java &amp; AWS Full Stack Developer". Only the
+ * five XML predefined entities plus numeric references are handled, which is
+ * all a feed can legally contain without declaring more.
+ */
+export function decodeEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    // Ampersand last, so "&amp;lt;" does not become "<".
+    .replace(/&amp;/gi, "&");
+}
+
 /** One `<item>` of a Trakstar job feed, flattened. */
 export function parseTrakstarFeed(xml: string): Array<Record<string, string>> {
   const out: Array<Record<string, string>> = [];
@@ -1183,10 +1205,9 @@ export function parseTrakstarFeed(xml: string): Array<Record<string, string>> {
       state: field("job:locationState"),
       country: field("job:locationCountry"),
       positionType: field("job:positionType"),
-      description: field("description")
-        .replace(/&lt;[^&]*?&gt;/g, " ")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/&[a-z]+;/gi, " ")
+      description: decodeEntities(
+        decodeEntities(field("description")).replace(/<[^>]+>/g, " "),
+      )
         .replace(/\s+/g, " ")
         .trim(),
     });
@@ -1217,7 +1238,7 @@ async function fetchTrakstar(token: string): Promise<RawPosting[] | null> {
     // is the same one, but the live host is the one that will still serve it.
     const apply = item.link.replace(/^http:/, "https:").replace(/\.recruiterbox\.com/, ".hire.trakstar.com");
     return {
-      title: item.title,
+      title: decodeEntities(item.title),
       company: companyFromToken(token),
       location,
       posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
@@ -1328,7 +1349,9 @@ export function parseTeamtailorFeed(xml: string): Array<Record<string, string>> 
       city: part("city"),
       country: part("country"),
       department: field("tt:department"),
-      description: field("description").replace(/<[^>]+>/g, " ").replace(/&[a-z]+;/gi, " ").replace(/\s+/g, " ").trim(),
+      description: decodeEntities(decodeEntities(field("description")).replace(/<[^>]+>/g, " "))
+        .replace(/\s+/g, " ")
+        .trim(),
     });
   }
   return out;
@@ -1347,7 +1370,7 @@ async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
     const stamp = Date.parse(item.pubDate);
     const status = item.remoteStatus.toLowerCase();
     return {
-      title: item.title,
+      title: decodeEntities(item.title),
       company: companyFromToken(token),
       location,
       posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
@@ -1461,7 +1484,9 @@ async function fetchWorkable(token: string): Promise<RawPosting[] | null> {
       .filter(Boolean)
       .join(", ");
     const posted = Date.parse(`${String(job.published_on ?? "")}T00:00:00Z`);
-    const description = String(job.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const description = decodeEntities(String(job.description ?? "").replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .trim();
     return {
       title: String(job.title ?? "").trim(),
       company,
@@ -1537,7 +1562,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
     const field = (name: string) =>
       body.match(new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`))?.[1]?.trim() ?? "";
 
-    const title = field("title");
+    const title = decodeEntities(field("title"));
     if (!title) continue;
     // issuedate is a wall-clock time in the portal's own zone with no offset
     // stated, so it is read as UTC rather than invented.
@@ -1550,9 +1575,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
       location: jobDivaLocation(field("location")),
       posted_at: Number.isNaN(issued) ? null : new Date(issued).toISOString(),
       apply_url: field("portal_url"),
-      snippet: body
-        .replace(/<[^>]+>/g, " ")
-        .replace(/&nbsp;/g, " ")
+      snippet: decodeEntities(body.replace(/<[^>]+>/g, " "))
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 300),
@@ -1669,9 +1692,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   if (!boards.length) {
     return empty(
       warnings.concat(
-        "No board could be identified from those URLs. Greenhouse, Lever, Ashby, " +
-          "SmartRecruiters and Breezy publish a whole board with publish timestamps; " +
-          "other ATS platforms have to be verified posting by posting with verify_jobs.",
+        `No board could be identified from those URLs. ${Object.keys(FETCHERS).length} ATS platforms ` +
+          "publish a whole board with publish timestamps — list_sources names them — and " +
+          "any other platform has to be verified posting by posting with verify_jobs. " +
+          "If you know the employer by name, pass `companies` instead: a board whose " +
+          "indexed postings do not match your query is invisible to search.",
       ),
       started,
     );

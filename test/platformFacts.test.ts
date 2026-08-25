@@ -64,3 +64,42 @@ test("the README table matches the facts file", () => {
     "README.md is out of date — run `npm run docs:platforms`",
   );
 });
+
+test("every expandable platform is marked as having an authoritative timestamp", () => {
+  // `structured` decides three things: what list_sources reports, how early the
+  // platform is searched in a plan, and which record wins a dedupe. It was left
+  // on Greenhouse, Lever and Ashby while twenty-three more platforms gained a
+  // verified timestamp — so JobDiva, whose postings are dated to the minute,
+  // was being reported as having no authoritative date at all.
+  for (const slug of Object.keys(PLATFORM_FACTS)) {
+    const source = SOURCES.find((s) => s.slug === slug);
+    assert.ok(source, `${slug} can be expanded but has no source of its own, so it cannot be prioritised`);
+    assert.equal(
+      source!.structured,
+      true,
+      `${slug} publishes an authoritative timestamp but is not marked structured`,
+    );
+  }
+});
+
+test("nothing claims an authoritative timestamp it cannot read", () => {
+  for (const source of SOURCES) {
+    if (!source.structured) continue;
+    assert.ok(
+      source.slug in PLATFORM_FACTS,
+      `${source.slug} is marked structured but has no board fetcher, so nothing reads that timestamp`,
+    );
+  }
+});
+
+test("a promoted platform is not also searched inside a group", () => {
+  // Promoting the five that were buried in groups is only correct if they were
+  // removed from those groups; otherwise every run queries them twice.
+  const own = new Set(SOURCES.filter((s) => s.slug in PLATFORM_FACTS).flatMap((s) => s.domains ?? []));
+  for (const source of SOURCES) {
+    if (source.slug in PLATFORM_FACTS) continue;
+    for (const domain of source.domains ?? []) {
+      assert.ok(!own.has(domain), `${domain} is searched both on its own and inside ${source.slug}`);
+    }
+  }
+});

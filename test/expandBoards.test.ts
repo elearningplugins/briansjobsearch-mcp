@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -851,4 +851,17 @@ test("a JobDiva posting is dated to the minute and named by its agency", async (
   // The agency is the only employer a staffing posting ever names.
   assert.equal(job!.company, "Artech LLC");
   assert.equal(job!.salary, "$44.00 - $48.00 per Hour");
+});
+
+test("HTML entities are decoded, not left in the text", () => {
+  // Stripping tags is not decoding: an escaped feed leaves "&amp;" behind once
+  // the tags are gone, and the title reaches the report as
+  // "Java &amp; AWS Full Stack Developer".
+  assert.equal(decodeEntities("Java &amp; AWS Full Stack Developer"), "Java & AWS Full Stack Developer");
+  assert.equal(decodeEntities("Sales &quot;Lead&quot;"), 'Sales "Lead"');
+  assert.equal(decodeEntities("Client&#39;s industry"), "Client's industry");
+  assert.equal(decodeEntities("R&amp;D&nbsp;Engineer"), "R&D Engineer");
+  // Ampersand is decoded last, so an escaped entity does not become a tag.
+  assert.equal(decodeEntities("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
+  assert.equal(decodeEntities("nothing to do"), "nothing to do");
 });

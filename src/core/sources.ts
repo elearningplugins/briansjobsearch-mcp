@@ -25,24 +25,33 @@ export const SOURCES: SourceDef[] = [
   { slug: "greenhouse", label: "Greenhouse", domains: ["greenhouse.io"], siteClause: "site:greenhouse.io", structured: true },
   { slug: "lever", label: "Lever", domains: ["lever.co"], siteClause: "site:lever.co", extraTerms: ["-jobgether"], structured: true },
   { slug: "ashby", label: "Ashby", domains: ["ashbyhq.com"], siteClause: "site:ashbyhq.com", structured: true },
-  { slug: "workday", label: "Workday Jobs", domains: ["myworkdayjobs.com"], siteClause: "site:myworkdayjobs.com" },
+  { slug: "workday", label: "Workday Jobs", domains: ["myworkdayjobs.com"], siteClause: "site:myworkdayjobs.com", structured: true },
   { slug: "icims", label: "iCIMS", domains: ["icims.com"], siteClause: "site:icims.com" },
-  { slug: "smartrecruiters", label: "SmartRecruiters", domains: ["jobs.smartrecruiters.com"], siteClause: "site:jobs.smartrecruiters.com" },
-  { slug: "workable", label: "Workable", domains: ["jobs.workable.com"], siteClause: "site:jobs.workable.com" },
+  { slug: "smartrecruiters", label: "SmartRecruiters", domains: ["jobs.smartrecruiters.com"], siteClause: "site:jobs.smartrecruiters.com", structured: true },
+  { slug: "workable", label: "Workable", domains: ["jobs.workable.com"], siteClause: "site:jobs.workable.com", structured: true },
   // careers.tellent.com serves Recruitee boards at Recruitee's own /o/{slug} path
   // under its parent company's domain; site:recruitee.com does not reach them.
-  { slug: "recruitee", label: "Recruitee", domains: ["recruitee.com", "careers.tellent.com"], siteClause: "(site:recruitee.com OR site:careers.tellent.com)" },
-  { slug: "breezy", label: "BreezyHR", domains: ["breezy.hr"], siteClause: "site:breezy.hr" },
-  { slug: "paylocity", label: "Paylocity", domains: ["recruiting.paylocity.com"], siteClause: "site:recruiting.paylocity.com" },
-  { slug: "jazzhr", label: "JazzHR", domains: ["applytojob.com"], siteClause: "site:applytojob.com" },
-  { slug: "jobvite", label: "Jobvite", domains: ["jobvite.com"], siteClause: "site:jobvite.com" },
-  { slug: "teamtailor", label: "Teamtailor", domains: ["teamtailor.com"], siteClause: "site:teamtailor.com" },
+  { slug: "recruitee", label: "Recruitee", domains: ["recruitee.com", "careers.tellent.com"], siteClause: "(site:recruitee.com OR site:careers.tellent.com)", structured: true },
+  { slug: "breezy", label: "BreezyHR", domains: ["breezy.hr"], siteClause: "site:breezy.hr", structured: true },
+  { slug: "paylocity", label: "Paylocity", domains: ["recruiting.paylocity.com"], siteClause: "site:recruiting.paylocity.com", structured: true },
+  { slug: "jazzhr", label: "JazzHR", domains: ["applytojob.com"], siteClause: "site:applytojob.com", structured: true },
+  { slug: "jobvite", label: "Jobvite", domains: ["jobvite.com"], siteClause: "site:jobvite.com", structured: true },
+  { slug: "teamtailor", label: "Teamtailor", domains: ["teamtailor.com"], siteClause: "site:teamtailor.com", structured: true },
   // Staffing portals, where contract and W2 roles live. General search ranks
   // these worst: one requisition is syndicated across dozens of aggregators,
   // so the agency's own portal is outranked by copies of itself.
-  { slug: "jobdiva", label: "JobDiva", domains: ["jobdiva.com"], siteClause: "site:jobdiva.com/candidates/myjobs" },
-  { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com/postings" },
-  { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com" },
+  // These five are expandable — their whole board reads in one or two requests —
+  // so they belong in the plan on their own, ahead of the platforms that can
+  // only be read a posting at a time. Buried in a group they were searched last
+  // and marked as having no authoritative timestamp, both of which are wrong.
+  { slug: "join", label: "join.com", domains: ["join.com"], siteClause: "site:join.com/companies", structured: true },
+  { slug: "ultipro", label: "UKG / UltiPro", domains: ["recruiting.ultipro.com"], siteClause: "site:recruiting.ultipro.com", structured: true },
+  { slug: "isolved", label: "isolved", domains: ["isolvedhire.com"], siteClause: "site:isolvedhire.com", structured: true },
+  { slug: "jobscore", label: "JobScore", domains: ["jobscore.com"], siteClause: "site:jobscore.com", structured: true },
+  { slug: "gohire", label: "GoHire", domains: ["jobs.gohire.io"], siteClause: "site:jobs.gohire.io", structured: true },
+  { slug: "jobdiva", label: "JobDiva", domains: ["jobdiva.com"], siteClause: "site:jobdiva.com/candidates/myjobs", structured: true },
+  { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com/postings", structured: true },
+  { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com", structured: true },
   { slug: "factorial", label: "Factorial", domains: ["factorialhr.com"], siteClause: "site:factorialhr.com" },
   { slug: "zoho", label: "Zoho Recruit", domains: ["zohorecruit.com"], siteClause: "site:zohorecruit.com" },
   { slug: "keka", label: "Keka", domains: ["keka.com"], siteClause: "site:keka.com" },
@@ -53,7 +62,7 @@ export const SOURCES: SourceDef[] = [
   { slug: "dover", label: "Dover", domains: ["app.dover.com", "dover.io"], siteClause: "site:app.dover.com/apply/" },
   // Boards live on hire.trakstar.com, and on recruiterbox.com under the old
   // company name — the feeds still link it, so both are searched.
-  { slug: "trakstar", label: "Trakstar Hire", domains: ["hire.trakstar.com", "trakstar.com", "recruiterbox.com"], siteClause: "(site:hire.trakstar.com OR site:recruiterbox.com)" },
+  { slug: "trakstar", label: "Trakstar Hire", domains: ["hire.trakstar.com", "trakstar.com", "recruiterbox.com"], siteClause: "(site:hire.trakstar.com OR site:recruiterbox.com)", structured: true },
   { slug: "cats", label: "CATS", domains: ["catsone.com"], siteClause: "site:catsone.com" },
   { slug: "careerpuck", label: "CareerPuck", domains: ["careerpuck.com"], siteClause: "site:careerpuck.com" },
   { slug: "gusto", label: "Gusto", domains: ["jobs.gusto.com"], siteClause: "site:jobs.gusto.com" },
@@ -61,30 +70,30 @@ export const SOURCES: SourceDef[] = [
   { slug: "trinet", label: "TriNet Hire", domains: ["trinethire.com"], siteClause: "site:trinethire.com" },
   { slug: "dayforce", label: "Dayforce", domains: ["dayforcehcm.com"], siteClause: "site:dayforcehcm.com" },
   { slug: "avature", label: "Avature", domains: ["avature.net"], siteClause: "site:avature.net" },
-  { slug: "oracle", label: "Oracle Cloud", domains: ["oraclecloud.com"], siteClause: "site:oraclecloud.com" },
-  { slug: "adp", label: "ADP", domains: ["workforcenow.adp.com", "myjobs.adp.com"], siteClause: "(site:workforcenow.adp.com OR site:myjobs.adp.com)" },
-  { slug: "applicantpro", label: "ApplicantPro", domains: ["applicantpro.com"], siteClause: "site:applicantpro.com/jobs" },
+  { slug: "oracle", label: "Oracle Cloud", domains: ["oraclecloud.com"], siteClause: "site:oraclecloud.com", structured: true },
+  { slug: "adp", label: "ADP", domains: ["workforcenow.adp.com", "myjobs.adp.com"], siteClause: "(site:workforcenow.adp.com OR site:myjobs.adp.com)", structured: true },
+  { slug: "applicantpro", label: "ApplicantPro", domains: ["applicantpro.com"], siteClause: "site:applicantpro.com/jobs", structured: true },
   // Promoted out of "other ATS" once its boards became expandable: a hit here
   // now yields the whole board, and there are more BambooHR boards published
   // than Greenhouse ones.
-  { slug: "bamboohr", label: "BambooHR", domains: ["bamboohr.com"], siteClause: "site:bamboohr.com/careers" },
-  { slug: "rippling", label: "Rippling", domains: ["rippling.com", "rippling-ats.com"], siteClause: "(site:rippling.com OR site:rippling-ats.com)" },
+  { slug: "bamboohr", label: "BambooHR", domains: ["bamboohr.com"], siteClause: "site:bamboohr.com/careers", structured: true },
+  { slug: "rippling", label: "Rippling", domains: ["rippling.com", "rippling-ats.com"], siteClause: "(site:rippling.com OR site:rippling-ats.com)", structured: true },
   { slug: "workatastartup", label: "Y Combinator Work at a Startup", domains: ["workatastartup.com"], siteClause: "site:workatastartup.com" },
   { slug: "wellfound", label: "Wellfound", domains: ["wellfound.com"], siteClause: "site:wellfound.com" },
   {
     slug: "other-ats",
     label: "Other ATS platforms",
     domains: [
-      "recruiting.ultipro.com", "careerplug.com", "paycomonline.net",
+      "careerplug.com", "paycomonline.net",
       "successfactors.com", "taleo.net", "brassring.com", "csod.com",
-      "comeet.com", "careers-page.com", "jobscore.com", "applicantstack.com",
+      "comeet.com", "careers-page.com", "applicantstack.com",
       "careers.hireology.com", "pageuppeople.com",
       "work.fountain.com", "workstream.us", "recruitingbypaycor.com",
     ],
     siteClause:
-      "(site:recruiting.ultipro.com OR site:careerplug.com OR site:paycomonline.net" +
+      "(site:careerplug.com OR site:paycomonline.net" +
       " OR site:successfactors.com OR site:taleo.net OR site:brassring.com OR site:csod.com" +
-      " OR site:comeet.com OR site:careers-page.com OR site:jobscore.com" +
+      " OR site:comeet.com OR site:careers-page.com" +
       " OR site:applicantstack.com OR site:careers.hireology.com" +
       " OR site:pageuppeople.com OR site:work.fountain.com OR site:workstream.us" +
       " OR site:recruitingbypaycor.com)",
