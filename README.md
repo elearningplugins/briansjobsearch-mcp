@@ -476,6 +476,29 @@ Every result is `freshness_confidence: "high"` — the timestamp is the ATS's ow
 Nothing is stored between calls: board names are rediscovered from the URLs each
 run, so this adds no company list to maintain.
 
+### What a public dataset can and cannot tell you
+
+A public dataset of 5.2M postings across 18 ATS platforms was surveyed to decide
+which platforms were worth supporting. It is an excellent map of **which
+platforms exist and how large each is**, and an unreliable witness to **what any
+of them publishes** — it records its own crawler's reach, not the platform's API.
+
+Measured both ways:
+
+- It reports **0%** of JazzHR's 145,000 postings as dated, **13%** of GoHire's,
+  and no usable date for JobScore. All three state a date on every posting page
+  checked. JobScore's field is `opened_date`, not the `posted_at` the survey
+  looked for.
+- It reports Greenhouse's `first_published` on **56%** of postings. Sampled
+  against ten live boards — 1,246 postings — it is present on **100%**.
+- It reports Paycom as **100%** dated. 14% of its 310,000 postings share a single
+  date, against ~1% for genuinely dated platforms, and its posting pages carry no
+  date at all: a backfill artifact.
+
+So the rule that came out of it: use such a dataset to decide **where to look**,
+and never to decide what a platform supports. Fetch one posting and read the
+payload — it costs a single request and it reversed the answer four times.
+
 ### Which ATS platforms it can expand
 
 Sixteen, since Oracle HCM, JazzHR and isolved were added from a survey of a
