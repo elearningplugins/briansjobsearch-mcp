@@ -24,7 +24,7 @@ wrong in both directions when this was written.
 | join | 28,894 | `createdAt` (100%) | |
 | JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
 | isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
-| ApplicantPro | 40,652 | `posted_date` (67%) | **Unsupported — good candidate** |
+| ApplicantPro | 40,652 | **`startDateRef`** (100% live) | **yes, added.** An isolved product, sharing its field names — the dataset's `posted_date` is not what the feed calls it |
 | Jobvite | 35,478 | (75% dated) | |
 | Zoho | 69,251 | `date_opened` (53%) | API needs auth; portal endpoint returns HTML |
 | Gem | 5,075 | `firstPublishedTsSec` (47%) | Serving endpoint not found; public page is a JS shell |
@@ -38,6 +38,7 @@ wrong in both directions when this was written.
 | UltiPro | `PayRange` + `PayRangeCurrencyCode` | 55–58% | **yes, added** — detail page only |
 | isolved | `minSalary` / `maxSalary` / `payTypeFrame` | 65% | via schema.org `baseSalary` on the posting page |
 | Dayforce | `salary_min` / `salary_max` / `pay_type` | 19–62% | no — and Dayforce states **no date at all** |
+| ApplicantPro | `minSalary` / `maxSalary` / `payTypeFrame` | most postings | **yes, added** — no currency field anywhere, so the figures are marked as dollars only when `iso3` says USA |
 | Pinpoint | `compensation_minimum/maximum/currency/frequency` | 31% | **unsupported platform** |
 | BambooHR | `compensation` | 29% | **yes, added** — free text, not a range: `"$55,000 to $65,000 annually"` but also `"TBD"` and `"Volunteer (unpaid)"`, so it goes through the salary extractor |
 | Lever | `salaryRange` (31.5%), `salaryDescriptionPlain` (13.5%) | | yes, both |
@@ -55,7 +56,7 @@ read "CDC-Chamblee" for a fully remote job.
 | Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
 | Ashby | `workplaceType`, `isRemote` | 45% |
 | Pinpoint | `workplace_type`, `workplace_type_text` | 60% |
-| ApplicantPro | `workplace_type` | 50% |
+| ApplicantPro | `workplaceType` — "Onsite" / "Remote" / "Hybrid" | stated on most, null on some |
 | Trakstar Hire | `allows_remote` | 41% |
 | Oracle HCM | `WorkplaceType`, `WorkplaceTypeCode` | 21% |
 | Workday | `remoteType` (detail) | 14–17% |

@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -560,4 +560,58 @@ test("a BambooHR location is built from whichever shape the posting uses", () =>
   // Postings with no street address carry an atsLocation instead.
   assert.equal(bambooLocation({ location: { city: null }, atsLocation: { country: "Argentina" } }), "Argentina");
   assert.equal(bambooLocation({}), "");
+});
+
+test("an ApplicantPro board token is read from its subdomain", () => {
+  assert.deepEqual(boardFromUrl("https://harneydh.applicantpro.com/jobs/4162010"), { source: "applicantpro", token: "harneydh" });
+  assert.equal(boardFromUrl("https://www.applicantpro.com/openings/harneydh"), null);
+});
+
+test("an ApplicantPro board is addressed by the numeric id in its page", () => {
+  assert.equal(applicantProDomainId('{ componentData: { organizationId : 9154, domainId : 11796, getParams :'), "11796");
+  assert.equal(applicantProDomainId("<html>no bootstrap here</html>"), null);
+});
+
+test("ApplicantPro pay keeps one-sided ranges and marks currency only for US postings", () => {
+  assert.equal(applicantProPay({ minSalary: "40.47", maxSalary: "54.39", payTypeFrame: "per hour", iso3: "USA" }), "$40.47 - $54.39 per hour");
+  // Boards routinely state a floor and no ceiling.
+  assert.equal(applicantProPay({ minSalary: "26.90", maxSalary: "", payTypeFrame: "per hour", iso3: "USA" }), "from $26.90 per hour");
+  // No currency is stated anywhere in the payload, so a non-US posting gets no
+  // dollar sign rather than a wrong one.
+  assert.equal(applicantProPay({ minSalary: "80,000", maxSalary: "95,000", payTypeFrame: "per year", iso3: "CAN" }), "80,000 - 95,000 per year");
+  assert.equal(applicantProPay({ minSalary: "", maxSalary: "" }), null);
+});
+
+test("ApplicantPro postings take date, workplace type and pay from the board feed", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.includes("/core/jobs/")
+      ? JSON.stringify({
+          data: {
+            jobs: [{
+              id: 4162010,
+              title: "QA Analyst",
+              jobUrl: "https://harneydh.applicantpro.com/jobs/4162010",
+              startDateRef: "Jul 29, 2026",
+              workplaceType: "Remote",
+              jobLocation: "557 West Washington Street, Burns, OR, USA",
+              iso3: "USA",
+              minSalary: "57,603.52",
+              maxSalary: "77,396.80",
+              payTypeFrame: "per year",
+            }],
+          },
+        })
+      : "{ componentData: { domainId : 11796, } }";
+    return { ok: true, status: 200, text: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "applicantpro", token: "harneydh" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "QA Analyst");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-07-29T00:00:00.000Z");
+  // The platform states remoteness outright, and the location names a street.
+  // Reading the words instead would call this job onsite.
+  assert.equal(job!.remote, true);
+  assert.equal(job!.salary, "$57,603.52 - $77,396.80 per year");
 });

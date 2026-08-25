@@ -101,6 +101,7 @@ than the specifics:
 | JobScore: no usable date field | three date fields; it is `opened_date`, not `posted_at` |
 | Greenhouse: `first_published` on **56%** | **100%** across 1,246 live postings |
 | Paycom: **100%** dated | 14% share one date — a backfill artifact; pages carry none |
+| ApplicantPro: `posted_date` on 67% | the feed calls it `startDateRef`, and states it on all |
 
 Four platforms were nearly rejected on a summary. Reading one payload reversed
 the answer each time, at a cost of one HTTP request.

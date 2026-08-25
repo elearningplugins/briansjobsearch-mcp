@@ -8,6 +8,8 @@ are recorded so the next run starts from a checked list rather than a guess.
 | Greenhouse | `https://boards-api.greenhouse.io/v1/boards/<token>/jobs` | `first_published`, `updated_at` |
 | Lever | `https://api.lever.co/v0/postings/<token>?mode=json` | `createdAt`, `salaryRange`, `lists[]`, `salaryDescriptionPlain` |
 | Ashby | `https://api.ashbyhq.com/posting-api/job-board/<token>` | `publishedAt`, `compensation`, `workplaceType`, `isRemote` |
+| ApplicantPro (page) | `https://<token>.applicantpro.com/jobs/` | the numeric `domainId` its feed is keyed on — nothing else; the listing itself is client-rendered |
+| ApplicantPro (feed) | `https://<token>.applicantpro.com/core/jobs/<domainId>?getParams=<json>` | `startDateRef`, `workplaceType`, `minSalary`/`maxSalary`/`payTypeFrame`, `jobUrl` — **the `getParams` blob is required**, and omitting it returns a PHP type error, not a 400 |
 | BambooHR (list) | `https://<token>.bamboohr.com/careers/list` | job ids and titles, `isRemote`, `locationType` — **no date** |
 | BambooHR (detail) | `https://<token>.bamboohr.com/careers/<id>/detail` | `datePosted`, `compensation`, `location` |
 | Oracle HCM | `.../hcmRestApi/resources/latest/recruitingCEJobRequisitions` | `PostedDate`, `WorkplaceTypeCode` |

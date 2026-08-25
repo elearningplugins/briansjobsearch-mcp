@@ -49,7 +49,7 @@ const MAX_RIPPLING_DATE_LOOKUPS = 40;
 /** BambooHR dates postings only on the detail endpoint, so likewise. */
 const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro";
 
 export interface BoardRef {
   source: BoardSource;
@@ -200,6 +200,10 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  if (host.endsWith(".applicantpro.com")) {
+    const sub = host.slice(0, -".applicantpro.com".length);
+    return sub && sub !== "www" ? { source: "applicantpro", token: sub } : null;
   }
   // BambooHR is subdomain-per-company too: <token>.bamboohr.com/careers/<id>.
   // The leading dot matters: without it the marketing site at bamboohr.com
@@ -1028,6 +1032,98 @@ async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * The numeric site id an ApplicantPro board keys its job feed on.
+ *
+ * The subdomain names the company but the feed is addressed by number, and the
+ * number appears only in the board page's Vue bootstrap. So reading a board is
+ * two requests rather than one — still per board, not per posting.
+ */
+export function applicantProDomainId(html: string): string | null {
+  const match = html.match(/domainId\s*:\s*(\d+)/);
+  return match ? match[1] : null;
+}
+
+/**
+ * Pay as ApplicantPro states it: figures in one field, the period in another.
+ *
+ * The currency is nowhere in the payload, so the dollar sign is added only when
+ * the posting says it is in the USA. Guessing it for everyone would quietly
+ * relabel a Canadian or Australian salary, and an unmarked number is a smaller
+ * lie than a wrong currency.
+ */
+export function applicantProPay(job: Record<string, any>): string | null {
+  const min = String(job?.minSalary ?? "").trim();
+  const max = String(job?.maxSalary ?? "").trim();
+  if (!min && !max) return null;
+  const mark = String(job?.iso3 ?? "").toUpperCase() === "USA" ? "$" : "";
+  const frame = String(job?.payTypeFrame ?? "").trim();
+  // Boards routinely state one end of the range and not the other.
+  const figures = min && max ? `${mark}${min} - ${mark}${max}` : `from ${mark}${min || max}`;
+  return frame ? `${figures} ${frame}` : figures;
+}
+
+/**
+ * ApplicantPro. `/core/jobs/<siteId>` returns the whole board — with a posted
+ * date, a workplace type and a pay range — but only when handed the same
+ * `getParams` blob its own page sends; without it the endpoint returns a PHP
+ * type error rather than a 400.
+ *
+ * The date field is `startDateRef`, the same name isolved uses, which is not a
+ * coincidence: ApplicantPro is an isolved product and the two share a feed
+ * shape.
+ */
+const APPLICANTPRO_PARAMS = JSON.stringify({
+  isInternal: 0,
+  showPayFrequency: 1,
+  showLocation: 1,
+  showEmploymentType: 1,
+  showWorkplaceType: 1,
+  showDate: 1,
+});
+
+async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
+  const base = `https://${encodeURIComponent(token)}.applicantpro.com`;
+  const page = await boardCache.run(`${base}/jobs/`, async () => {
+    const r = await httpFetch(`${base}/jobs/`, { timeoutMs: 20_000, retries: 1 });
+    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
+  });
+  if (!page.ok) return null;
+  const siteId = applicantProDomainId(page.text);
+  // The board exists but its feed cannot be addressed: unreachable, not empty.
+  if (!siteId) return null;
+
+  const feed = await cachedJson<{ data?: { jobs?: Array<Record<string, any>> } }>(
+    `${base}/core/jobs/${siteId}?getParams=${encodeURIComponent(APPLICANTPRO_PARAMS)}`,
+    { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
+  );
+  if (!feed) return null;
+  const jobs = Array.isArray(feed.data?.jobs) ? feed.data!.jobs! : [];
+
+  return jobs.map((job) => {
+    const location = String(job.jobLocation ?? [job.city, job.stateName].filter(Boolean).join(", "));
+    const title = String(job.title ?? "").trim();
+    // "Jul 29, 2026" — a calendar day, so no time of day to be had.
+    const posted = Date.parse(`${String(job.startDateRef ?? "")} UTC`);
+    const workplace = String(job.workplaceType ?? "").trim();
+    return {
+      title,
+      company: companyFromToken(token),
+      location,
+      posted_at: Number.isNaN(posted) ? null : new Date(posted).toISOString(),
+      apply_url: String(job.jobUrl ?? `${base}/jobs/${job.id}`),
+      snippet: "",
+      // workplaceType is stated on most postings but not all; where it says
+      // nothing, fall back to the words rather than calling the job onsite.
+      remote: workplace
+        ? /remote|hybrid/i.test(workplace)
+        : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${title}`),
+      salary: applicantProPay(job),
+      dayResolutionOnly: true,
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1048,6 +1144,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   jobscore: fetchJobscore,
   gohire: fetchGoHire,
   bamboohr: fetchBambooHr,
+  applicantpro: fetchApplicantPro,
 };
 
 /**
