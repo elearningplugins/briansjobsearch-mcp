@@ -1,7 +1,8 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation } from "../src/core/expandBoards.js";
+import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -507,4 +508,56 @@ test("JobScore board tokens come from the careers path", () => {
     boardFromUrl("https://careers.jobscore.com/apply_flow/applications/go?job_id=x")?.source,
     undefined,
   );
+});
+
+test("a BambooHR board token is read from its subdomain", () => {
+  assert.deepEqual(boardFromUrl("https://addigy.bamboohr.com/careers/35"), { source: "bamboohr", token: "addigy" });
+  assert.equal(boardFromUrl("https://www.bamboohr.com/careers/35"), null);
+});
+
+test("BambooHR postings take their date and pay from the detail endpoint", async () => {
+  // The listing states no date at all; both come from /detail. Fetching only
+  // the listing would date every BambooHR posting null and reject the platform,
+  // which is exactly the mistake this integration exists to correct.
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.endsWith("/list")
+      ? {
+          meta: { totalCount: 1 },
+          result: [{ id: "90", jobOpeningName: "QA Engineer", locationType: "0", isRemote: null }],
+        }
+      : {
+          result: {
+            jobOpening: {
+              jobOpeningShareUrl: "https://tctnetwork.bamboohr.com/careers/90",
+              datePosted: "2026-08-14",
+              compensation: "$55,000 to $65,000 annually",
+              location: { city: "Akron", state: "Ohio", addressCountry: "United States" },
+            },
+          },
+        };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "bamboohr", token: "tctnetwork" }], roles: ["QA Engineer"], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "QA Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-08-14T00:00:00.000Z");
+  assert.equal(job!.location, "Akron, Ohio, United States");
+  assert.match(String(job!.salary), /55,000/);
+});
+
+test("BambooHR compensation that states no figure yields no salary", () => {
+  // Real boards put "TBD" and "Volunteer (unpaid)" in this field. Reporting
+  // either as pay would be worse than reporting nothing.
+  for (const stated of ["TBD", "Volunteer (unpaid)", ""]) {
+    assert.equal(extractSalary(stated), "", `"${stated}" should not read as pay`);
+  }
+});
+
+test("a BambooHR location is built from whichever shape the posting uses", () => {
+  assert.equal(bambooLocation({ location: { city: "Akron", state: "Ohio", addressCountry: "United States" } }), "Akron, Ohio, United States");
+  // Postings with no street address carry an atsLocation instead.
+  assert.equal(bambooLocation({ location: { city: null }, atsLocation: { country: "Argentina" } }), "Argentina");
+  assert.equal(bambooLocation({}), "");
 });

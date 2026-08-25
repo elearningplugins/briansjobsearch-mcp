@@ -23,6 +23,11 @@ import type { BoardRef, BoardSource } from "./expandBoards.js";
  *
  * Stateless by construction, like the rest of discovery: nothing is stored, and
  * each name is resolved by asking the ATS whether that board exists.
+ *
+ * BambooHR is included because it is the widest of these by some way — a survey
+ * of published boards found more of them than of Greenhouse — and it has no
+ * index whatsoever, so resolving a name is not merely the better route in but
+ * the only one.
  */
 
 /** How token-shaped a company name can be written. */
@@ -61,12 +66,17 @@ export function tokenCandidates(company: string): string[] {
  * Only the platforms that answer "does this board exist?" in one cheap request.
  * The rest have no such endpoint, so a name cannot be probed against them.
  */
-export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby">;
+export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby" | "bamboohr">;
 
 const PROBES: Record<ProbeableSource, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
   lever: (t) => `https://api.lever.co/v0/postings/${encodeURIComponent(t)}?mode=json`,
   ashby: (t) => `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(t)}`,
+  // BambooHR gives every company its own subdomain, so a name that is not a
+  // board fails to resolve in DNS rather than returning 404. That is a cleaner
+  // signal than most, and it matters here: BambooHR is the largest platform
+  // with no board index at all, so a name is the only way in.
+  bamboohr: (t) => `https://${encodeURIComponent(t)}.bamboohr.com/careers/list`,
 };
 
 export interface ResolvedBoard extends BoardRef {
@@ -93,7 +103,7 @@ const PROBE_INTERVAL_MS = 300;
  */
 export async function resolveBoards(
   companies: string[],
-  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby"],
+  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "bamboohr"],
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];
@@ -109,11 +119,15 @@ export async function resolveBoards(
           const response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
           if (!response.ok) continue;
           const payload = (await response.json()) as any;
-          const postings = Array.isArray(payload)
-            ? payload.length
+          const listed = Array.isArray(payload)
+            ? payload
             : Array.isArray(payload?.jobs)
-              ? payload.jobs.length
-              : 0;
+              ? payload.jobs
+              // BambooHR names the array "result".
+              : Array.isArray(payload?.result)
+                ? payload.result
+                : [];
+          const postings = listed.length;
           // An existing-but-empty board still resolves: the token is right, and
           // the company simply is not hiring today.
           boards.push({ source, token, company, postings });

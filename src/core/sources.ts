@@ -57,6 +57,10 @@ export const SOURCES: SourceDef[] = [
   { slug: "avature", label: "Avature", domains: ["avature.net"], siteClause: "site:avature.net" },
   { slug: "oracle", label: "Oracle Cloud", domains: ["oraclecloud.com"], siteClause: "site:oraclecloud.com" },
   { slug: "adp", label: "ADP", domains: ["workforcenow.adp.com", "myjobs.adp.com"], siteClause: "(site:workforcenow.adp.com OR site:myjobs.adp.com)" },
+  // Promoted out of "other ATS" once its boards became expandable: a hit here
+  // now yields the whole board, and there are more BambooHR boards published
+  // than Greenhouse ones.
+  { slug: "bamboohr", label: "BambooHR", domains: ["bamboohr.com"], siteClause: "site:bamboohr.com/careers" },
   { slug: "rippling", label: "Rippling", domains: ["rippling.com", "rippling-ats.com"], siteClause: "(site:rippling.com OR site:rippling-ats.com)" },
   { slug: "workatastartup", label: "Y Combinator Work at a Startup", domains: ["workatastartup.com"], siteClause: "site:workatastartup.com" },
   { slug: "wellfound", label: "Wellfound", domains: ["wellfound.com"], siteClause: "site:wellfound.com" },
@@ -64,14 +68,14 @@ export const SOURCES: SourceDef[] = [
     slug: "other-ats",
     label: "Other ATS platforms",
     domains: [
-      "bamboohr.com", "recruiting.ultipro.com", "careerplug.com", "paycomonline.net",
+      "recruiting.ultipro.com", "careerplug.com", "paycomonline.net",
       "successfactors.com", "taleo.net", "brassring.com", "csod.com", "freshteam.com",
       "comeet.com", "careers-page.com", "jobscore.com", "applicantpro.com",
       "applicantstack.com", "careers.hireology.com", "pageuppeople.com",
       "work.fountain.com", "workstream.us", "recruitingbypaycor.com",
     ],
     siteClause:
-      "(site:bamboohr.com OR site:recruiting.ultipro.com OR site:careerplug.com OR site:paycomonline.net" +
+      "(site:recruiting.ultipro.com OR site:careerplug.com OR site:paycomonline.net" +
       " OR site:successfactors.com OR site:taleo.net OR site:brassring.com OR site:csod.com" +
       " OR site:freshteam.com OR site:comeet.com OR site:careers-page.com OR site:jobscore.com" +
       " OR site:applicantpro.com OR site:applicantstack.com OR site:careers.hireology.com" +

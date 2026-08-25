@@ -98,21 +98,34 @@ empty on every posting across every company tried.
 
 ## What the coverage figure does and does not mean
 
-**"13 platforms, ~49,100 of 109,313 companies (45%)"** means: 45% of the
+**"19 platforms, 85,124 of 109,314 companies (78%)"** means: 78% of the
 companies *in that dataset* use a platform this can expand.
 
 It does **not** mean:
 
-- 45% of jobs. Company count is not job count; a Workday enterprise board and a
+- 78% of jobs. Company count is not job count; a Workday enterprise board and a
   two-person Breezy board count the same.
-- 45% of what a user will find. `expand_boards` only reaches employers a search
+- 78% of what a user will find. `expand_boards` only reaches employers a search
   surfaced first, so real coverage in a session is far lower and depends
   entirely on what the search returned.
-- 45% of the market. The dataset is itself a sample and may miss platforms
+- 78% of the market. The dataset is itself a sample and may miss platforms
   entirely — the figure is a lower bound on what is missing.
 
 The honest one-line version: *of the companies we can name, we can read the
-boards of about half.*
+boards of about four in five.*
+
+### The largest single platform is not the one you would guess
+
+BambooHR accounts for **8,326** of those companies — nearly double Greenhouse's
+4,514, and more than any other platform bar join.com. It was excluded from this
+tool for a long time on the grounds that its board listing states no date, which
+is true and beside the point: `datePosted` is on the per-posting detail
+endpoint. Reading the listing alone rejects the platform; reading one posting
+accepts it.
+
+That is worth stating plainly because it is the most expensive mistake available
+here. A platform dismissed on a summary costs every company on it, and nothing
+in the output ever says so — the jobs simply are not there.
 
 ---
 

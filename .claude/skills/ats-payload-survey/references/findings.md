@@ -10,7 +10,7 @@ wrong in both directions when this was written.
 | Platform | Postings surveyed | Date field | Notes |
 | --- | ---: | --- | --- |
 | Greenhouse | 203,958 | `first_published` | Dataset says 56%; **live boards say 100%** (1,246 postings, 10 boards) |
-| BambooHR | 114,597 | `datePosted` (**detail only**) | List endpoint states no date. 8,326 boards in `companies.parquet` — the largest unsupported platform found |
+| BambooHR | 114,597 | `datePosted` (**detail only**) | **yes, added.** List endpoint states no date; 8,326 boards, nearly double Greenhouse |
 | Ashby | 79,109 | `publishedAt` (54%) | |
 | Breezy | 53,998 | `published_date` (43%) | |
 | Workday | ~1.5M | `startDate` (detail) | List gives only `postedOn`: "Posted Today" / "30+ Days Ago". Exact date needs the detail endpoint |
@@ -39,7 +39,7 @@ wrong in both directions when this was written.
 | isolved | `minSalary` / `maxSalary` / `payTypeFrame` | 65% | via schema.org `baseSalary` on the posting page |
 | Dayforce | `salary_min` / `salary_max` / `pay_type` | 19–62% | no — and Dayforce states **no date at all** |
 | Pinpoint | `compensation_minimum/maximum/currency/frequency` | 31% | **unsupported platform** |
-| BambooHR | `compensation` | 29% | **unsupported** — detail endpoint, a bare string like `"34.05"` with no currency or period |
+| BambooHR | `compensation` | 29% | **yes, added** — free text, not a range: `"$55,000 to $65,000 annually"` but also `"TBD"` and `"Volunteer (unpaid)"`, so it goes through the salary extractor |
 | Lever | `salaryRange` (31.5%), `salaryDescriptionPlain` (13.5%) | | yes, both |
 | join | `salaryAmountFrom` / `salaryAmountTo` | 31% | unverified |
 | JobScore | `formatted_public_compensation`, `public_salary_min/max` | | yes |
@@ -53,7 +53,6 @@ read "CDC-Chamblee" for a fully remote job.
 | Platform | Field | Fill rate |
 | --- | --- | ---: |
 | Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
-| BambooHR | `isRemote`, `locationType` | 45% (`locationType` on all) |
 | Ashby | `workplaceType`, `isRemote` | 45% |
 | Pinpoint | `workplace_type`, `workplace_type_text` | 60% |
 | ApplicantPro | `workplace_type` | 50% |
@@ -73,6 +72,13 @@ read "CDC-Chamblee" for a fully remote job.
 - **iCIMS** (283,884 postings — the single largest platform in the dataset) — the
   payload carries **no date, no pay and no remote field at all**. Not a gap in
   the crawl; there is nothing to read.
+- **BambooHR's remote fields** — the dataset reports `isRemote` on 45% and
+  `locationType` on all. Neither survives contact: across 40 live boards
+  `isRemote` was null on **every** posting, including ones titled "(remote,
+  Latin America)", and `locationType` 0/1/2 all turned out to be physical
+  addresses rather than a remote flag. It picks which of `location` and
+  `atsLocation` a posting populates. A field that is always null cannot tell
+  "onsite" from "unstated", so remoteness there is inferred from the words.
 - **Betterteam** (36,624) — states `salary` and `is_remote` on 53%, but **no
   date field anywhere**, and the board page carries no schema.org JobPosting.
 - **Cornerstone (csod)** — API returns 401. Confirmed again in part 12: 73,054 postings with no

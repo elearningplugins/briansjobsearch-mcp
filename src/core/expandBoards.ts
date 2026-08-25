@@ -9,10 +9,14 @@ import { resolveBoards } from "./resolveBoard.js";
 import type { Job } from "./types.js";
 
 /**
- * The ATS platforms that publish a whole board in one request *with a publish
- * timestamp*. The timestamp is the requirement: BambooHR serves a board listing
- * too, but without a date it cannot answer "posted today", which is the only
- * question this tool exists to answer.
+ * The ATS platforms that publish a whole board *with a publish timestamp*. The
+ * timestamp is the requirement: a board that cannot be dated cannot answer
+ * "posted today", which is the only question this tool exists to answer.
+ *
+ * Reaching one is not always a single request. BambooHR was written off here
+ * for exactly that reason — its board listing really does state no date — but
+ * the date is on the per-posting detail endpoint, so it costs one request each
+ * rather than none. That is the same bargain Rippling and Workday already make.
  */
 /**
  * Shared by every board fetch. Coalescing is always on — the salary pass fires
@@ -42,7 +46,10 @@ const MAX_JOIN_PAGES = 20;
 /** Rippling needs one page fetch per posting, so the batch is bounded. */
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire";
+/** BambooHR dates postings only on the detail endpoint, so likewise. */
+const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
+
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr";
 
 export interface BoardRef {
   source: BoardSource;
@@ -193,6 +200,13 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  // BambooHR is subdomain-per-company too: <token>.bamboohr.com/careers/<id>.
+  // The leading dot matters: without it the marketing site at bamboohr.com
+  // reads as a board named "bamboohr.com", and "www" is stripped above.
+  if (host.endsWith(".bamboohr.com")) {
+    const sub = host.slice(0, -".bamboohr.com".length);
+    return sub ? { source: "bamboohr", token: sub } : null;
   }
   // Breezy puts the company in the subdomain, not the path.
   if (host.endsWith("breezy.hr")) {
@@ -941,6 +955,79 @@ async function fetchGoHire(token: string): Promise<RawPosting[] | null> {
 }
 
 /** A fetcher returns null when the board could not be read at all, [] when it is genuinely empty. */
+/**
+ * A BambooHR posting's location, from whichever of the two shapes it uses.
+ *
+ * `location` is a street address and `atsLocation` a country/state/city, and a
+ * posting populates one or the other. `locationType` picks between them, but it
+ * is *not* a remote flag: 0, 1 and 2 all turned out to be physical places, so
+ * remoteness has to come from the words, as it does for most of these boards.
+ */
+export function bambooLocation(job: Record<string, any>): string {
+  const parts = [
+    job?.location?.city ?? job?.atsLocation?.city,
+    job?.location?.state ?? job?.atsLocation?.state ?? job?.atsLocation?.province,
+    job?.location?.addressCountry ?? job?.atsLocation?.country,
+  ];
+  return parts.filter((part) => typeof part === "string" && part.trim()).join(", ");
+}
+
+/**
+ * BambooHR. The board listing names every job and dates none of them; the
+ * per-posting detail endpoint states `datePosted` and `compensation`. So the
+ * date costs one request per job, capped the way Rippling's is.
+ *
+ * `compensation` is free text rather than a range — "$55,000 to $65,000
+ * annually", but also "TBD" and "Volunteer (unpaid)" — so it goes through the
+ * same salary extractor as prose and comes back null when it says nothing.
+ *
+ * The listing carries an `isRemote` field which is null on every posting seen,
+ * including ones titled "(remote, Latin America)". It is not read: a field that
+ * is always null cannot distinguish "onsite" from "unstated".
+ */
+async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
+  const base = `https://${encodeURIComponent(token)}.bamboohr.com/careers`;
+  const listing = await cachedJson<{ result?: Array<Record<string, any>> }>(`${base}/list`, {
+    timeoutMs: 20_000,
+    retries: 1,
+    headers: { Accept: "application/json" },
+  });
+  // A board that does not exist fails to resolve at all, so a null here is a
+  // real "unreachable" rather than an empty board.
+  if (!listing) return null;
+  const jobs = Array.isArray(listing.result) ? listing.result : [];
+  if (!jobs.length) return [];
+
+  const listed = jobs.filter((job) => job?.id && job?.jobOpeningName).slice(0, MAX_BAMBOOHR_DATE_LOOKUPS);
+  const details = await mapLimit(listed, 4, async (job) => {
+    const detail = await cachedJson<{ result?: { jobOpening?: Record<string, any> } }>(
+      `${base}/${encodeURIComponent(String(job.id))}/detail`,
+      { timeoutMs: 15_000, retries: 0, headers: { Accept: "application/json" } },
+    );
+    return detail?.result?.jobOpening ?? null;
+  });
+
+  return listed.map((job, index) => {
+    const detail = details[index] ?? {};
+    const location = bambooLocation(detail) || bambooLocation(job);
+    const title = String(job.jobOpeningName ?? "");
+    const posted = typeof detail.datePosted === "string" ? Date.parse(`${detail.datePosted}T00:00:00Z`) : NaN;
+    return {
+      title,
+      company: companyFromToken(token),
+      location,
+      posted_at: Number.isNaN(posted) ? null : new Date(posted).toISOString(),
+      apply_url: typeof detail.jobOpeningShareUrl === "string" ? detail.jobOpeningShareUrl : `${base}/${job.id}`,
+      snippet: "",
+      remote: /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${title}`),
+      salary: extractSalary(String(detail.compensation ?? "")) || null,
+      // datePosted is a calendar day with no time, so it cannot be ranked
+      // against a timestamped board to the hour.
+      dayResolutionOnly: true,
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -960,6 +1047,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   isolved: fetchIsolved,
   jobscore: fetchJobscore,
   gohire: fetchGoHire,
+  bamboohr: fetchBambooHr,
 };
 
 /**
