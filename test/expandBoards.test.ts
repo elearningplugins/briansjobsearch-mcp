@@ -490,3 +490,21 @@ test("Workday tokens keep tenant and site together", () => {
     { source: "workday", token: "performant.wd1/Performant" },
   );
 });
+
+// --- JobScore, nearly rejected on a wrong field name -------------------------
+// A survey of a public dataset suggested JobScore's feed carried no date. It
+// carries three; the field is `opened_date`, not the `posted_at` or `created_at`
+// that was looked for. Reading a platform's own payload beats assuming its
+// field names — the feed also states pay and an explicit remote flag.
+
+test("JobScore board tokens come from the careers path", () => {
+  assert.deepEqual(
+    boardFromUrl("https://careers.jobscore.com/careers/accelmarketingsolutionsinc/feed"),
+    { source: "jobscore", token: "accelmarketingsolutionsinc" },
+  );
+  // Its apply links carry the job in a query string and name no company.
+  assert.equal(
+    boardFromUrl("https://careers.jobscore.com/apply_flow/applications/go?job_id=x")?.source,
+    undefined,
+  );
+});

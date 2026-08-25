@@ -42,7 +42,7 @@ const MAX_JOIN_PAGES = 20;
 /** Rippling needs one page fetch per posting, so the batch is bounded. */
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore";
 
 export interface BoardRef {
   source: BoardSource;
@@ -168,6 +168,9 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   if (host.endsWith("applytojob.com")) {
     return { source: "jazzhr", token: host.replace(/\.applytojob\.com$/, "") };
+  }
+  if (host === "careers.jobscore.com" && segments[0] === "careers" && segments[1]) {
+    return { source: "jobscore", token: segments[1] };
   }
   if (host.endsWith("isolvedhire.com")) {
     return { source: "isolved", token: host.replace(/\.isolvedhire\.com$/, "") };
@@ -817,6 +820,47 @@ async function fetchIsolved(token: string): Promise<RawPosting[] | null> {
   return out;
 }
 
+/**
+ * JobScore, whose career feed is one request and unusually complete: a real
+ * publish timestamp, stated pay, and an explicit remote flag.
+ *
+ * Nearly rejected here on a survey of a public dataset, on the grounds that its
+ * feed carried no date. It carries three — the field is `opened_date`, not the
+ * `posted_at` or `created_at` that was looked for. Reading the platform's own
+ * payload rather than assuming its field names is the difference between
+ * supporting it and dismissing it.
+ */
+async function fetchJobscore(token: string): Promise<RawPosting[] | null> {
+  const response = await httpFetch(
+    `https://careers.jobscore.com/careers/${encodeURIComponent(token)}/feed`,
+    { headers: { accept: "application/json" }, timeoutMs: 20_000, retries: 1 },
+  );
+  if (!response.ok) return null;
+
+  const payload = (await response.json()) as any;
+  const jobs: any[] = payload?.jobs ?? [];
+  const company = String(payload?.company_name ?? companyFromToken(token));
+
+  return jobs.map((job) => {
+    const where = [job.city, job.state, job.country].filter(Boolean).join(", ");
+    return {
+      title: String(job.title ?? ""),
+      company,
+      location: String(job.location ?? where),
+      posted_at: job.opened_date ? new Date(String(job.opened_date)).toISOString() : null,
+      apply_url: String(job.detail_url ?? job.share_url ?? job.apply_url ?? ""),
+      snippet: String(job.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400),
+      // The flag is a sentence — "Yes | Can telecommute ..." — not a boolean.
+      remote: /^yes/i.test(String(job.remote ?? "")),
+      salary: job.formatted_public_compensation
+        ? String(job.formatted_public_compensation)
+        : job.public_salary_minimum && job.public_salary_maximum
+          ? `${job.public_salary_minimum} - ${job.public_salary_maximum}`
+          : null,
+    };
+  });
+}
+
 /** A fetcher returns null when the board could not be read at all, [] when it is genuinely empty. */
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
@@ -835,6 +879,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   oracle: fetchOracle,
   jazzhr: fetchJazzHr,
   isolved: fetchIsolved,
+  jobscore: fetchJobscore,
 };
 
 /**
@@ -1059,6 +1104,8 @@ function leverText(posting: any): string {
   return [
     posting?.descriptionPlain ?? "",
     posting?.additionalPlain ?? "",
+    // Stated outright on about one Lever posting in seven, and previously unread.
+    posting?.salaryDescriptionPlain ?? "",
     ...lists.map((entry: any) => `${entry?.text ?? ""} ${entry?.content ?? ""}`),
   ]
     .join(" ")
