@@ -25,6 +25,7 @@ wrong in both directions when this was written.
 | JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
 | isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
 | ApplicantPro | 40,652 | **`startDateRef`** (100% live) | **yes, added.** An isolved product, sharing its field names — the dataset's `posted_date` is not what the feed calls it |
+| Workable | **not in the dataset** | `published_on` | **yes, added.** Keyless widget API. Repeats each job once per location under one `shortcode` — 77 rows for 65 jobs |
 | Teamtailor | **not in the dataset** | `pubDate` (RSS) | **yes, added.** `/jobs.rss` on every career site, keyless. Also carries `remoteStatus` and structured locations that its `/jobs.json` drops |
 | Recruitee | **not in the dataset** | `published_at` | **yes, added.** `/api/offers/` is public and the most complete feed of any platform here — date, remote boolean and structured salary in one request |
 | Pinpoint | 540 companies | schema.org `datePosted` (**posting page**) | **yes, added.** `/postings.json` is public and keyless but states no date at all — only `deadline_at` |
@@ -60,6 +61,7 @@ read "CDC-Chamblee" for a fully remote job.
 | --- | --- | ---: |
 | Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
 | Ashby | `workplaceType`, `isRemote` | 45% |
+| Workable | `telecommuting` — a real boolean | stated on all |
 | Recruitee | `remote` — a real boolean | stated on all |
 | Teamtailor | `remoteStatus` — "remote" / "hybrid" / "none" | stated on all |
 | Pinpoint | `workplace_type` — "onsite" / "remote" / "hybrid" | 60% |

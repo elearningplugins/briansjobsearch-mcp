@@ -63,6 +63,21 @@ HuggingFace dataset under any label.
 | Teamtailor | 1,411 | `/jobs.rss` on every career site, keyless |
 | Recruitee | 631 | `/api/offers/` — public, and the most complete feed of any platform surveyed |
 
+## Bullhorn, and why a public API is not enough
+
+Bullhorn is worth its own note because it looks like an easy win and is not.
+Its public jobs API is genuinely unauthenticated and rich —
+`public-rest<cls>.bullhornstaffing.com/rest-services/<corpToken>/search/JobOrder`
+states `dateLastPublished`, `salary`, `payRate` and `employmentType`. But `cls`
+and `corpToken` are issued per customer by Bullhorn Support and live only inside
+that customer's own career-portal config, which is self-hosted on the company's
+own domain. Nothing derives them from a company name, and nothing enumerates
+them.
+
+So the blocker is discovery, not reading — the same shape as Alteva RCM, where
+the board was easy and the token was the problem. Worth revisiting only with a
+way to harvest tokens from portal pages already being fetched.
+
 **Check the searched list and the expandable list separately.** They are not the
 same set, and a platform can sit in the first for a long time without anyone
 noticing it is missing from the second.

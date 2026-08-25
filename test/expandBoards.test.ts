@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -748,4 +748,50 @@ test("a Recruitee offer is dated by when it was published, not drafted", async (
   assert.equal(job!.posted_at, "2026-08-12T08:21:42.000Z");
   assert.equal(job!.salary, "120 - 140 EUR per hour");
   assert.equal(job!.remote, false);
+});
+
+test("Workable board tokens are read from both its hosts", () => {
+  assert.deepEqual(boardFromUrl("https://apply.workable.com/wantable-careers/"), { source: "workable", token: "wantable-careers" });
+  assert.deepEqual(boardFromUrl("https://hotjar.workable.com/jobs/123"), { source: "workable", token: "hotjar" });
+  // A bare posting link names no account, so it cannot say whose board it is.
+  assert.equal(boardFromUrl("https://apply.workable.com/j/1E25CD145B"), null);
+});
+
+test("a Workable job repeated per location collapses to the most specific row", () => {
+  // A real board returned 77 rows for 65 jobs this way. The rows differ only in
+  // city and state, so ordinary de-duplication keeps all of them.
+  const collapsed = collapseWorkableJobs([
+    { shortcode: "1E25CD145B", title: "Account Executive", city: "", state: "", country: "South Africa" },
+    { shortcode: "1E25CD145B", title: "Account Executive", city: "", state: "Gauteng", country: "South Africa" },
+    { shortcode: "1E25CD145B", title: "Account Executive", city: "Cape Town", state: "Western Cape", country: "South Africa" },
+    { shortcode: "OTHER", title: "Bookkeeper", city: "Durban", state: "", country: "South Africa" },
+  ]);
+  assert.equal(collapsed.length, 2);
+  const exec = collapsed.find((j) => j.shortcode === "1E25CD145B");
+  assert.equal(exec!.city, "Cape Town", "the row naming a city says more than the one naming only a country");
+});
+
+test("a Workable posting is dated when it went live and named by the feed", async () => {
+  globalThis.fetch = (async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ name: "Exec", jobs: [{
+      shortcode: "ABC123", title: "QA Engineer",
+      published_on: "2026-08-09", created_at: "2026-07-01",
+      city: "San Francisco", state: "California", country: "United States",
+      telecommuting: true,
+      url: "https://apply.workable.com/j/ABC123",
+      description: "<p>We pay $120,000 - $150,000 per year</p>",
+    }] }),
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "workable", token: "exec" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "QA Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  // created_at is five weeks earlier; the question is when it went live.
+  assert.equal(job!.posted_at, "2026-08-09T00:00:00.000Z");
+  // The feed names the employer, which beats un-slugging the token.
+  assert.equal(job!.company, "Exec");
+  // Stated remote despite naming a city — reading the location would say onsite.
+  assert.equal(job!.remote, true);
+  assert.match(String(job!.salary), /120,000/);
 });

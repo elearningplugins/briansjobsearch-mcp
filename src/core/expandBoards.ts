@@ -53,7 +53,7 @@ const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 /** Pinpoint dates postings only on the posting page, so likewise again. */
 const MAX_PINPOINT_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable";
 
 export interface BoardRef {
   source: BoardSource;
@@ -204,6 +204,16 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  // Workable serves both apply.workable.com/<account>/... and the account's own
+  // <account>.workable.com; the bare apply host names no account, so a posting
+  // link like apply.workable.com/j/<code> cannot say whose board it is.
+  if (host === "apply.workable.com") {
+    return segments[0] && segments[0] !== "j" ? { source: "workable", token: segments[0] } : null;
+  }
+  if (host.endsWith(".workable.com")) {
+    const sub = host.slice(0, -".workable.com".length);
+    return sub && sub !== "apply" && sub !== "www" ? { source: "workable", token: sub } : null;
   }
   if (host.endsWith(".teamtailor.com")) {
     const sub = host.slice(0, -".teamtailor.com".length);
@@ -1390,6 +1400,78 @@ async function fetchRecruitee(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * Collapses a Workable board's rows into one entry per job.
+ *
+ * The widget feed repeats a job once per location, sharing a `shortcode`: a
+ * board of 65 jobs came back as 77 rows, one posting appearing three times for
+ * Cape Town, Gauteng and an unnamed third. Those rows differ only in city and
+ * state, so the ordinary de-duplication keeps all three — it treats a different
+ * location as a different job, which is usually right and is wrong here.
+ *
+ * The most specific row wins, since a row naming a city says more than one
+ * naming only the country.
+ */
+export function collapseWorkableJobs(jobs: Array<Record<string, any>>): Array<Record<string, any>> {
+  const best = new Map<string, Record<string, any>>();
+  const detail = (job: Record<string, any>) =>
+    [job.city, job.state, job.country].filter((part) => String(part ?? "").trim()).length;
+  for (const job of jobs) {
+    const key = String(job?.shortcode ?? job?.url ?? job?.title ?? "");
+    if (!key) continue;
+    const held = best.get(key);
+    if (!held || detail(job) > detail(held)) best.set(key, job);
+  }
+  return [...best.values()];
+}
+
+/**
+ * Workable. `apply.workable.com/api/v1/widget/accounts/<account>?details=true`
+ * is public and keyless — the `spi/v3` API beside it answers 401 without a
+ * token, and is not needed.
+ *
+ * `published_on` is when the job went live and `created_at` when it was
+ * drafted; those were six weeks apart on the board used to check this, so the
+ * former is the only one that answers "what is new".
+ */
+async function fetchWorkable(token: string): Promise<RawPosting[] | null> {
+  const feed = await cachedJson<{ name?: string; jobs?: Array<Record<string, any>> }>(
+    `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(token)}?details=true`,
+    { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
+  );
+  if (!feed) return null;
+  const jobs = Array.isArray(feed.jobs) ? feed.jobs : [];
+  if (!jobs.length) return [];
+
+  // The feed names the employer, which beats un-slugging the token.
+  const company = String(feed.name ?? "").trim() || companyFromToken(token);
+
+  return collapseWorkableJobs(jobs).map((job) => {
+    const location = [job.city, job.state, job.country]
+      .map((part) => String(part ?? "").trim())
+      .filter(Boolean)
+      .join(", ");
+    const posted = Date.parse(`${String(job.published_on ?? "")}T00:00:00Z`);
+    const description = String(job.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return {
+      title: String(job.title ?? "").trim(),
+      company,
+      location,
+      posted_at: Number.isNaN(posted) ? null : new Date(posted).toISOString(),
+      apply_url: String(job.url ?? job.shortlink ?? ""),
+      snippet: description.slice(0, 300),
+      // Stated outright, and worth trusting over the location: these postings
+      // name a city and are remote anyway.
+      remote: typeof job.telecommuting === "boolean"
+        ? job.telecommuting
+        : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${job.title ?? ""}`),
+      salary: extractSalary(description) || null,
+      // published_on is a calendar day, with no time of day stated.
+      dayResolutionOnly: true,
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1415,6 +1497,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   pinpoint: fetchPinpoint,
   teamtailor: fetchTeamtailor,
   recruitee: fetchRecruitee,
+  workable: fetchWorkable,
 };
 
 /**
