@@ -53,7 +53,7 @@ const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 /** Pinpoint dates postings only on the posting page, so likewise again. */
 const MAX_PINPOINT_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee";
 
 export interface BoardRef {
   source: BoardSource;
@@ -204,6 +204,14 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  if (host.endsWith(".teamtailor.com")) {
+    const sub = host.slice(0, -".teamtailor.com".length);
+    return sub && sub !== "www" ? { source: "teamtailor", token: sub } : null;
+  }
+  if (host.endsWith(".recruitee.com")) {
+    const sub = host.slice(0, -".recruitee.com".length);
+    return sub && sub !== "www" && sub !== "support" ? { source: "recruitee", token: sub } : null;
   }
   if (host.endsWith(".pinpointhq.com")) {
     const sub = host.slice(0, -".pinpointhq.com".length);
@@ -1278,6 +1286,110 @@ async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * Teamtailor. Every career site serves `/jobs.rss` without a key.
+ *
+ * There is a `/jobs.json` too, and it is the worse of the two: the RSS carries
+ * `remoteStatus` and structured `tt:location` fields that the JSON feed drops,
+ * for the same one request.
+ */
+export function parseTeamtailorFeed(xml: string): Array<Record<string, string>> {
+  const out: Array<Record<string, string>> = [];
+  for (const block of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const field = (name: string) =>
+      block[1].match(new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`))?.[1]?.trim() ?? "";
+    // Only the first location is taken; a posting listing several is one job.
+    const place = block[1].match(/<tt:location>([\s\S]*?)<\/tt:location>/)?.[1] ?? "";
+    const part = (name: string) => place.match(new RegExp(`<tt:${name}>([\\s\\S]*?)</tt:${name}>`))?.[1]?.trim() ?? "";
+    out.push({
+      title: field("title"),
+      link: field("link"),
+      pubDate: field("pubDate"),
+      remoteStatus: field("remoteStatus"),
+      city: part("city"),
+      country: part("country"),
+      department: field("tt:department"),
+      description: field("description").replace(/<[^>]+>/g, " ").replace(/&[a-z]+;/gi, " ").replace(/\s+/g, " ").trim(),
+    });
+  }
+  return out;
+}
+
+async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
+  const url = `https://${encodeURIComponent(token)}.teamtailor.com/jobs.rss`;
+  const feed = await boardCache.run(url, async () => {
+    const r = await httpFetch(url, { timeoutMs: 20_000, retries: 1 });
+    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
+  });
+  if (!feed.ok) return null;
+
+  return parseTeamtailorFeed(feed.text).map((item) => {
+    const location = [item.city, item.country].filter(Boolean).join(", ");
+    const stamp = Date.parse(item.pubDate);
+    const status = item.remoteStatus.toLowerCase();
+    return {
+      title: item.title,
+      company: companyFromToken(token),
+      location,
+      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
+      apply_url: item.link,
+      snippet: item.description.slice(0, 300),
+      // Stated per posting as "remote", "hybrid" or "none".
+      remote: status
+        ? status !== "none"
+        : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title}`),
+      salary: extractSalary(item.description) || null,
+    };
+  });
+}
+
+/**
+ * Pay as Recruitee states it: min, max, period and currency, each its own
+ * field, so nothing has to be inferred and no currency can be misattributed.
+ * One end of the range is often missing.
+ */
+export function recruiteePay(salary: Record<string, any> | null | undefined): string | null {
+  if (!salary) return null;
+  const min = String(salary.min ?? "").trim();
+  const max = String(salary.max ?? "").trim();
+  if (!min && !max) return null;
+  const currency = String(salary.currency ?? "").trim();
+  const period = String(salary.period ?? "").trim();
+  const figures = min && max ? `${min} - ${max}` : min ? `from ${min}` : `up to ${max}`;
+  return [figures, currency, period && `per ${period}`].filter(Boolean).join(" ");
+}
+
+/**
+ * Recruitee. `/api/offers/` is public, needs no key, and is the most complete
+ * board feed of any platform here: a publish timestamp, a real remote boolean
+ * and a fully structured salary, all in one request.
+ */
+async function fetchRecruitee(token: string): Promise<RawPosting[] | null> {
+  const feed = await cachedJson<{ offers?: Array<Record<string, any>> }>(
+    `https://${encodeURIComponent(token)}.recruitee.com/api/offers/`,
+    { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
+  );
+  if (!feed) return null;
+  const offers = Array.isArray(feed.offers) ? feed.offers : [];
+
+  return offers.map((offer) => {
+    // published_at is when it went live; created_at is when it was drafted, and
+    // can be days earlier. The question being asked is about the former.
+    const stamp = Date.parse(String(offer.published_at ?? offer.created_at ?? "").replace(" UTC", "Z").replace(" ", "T"));
+    const location = String(offer.location ?? [offer.city, offer.country].filter(Boolean).join(", "));
+    return {
+      title: String(offer.title ?? "").trim(),
+      company: companyFromToken(token),
+      location,
+      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
+      apply_url: String(offer.careers_url ?? ""),
+      snippet: "",
+      remote: typeof offer.remote === "boolean" ? offer.remote : /\bremote\b/i.test(location),
+      salary: recruiteePay(offer.salary),
+    };
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1301,6 +1413,8 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   applicantpro: fetchApplicantPro,
   trakstar: fetchTrakstar,
   pinpoint: fetchPinpoint,
+  teamtailor: fetchTeamtailor,
+  recruitee: fetchRecruitee,
 };
 
 /**

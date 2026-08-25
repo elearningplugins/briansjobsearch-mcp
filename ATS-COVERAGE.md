@@ -98,8 +98,14 @@ empty on every posting across every company tried.
 
 ## What the coverage figure does and does not mean
 
-**"22 platforms, 89,583 of 109,314 companies (82%)"** means: 82% of the
+**"24 platforms, 89,583 of 109,314 companies (82%)"** means: 82% of the
 companies *in that dataset* use a platform this can expand.
+
+Two of the twenty-four are not in that count at all. The dataset has no label
+for Teamtailor or Recruitee, so every company on them falls outside both the
+numerator and the denominator — the real figure is higher than 82%, by an amount
+this dataset cannot measure. Teamtailor alone claims more than 12,000 customers.
+That is the "may miss platforms entirely" caveat below, met in practice.
 
 It does **not** mean:
 

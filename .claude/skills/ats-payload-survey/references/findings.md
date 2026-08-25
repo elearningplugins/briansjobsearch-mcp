@@ -25,6 +25,8 @@ wrong in both directions when this was written.
 | JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
 | isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
 | ApplicantPro | 40,652 | **`startDateRef`** (100% live) | **yes, added.** An isolved product, sharing its field names — the dataset's `posted_date` is not what the feed calls it |
+| Teamtailor | **not in the dataset** | `pubDate` (RSS) | **yes, added.** `/jobs.rss` on every career site, keyless. Also carries `remoteStatus` and structured locations that its `/jobs.json` drops |
+| Recruitee | **not in the dataset** | `published_at` | **yes, added.** `/api/offers/` is public and the most complete feed of any platform here — date, remote boolean and structured salary in one request |
 | Pinpoint | 540 companies | schema.org `datePosted` (**posting page**) | **yes, added.** `/postings.json` is public and keyless but states no date at all — only `deadline_at` |
 | Trakstar Hire | 1,497 companies | `pubDate` (RSS) | **yes, added.** The board page is client-rendered, but it links a plain RSS feed at `/jobfeeds/<token>` — whole board, one request, no key |
 | Jobvite | 35,478 | (75% dated) | |
@@ -41,6 +43,7 @@ wrong in both directions when this was written.
 | isolved | `minSalary` / `maxSalary` / `payTypeFrame` | 65% | via schema.org `baseSalary` on the posting page |
 | Dayforce | `salary_min` / `salary_max` / `pay_type` | 19–62% | no — and Dayforce states **no date at all** |
 | ApplicantPro | `minSalary` / `maxSalary` / `payTypeFrame` | most postings | **yes, added** — no currency field anywhere, so the figures are marked as dollars only when `iso3` says USA |
+| Recruitee | `salary.{min,max,period,currency}` | | **yes, added** — the only platform surveyed that states currency as its own field, so PLN and EUR ranges survive intact |
 | Pinpoint | `compensation_minimum/maximum/currency/frequency`, else the free-text `compensation` | 31% structured | **yes, added** — `compensation_visible: false` is the employer hiding pay, and is honoured |
 | BambooHR | `compensation` | 29% | **yes, added** — free text, not a range: `"$55,000 to $65,000 annually"` but also `"TBD"` and `"Volunteer (unpaid)"`, so it goes through the salary extractor |
 | Lever | `salaryRange` (31.5%), `salaryDescriptionPlain` (13.5%) | | yes, both |
@@ -57,6 +60,8 @@ read "CDC-Chamblee" for a fully remote job.
 | --- | --- | ---: |
 | Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
 | Ashby | `workplaceType`, `isRemote` | 45% |
+| Recruitee | `remote` — a real boolean | stated on all |
+| Teamtailor | `remoteStatus` — "remote" / "hybrid" / "none" | stated on all |
 | Pinpoint | `workplace_type` — "onsite" / "remote" / "hybrid" | 60% |
 | ApplicantPro | `workplaceType` — "Onsite" / "Remote" / "Hybrid" | stated on most, null on some |
 | Trakstar Hire | `allows_remote` (41% in data) | **not in the RSS feed** — remoteness there comes from the posting text |
@@ -102,6 +107,12 @@ read "CDC-Chamblee" for a fully remote job.
 - **Board tokens are not derivable from company names** in general. "Alteva RCM"
   is `altevarcm`; "Machinify" is `machinifyinc` because `machinify` was taken.
   Try both stripping and adding suffixes.
+- **The dataset does not know every platform.** It has no label at all for
+  Teamtailor or Recruitee, both of which turned out to have clean, keyless,
+  fully-featured board feeds — Teamtailor claims over 12,000 customers. A
+  platform's absence from the survey is not evidence it is small or unreadable,
+  only that this crawler never met it. Check a market-share list against the
+  dataset's labels before concluding anything is covered.
 - **`companies.parquet` is partial.** Alteva, Keeper Security and HomeTeams were
   absent — newer and smaller companies are the ones missing, and they are also
   the ones posting today.

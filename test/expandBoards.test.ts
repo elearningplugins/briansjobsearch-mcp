@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -692,4 +692,60 @@ test("Pinpoint dates a posting from its page, since the board feed states none",
   assert.equal(job!.posted_at, "2026-07-31T09:00:00.000Z");
   assert.equal(job!.remote, true);
   assert.equal(job!.salary, "$130,000 to $150,000 CAD");
+});
+
+test("Teamtailor and Recruitee board tokens are read from their subdomains", () => {
+  assert.deepEqual(boardFromUrl("https://footasylum.teamtailor.com/jobs/8265658-talent-acquisition-specialist"), { source: "teamtailor", token: "footasylum" });
+  assert.deepEqual(boardFromUrl("https://rebuy.recruitee.com/o/senior-data-scientist"), { source: "recruitee", token: "rebuy" });
+  // Recruitee's own support site is not a board.
+  assert.equal(boardFromUrl("https://support.recruitee.com/en/articles/1066242"), null);
+});
+
+test("a Teamtailor feed states remoteness rather than leaving it to be guessed", () => {
+  const items = parseTeamtailorFeed(`<rss><channel>
+    <item><title>Sales Assistant</title><link>https://x.teamtailor.com/jobs/1</link>
+      <pubDate>Tue, 25 Aug 2026 10:41:58 +0100</pubDate><remoteStatus>none</remoteStatus>
+      <tt:locations><tt:location><tt:city>Llanelli</tt:city><tt:country>United Kingdom</tt:country></tt:location></tt:locations>
+    </item>
+    <item><title>Engineer</title><link>https://x.teamtailor.com/jobs/2</link>
+      <pubDate>Tue, 25 Aug 2026 10:41:58 +0100</pubDate><remoteStatus>hybrid</remoteStatus>
+      <tt:locations><tt:location><tt:city>Rochdale</tt:city><tt:country>United Kingdom</tt:country></tt:location></tt:locations>
+    </item>
+  </channel></rss>`);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].remoteStatus, "none");
+  assert.equal(items[0].city, "Llanelli");
+  assert.equal(items[1].remoteStatus, "hybrid");
+});
+
+test("Recruitee pay keeps its stated currency and period, and one-sided ranges", () => {
+  assert.equal(recruiteePay({ min: "4850", max: "5350", currency: "PLN", period: "month" }), "4850 - 5350 PLN per month");
+  // A currency this tool would otherwise never guess right.
+  assert.equal(recruiteePay({ min: null, max: "16", currency: "USD", period: "hour" }), "up to 16 USD per hour");
+  assert.equal(recruiteePay({ min: "16", max: null, currency: "USD", period: "hour" }), "from 16 USD per hour");
+  assert.equal(recruiteePay({ max: null, min: null, period: null, currency: null }), null);
+  assert.equal(recruiteePay(null), null);
+});
+
+test("a Recruitee offer is dated by when it was published, not drafted", async () => {
+  globalThis.fetch = (async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ offers: [{
+      title: "Senior Data Scientist",
+      created_at: "2026-08-04 07:42:06 UTC",
+      published_at: "2026-08-12 08:21:42 UTC",
+      location: "Berlin, Berlin, Germany",
+      remote: false,
+      careers_url: "https://rebuy.recruitee.com/o/senior-data-scientist",
+      salary: { min: "120", max: "140", currency: "EUR", period: "hour" },
+    }] }),
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "recruitee", token: "rebuy" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "Senior Data Scientist");
+  assert.ok(job, "the offer should survive the board expansion");
+  // created_at is eight days earlier; the question being asked is when it went live.
+  assert.equal(job!.posted_at, "2026-08-12T08:21:42.000Z");
+  assert.equal(job!.salary, "120 - 140 EUR per hour");
+  assert.equal(job!.remote, false);
 });
