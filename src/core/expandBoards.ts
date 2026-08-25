@@ -505,7 +505,13 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
         ? `https://recruiting.paylocity.com/recruiting/jobs/Details/${job.JobId}`
         : "",
       snippet: String(job.Description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
-      remote: /remote/i.test(location),
+      // Paylocity states this outright on about two postings in five, in
+      // IsRemote and IndeedRemoteType. Its own answer beats reading the
+      // location text, which names a city even for remote work.
+      remote:
+        typeof job.IsRemote === "boolean"
+          ? job.IsRemote
+          : /remote|work from home/i.test(`${job.IndeedRemoteType ?? ""} ${location}`),
     };
   });
 }
