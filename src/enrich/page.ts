@@ -20,8 +20,13 @@ export const CLOSED_MARKERS = [
 ];
 
 export function looksClosed(text: string): boolean {
+  return closedMarker(text) !== null;
+}
+
+/** Which closed-marker the text contains, so a rejection can quote it back. */
+export function closedMarker(text: string): string | null {
   const haystack = text.toLowerCase();
-  return CLOSED_MARKERS.some((marker) => haystack.includes(marker));
+  return CLOSED_MARKERS.find((marker) => haystack.includes(marker)) ?? null;
 }
 
 interface JsonLdJobPosting {
@@ -104,7 +109,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     retries: 1,
   });
   if (response.status === 404 || response.status === 410) {
-    return { ...fallback(hit), closed: true };
+    return { ...fallback(hit), closed: "gone", closedDetail: `HTTP ${response.status}` };
   }
   if (!response.ok) return null;
 
@@ -112,8 +117,9 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const ld = parseJobPostingJsonLd(html);
   const bodyText = stripTags(html);
 
-  if (looksClosed(bodyText.slice(0, 8000))) {
-    return { ...fallback(hit), closed: true };
+  const marker = closedMarker(bodyText.slice(0, 8000));
+  if (marker) {
+    return { ...fallback(hit), closed: "stated-filled", closedDetail: `the page says "${marker}"` };
   }
 
   const expired = ld?.validThrough ? new Date(ld.validThrough).getTime() < Date.now() : false;
@@ -148,7 +154,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     // substring, so matching on the word alone marked fully-remote postings as
     // onsite — HomeTeams' "Remote (Work from Home)" role among them.
     remote: isRemote(ld?.jobLocationType, locationText(ld?.jobLocation), hit.title),
-    closed: expired,
+    closed: expired ? "expired" : undefined,
+    closedDetail: expired ? String(ld?.validThrough) : undefined,
   };
 }
 
