@@ -743,6 +743,10 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
     posted_at: job.PostedDate ? new Date(`${job.PostedDate}T00:00:00Z`).toISOString() : null,
     apply_url: `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${job.Id}`,
     snippet: String(job.ShortDescriptionStr ?? "").slice(0, 400),
+    // Oracle states this outright on about a fifth of postings, as
+    // "ORA_REMOTE" / "ORA_HYBRID" / "ORA_ONSITE" or a readable equivalent. It
+    // beats reading the location text, which names a city even for remote work.
+    remote: oracleRemote(job.WorkplaceTypeCode, job.WorkplaceType, job.PrimaryLocation),
     dayResolutionOnly: true,
   }));
 }
@@ -819,6 +823,18 @@ async function fetchIsolved(token: string): Promise<RawPosting[] | null> {
     });
   }
   return out;
+}
+
+/** Oracle's own workplace field where it is stated, the location text otherwise. */
+function oracleRemote(code: unknown, label: unknown, location: unknown): boolean {
+  const stated = `${String(code ?? "")} ${String(label ?? "")}`.trim();
+  if (stated) {
+    if (/remote|telecommut/i.test(stated)) return true;
+    // A stated onsite or hybrid value is an answer, so do not then go guessing
+    // from the location text.
+    if (/onsite|on_site|hybrid/i.test(stated)) return false;
+  }
+  return /\bremote\b/i.test(String(location ?? ""));
 }
 
 /**
