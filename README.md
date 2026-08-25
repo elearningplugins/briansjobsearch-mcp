@@ -1,13 +1,17 @@
 # briansjobsearch-mcp
 
 An MCP server that finds **fresh, still-live job postings straight from company
-applicant tracking systems** — Greenhouse, Lever, Ashby, Workday, iCIMS and
-about forty more — using the [Brian's Job Search](https://briansjobsearch.com)
-methodology.
+applicant tracking systems** — Greenhouse, Lever, Ashby, Workday, BambooHR,
+Teamtailor, Recruitee and 130-odd more — using the
+[Brian's Job Search](https://briansjobsearch.com) methodology.
 
 Paste your resume into your AI assistant and say *"find jobs posted in the last
 24 hours that are relevant to me."* You get back a short ranked list of real
 postings with copy-paste apply links that have been checked to still resolve.
+
+**No API keys. No browser. No search-engine scraping.** Your assistant does the
+searching with the web search it already has; this server reads the ATS boards
+and postings directly, and every one of those endpoints is public and keyless.
 
 **Why 24 hours matters.** Most postings reach LinkedIn and Indeed through
 scheduled feed scrapes, a delay of roughly 6 to 72 hours. Searching the ATS
@@ -25,21 +29,20 @@ since 2023 with almost no upkeep, and it is not up for negotiation — a list of
 companies is a maintenance burden that turns a search tool into a data
 aggregator.
 
-One thing follows from it, and it decides every other choice here: **freshness
-cannot come from anything we store, so it has to come from the search backend
-itself.** BJS gets it from Google's `&tbs=qdr:d`. Any backend used here needs an
-equivalent:
+One thing follows from it: **freshness cannot come from anything we store.** So
+it comes from the only place that actually knows — the ATS itself. Twenty-six
+platforms publish an authoritative publish timestamp on their own board, and
+`expand_boards` reads it.
 
-| Backend | Recency filter | Usable |
-| --- | --- | --- |
-| Brave Search API | `freshness=pd` — rolling 24h | **yes** |
-| Self-hosted SearXNG | `time_range=day` | **yes** |
-| Google via browser / Serper | `tbs=qdr:d` | yes |
-| A host AI's built-in web search | usually none | **no** — see below |
+That is what removes the need for a keyed, date-filtered search backend. Search
+is used to find out **which companies are hiring on which ATS**, which it is
+good at and which does not need to be fresh. A search result from six months ago
+is a perfectly good pointer to a company; the board behind it is then read
+today, with today's timestamps.
 
-A search tool without a date filter cannot do this job however good it is
-otherwise, and `npm run bench` measures exactly that. Four strategies, 29
-results, ages taken from authoritative ATS timestamps:
+Which matters, because search cannot do freshness at all. `npm run bench`
+measures it. Four strategies, 29 results, ages taken from authoritative ATS
+timestamps:
 
 | Strategy | fresh <24h | dead | median age | oldest |
 | --- | --- | --- | --- | --- |
@@ -51,9 +54,10 @@ results, ages taken from authoritative ATS timestamps:
 **Nothing under 24 hours, from any of them**, and a 4.5-year-old posting still
 ranking. Relevance ranking rewards the links and engagement that only time
 accumulates, so age is *anti-correlated* with rank — the opposite of what a job
-seeker needs. No query rewriting fixes that; only a real recency filter does.
-(The `after:` text operator is not honoured either — it matches "2026" as a
-string in job titles.)
+seeker needs. No query rewriting fixes that, and no recency filter fully fixes
+it either, because a posting hours old has not been indexed yet at all. Reading
+the board directly is the only thing that does. (The `after:` text operator is
+not honoured either — it matches "2026" as a string in job titles.)
 
 Asking *explicitly* is worse than not asking. Holding role and site scope
 constant and varying only the wording:
@@ -83,9 +87,10 @@ supports both.
 
 | | `plan_search` + `expand_boards` + `verify_jobs` — delegated | `find_jobs` — direct |
 | --- | --- | --- |
-| Who searches | Your assistant, with its own web search | The server, through a configured backend |
-| Reliability | High — no scraping, no CAPTCHAs | Good with a backend; poor when it falls back to scraping |
-| Cost | None | Depends on the backend; a Serper key is ~$0.30/1k searches |
+| Who searches | Your assistant, with its own web search | The server, itself |
+| Setup | Nothing — no key, no browser | Needs a [search backend](docs/search-backends.md) configured |
+| Reliability | High — no scraping, no CAPTCHAs | Depends entirely on that backend |
+| Cost | None | Depends on the backend |
 | Returns | The queries, then verified `Job` objects | Finished, verified `Job` objects |
 | Board expansion | you call `expand_boards` | done for you, unless `expand_boards: false` |
 
@@ -151,153 +156,18 @@ routinely: of five Greenhouse links returned for a real query, **two had already
 been taken down** — both redirecting to an `?error=true` board root. A search
 result alone cannot tell you that.
 
-If your assistant has no web search of its own, an official search MCP composes
-neatly with `plan_search`: install one alongside this server and the assistant
-uses ours for *which* searches to run and theirs to run them. Brave, Exa,
-Tavily and Firecrawl all ship official MCP servers with free tiers.
+**Your assistant's search does not need a date filter.** It used to matter, and
+it no longer does: `expand_boards` gets freshness from the board rather than
+from the result. What search is for here is revealing *which companies* are
+hiring on which ATS — a stale hit does that as well as a fresh one.
 
-**`plan_search` + `verify_jobs` only pays off if your assistant's search has a
-date filter.** Without one it will return stale postings and `verify_jobs` will
-correctly reject most of them, leaving you very little. With one, it is the best
-option here. If your assistant cannot filter by date, use `find_jobs` with a
-Brave key instead.
+That is the whole reason this needs no key. The server hands over the exact
+ATS-targeted queries; your assistant runs them with the search it already has;
+the boards behind the results are then read directly.
 
-**Prefer `plan_search` + `verify_jobs` when your assistant can search the web
-with a recency filter** — which Claude,
-ChatGPT, and most agent hosts can. The server hands over the exact ATS-targeted
-queries and the rules for turning results into real applyable jobs; the
-assistant runs them with a search tool that is not rate-limited.
-
-`find_jobs` is for hosts with no web search of their own, or when you want the
-whole pipeline done server-side. It needs one of the [search
-backends](#search-backends) configured.
-
-## Search backends
-
-`find_jobs` picks a discovery backend automatically, best first.
-
-**1. The official [Brave Search API](https://api-dashboard.search.brave.com) —
-set `BRAVE_API_KEY` and stop thinking about this.** It is the only backend that
-fits the methodology without a fight:
-
-- `site:` operators are first-class, so every BJS query works verbatim
-- `freshness=pd` is a real **rolling** 24-hour window, not a calendar day
-- Brave runs its own index, so it is not the Google traffic that gets challenged
-- the free tier is **2,000 queries a month** at 1/sec — a full 40-source
-  validation sweep is under 400, so the whole thing fits several times over
-
-```bash
-BRAVE_API_KEY=... bjs find --roles "Product Manager" --freshness 24
-```
-
-**2. A self-hosted [SearXNG](https://docs.searxng.org) instance — keyless, and
-it meets the constraint.** It takes a real `time_range=day` filter, and fans one
-query out across many engines at once, which spreads the load that gets a
-single-engine scraper blocked.
-
-```bash
-docker run --rm -p 8080:8080 -v ./searxng:/etc/searxng searxng/searxng
-```
-
-**JSON output is off by default and every request will 403 until you enable it.**
-In `settings.yml`, under `search:`, add `json` to `formats:` beneath `html`:
-
-```yaml
-search:
-  formats:
-    - html
-    - json
-```
-
-Set `BJS_SEARXNG_ENDPOINT` if it is not on `:8080`, and `BJS_SEARXNG_ENGINES`
-(e.g. `google,brave,duckduckgo`) to narrow which engines it queries.
-
-Two honest caveats. It is still a metasearch proxy making requests to Google and
-friends from your address, so it can inherit their rate limits — though it
-degrades to whichever engines still answer rather than failing outright. And it
-has no `week`: a 72-hour window has to widen to `month`, which is fine, because
-the ATS timestamps do the real filtering afterwards.
-
-**3. [OpenSERP](https://github.com/karust/openserp) — keyless, when it works.** A self-hosted Go service that drives its own headless browser and
-returns clean JSON:
-
-```bash
-docker run --rm -p 127.0.0.1:7000:7000 karust/openserp:latest serve
-# or: go install github.com/karust/openserp@latest && openserp serve
-```
-
-No API key, and up to **100 organic results per query** rather than the ~10 a
-single rendered SERP page gives — which is exactly what recall across a
-40-source sweep needs. It runs in its own process, so unlike the Chrome backend
-it never borrows a browser window you are working in. Point the server at it
-with `BJS_OPENSERP_ENDPOINT` (it may bind `:7070` rather than `:7000`).
-
-Its Google engine is the one worth having, and it is also the one most likely to
-hit a CAPTCHA from a cookieless headless profile on a flagged IP; OpenSERP
-supports proxies and non-headless mode in `config.yaml` for that. Note that its
-`date` filter is a calendar-day range, so freshness filtering here is coarse —
-harmless, because the authoritative ATS timestamps are what actually decide.
-
-**4. A local Chrome over the DevTools Protocol.** Start any Chrome with a
-debugging port and the server drives it:
-
-```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --remote-debugging-port=9333 --user-data-dir=/tmp/bjs-chrome
-```
-
-A real browser gets the real SERP. It runs the page's JavaScript and carries a
-normal profile, so it is not the obviously-automated traffic that HTML endpoints
-challenge on sight — which means **Google works**, and Google is the engine the
-BJS methodology is actually built around. This is by far the best option and it
-costs nothing.
-
-If you have the [Brian's Job Search Chrome extension repo](https://github.com/elearningplugins/briansjobsearch-chrome-extension-autofill),
-its dev-session skill already scripts this:
-
-```bash
-bash tests/skills/extension-dev-session/scripts/launch.sh   # isolated CFT on :9333
-```
-
-The in-page SERP extractor (`src/providers/serpExtractor.ts`) is adapted from
-that extension's `search-parser.js`, which was already hardened against consent
-pages, CAPTCHA interstitials, Google's `/url?q=` redirect wrappers, and the
-subtler failure of letting a markup change masquerade as "no results".
-
-**Pacing matters more than any of this.** A 40-source sweep is several hundred
-queries; fired back to back they read as exactly what they are, and the engine
-starts serving challenges within a few dozen — after which nothing works for
-hours. So queries are spaced (15s by default for the browser backend), the gap
-is jittered so the rhythm is not metronomic, and a challenge makes the whole
-sweep stand down for five minutes and then go slower still. After
-`BJS_MAX_CHALLENGES` it stops rather than digging in. Going slowly is, in
-wall-clock terms, faster than getting blocked.
-
-If a search engine puts up a CAPTCHA, the server does not just fail: it raises
-that tab to the front of your screen, tells you on stderr, and waits (up to
-`BJS_CAPTCHA_WAIT_MS`, default 180s) for you to solve it, then carries on by
-itself. Set `BJS_CAPTCHA_WAIT_MS=0` for unattended runs.
-
-**5. [serper.dev](https://serper.dev), when `SERPER_API_KEY` is set.** A paid
-Google API. Reliable, and worth it if you cannot run a browser.
-
-**6. A paced Brave → DuckDuckGo scrape.** The last resort, and an honest one: it
-works for a handful of queries and then gets challenged. Under a full 40-source
-sweep most queries get blocked, and the run says so in `warnings` rather than
-pretending otherwise.
-
-Force a backend with
-`BJS_SEARCH_PROVIDER=brave-api|searxng|openserp|chrome|serper|scrape`.
-
-Note that Chrome 150 refuses `--remote-debugging-port` on your default profile
-directory (a hardening change since Chrome 136), so the browser backend needs a
-separate `--user-data-dir`.
-
-Whatever the backend, a hit is discarded unless it actually lives on the ATS its
-query targeted. Engines sometimes ignore a `site:` operator and answer with
-something unrelated — a Bing query for `site:greenhouse.io` came back with
-Spanish health news — and without that guard the junk would surface as generic
-web results.
+`find_jobs` exists for hosts with no web search of their own, or when you want
+the whole pipeline server-side. It searches server-side and so does need a
+[search backend](docs/search-backends.md) — optional, and not the intended path.
 
 ## Install
 
@@ -316,8 +186,8 @@ npm install && npm run build
 claude mcp add briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
 ```
 
-Add a key if you have one: `claude mcp add briansjobsearch -e BRAVE_API_KEY=... -- node "$PWD/dist/src/mcp/index.js"`.
-Remove it again with `claude mcp remove briansjobsearch`.
+That is the whole install — no key to add. Remove it again with
+`claude mcp remove briansjobsearch`.
 
 ### Claude Code — once the repo is public
 
@@ -336,8 +206,7 @@ local build (absolute path required):
   "mcpServers": {
     "briansjobsearch": {
       "command": "node",
-      "args": ["/absolute/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"],
-      "env": { "SERPER_API_KEY": "" }
+      "args": ["/absolute/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"]
     }
   }
 }
@@ -965,24 +834,12 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `BJS_SEARXNG_ENDPOINT` | `http://127.0.0.1:8080` | Where to find a SearXNG instance. |
-| `BJS_SEARXNG_ENGINES` | all | Comma-separated engine subset for SearXNG. |
-| `BJS_OPENSERP_ENDPOINT` | `http://127.0.0.1:7000` | Where to find an OpenSERP instance. |
-| `BJS_CDP_ENDPOINT` | `http://127.0.0.1:9333` | Where to find a debuggable Chrome. |
-| `BJS_CAPTCHA_WAIT_MS` | `180000` | How long to wait for you to solve a challenge. `0` disables. |
-| `BJS_SEARCH_INTERVAL_MS` | provider default | Gap between queries. The browser backend defaults to 15s. |
-| `BJS_COOLOFF_MS` | `300000` | How long the whole sweep stands down after a challenge. |
-| `BJS_MAX_CHALLENGES` | `5` | Abandon the sweep after this many challenges. |
-| `BJS_SEARCH_PROVIDER` | auto | Force `openserp`, `chrome`, `serper`, or `scrape`. |
-| `BJS_SEARCH_ENGINE` | `google` | Engine for the browser backend: `google`, `bing`, `duckduckgo`, `brave`. |
-| `BRAVE_API_KEY` | unset | Official [Brave Search API](https://api-dashboard.search.brave.com) key. **The recommended backend.** |
-| `SERPER_API_KEY` | unset | Uses [serper.dev](https://serper.dev) (Google) for discovery when no browser is available. |
+| `BJS_CACHE_TTL_MS` | `0` | Reuse board responses within a run. `0` fetches fresh. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
 | `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
 
-See [Search backends](#search-backends) for how these interact. With no browser
-and no key the server falls back to scraping, which degrades under load and says
-so in `warnings` rather than failing.
+`find_jobs` has its own backend settings, which nothing else needs — see
+[docs/search-backends.md](docs/search-backends.md).
 
 ## Validating coverage
 
@@ -1010,11 +867,11 @@ npm run validate -- common-role-remote-us   # one of them
 The committed `validation-report.md` is a real run, not a mock-up — and it is a
 run in which **every discovery query was blocked**, so it reports `no data`
 rather than a passing grade. That is the harness working correctly: it will not
-manufacture a number it could not measure. To get a real grade, set
-`SERPER_API_KEY` and run it again.
+manufacture a number it could not measure.
 
-Queries in the suite that carry a `sources` list are scoped so they can be run
-key-free; the unscoped ones sweep all 48 sources and need a paid provider.
+That harness exercises `find_jobs`, so it is the one part of this repo that
+wants a [search backend](docs/search-backends.md). The pipeline the server is
+built around does not.
 
 Unit tests for the deduper, freshness filter, and liveness check:
 
