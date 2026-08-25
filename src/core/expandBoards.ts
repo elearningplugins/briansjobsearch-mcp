@@ -483,7 +483,14 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
   });
   if (!response.ok) return null;
 
-  return parsePaylocityJobs((await response.text()).slice(0, 500_000)).map((job) => {
+  const html = (await response.text()).slice(0, 500_000);
+  // Paylocity answers 200 with a generic landing page when the token is not a
+  // company id, so an empty parse means "wrong token", not "no jobs". Returning
+  // [] there reported the board as reachable and empty, which reads as a company
+  // that is not hiring. The id is a UUID: a readable company slug will not do.
+  if (!/JobId|jobDetails|Available-Positions/i.test(html)) return null;
+
+  return parsePaylocityJobs(html).map((job) => {
     const location = String(job.LocationName ?? "");
     return {
       title: String(job.JobTitle ?? ""),
