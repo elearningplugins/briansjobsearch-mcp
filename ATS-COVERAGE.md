@@ -98,7 +98,7 @@ empty on every posting across every company tried.
 
 ## What the coverage figure does and does not mean
 
-**"25 platforms, 89,583 of 109,314 companies (82%)"** means: 82% of the
+**"26 platforms, 89,583 of 109,314 companies (82%)"** means: 82% of the
 companies *in that dataset* use a platform this can expand.
 
 Two of the twenty-four are not in that count at all. The dataset has no label

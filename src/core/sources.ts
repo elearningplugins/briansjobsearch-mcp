@@ -37,6 +37,10 @@ export const SOURCES: SourceDef[] = [
   { slug: "jazzhr", label: "JazzHR", domains: ["applytojob.com"], siteClause: "site:applytojob.com" },
   { slug: "jobvite", label: "Jobvite", domains: ["jobvite.com"], siteClause: "site:jobvite.com" },
   { slug: "teamtailor", label: "Teamtailor", domains: ["teamtailor.com"], siteClause: "site:teamtailor.com" },
+  // Staffing portals, where contract and W2 roles live. General search ranks
+  // these worst: one requisition is syndicated across dozens of aggregators,
+  // so the agency's own portal is outranked by copies of itself.
+  { slug: "jobdiva", label: "JobDiva", domains: ["jobdiva.com"], siteClause: "site:jobdiva.com/candidates/myjobs" },
   { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com/postings" },
   { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com" },
   { slug: "factorial", label: "Factorial", domains: ["factorialhr.com"], siteClause: "site:factorialhr.com" },

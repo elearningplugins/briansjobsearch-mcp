@@ -25,6 +25,7 @@ wrong in both directions when this was written.
 | JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
 | isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
 | ApplicantPro | 40,652 | **`startDateRef`** (100% live) | **yes, added.** An isolved product, sharing its field names — the dataset's `posted_date` is not what the feed calls it |
+| JobDiva | **not in the dataset** | `issuedate` — **to the minute** | **yes, added.** Keyless XML portal feed. The finest-grained timestamp of any platform surveyed |
 | Workable | **not in the dataset** | `published_on` | **yes, added.** Keyless widget API. Repeats each job once per location under one `shortcode` — 77 rows for 65 jobs |
 | Teamtailor | **not in the dataset** | `pubDate` (RSS) | **yes, added.** `/jobs.rss` on every career site, keyless. Also carries `remoteStatus` and structured locations that its `/jobs.json` drops |
 | Recruitee | **not in the dataset** | `published_at` | **yes, added.** `/api/offers/` is public and the most complete feed of any platform here — date, remote boolean and structured salary in one request |
@@ -47,6 +48,7 @@ wrong in both directions when this was written.
 | Recruitee | `salary.{min,max,period,currency}` | | **yes, added** — the only platform surveyed that states currency as its own field, so PLN and EUR ranges survive intact |
 | Pinpoint | `compensation_minimum/maximum/currency/frequency`, else the free-text `compensation` | 31% structured | **yes, added** — `compensation_visible: false` is the employer hiding pay, and is honoured |
 | BambooHR | `compensation` | 29% | **yes, added** — free text, not a range: `"$55,000 to $65,000 annually"` but also `"TBD"` and `"Volunteer (unpaid)"`, so it goes through the salary extractor |
+| JobDiva | `ratemin` / `ratemax` / `rateper` | ~60% | **yes, added** — zeroed rather than absent when unstated, so a 0-0 pair is "not said", not free work |
 | Lever | `salaryRange` (31.5%), `salaryDescriptionPlain` (13.5%) | | yes, both |
 | join | `salaryAmountFrom` / `salaryAmountTo` | 31% | unverified |
 | JobScore | `formatted_public_compensation`, `public_salary_min/max` | | yes |
@@ -61,6 +63,7 @@ read "CDC-Chamblee" for a fully remote job.
 | --- | --- | ---: |
 | Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
 | Ashby | `workplaceType`, `isRemote` | 45% |
+| JobDiva | `onsiteflexibility` — 100 / 50 / 0 | stated on all |
 | Workable | `telecommuting` — a real boolean | stated on all |
 | Recruitee | `remote` — a real boolean | stated on all |
 | Teamtailor | `remoteStatus` — "remote" / "hybrid" / "none" | stated on all |

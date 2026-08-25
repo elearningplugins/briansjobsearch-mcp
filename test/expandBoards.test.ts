@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay } from "../src/core/expandBoards.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -794,4 +794,61 @@ test("a Workable posting is dated when it went live and named by the feed", asyn
   // Stated remote despite naming a city — reading the location would say onsite.
   assert.equal(job!.remote, true);
   assert.match(String(job!.salary), /120,000/);
+});
+
+test("a JobDiva board token carries both the portal host and its account", () => {
+  assert.deepEqual(
+    boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?a=abc123&from=COMP&id=32912683"),
+    { source: "jobdiva", token: "www1:abc123" },
+  );
+  assert.deepEqual(boardFromUrl("https://www2.jobdiva.com/portal/?a=xyz789"), { source: "jobdiva", token: "www2:xyz789" });
+  // Without the account there is no board to read.
+  assert.equal(boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?id=1"), null);
+});
+
+test("JobDiva locations are turned back around", () => {
+  assert.equal(jobDivaLocation("TX - San Antonio"), "San Antonio, TX");
+  assert.equal(jobDivaLocation("Toronto, ON"), "Toronto, ON");
+  assert.equal(jobDivaLocation(""), "");
+});
+
+test("onsiteflexibility is a share of flexibility, not of attendance", () => {
+  // Every posting at 100 on a real 200-job board said "Remote"; those at 0
+  // named an office and never mentioned remote work.
+  assert.equal(jobDivaRemote("100"), true);
+  assert.equal(jobDivaRemote("50"), true, "hybrid counts as remote here, as it does for every other platform");
+  assert.equal(jobDivaRemote("0"), false);
+  assert.equal(jobDivaRemote(""), false);
+});
+
+test("JobDiva pay reads a rate pair, and an empty rate is not free work", () => {
+  assert.equal(jobDivaPay("44.00", "48.00", "Hour"), "$44.00 - $48.00 per Hour");
+  assert.equal(jobDivaPay("101.00", "101.00", "Hour"), "$101.00 per Hour");
+  // The fields are present and zeroed on postings that state no rate.
+  assert.equal(jobDivaPay("0", "0", "Hour"), null);
+  assert.equal(jobDivaPay("", "", ""), null);
+});
+
+test("a JobDiva posting is dated to the minute and named by its agency", async () => {
+  const xml = `<outertag><jobs><job>
+    <jobdivaid>29146748</jobdivaid>
+    <title><![CDATA[DevOps Engineer]]></title>
+    <location>TX - San Antonio</location>
+    <issuedate>2026-08-25 16:26:00</issuedate>
+    <division><![CDATA[Artech LLC]]></division>
+    <ratemin>44.00</ratemin><ratemax>48.00</ratemax><rateper>Hour</rateper>
+    <onsiteflexibility>0</onsiteflexibility>
+    <portal_url><![CDATA[https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?a=abc&id=29146748]]></portal_url>
+    <p>Applicants must be able to work directly for Artech on W2.</p>
+  </job></jobs></outertag>`;
+  globalThis.fetch = (async () => ({ ok: true, status: 200, text: async () => xml }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "jobdiva", token: "www1:abc" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "DevOps Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-08-25T16:26:00.000Z");
+  assert.equal(job!.location, "San Antonio, TX");
+  // The agency is the only employer a staffing posting ever names.
+  assert.equal(job!.company, "Artech LLC");
+  assert.equal(job!.salary, "$44.00 - $48.00 per Hour");
 });

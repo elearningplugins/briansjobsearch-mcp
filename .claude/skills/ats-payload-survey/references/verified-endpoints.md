@@ -12,6 +12,7 @@ are recorded so the next run starts from a checked list rather than a guess.
 | ApplicantPro (feed) | `https://<token>.applicantpro.com/core/jobs/<domainId>?getParams=<json>` | `startDateRef`, `workplaceType`, `minSalary`/`maxSalary`/`payTypeFrame`, `jobUrl` — **the `getParams` blob is required**, and omitting it returns a PHP type error, not a 400 |
 | BambooHR (list) | `https://<token>.bamboohr.com/careers/list` | job ids and titles, `isRemote`, `locationType` — **no date** |
 | BambooHR (detail) | `https://<token>.bamboohr.com/careers/<id>/detail` | `datePosted`, `compensation`, `location` |
+| JobDiva | `https://www<N>.jobdiva.com/candidates/myjobs/getportaljobs.jsp?a=<account>` | XML: `issuedate` (to the minute), `location`, `division`, `ratemin`/`ratemax`/`rateper`, `onsiteflexibility`, `portal_url`. Keyless |
 | Workable | `https://apply.workable.com/api/v1/widget/accounts/<account>?details=true` | `published_on`, `created_at`, `telecommuting` (boolean), `city`/`state`/`country`, `shortcode`, `url`. The `spi/v3` API beside it answers 401 without a token and is not needed |
 | Teamtailor | `https://<token>.teamtailor.com/jobs.rss` | `pubDate`, `remoteStatus`, `tt:location` city/country, `tt:department`. The sibling `/jobs.json` drops the last two |
 | Recruitee | `https://<token>.recruitee.com/api/offers/` | `published_at`, `created_at`, `remote` (boolean), `salary.{min,max,period,currency}`, `location`, `careers_url` |

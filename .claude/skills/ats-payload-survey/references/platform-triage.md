@@ -63,6 +63,26 @@ HuggingFace dataset under any label.
 | Teamtailor | 1,411 | `/jobs.rss` on every career site, keyless |
 | Recruitee | 631 | `/api/offers/` — public, and the most complete feed of any platform surveyed |
 
+## Staffing portals are worth more than their count
+
+JobDiva sits mid-table on every list and was the best single addition made from
+them. Its portal feed is keyless XML with `issuedate` to the *minute* — the
+finest timestamp of any platform surveyed — plus a real rate range and a remote
+flag. One portal returned 19 QA and DevOps roles posted in the previous 72 hours.
+
+The reason to weight these above their share: contract and W2 roles are exactly
+what general search ranks worst, because one requisition is syndicated across
+dozens of aggregators and the agency's own portal is outranked by copies of
+itself. A count of installs understates a platform whose postings search cannot
+surface.
+
+JobDiva also shows the discovery question is separate from the reading one.
+Its `a` account token is opaque, like Bullhorn's — but JobDiva hosts every
+client on its own numbered hosts and puts the token in the portal URL in the
+open, so one posting link reveals the whole board. Bullhorn's identical-looking
+token is buried in a self-hosted config on the customer's own domain, and that
+single difference is why one is supported and the other is not.
+
 ## Bullhorn, and why a public API is not enough
 
 Bullhorn is worth its own note because it looks like an easy win and is not.

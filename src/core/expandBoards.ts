@@ -53,7 +53,7 @@ const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 /** Pinpoint dates postings only on the posting page, so likewise again. */
 const MAX_PINPOINT_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva";
 
 export interface BoardRef {
   source: BoardSource;
@@ -204,6 +204,15 @@ export function boardFromUrl(url: string): BoardRef | null {
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+  }
+  // JobDiva hosts every client portal on its own numbered hosts, and keys the
+  // board on an opaque "a" token that the portal URL carries in the open. So
+  // unlike Bullhorn — whose public API is just as open but whose token lives in
+  // a self-hosted config — a single posting link reveals the whole board.
+  if (host.endsWith(".jobdiva.com")) {
+    const account = parsed.searchParams.get("a");
+    const prefix = host.slice(0, -".jobdiva.com".length);
+    return account && /^[a-z0-9]+$/.test(prefix) ? { source: "jobdiva", token: `${prefix}:${account}` } : null;
   }
   // Workable serves both apply.workable.com/<account>/... and the account's own
   // <account>.workable.com; the bare apply host names no account, so a posting
@@ -1472,6 +1481,88 @@ async function fetchWorkable(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/** JobDiva writes locations back to front: "TX - San Antonio". */
+export function jobDivaLocation(raw: string): string {
+  const match = raw.trim().match(/^([A-Z]{2})\s*-\s*(.+)$/);
+  return match ? `${match[2].trim()}, ${match[1]}` : raw.trim();
+}
+
+/**
+ * How remote a JobDiva posting is, from `onsiteflexibility`.
+ *
+ * The name reads as a percentage of time onsite and is the opposite: across a
+ * 200-job board, every posting at 100 said "Remote", "100% Remote" or "REMOTE -
+ * option to work in the office if desired", those at 50 described a hybrid
+ * split, and those at 0 named an office and never mentioned remote work at all.
+ * So it is the share of *flexibility*, not of attendance.
+ */
+export function jobDivaRemote(flexibility: string): boolean {
+  const value = Number(flexibility);
+  return Number.isFinite(value) && value >= 50;
+}
+
+/** Pay as JobDiva states it: a rate pair plus the period, each its own field. */
+export function jobDivaPay(min: string, max: string, per: string): string | null {
+  const low = min.trim();
+  const high = max.trim();
+  if (!low && !high) return null;
+  // A zero rate is the field being left empty, not a job that pays nothing.
+  if (Number(low) === 0 && Number(high) === 0) return null;
+  const figures = low && high && low !== high ? `$${low} - $${high}` : `$${low || high}`;
+  return per.trim() ? `${figures} per ${per.trim()}` : figures;
+}
+
+/**
+ * JobDiva. `/candidates/myjobs/getportaljobs.jsp?a=<token>` returns the whole
+ * portal as XML — with `issuedate` to the minute, a real rate range and a
+ * remote flag — and needs no key.
+ *
+ * Staffing portals matter more here than their size suggests: contract and W2
+ * roles are exactly what general search ranks worst, because the same
+ * requisition is syndicated across dozens of aggregators.
+ */
+async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
+  const [prefix, account] = token.split(":");
+  if (!prefix || !account) return null;
+  const url = `https://${encodeURIComponent(prefix)}.jobdiva.com/candidates/myjobs/getportaljobs.jsp?a=${encodeURIComponent(account)}`;
+  const feed = await boardCache.run(url, async () => {
+    const r = await httpFetch(url, { timeoutMs: 25_000, retries: 1 });
+    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
+  });
+  if (!feed.ok) return null;
+
+  const out: RawPosting[] = [];
+  for (const block of feed.text.matchAll(/<job>([\s\S]*?)<\/job>/g)) {
+    const body = block[1];
+    const field = (name: string) =>
+      body.match(new RegExp(`<${name}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${name}>`))?.[1]?.trim() ?? "";
+
+    const title = field("title");
+    if (!title) continue;
+    // issuedate is a wall-clock time in the portal's own zone with no offset
+    // stated, so it is read as UTC rather than invented.
+    const issued = Date.parse(`${field("issuedate").replace(" ", "T")}Z`);
+    out.push({
+      title,
+      // The division is the agency doing the hiring, which is the only employer
+      // a staffing posting ever names — the end client is deliberately withheld.
+      company: field("division") || companyFromToken(prefix),
+      location: jobDivaLocation(field("location")),
+      posted_at: Number.isNaN(issued) ? null : new Date(issued).toISOString(),
+      apply_url: field("portal_url"),
+      snippet: body
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300),
+      remote: jobDivaRemote(field("onsiteflexibility")),
+      salary: jobDivaPay(field("ratemin"), field("ratemax"), field("rateper")),
+    });
+  }
+  return out;
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1498,6 +1589,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   teamtailor: fetchTeamtailor,
   recruitee: fetchRecruitee,
   workable: fetchWorkable,
+  jobdiva: fetchJobDiva,
 };
 
 /**
