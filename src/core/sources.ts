@@ -89,6 +89,74 @@ export const SOURCES: SourceDef[] = [
       " OR site:pageuppeople.com OR site:work.fountain.com OR site:workstream.us" +
       " OR site:recruitingbypaycor.com)",
   },
+  {
+    slug: "staffing-ats",
+    label: "Staffing and recruiting-agency ATS",
+    domains: [
+      "bullhornstaffing.com", "crelate.com", "loxo.co", "tempworks.com", "topechelon.com",
+      "brightmove.com", "conrep.com", "akkencloud.com", "exelare.com", "mindscope.com",
+      "trackerrms.com", "recruitcrm.io", "arithon.com",
+    ],
+    siteClause:
+      "(site:bullhornstaffing.com OR site:crelate.com OR site:loxo.co OR site:tempworks.com" +
+      " OR site:topechelon.com OR site:brightmove.com OR site:conrep.com" +
+      " OR site:akkencloud.com OR site:exelare.com OR site:mindscope.com" +
+      " OR site:trackerrms.com OR site:recruitcrm.io OR site:arithon.com)",
+  },
+  {
+    slug: "public-sector-ats",
+    label: "Public-sector, education and healthcare ATS",
+    domains: [
+      "governmentjobs.com", "peopleadmin.com", "symplicity.com", "healthcaresource.com",
+      "talentedk12.com", "neogov.com",
+    ],
+    siteClause:
+      "(site:governmentjobs.com OR site:peopleadmin.com OR site:symplicity.com" +
+      " OR site:healthcaresource.com OR site:talentedk12.com OR site:neogov.com)",
+  },
+  {
+    slug: "europe-ats",
+    label: "European ATS platforms",
+    domains: [
+      "umantis.com", "rexx-systems.com", "dvinci.de", "jobware.de", "stepstone.de",
+      "talention.com", "easycruit.com", "reachmee.com", "webcruiter.com", "carerix.com",
+      "skeeled.com", "digitalrecruiters.com", "welcometothejungle.com", "prospective.ch",
+      "hellowork.com", "jobiqo.com", "in-recruiting.com", "arca24.com", "talentsquare.com",
+      "jobylon.com", "talentlyft.com", "recruitis.io", "gupy.io", "hiringroom.com",
+      "tribepad.com", "eploy.co.uk", "hireserve.com", "jobtrain.co.uk", "firefishsoftware.com",
+      "amris.com", "blueoctopus.co.uk", "beapplied.com", "cezannehr.com", "talentsoft.com",
+      "corehr.com", "kenoby.com",
+    ],
+    siteClause:
+      "(site:umantis.com OR site:rexx-systems.com OR site:dvinci.de OR site:jobware.de" +
+      " OR site:stepstone.de OR site:talention.com OR site:easycruit.com" +
+      " OR site:reachmee.com OR site:webcruiter.com OR site:carerix.com OR site:skeeled.com" +
+      " OR site:digitalrecruiters.com OR site:welcometothejungle.com OR site:prospective.ch" +
+      " OR site:hellowork.com OR site:jobiqo.com OR site:in-recruiting.com" +
+      " OR site:arca24.com OR site:talentsquare.com OR site:jobylon.com" +
+      " OR site:talentlyft.com OR site:recruitis.io OR site:gupy.io OR site:hiringroom.com" +
+      " OR site:tribepad.com OR site:eploy.co.uk OR site:hireserve.com" +
+      " OR site:jobtrain.co.uk OR site:firefishsoftware.com OR site:amris.com" +
+      " OR site:blueoctopus.co.uk OR site:beapplied.com OR site:cezannehr.com" +
+      " OR site:talentsoft.com OR site:corehr.com OR site:kenoby.com)",
+  },
+  {
+    slug: "smb-ats",
+    label: "Smaller and regional ATS platforms",
+    domains: [
+      "higherme.com", "idealtraits.com", "teamengine.io", "talentnest.com", "pyjamahr.com",
+      "jobsoid.com", "hirehive.com", "zwayam.com", "talentera.com", "birddoghr.com",
+      "hyrell.com", "njoyn.com", "placementpartner.com", "livehire.com", "peoplefluent.com",
+      "slideroom.com", "smarterselect.com", "arcoro.com", "sensehq.com",
+    ],
+    siteClause:
+      "(site:higherme.com OR site:idealtraits.com OR site:teamengine.io" +
+      " OR site:talentnest.com OR site:pyjamahr.com OR site:jobsoid.com OR site:hirehive.com" +
+      " OR site:zwayam.com OR site:talentera.com OR site:birddoghr.com OR site:hyrell.com" +
+      " OR site:njoyn.com OR site:placementpartner.com OR site:livehire.com" +
+      " OR site:peoplefluent.com OR site:slideroom.com OR site:smarterselect.com" +
+      " OR site:arcoro.com OR site:sensehq.com)",
+  },
   { slug: "careers-pages", label: "Careers pages", domains: [], siteClause: "(site:careers.* OR site:*/careers/* OR site:*/career/*)" },
   { slug: "jobs-subdomain", label: "Jobs subdomain", domains: [], siteClause: "site:jobs.*" },
   { slug: "other-pages", label: "Other job pages", domains: [], siteClause: "(site:*/employment/* OR site:*/vacancies/* OR site:*/opportunities/* OR site:*/openings/* OR site:*/join-us/* OR site:*/work-with-us/*)" },
