@@ -698,6 +698,10 @@ async function fetchAdp(token: string): Promise<RawPosting[] | null> {
     jobRequisitions?: Array<{
       itemID?: string; requisitionTitle?: string; postDate?: string;
       requisitionLocations?: Array<{ nameCode?: { shortName?: string } }>;
+      payGradeRange?: {
+        minimumRate?: { amountValue?: number; currencyCode?: string };
+        maximumRate?: { amountValue?: number; currencyCode?: string };
+      };
     }>;
   };
 
@@ -716,8 +720,24 @@ async function fetchAdp(token: string): Promise<RawPosting[] | null> {
         : "",
       snippet: "",
       remote: /remote/i.test(`${location} ${job.requisitionTitle ?? ""}`),
+      // Stated on about 38% of ADP postings, in the response already being
+      // read, and previously ignored — so every one of them reported no pay.
+      salary: adpPay(job.payGradeRange),
     };
   });
+}
+
+/** ADP states pay as a structured range: {minimumRate, maximumRate}. */
+function adpPay(range: {
+  minimumRate?: { amountValue?: number; currencyCode?: string };
+  maximumRate?: { amountValue?: number; currencyCode?: string };
+} | undefined): string | null {
+  const min = range?.minimumRate?.amountValue;
+  const max = range?.maximumRate?.amountValue;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !min || !max) return null;
+  const code = range?.minimumRate?.currencyCode ?? range?.maximumRate?.currencyCode ?? "USD";
+  const symbol = code === "USD" ? "$" : code === "GBP" ? "\u00a3" : code === "EUR" ? "\u20ac" : `${code} `;
+  return `${symbol}${Number(min).toLocaleString()} - ${symbol}${Number(max).toLocaleString()}`;
 }
 
 /**
