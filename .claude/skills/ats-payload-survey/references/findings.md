@@ -1,0 +1,93 @@
+# Survey findings
+
+Measured against `data/full` parts 0–12 of the Jobs-Dataset bucket, then verified
+against live boards. Percentages are the share of postings in that part carrying
+the field. Verify before relying on any of it — the dataset drifts, and it was
+wrong in both directions when this was written.
+
+## Platforms that publish a date
+
+| Platform | Postings surveyed | Date field | Notes |
+| --- | ---: | --- | --- |
+| Greenhouse | 203,958 | `first_published` | Dataset says 56%; **live boards say 100%** (1,246 postings, 10 boards) |
+| BambooHR | 114,597 | `datePosted` (**detail only**) | List endpoint states no date. 8,326 boards in `companies.parquet` — the largest unsupported platform found |
+| Ashby | 79,109 | `publishedAt` (54%) | |
+| Breezy | 53,998 | `published_date` (43%) | |
+| Workday | ~1.5M | `startDate` (detail) | List gives only `postedOn`: "Posted Today" / "30+ Days Ago". Exact date needs the detail endpoint |
+| Oracle HCM | 697,154 | `PostedDate` (list) | `ExternalPostedStartDate` (63–87%) is detail-only |
+| SmartRecruiters | 477,790 | `releasedDate` (71%) | `compensation` on 14–16%, shape unverified |
+| UltiPro | 354,010 | `PostedDate` (58%) | |
+| Lever | 90,675 | `createdAt` (100%) | |
+| ADP | 359,348 | `postDate` (63%) | |
+| Paylocity | 160,187 | `PublishedDate` (40%) | |
+| Personio | 71,294 | `createdAt` / `date_posted` (38%) | |
+| join | 28,894 | `createdAt` (100%) | |
+| JobScore | 3,501 | **`opened_date`** | Not `posted_at`. Also `created_on`, `last_updated_date` |
+| isolved | 14,624 | `startDateRef` (96%) | Posting pages also carry schema.org `datePosted` |
+| ApplicantPro | 40,652 | `posted_date` (67%) | **Unsupported — good candidate** |
+| Jobvite | 35,478 | (75% dated) | |
+| Zoho | 69,251 | `date_opened` (53%) | API needs auth; portal endpoint returns HTML |
+| Gem | 5,075 | `firstPublishedTsSec` (47%) | Serving endpoint not found; public page is a JS shell |
+| GoHire | 4,694 | `posted_timestamp` (13% in data) | Posting pages state it far more often |
+
+## Platforms that publish salary
+
+| Platform | Field | Fill rate | Read today? |
+| --- | --- | ---: | --- |
+| ADP | `payGradeRange.{minimumRate,maximumRate}` | 38% | **yes, added** — was in the response already being parsed |
+| UltiPro | `PayRange` + `PayRangeCurrencyCode` | 55–58% | **yes, added** — detail page only |
+| isolved | `minSalary` / `maxSalary` / `payTypeFrame` | 65% | via schema.org `baseSalary` on the posting page |
+| Dayforce | `salary_min` / `salary_max` / `pay_type` | 19–62% | no — and Dayforce states **no date at all** |
+| Pinpoint | `compensation_minimum/maximum/currency/frequency` | 31% | **unsupported platform** |
+| BambooHR | `compensation` | 29% | **unsupported** — detail endpoint, a bare string like `"34.05"` with no currency or period |
+| Lever | `salaryRange` (31.5%), `salaryDescriptionPlain` (13.5%) | | yes, both |
+| join | `salaryAmountFrom` / `salaryAmountTo` | 31% | unverified |
+| JobScore | `formatted_public_compensation`, `public_salary_min/max` | | yes |
+| SmartRecruiters | `compensation` | 14–16% | no — shape unverified, not guessed at |
+
+## Remote flags
+
+Prefer these over searching location text for the word "remote". A location can
+read "CDC-Chamblee" for a fully remote job.
+
+| Platform | Field | Fill rate |
+| --- | --- | ---: |
+| Paylocity | `IsRemote`, `IndeedRemoteType` | 40% |
+| BambooHR | `isRemote`, `locationType` | 45% (`locationType` on all) |
+| Ashby | `workplaceType`, `isRemote` | 45% |
+| Pinpoint | `workplace_type`, `workplace_type_text` | 60% |
+| ApplicantPro | `workplace_type` | 50% |
+| Trakstar Hire | `allows_remote` | 41% |
+| Oracle HCM | `WorkplaceType`, `WorkplaceTypeCode` | 21% |
+| Workday | `remoteType` (detail) | 14–17% |
+| Freshteam | `is_remote` | 11% |
+| join | `remoteType`, `workplaceType` | |
+| SmartRecruiters | `location.remote` | |
+
+## Rejected, with evidence
+
+- **Paycom** (528,000+ postings surveyed) — appears fully dated, but 14% share
+  a single date against ~1% for genuinely dated platforms, and posting pages
+  carry no date at all. A backfill artifact.
+- **Dayforce** (178,087) — real salary data, **no date field anywhere**.
+- **iCIMS** (283,884 postings — the single largest platform in the dataset) — the
+  payload carries **no date, no pay and no remote field at all**. Not a gap in
+  the crawl; there is nothing to read.
+- **Betterteam** (36,624) — states `salary` and `is_remote` on 53%, but **no
+  date field anywhere**, and the board page carries no schema.org JobPosting.
+- **Cornerstone (csod)** — API returns 401. Confirmed again in part 12: 73,054 postings with no
+  date, pay or remote field surfaced.
+- **Rippling** (29,158) — no date, pay or remote fields in the payload.
+
+## Sharp edges found the hard way
+
+- **Wellfound** has no board API, and `/company/<name>` answers 403 to anything
+  that is not a browser. Its `/role/` browse pages serve and robots.txt permits
+  them, but an unrecognised role slug returns **200 with 51 unrelated jobs**
+  rather than 404 — filter results against the requested titles.
+- **Board tokens are not derivable from company names** in general. "Alteva RCM"
+  is `altevarcm`; "Machinify" is `machinifyinc` because `machinify` was taken.
+  Try both stripping and adding suffixes.
+- **`companies.parquet` is partial.** Alteva, Keeper Security and HomeTeams were
+  absent — newer and smaller companies are the ones missing, and they are also
+  the ones posting today.

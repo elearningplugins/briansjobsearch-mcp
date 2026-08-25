@@ -1,0 +1,26 @@
+# Endpoints verified live
+
+Each of these was called during the survey and returned the fields named. They
+are recorded so the next run starts from a checked list rather than a guess.
+
+| Platform | Endpoint | States |
+| --- | --- | --- |
+| Greenhouse | `https://boards-api.greenhouse.io/v1/boards/<token>/jobs` | `first_published`, `updated_at` |
+| Lever | `https://api.lever.co/v0/postings/<token>?mode=json` | `createdAt`, `salaryRange`, `lists[]`, `salaryDescriptionPlain` |
+| Ashby | `https://api.ashbyhq.com/posting-api/job-board/<token>` | `publishedAt`, `compensation`, `workplaceType`, `isRemote` |
+| BambooHR (list) | `https://<token>.bamboohr.com/careers/list` | job ids and titles, `isRemote`, `locationType` — **no date** |
+| BambooHR (detail) | `https://<token>.bamboohr.com/careers/<id>/detail` | `datePosted`, `compensation`, `location` |
+| Oracle HCM | `.../hcmRestApi/resources/latest/recruitingCEJobRequisitions` | `PostedDate`, `WorkplaceTypeCode` |
+| UltiPro | `.../JobBoardView/LoadSearchResults` (POST) | `PostedDate`, `PayRange` |
+| ADP | `.../careercenter/public/events/staffing/v1/job-requisitions` | `postDate`, `payGradeRange` |
+| Paylocity | `.../recruiting/jobs/all/<uuid>` | `PublishedDate`, `IsRemote` |
+| Wellfound | `https://wellfound.com/role/r/<slug>` | posting links only; robots.txt permits `/role/` and `/jobs/`, disallows `/search` |
+
+Endpoints that did **not** work:
+
+- Cornerstone (`csod`) — 401.
+- Zoho Recruit API — requires auth; the public portal returns HTML.
+- Gem — no serving endpoint found; the public page is a JS shell.
+- Greenhouse / Lever / Ashby board indexes and sitemaps — all 404. **There is no
+  way to enumerate boards**, which is why `companies.parquet` matters.
+- Wellfound `/company/<name>` — 403 to anything that is not a browser.
