@@ -1061,6 +1061,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   if (input.include_salary !== false && returned.length) {
     await attachSalaries(returned);
   }
+  await sharpenWorkdayDates(returned);
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
 
   const undatedCount = returned.filter((job) => !job.posted_at).length;
@@ -1121,6 +1122,57 @@ function leverText(posting: any): string {
  * where the extractor is deliberately strict — a "$30M Series A" in a company
  * blurb must not be reported as a salary.
  */
+/**
+ * Replaces Workday's relative posting date with the exact one.
+ *
+ * Workday's board listing dates a posting only as "Posted Today", "Posted 5
+ * Days Ago" or "Posted 30+ Days Ago". The first two are approximations — the
+ * third cannot be resolved at all and leaves the posting undated. Its *detail*
+ * endpoint states a real `startDate`, so a posting that has already survived
+ * filtering is worth one request to date properly.
+ *
+ * Done here rather than during the board read because it costs a request per
+ * posting: the survivors are few, the whole board is not.
+ */
+async function sharpenWorkdayDates(jobs: Job[]): Promise<void> {
+  const workday = jobs.filter((job) => job.source === "workday" && job.apply_url);
+  if (!workday.length) return;
+
+  await mapLimit(workday, 5, async (job) => {
+    try {
+      // /en-US/<site>/job/... on the board maps to /wday/cxs/<tenant>/<site>/job/...
+      const url = new URL(job.apply_url);
+      const tenant = url.hostname.split(".")[0];
+      const parts = url.pathname.split("/").filter(Boolean);
+      const jobIndex = parts.findIndex((p) => p === "job");
+      if (jobIndex < 1) return;
+      const site = parts[jobIndex - 1];
+      const detail = `${url.origin}/wday/cxs/${tenant}/${site}/${parts.slice(jobIndex).join("/")}`;
+
+      const response = await httpFetch(detail, { timeoutMs: 15_000, retries: 0, headers: { accept: "application/json" } });
+      if (!response.ok) return;
+      const info = ((await response.json()) as any)?.jobPostingInfo ?? {};
+      if (info.startDate) {
+        const exact = new Date(`${String(info.startDate).slice(0, 10)}T00:00:00Z`);
+        // Workday states this in the tenant's own timezone, so "today" there can
+        // read as tomorrow in UTC. A day's grace absorbs that; anything further
+        // ahead is a future go-live date rather than a publish date, and taking
+        // it would make a posting look newer than it is.
+        const tomorrow = Date.now() + 36 * 3_600_000;
+        if (Number.isFinite(exact.getTime()) && exact.getTime() <= tomorrow) {
+          job.posted_at = exact.toISOString();
+          job.freshness_confidence = "high";
+        }
+      }
+      if (typeof info.remoteType === "string" && info.remoteType) {
+        job.remote = /remote|telecommute|flexible/i.test(info.remoteType);
+      }
+    } catch {
+      // The relative date already in place is good enough to fall back on.
+    }
+  });
+}
+
 async function attachSalaries(jobs: Job[]): Promise<void> {
 
   await mapLimit(jobs, 5, async (job) => {
