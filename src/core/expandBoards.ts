@@ -1276,6 +1276,29 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
         return;
       }
 
+      if (job.source === "ultipro") {
+        // UltiPro states pay in the opportunity detail page, which is already
+        // this job's apply_url, as an embedded PayRange object. The board's
+        // search results carry no pay at all, so without this every UltiPro
+        // posting reported none — on a platform that states it for about half.
+        const r = await httpFetch(job.apply_url, { timeoutMs: 15_000, retries: 0 });
+        if (!r.ok) return;
+        const html = (await r.text()).slice(0, 400_000);
+        const range = html.match(/"PayRange"\s*:\s*\{[^}]*"PayRangeMinimum"\s*:\s*([\d.]+|null)[^}]*"PayRangeMaximum"\s*:\s*([\d.]+|null)/);
+        const currency = html.match(/"PayRangeCurrencyCode"\s*:\s*"([A-Z]{3})"/)?.[1] ?? "USD";
+        if (range && range[1] !== "null" && range[2] !== "null") {
+          const symbol = currency === "USD" ? "$" : `${currency} `;
+          const min = Number(range[1]);
+          const max = Number(range[2]);
+          if (Number.isFinite(min) && Number.isFinite(max) && min > 0) {
+            job.salary = `${symbol}${min.toLocaleString()} - ${symbol}${max.toLocaleString()}`;
+            return;
+          }
+        }
+        job.salary = extractSalary(html.replace(/<[^>]+>/g, " ")) || null;
+        return;
+      }
+
       if (job.source === "greenhouse") {
         const id = job.apply_url.match(/jobs\/(\d+)/)?.[1];
         if (!id) return;
