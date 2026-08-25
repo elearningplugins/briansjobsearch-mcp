@@ -42,7 +42,7 @@ const MAX_JOIN_PAGES = 20;
 /** Rippling needs one page fetch per posting, so the batch is bounded. */
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire";
 
 export interface BoardRef {
   source: BoardSource;
@@ -169,6 +169,7 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("applytojob.com")) {
     return { source: "jazzhr", token: host.replace(/\.applytojob\.com$/, "") };
   }
+  if (host === "jobs.gohire.io" && segments[0]) return { source: "gohire", token: segments[0] };
   if (host === "careers.jobscore.com" && segments[0] === "careers" && segments[1]) {
     return { source: "jobscore", token: segments[1] };
   }
@@ -861,6 +862,42 @@ async function fetchJobscore(token: string): Promise<RawPosting[] | null> {
   });
 }
 
+/**
+ * GoHire, served on `jobs.gohire.io/<token>`.
+ *
+ * The board page links each posting under a readable company slug rather than
+ * the token it was reached by, so the links have to be read out rather than
+ * constructed. Like JazzHR and isolved, the listing states no date while the
+ * posting page carries a schema.org datePosted, so postings come back undated
+ * for the enricher to date.
+ */
+async function fetchGoHire(token: string): Promise<RawPosting[] | null> {
+  const response = await httpFetch(`https://jobs.gohire.io/${encodeURIComponent(token)}`, {
+    headers: { accept: "text/html" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
+  if (!response.ok) return null;
+
+  const html = (await response.text()).slice(0, 600_000);
+  const seen = new Set<string>();
+  const out: RawPosting[] = [];
+  for (const match of html.matchAll(/href="(https:\/\/jobs\.gohire\.io\/([a-z0-9-]+)\/([a-z0-9-]+)-(\d+)\/?)"/gi)) {
+    const [, url, , slug, id] = match;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      title: slug.replace(/-/g, " ").trim(),
+      company: companyFromToken(token),
+      location: "",
+      posted_at: null,
+      apply_url: url,
+      snippet: "",
+    });
+  }
+  return out;
+}
+
 /** A fetcher returns null when the board could not be read at all, [] when it is genuinely empty. */
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
@@ -880,6 +917,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   jazzhr: fetchJazzHr,
   isolved: fetchIsolved,
   jobscore: fetchJobscore,
+  gohire: fetchGoHire,
 };
 
 /**
