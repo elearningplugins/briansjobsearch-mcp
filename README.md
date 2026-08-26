@@ -165,6 +165,37 @@ catalog does not know — and there are many — rather than the only way in. Se
 [ATS-COVERAGE.md](ATS-COVERAGE.md#the-board-catalog) for what it holds and what
 it deliberately does not.
 
+### Reaching a board without a search engine
+
+The catalog is one of five routes, and none of them involves ranking. In cost
+order:
+
+| Tool | What it costs | What it gives |
+| --- | --- | --- |
+| `vendor_search` | one request per title | every company on SmartRecruiters and Workable — the two platforms that publish a cross-company index — with their own timestamps, and their board tokens |
+| `catalog_boards` | none | 126,000 board tokens, filtered by platform, country and industry |
+| `scan_site` | one or two requests | a company domain → its ATS board, read from the company's own site |
+| `discover_bluesky` | ~20 requests | boards named in Bluesky's curated jobs feeds — 7 the catalog lacked, on one run |
+| `expand_career_page` | one request, or a dozen | employers with no ATS at all, from their own schema.org markup |
+
+Whatever any of them reaches is remembered, so a board found once is one request
+away for ever after — see [learned boards](ATS-COVERAGE.md#learned-boards).
+
+### Long searches
+
+`deep_sweep` reads the whole catalog, which is the better part of an hour and
+therefore cannot be a single tool call. It starts a sweep and returns an id;
+`sweep_results` hands back what is new since a cursor, so an assistant shows
+each job as it arrives rather than nothing for an hour and then everything.
+`bjs sweep --roles "…" --all` does the same in a terminal.
+
+A second search in the same session is nearly free, because a board is read
+whole: the boards a sweep fetched are kept for thirty minutes, so asking about
+a different role filters what is already in memory. Measured over one slice of
+608 boards: 7.8s for the first role, 0.3s, 0.2s and 0.2s for the next three.
+`expand_boards` never uses that cache — it answers "what went up today" and
+fetches live.
+
 **`expand_boards` is the step it is tempting to skip, and the one that costs the
 most to skip.** Search engines rank on accumulated links, so a job posted today
 is effectively invisible to them — while the company that posted it ranks fine.
