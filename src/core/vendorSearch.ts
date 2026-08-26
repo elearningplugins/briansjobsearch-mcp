@@ -1,0 +1,276 @@
+import { httpText } from "./http.js";
+import { jobId } from "./normalize.js";
+import { widenRoles } from "./roleSynonyms.js";
+import { dedupe } from "./dedupe.js";
+import { titleMatches } from "./expandBoards.js";
+import { recordLearnedBoards } from "./learnedBoards.js";
+import { log } from "../log.js";
+import type { BoardRef } from "./expandBoards.js";
+import type { Job } from "./types.js";
+
+/**
+ * The ATS platforms that do run a search across every company on them.
+ *
+ * The premise everywhere else here is that no such thing exists: each platform
+ * publishes one board per company and nothing more, which is why a role can
+ * only reach an ATS once something has revealed a board token. That premise is
+ * true of Greenhouse, Lever, Ashby and Zoho. It is not true of SmartRecruiters
+ * or Workable, both of which run a public, keyless, cross-company index — and
+ * both hand back a publish timestamp from the platform itself.
+ *
+ * That makes this the cheapest discovery there is. One request answers "who is
+ * hiring for this, anywhere on this platform, and when did they post it",
+ * without a search engine in the path and without waiting for a crawler:
+ * a posting 84 minutes old came back from the first query tried.
+ *
+ * SmartRecruiters goes further and names each company's board token, so a
+ * keyword search doubles as board discovery — every hit teaches the catalog a
+ * board it can read directly ever after. Workable names only a company UUID,
+ * so it yields jobs but no boards, and pretending otherwise would produce
+ * tokens that 404.
+ */
+
+/** Pages per platform per role. Each is 100 results, which is plenty deep. */
+export const MAX_VENDOR_PAGES = 3;
+/**
+ * Total requests a search may make, across every role and both platforms.
+ *
+ * Widening is what makes this worth doing — "QA" also finds "SDET" and
+ * "Software Engineer in Test" — but it turns one role into a dozen, and a
+ * dozen roles times two platforms times three pages is seventy-two requests
+ * for one question. The per-page caps bound depth; this bounds breadth.
+ */
+export const MAX_VENDOR_QUERIES = 24;
+
+const SMARTRECRUITERS = "https://jobs.smartrecruiters.com/sr-jobs/search";
+const WORKABLE = "https://jobs.workable.com/api/v1/jobs";
+
+interface ParsedPage {
+  jobs: Job[];
+  boards: BoardRef[];
+  /** Where the next page starts, when the platform offers one. */
+  next?: string | number | null;
+}
+
+/** Joins the parts of a SmartRecruiters location, skipping the ones it omits. */
+function srLocation(location: Record<string, unknown> | undefined): string {
+  return [location?.city, location?.region, location?.country].filter((p) => typeof p === "string" && p).join(", ");
+}
+
+export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPage {
+  const content = Array.isArray(payload?.content) ? (payload.content as Array<Record<string, any>>) : [];
+  const jobs: Job[] = [];
+  const boards: BoardRef[] = [];
+  const seenBoards = new Set<string>();
+
+  for (const raw of content) {
+    const applyUrl = typeof raw?.applyUrl === "string" ? raw.applyUrl : "";
+    if (!applyUrl || !raw?.name) continue;
+
+    const token = typeof raw?.company?.identifier === "string" ? raw.company.identifier : "";
+    if (token && !seenBoards.has(token)) {
+      seenBoards.add(token);
+      boards.push({ source: "smartrecruiters", token });
+    }
+
+    const posted = typeof raw?.releasedDate === "string" ? raw.releasedDate : null;
+    jobs.push({
+      id: jobId(applyUrl),
+      title: String(raw.name),
+      company: String(raw?.company?.name ?? token ?? ""),
+      location: srLocation(raw?.location),
+      // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
+      remote: raw?.location?.remote === true,
+      posted_at: posted,
+      // Straight from the platform, not a crawler's guess about when it looked.
+      freshness_confidence: posted ? "high" : "low",
+      source: "smartrecruiters",
+      apply_url: applyUrl,
+      snippet: "",
+      salary: null,
+    });
+  }
+  return { jobs, boards };
+}
+
+/** Strips markup and squeezes whitespace, so a snippet reads as a sentence. */
+function snippetFrom(html: unknown): string {
+  if (typeof html !== "string") return "";
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+}
+
+export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
+  const list = Array.isArray(payload?.jobs) ? (payload.jobs as Array<Record<string, any>>) : [];
+  const jobs: Job[] = [];
+
+  for (const raw of list) {
+    const url = typeof raw?.url === "string" ? raw.url : "";
+    // Drafts are visible in the index and are not open jobs.
+    if (!url || !raw?.title || (raw.state && raw.state !== "published")) continue;
+
+    const posted = typeof raw?.created === "string" ? raw.created : null;
+    const location = [raw?.location?.city, raw?.location?.region, raw?.location?.country]
+      .filter((p) => typeof p === "string" && p)
+      .join(", ");
+
+    jobs.push({
+      id: jobId(url),
+      title: String(raw.title),
+      company: String(raw?.company?.title ?? ""),
+      location,
+      remote: raw?.workplace === "remote",
+      posted_at: posted,
+      freshness_confidence: posted ? "high" : "low",
+      source: "workable",
+      apply_url: url,
+      snippet: snippetFrom(raw?.description),
+      salary: null,
+    });
+  }
+
+  // Only a company UUID is published, never the account slug a Workable board
+  // is addressed by, so this platform yields jobs and no boards.
+  return { jobs, boards: [], next: typeof payload?.nextPageToken === "string" ? payload.nextPageToken : null };
+}
+
+export interface VendorSearchInput {
+  roles: string[];
+  freshness_hours?: number;
+  exclude?: string[];
+  remote?: boolean;
+  limit?: number;
+  /** Match adjacent titles too. Default true, as everywhere else here. */
+  widen_roles?: boolean;
+}
+
+export interface VendorSearchDeps {
+  fetch?: (url: string) => Promise<Record<string, unknown>>;
+  now?: () => number;
+  record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
+}
+
+export interface VendorSearchResult {
+  jobs: Job[];
+  boards: BoardRef[];
+  warnings: string[];
+  meta: { queries: number; platforms: string[]; elapsed_ms: number };
+}
+
+/**
+ * Searches every platform that publishes a cross-company index.
+ *
+ * Widened like everything else: employers name the same job many ways, and one
+ * request per name is cheap here in a way it never is against a search engine.
+ */
+export async function vendorSearch(
+  input: VendorSearchInput,
+  deps: VendorSearchDeps = {},
+): Promise<VendorSearchResult> {
+  const started = Date.now();
+  const now = deps.now ?? Date.now;
+  const record = deps.record ?? ((boards) => recordLearnedBoards(boards));
+  const fetchJson =
+    deps.fetch ??
+    (async (url: string) => {
+      const res = await httpText(url, { timeoutMs: 20_000, retries: 1 });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return JSON.parse(res.text) as Record<string, unknown>;
+    });
+
+  const asked = (input.roles ?? []).map((r) => r.trim()).filter(Boolean);
+  const roles = input.widen_roles === false ? asked : widenRoles(asked);
+  const freshnessHours = input.freshness_hours ?? 24;
+  const cutoff = now() - freshnessHours * 3600_000;
+  const limit = Math.max(1, input.limit ?? 50);
+
+  const jobs: Job[] = [];
+  const boards: BoardRef[] = [];
+  const warnings: string[] = [];
+  let queries = 0;
+
+  const keep = (parsed: ParsedPage) => {
+    // Boards first, and regardless of whether any posting matched: these
+    // indexes search descriptions and company names too, so a hit may be the
+    // wrong job at a company worth knowing about for ever after.
+    boards.push(...parsed.boards);
+
+    for (const job of parsed.jobs) {
+      // The caller asked about titles. "Dynamics 365" matching bet365's
+      // Customer Research Manager is the index doing its job and not ours.
+      if (roles.length && !titleMatches(job.title, roles)) continue;
+      const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
+      // An undated posting is still an opening; it comes back flagged rather
+      // than dropped, and only a *dated* one can be ruled out by the window.
+      if (!Number.isNaN(stamp) && stamp < cutoff) continue;
+      if (input.remote === false && job.remote) continue;
+      const haystack = `${job.title} ${job.company}`.toLowerCase();
+      if ((input.exclude ?? []).some((term) => term.trim() && haystack.includes(term.toLowerCase()))) continue;
+      jobs.push(job);
+    }
+  };
+
+  for (const role of roles) {
+    if (queries >= MAX_VENDOR_QUERIES) {
+      warnings.push(
+        `Stopped after ${queries} requests, with ${roles.length - roles.indexOf(role)} widened title(s) unsearched. ` +
+          "Pass fewer roles, or widen_roles: false, to spend the budget where you want it.",
+      );
+      break;
+    }
+    const term = encodeURIComponent(role);
+
+    // SmartRecruiters answers newest-first, so a page of results older than the
+    // window means every page behind it is older still.
+    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES; page++) {
+      try {
+        queries++;
+        const parsed = parseSmartRecruiters(await fetchJson(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
+        if (!parsed.jobs.length) break;
+        keep(parsed);
+      } catch (error) {
+        warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
+        break;
+      }
+    }
+
+    let token: string | null = null;
+    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES; page++) {
+      try {
+        queries++;
+        const payload = await fetchJson(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+        const parsed = parseWorkable(payload);
+        keep(parsed);
+        token = typeof parsed.next === "string" ? parsed.next : null;
+        if (!token) break;
+      } catch (error) {
+        warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
+        break;
+      }
+    }
+
+    if (jobs.length >= limit * 2) break;
+  }
+
+  // A board named by a search is a board this tool can read directly for ever
+  // after, which is worth more than the postings that revealed it.
+  const uniqueBoards = [...new Map(boards.map((b) => [`${b.source}:${b.token}`, b])).values()];
+  if (uniqueBoards.length) record(uniqueBoards.map((b) => ({ ...b, name: "" })));
+
+  const unique = dedupe(jobs);
+  unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+  const elapsed = Date.now() - started;
+  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed });
+
+  return {
+    jobs: unique.slice(0, limit),
+    boards: uniqueBoards,
+    warnings,
+    meta: { queries, platforms: ["smartrecruiters", "workable"], elapsed_ms: elapsed },
+  };
+}
