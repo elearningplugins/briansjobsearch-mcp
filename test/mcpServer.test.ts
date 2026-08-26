@@ -42,6 +42,7 @@ test("the server registers every tool it documents, catalog_boards included", as
     assert.deepEqual(names, [
       "catalog_boards",
       "deep_sweep",
+      "discover_bluesky",
       "discover_wellfound",
       "expand_boards",
       "expand_career_page",

@@ -14,6 +14,7 @@ import { expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
+import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { catalogSweep } from "../core/catalogSweep.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { getSweep, listSweeps, startSweep } from "../core/sweepJobs.js";
@@ -729,6 +730,34 @@ export function createServer(): McpServer {
           shown.status === "running"
             ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
             : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
+      });
+    },
+  );
+
+  server.registerTool(
+    "discover_bluesky",
+    {
+      title: "Find boards people are posting about on Bluesky",
+      description: [
+        "Read Bluesky's curated jobs feeds for links to ATS boards, and learn the boards they name. Keyless, no account, about twenty requests.",
+        "",
+        "Not a job source: the posts are commentary, and reading a posting out of one would mean trusting a stranger's summary over the ATS. What it gives is pointers — someone announcing a role links to the board it lives on, and the board is the durable half.",
+        "",
+        "Yield, measured: five feeds, 1,560 posts, 26 distinct boards, seven of which the shipped catalog did not have — GSK, Bristol Myers Squibb and Wellcome among them. Run it when you want boards the catalog lacks; the postings themselves still come from expand_boards.",
+      ].join("\n"),
+      inputSchema: {
+        feeds: z.array(z.string()).optional()
+          .describe("Feed URIs (at://…/app.bsky.feed.generator/…). Omit for the curated set. Find more with app.bsky.unspecced.getPopularFeedGenerators?query=jobs, which needs no account either."),
+        max_pages: z.number().int().positive().max(20).optional().describe("Pages read per feed, 100 posts each. Default 5."),
+      },
+    },
+    async (args) => {
+      const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
+      return textResult({
+        ...result,
+        next_step: result.boards.length
+          ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
+          : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
       });
     },
   );
