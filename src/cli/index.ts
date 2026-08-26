@@ -34,6 +34,10 @@ Options for \`find\`:
   --sources <a,b>        Subset of ATS slugs (see \`bjs sources\`).
   --exclude <a,b>        Terms or companies to filter out.
   --limit <n>            Default 25, cap ${MAX_LIMIT}.
+  --no-catalog           Search only; skip the shipped board catalog.
+  --catalog-budget <ms>  How long the catalog sweep may spend. Default 12000.
+  --catalog-country <t>  e.g. "united states". Narrows the catalog slice.
+  --catalog-industry <t> e.g. "computer software". Narrows it further.
   --json                 Print the raw result object instead of a readable list.
 
 Options for \`catalog\`:
@@ -88,6 +92,10 @@ function inputFromFlags(flags: Record<string, string | boolean>): FindJobsInput 
     sources: list(flags.sources),
     exclude: list(flags.exclude),
     limit: flags.limit ? Number(flags.limit) : undefined,
+    use_catalog: flags["no-catalog"] ? false : undefined,
+    catalog_budget_ms: flags["catalog-budget"] ? Number(flags["catalog-budget"]) : undefined,
+    catalog_country: typeof flags["catalog-country"] === "string" ? flags["catalog-country"] : undefined,
+    catalog_industry: typeof flags["catalog-industry"] === "string" ? flags["catalog-industry"] : undefined,
   };
 }
 
@@ -127,6 +135,13 @@ function render(result: Awaited<ReturnType<typeof findJobs>>): string {
     lines.push("");
   }
   const c = result.meta.counts;
+  const cat = result.meta.catalog;
+  if (cat) {
+    lines.push(
+      `catalog: read ${cat.boards_read} of ${cat.slice_total} board(s) over ${cat.pages} page(s) in ${cat.elapsed_ms}ms, ` +
+        `${cat.jobs_found} job(s)${cat.exhausted ? ", slice exhausted" : ", budget reached"}`,
+    );
+  }
   lines.push(
     `provider=${result.meta.provider} sources=${result.meta.queried_sources.length} ` +
       `raw=${c.raw_hits} deduped=${c.after_dedupe} fresh=${c.after_freshness} live=${c.after_liveness} ` +

@@ -1,0 +1,172 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { findJobs } from "../src/core/findJobs.js";
+import type { SearchProvider } from "../src/providers/index.js";
+import type { Job } from "../src/core/types.js";
+
+/**
+ * find_jobs is the route for hosts with no web search of their own — the one
+ * that timed out under a scraping provider in #5. These prove the catalog sweep
+ * is wired into it, and bounded, without touching the network: the provider and
+ * the sweep are both stubs.
+ */
+const emptyProvider: SearchProvider = {
+  name: "stub",
+  search: async () => [],
+};
+
+function catalogJob(token: string): Job {
+  return {
+    id: token,
+    title: "Staff Quality Assurance Engineer",
+    company: token,
+    location: "Remote",
+    remote: true,
+    posted_at: new Date().toISOString(),
+    freshness_confidence: "high",
+    source: "ashby",
+    apply_url: `https://jobs.ashbyhq.com/${token}/1`,
+    snippet: "",
+    salary: null,
+  };
+}
+
+function stubSweep(jobs: Job[], warnings: string[] = []) {
+  const calls: unknown[] = [];
+  const sweep = async (input: unknown) => {
+    calls.push(input);
+    return {
+      jobs,
+      warnings,
+      meta: { boards_read: 50, slice_total: 608, pages: 1, exhausted: false, elapsed_ms: 120 },
+    };
+  };
+  return { calls, sweep: sweep as never };
+}
+
+test("a run with no search results still returns what the catalog found", async () => {
+  // The #5 shape: search reveals nothing usable, and the catalog carries the run.
+  const { sweep } = stubSweep([catalogJob("second-nature")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]?.company, "second-nature");
+});
+
+test("the run reports what the sweep read, not just what it found", async () => {
+  const { sweep } = stubSweep([catalogJob("acme")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.deepEqual(result.meta.catalog, {
+    boards_read: 50,
+    slice_total: 608,
+    pages: 1,
+    exhausted: false,
+    jobs_found: 1,
+    elapsed_ms: 120,
+  });
+});
+
+test("the sweep's warnings reach the caller, so a partial read is never silent", async () => {
+  const { sweep } = stubSweep([], ["Read 50 of 608 catalogued board(s) before the budget ran out."]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.ok(result.warnings.some((w) => w.includes("50 of 608")));
+});
+
+test("the caller's filters are handed to the sweep rather than applied afterwards", async () => {
+  const { calls, sweep } = stubSweep([]);
+  await findJobs(
+    {
+      roles: ["QA Engineer"],
+      sources: ["ashby"],
+      catalog_country: "united states",
+      catalog_industry: "computer software",
+      catalog_budget_ms: 5_000,
+      freshness_hours: 48,
+      limit: 10,
+    },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], {
+    roles: ["QA Engineer"],
+    sources: ["ashby"],
+    country: "united states",
+    industry: "computer software",
+    freshness_hours: 48,
+    exclude: undefined,
+    remote: undefined,
+    limit: 10,
+    budget_ms: 5_000,
+  });
+});
+
+test("use_catalog: false reproduces the search-only run", async () => {
+  const { calls, sweep } = stubSweep([catalogJob("acme")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"], use_catalog: false },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(result.jobs, []);
+  assert.equal(result.meta.catalog, undefined);
+});
+
+test("expand_boards: false turns the catalog off too", async () => {
+  // The catalog only pays off through board expansion, so asking for a
+  // search-only result and getting expanded boards anyway would be a lie.
+  const { calls, sweep } = stubSweep([catalogJob("acme")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"], expand_boards: false },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(result.meta.catalog, undefined);
+});
+
+test("a sweep that throws degrades the run instead of failing it", async () => {
+  const sweep = (async () => {
+    throw new Error("catalog file went missing");
+  }) as never;
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.deepEqual(result.jobs, []);
+  assert.ok(result.warnings.some((w) => /catalog file went missing/.test(w)));
+});
+
+test("a search that returns nothing is no longer the end of the run", async () => {
+  // This is the #5 failure exactly: search rate-limited into silence. Before
+  // the catalog, find_jobs bailed here and reported "no postings matched".
+  const { calls, sweep } = stubSweep([catalogJob("second-nature")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.equal(calls.length, 1, "the sweep runs even when search found nothing to expand");
+  assert.equal(result.jobs.length, 1);
+  assert.equal(
+    result.warnings.some((w) => /No postings matched this search/.test(w)),
+    false,
+    "a run that found jobs must not also report finding none",
+  );
+});
+
+test("a run where both search and the catalog come back empty says so plainly", async () => {
+  const { sweep } = stubSweep([]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, sweep },
+  );
+  assert.deepEqual(result.jobs, []);
+  assert.ok(result.warnings.some((w) => /No postings matched this search/.test(w)));
+});

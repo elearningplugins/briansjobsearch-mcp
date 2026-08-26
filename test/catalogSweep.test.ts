@@ -1,0 +1,188 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+
+import { catalogSweep, CATALOG_SWEEP_BUDGET_MS, CATALOG_SWEEP_PAGE } from "../src/core/catalogSweep.js";
+import type { CatalogRow } from "../src/core/catalog.js";
+import type { Job } from "../src/core/types.js";
+
+function boards(n: number, source: CatalogRow["source"] = "ashby"): CatalogRow[] {
+  return Array.from({ length: n }, (_, i) => ({
+    source,
+    token: `board-${i}`,
+    name: `Board ${i}`,
+    industry: "computer software",
+    country: "united states",
+  }));
+}
+
+function job(token: string): Job {
+  return {
+    id: token,
+    title: "QA Engineer",
+    company: token,
+    location: "Remote",
+    remote: true,
+    posted_at: "2026-08-26T00:00:00.000Z",
+    freshness_confidence: "high",
+    source: "ashby",
+    apply_url: `https://jobs.ashbyhq.com/${token}/1`,
+    snippet: "",
+    salary: null,
+  };
+}
+
+/** An expander that returns one job per board and costs a fixed time. */
+function fakeExpander(costMs: number, hits: (token: string) => boolean, clock: { now: number }) {
+  const seen: string[] = [];
+  const out = {
+    seen,
+    roles: [] as string[][],
+    expand: async ({ boards: refs, roles }: { boards: Array<{ source: string; token: string }>; roles: string[] }) => {
+      for (const ref of refs) seen.push(ref.token);
+      out.roles.push(roles);
+      clock.now += costMs;
+      return { jobs: refs.filter((r) => hits(r.token)).map((r) => job(r.token)), warnings: [] };
+    },
+  };
+  return out;
+}
+
+test("the sweep hands expand_boards the caller's raw roles, not widened ones", async () => {
+  // expand_boards widens for itself, and widening twice is not idempotent:
+  // a second pass turns "QA Engineer" into "Software Engineer", and a live
+  // sweep came back full of Site Reliability and Platform Engineer postings.
+  const clock = { now: 0 };
+  const expander = fakeExpander(10, () => false, clock);
+  await catalogSweep({ roles: ["QA Engineer"] }, boards(50), { expand: expander.expand, now: () => clock.now });
+  assert.deepEqual(expander.roles, [["QA Engineer"]]);
+});
+
+test("a sweep pages through the slice until it runs out of boards", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(100, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], freshness_hours: 24, limit: 25 },
+    boards(120),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(seen.length, 120, "every board in the slice is read");
+  assert.equal(result.meta.pages, 3, `120 boards at ${CATALOG_SWEEP_PAGE} a page`);
+  assert.equal(result.meta.exhausted, true);
+  assert.deepEqual(result.jobs, []);
+});
+
+test("a sweep stops at its time budget, and says it was cut short", async () => {
+  const clock = { now: 0 };
+  // Each page costs more than the whole budget, so exactly one page runs.
+  const { seen, expand } = fakeExpander(CATALOG_SWEEP_BUDGET_MS + 1, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"] },
+    boards(500),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(seen.length, CATALOG_SWEEP_PAGE);
+  assert.equal(result.meta.pages, 1);
+  assert.equal(result.meta.exhausted, false, "a budgeted stop is not an exhausted slice");
+  assert.ok(
+    result.warnings.some((w) => w.includes("50") && w.includes("500")),
+    `expected a warning naming what was read of what: ${JSON.stringify(result.warnings)}`,
+  );
+});
+
+test("a sweep stops early once it has the jobs the caller asked for", async () => {
+  const clock = { now: 0 };
+  // Every board on page one has a job; the caller wants fewer than that.
+  const { seen, expand } = fakeExpander(10, () => true, clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], limit: 10 },
+    boards(500),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(result.meta.pages, 1);
+  assert.ok(result.jobs.length >= 10);
+  assert.equal(seen.length, CATALOG_SWEEP_PAGE);
+  assert.equal(result.meta.exhausted, false);
+});
+
+test("a sweep finds a board deep in the slice that one page would have missed", async () => {
+  // Second Nature sits at index 472 of the real Ashby US software slice, which
+  // is the whole reason paging exists rather than a single capped call.
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, (t) => t === "board-472", clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], limit: 25 },
+    boards(608),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]?.company, "board-472");
+  // Page 10 is where it turns up — nine pages of nothing first, which is
+  // exactly what a single capped call would have reported as "no jobs".
+  assert.ok(result.meta.pages >= 10, `expected at least ten pages, got ${result.meta.pages}`);
+  assert.equal(result.meta.exhausted, true, "one job is not the 25 asked for, so the sweep read on");
+});
+
+test("a sweep of an empty slice does nothing and says why", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => true, clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], sources: ["greenhouse"] },
+    boards(50, "ashby"),
+    { expand, now: () => clock.now },
+  );
+  assert.deepEqual(seen, []);
+  assert.equal(result.meta.pages, 0);
+  assert.deepEqual(result.jobs, []);
+  assert.ok(result.warnings.some((w) => /catalog/i.test(w)));
+});
+
+test("a page that throws does not end the sweep", async () => {
+  // One unreachable board must not cost the pages behind it.
+  const clock = { now: 0 };
+  let calls = 0;
+  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => {
+    clock.now += 10;
+    if (++calls === 1) throw new Error("network went away");
+    return { jobs: [job(refs[0]!.token)], warnings: [] };
+  };
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], limit: 25 },
+    boards(150),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(result.meta.pages, 3);
+  assert.equal(result.jobs.length, 2, "the two pages after the failure still counted");
+  assert.ok(result.warnings.some((w) => /network went away/.test(w)));
+});
+
+test("the sweep filters the catalog by the country and industry it was given", async () => {
+  const clock = { now: 0 };
+  const catalog: CatalogRow[] = [
+    { source: "ashby", token: "us-soft", name: "", industry: "computer software", country: "united states" },
+    { source: "ashby", token: "uk-soft", name: "", industry: "computer software", country: "united kingdom" },
+    { source: "ashby", token: "us-health", name: "", industry: "hospital & health care", country: "united states" },
+  ];
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["QA"], country: "united states", industry: "computer software" },
+    catalog,
+    { expand, now: () => clock.now },
+  );
+  assert.deepEqual(seen, ["us-soft"]);
+});
+
+test("property: a sweep never reads a board twice, and never one outside the slice", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.integer({ min: 0, max: 300 }), fc.integer({ min: 1, max: 200 }), async (size, limit) => {
+      const clock = { now: 0 };
+      const { seen, expand } = fakeExpander(1, () => false, clock);
+      const catalog = boards(size);
+      await catalogSweep({ roles: ["QA"], limit }, catalog, { expand, now: () => clock.now });
+      assert.equal(new Set(seen).size, seen.length, "no board is read twice");
+      const known = new Set(catalog.map((r) => r.token));
+      for (const token of seen) assert.ok(known.has(token));
+    }),
+    { numRuns: 40 },
+  );
+});

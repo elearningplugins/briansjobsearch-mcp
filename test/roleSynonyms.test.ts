@@ -112,3 +112,16 @@ test("disciplines outside software have families too", () => {
     assert.ok(widenRoles([asked]).includes(expected), `${asked} should reach ${expected}`);
   }
 });
+
+test("widening an already-widened list is not idempotent, and must not be done twice", () => {
+  // Two passes carry a QA search all the way to general software engineering:
+  // a live catalog sweep came back full of Site Reliability and Platform
+  // Engineer postings because both the caller and expand_boards widened.
+  const once = widenRoles(["QA Engineer", "Test Engineer", "SDET"]);
+  const twice = widenRoles(once);
+  const added = twice.filter((title) => !once.includes(title));
+  assert.ok(added.includes("Software Engineer"), `second pass should reach general titles: ${JSON.stringify(added)}`);
+  assert.equal(once.includes("Software Engineer"), false, "one pass must stay inside the QA family");
+  // The guard the call sites rely on: pass raw roles and widen exactly once.
+  assert.deepEqual(widenRoles(["QA Engineer"]).includes("Software Engineer"), false);
+});

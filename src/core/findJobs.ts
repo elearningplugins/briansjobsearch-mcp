@@ -10,6 +10,7 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards } from "./expandBoards.js";
+import { catalogSweep } from "./catalogSweep.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
@@ -31,6 +32,8 @@ export interface FindJobsDeps {
   now?: number;
   /** Skip the network liveness pass. Only for tests. */
   skipLiveness?: boolean;
+  /** Stand in for the catalog sweep. Only for tests. */
+  sweep?: typeof catalogSweep;
 }
 
 export function looksLikeJobPosting(url: string): boolean {
@@ -183,7 +186,39 @@ async function runPipeline(
   if (failedSources.size) {
     warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
   }
-  if (!rawHits.length) {
+  // --- catalog sweep --------------------------------------------------------
+  // The half of the run that does not depend on ranking at all. Search reveals
+  // a board only when that board has an indexed posting matching the query,
+  // which a posting published today never has — so a board nobody has linked to
+  // is invisible, and so is everything on it. The catalog names tokens outright.
+  //
+  // Bounded by a clock, because this runs inside a host's request deadline and
+  // an overrun returns nothing at all.
+  let catalogJobs: Job[] = [];
+  let catalogMetaOut: FindJobsResult["meta"]["catalog"];
+  if (input.use_catalog !== false && input.expand_boards !== false) {
+    try {
+      const swept = await (deps.sweep ?? catalogSweep)({
+        roles,
+        sources: input.sources,
+        country: input.catalog_country,
+        industry: input.catalog_industry,
+        freshness_hours: freshnessHours,
+        exclude: input.exclude,
+        remote: input.remote,
+        limit,
+        budget_ms: input.catalog_budget_ms,
+      });
+      catalogJobs = swept.jobs;
+      warnings.push(...swept.warnings);
+      catalogMetaOut = { ...swept.meta, jobs_found: swept.jobs.length };
+    } catch (error) {
+      // Search already produced results; a failed sweep degrades the run.
+      warnings.push(`The catalog sweep failed, so this run saw only what search revealed: ${String(error)}`);
+    }
+  }
+
+  if (!rawHits.length && !catalogJobs.length) {
     return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
   }
 
@@ -228,14 +263,17 @@ async function runPipeline(
   // still returns jobs and still looks successful, which is exactly what makes
   // the omission so easy to miss.
   let boardJobs: Job[] = [];
-  if (input.expand_boards !== false) {
+  const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])];
+  if (input.expand_boards !== false && expandableUrls.length) {
     try {
       const expanded = await expandBoards({
-        urls: [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])],
+        urls: expandableUrls,
         freshness_hours: freshnessHours,
-        // Widened here because the board is already fetched: matching more
-        // titles against postings in memory costs nothing and only finds more.
-        roles: widenRoles(roles),
+        // Raw, not widened: expand_boards widens for itself, and widening an
+        // already-widened list is not idempotent. A second pass carries "QA
+        // Engineer" all the way to "Software Engineer", and the run fills with
+        // postings nobody asked for.
+        roles,
         exclude: input.exclude,
         remote: input.remote,
         limit: Math.max(limit * 2, 50),
@@ -260,7 +298,7 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs]).filter((job) => !excluded(job, input.exclude ?? []));
+  const deduped = dedupe([...openJobs, ...boardJobs, ...catalogJobs]).filter((job) => !excluded(job, input.exclude ?? []));
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {
@@ -296,6 +334,7 @@ async function runPipeline(
         after_liveness: liveness.live.length,
         returned: jobs.length,
       },
+      catalog: catalogMetaOut,
       elapsed_ms: Date.now() - started,
     },
   };

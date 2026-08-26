@@ -36,6 +36,22 @@ export interface FindJobsInput {
    * ranking cannot. Set false only to reproduce a search-only result.
    */
   expand_boards?: boolean;
+  /**
+   * Read boards from the shipped catalog as well as from search hits. Default
+   * true.
+   *
+   * Search reveals a board only when that board has an indexed posting matching
+   * the query, which a posting published today never does. The catalog names
+   * board tokens outright, so this is the half of the run that does not depend
+   * on ranking at all. Bounded by a clock — see catalogSweep.
+   */
+  use_catalog?: boolean;
+  /** How long the catalog sweep may spend, in milliseconds. Default 12000. */
+  catalog_budget_ms?: number;
+  /** Dataset country to narrow the catalog slice to, e.g. "united states". */
+  catalog_country?: string;
+  /** Dataset industry to narrow the catalog slice to, e.g. "computer software". */
+  catalog_industry?: string;
 }
 
 export interface FindJobsMeta {
@@ -47,6 +63,19 @@ export interface FindJobsMeta {
     after_freshness: number;
     after_liveness: number;
     returned: number;
+  };
+  /**
+   * What the catalog sweep read, when one ran. Reported so a caller can say
+   * "50 of 2,477 catalogued boards" rather than implying the platform was
+   * searched.
+   */
+  catalog?: {
+    boards_read: number;
+    slice_total: number;
+    pages: number;
+    exhausted: boolean;
+    jobs_found: number;
+    elapsed_ms: number;
   };
   elapsed_ms: number;
 }

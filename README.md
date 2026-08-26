@@ -108,8 +108,13 @@ catalog_boards ─┐
 plan_search -> board_discovery sweeps -> precise searches ─┘
 ```
 
-`find_jobs` performs all of this internally — it expands boards on its own, so a
-direct run is not the degraded one. The delegated route exists because your own
+`find_jobs` performs all of this internally — it expands boards on its own and
+sweeps the catalog alongside its searches, so a direct run is not the degraded
+one. The sweep is what makes that route survive a search provider being
+rate-limited into silence: a run whose searches come back empty can still return
+jobs, because the catalog names board tokens without being asked. It is bounded
+by a clock (`catalog_budget_ms`, 12s by default) and reports what it read in
+`meta.catalog` — how many of how many boards, and whether the slice ran out. The delegated route exists because your own
 web search beats a scraper, not because it does more.
 
 `plan_search` returns two lists of queries, and they answer different questions.
