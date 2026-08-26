@@ -1,0 +1,40 @@
+name: test
+
+# Every pull request and every push to main. The unit suite is the merge
+# contract: it compiles the TypeScript and runs the whole node:test suite, and
+# a failure here fails the build — nothing is wrapped in `|| true` or
+# continue-on-error.
+#
+# Mutation testing is deliberately *not* here. A Stryker run rebuilds the
+# project once per mutant, which is minutes per file and far too slow to sit in
+# front of a merge. It stays a local, on-demand tool:
+#
+#   npm run test:mutation:file             # the source files you have changed
+#   npm run test:mutation:file -- src/core/catalog.ts
+#
+# The command runner needs a suite that actually covers what is being mutated —
+# mutating a file no test in the command exercises reports every mutant as
+# survived, which looks alarming and means nothing:
+#
+#   STRYKER_MUTATE=src/core/catalog.ts \
+#     STRYKER_TESTS="dist/test/catalog.test.js dist/test/resolveBoard.test.js" \
+#     npx stryker run
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      # `npm ci` runs the `prepare` script, which builds; `npm test` builds
+      # again and runs the suite. Both are fast and the second build is the one
+      # the tests actually run against.
+      - run: npm ci
+      - run: npm test
