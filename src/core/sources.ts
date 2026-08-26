@@ -56,6 +56,11 @@ export const SOURCES: SourceDef[] = [
   // Expandable via the public Careers portal (`input#jobs`); dates need a detail
   // fetch (`Date_Opened`). A stale *.zohorecruit.com hit is a pointer to the
   // whole board, the same way Greenhouse/Lever/Ashby hits are.
+  // Apple runs its own careers platform, for itself alone. It is one employer
+  // among platforms, and it earns a place because roughly six thousand roles
+  // are otherwise unreachable: no markup on the page, and a listing rendered
+  // entirely from JavaScript.
+  { slug: "apple", label: "Apple", domains: ["jobs.apple.com"], siteClause: "site:jobs.apple.com", structured: true },
   // Zoho runs regional data centres and a board lives on exactly one of them,
   // so .com alone reaches barely three-fifths of them: of the boards this tool
   // has catalogued, 1,084 are on .in and 477 on .eu.

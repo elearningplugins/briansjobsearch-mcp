@@ -7,6 +7,7 @@ import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import {
   isZohoCareersPortal,
@@ -102,7 +103,7 @@ const MAX_DAY_RESOLUTION_SKEW_MS = 15 * 3_600_000;
  */
 const MAX_ZOHO_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho" | "apple";
 
 export interface BoardRef {
   source: BoardSource;
@@ -323,6 +324,11 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith(".bamboohr.com")) {
     const sub = host.slice(0, -".bamboohr.com".length);
     return sub ? { source: "bamboohr", token: sub } : null;
+  }
+  // Apple runs its own careers platform for itself alone, so the token is
+  // decorative — there is exactly one Apple board.
+  if (host === "jobs.apple.com") {
+    return segments.includes("details") ? { source: "apple", token: "apple" } : null;
   }
   // Zoho Recruit: <token>.zohorecruit.<region>/jobs/Careers, or /jobs/careers/<id>/...
   //
@@ -1728,6 +1734,9 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   workable: fetchWorkable,
   jobdiva: fetchJobDiva,
   zoho: fetchZoho,
+  // One employer rather than a platform, and the only way to see six thousand
+  // openings that publish no markup of any kind.
+  apple: () => fetchApple(),
 };
 
 /**
