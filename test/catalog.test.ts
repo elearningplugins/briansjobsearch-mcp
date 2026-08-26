@@ -164,6 +164,19 @@ test("a career_url the ATS itself resolves back to this board is not stored", ()
   assert.equal(adp?.career_url, undefined);
 });
 
+test("a career_url on a regional host makes the row expandable, rather than merely stored", () => {
+  // 1,605 of the catalogued Zoho boards live on .in, .eu or .com.au. The
+  // dataset slug says only "facctum"; the URL is the thing that knows which
+  // data centre, so the resolved token wins over the bare slug.
+  const row = rowFromDataset(
+    { name: "Facctum", ats: "zoho", slug: "facctum", career_url: "https://facctum.zohorecruit.in/jobs/Careers" },
+    boardFromUrl,
+  );
+  assert.equal(row?.token, "facctum:in");
+  assert.equal(row?.career_url, undefined, "the URL is now derivable from the token");
+  assert.equal(careerUrl(row!), "https://facctum.zohorecruit.in/jobs/Careers");
+});
+
 test("a career_url pointing at a different board than the slug is kept", () => {
   const row = rowFromDataset(
     { name: "Acme", ats: "greenhouse", slug: "acme", career_url: "https://boards.greenhouse.io/acmeholdings" },

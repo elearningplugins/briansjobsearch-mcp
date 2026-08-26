@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
@@ -1132,4 +1132,39 @@ test("Workable's own aggregate job board is not a company board", () => {
   // The company's own host and the apply host still resolve.
   assert.deepEqual(boardFromUrl("https://acme.workable.com/"), { source: "workable", token: "acme" });
   assert.deepEqual(boardFromUrl("https://apply.workable.com/acme/j/123"), { source: "workable", token: "acme" });
+});
+
+// ---------------------------------------------------------------------------
+// Zoho's regional data centres
+// ---------------------------------------------------------------------------
+
+test("a Zoho board on a regional data centre is a board", () => {
+  // Zoho runs zohorecruit.in, .eu and .com.au alongside .com, and 1,605 of the
+  // 4,250 catalogued Zoho boards live on one of them. Matching only .com made
+  // 38% of them unreachable while their URLs sat in the catalog unused.
+  assert.deepEqual(boardFromUrl("https://facctum.zohorecruit.in/jobs/Careers"), { source: "zoho", token: "facctum:in" });
+  assert.deepEqual(boardFromUrl("https://iconic-heads.zohorecruit.eu/jobs/Careers"), { source: "zoho", token: "iconic-heads:eu" });
+  assert.deepEqual(boardFromUrl("https://acme.zohorecruit.com.au/jobs/Careers"), { source: "zoho", token: "acme:com.au" });
+});
+
+test("a .com Zoho board keeps its bare token, so nothing already stored changes", () => {
+  assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/jobs/Careers"), { source: "zoho", token: "numentica" });
+  assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/"), { source: "zoho", token: "numentica" });
+});
+
+test("a Zoho region that does not exist is not invented", () => {
+  assert.equal(boardFromUrl("https://acme.zohorecruit.xyz/jobs/Careers"), null);
+  assert.equal(boardFromUrl("https://zohorecruit.in/"), null, "the vendor's own regional host names no company");
+});
+
+test("a regional token rebuilds the host it came from", () => {
+  for (const url of [
+    "https://facctum.zohorecruit.in/jobs/Careers",
+    "https://iconic-heads.zohorecruit.eu/jobs/Careers",
+    "https://acme.zohorecruit.com.au/jobs/Careers",
+    "https://numentica.zohorecruit.com/jobs/Careers",
+  ]) {
+    const ref = boardFromUrl(url)!;
+    assert.equal(zohoHost(ref.token), new URL(url).hostname, url);
+  }
 });

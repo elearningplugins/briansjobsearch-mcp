@@ -6,7 +6,8 @@ import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
-import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import { readLearned, learnedContribution } from "../core/learnedBoards.js";
+import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, loadCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
@@ -51,6 +52,9 @@ Options for \`catalog\`:
   --limit <n>            Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX}.
   --offset <n>           Where the page starts; use next_offset from the last one.
   --industries           List the industries in the slice instead of the boards.
+  --export-learned       Write the boards you have learned that the shipped
+                         catalog lacks, for contributing back. Names the
+                         companies you reached: read it before sharing.
   --json                 Print the raw page object.
 
 Environment:
@@ -225,6 +229,21 @@ async function main() {
   }
 
   if (command === "catalog") {
+    if (flags["export-learned"]) {
+      // What this file contains is a list of companies you have looked at, so
+      // it is written for you to read before you share it — never uploaded.
+      const learned = readLearned();
+      const contribution = learnedContribution(learned, loadCatalog());
+      const out = typeof flags.out === "string" ? flags.out : "learned-boards-contribution.json";
+      writeFileSync(out, `${JSON.stringify(contribution, null, 2)}\n`);
+      process.stderr.write(
+        `wrote ${out}: ${contribution.length} board(s) the shipped catalog does not have, of ${learned.length} learned.\n` +
+          "It names the companies whose boards you reached — read it before sharing it.\n" +
+          "To contribute: open a PR adding it, or send it to the maintainer; `npm run catalog:export -- --merge <file>` folds it into the next release.\n",
+      );
+      return;
+    }
+
     if (typeof flags.company === "string") {
       const rows = lookupByName(flags.company);
       if (flags.json) {

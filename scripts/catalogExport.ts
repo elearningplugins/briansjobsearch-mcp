@@ -16,9 +16,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
-import { mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { encodeCatalog, rowFromDataset, countCatalog, CATALOG_FILE } from "../src/core/catalog.js";
+import { mergeContributions } from "../src/core/learnedBoards.js";
+import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 import type { CatalogRow, DatasetRow } from "../src/core/catalog.js";
 
@@ -58,7 +60,19 @@ function main(): void {
     else dropped++;
   }
 
-  const encoded = encodeCatalog(rows, {
+  // Boards contributed by people running this tool. The dataset is a snapshot
+  // and will never hear about a company it did not have on export day; this is
+  // how a release carries what its users actually found.
+  const mergeFlag = process.argv.indexOf("--merge");
+  let contributed: BoardContribution[] = [];
+  let withContributions = rows;
+  if (mergeFlag >= 0 && process.argv[mergeFlag + 1]) {
+    const file = resolve(process.argv[mergeFlag + 1]!);
+    contributed = JSON.parse(readFileSync(file, "utf8")) as BoardContribution[];
+    withContributions = mergeContributions(rows, contributed);
+  }
+
+  const encoded = encodeCatalog(withContributions, {
     version: "v1",
     generated_at: new Date().toISOString(),
     source_dataset: DATASET,
@@ -75,9 +89,10 @@ function main(): void {
   const kept = encoded.rows.length;
   console.log(`read      ${raw.length} dataset rows`);
   console.log(`dropped   ${dropped} (no slug, or an ATS with no board fetcher)`);
-  console.log(`deduped   ${rows.length - kept} repeat source:token`);
+  console.log(`deduped   ${withContributions.length - kept} repeat source:token`);
+  if (contributed.length) console.log(`merged    ${withContributions.length - rows.length} contributed board(s) of ${contributed.length} offered`);
   console.log(`wrote     ${kept} boards → ${out} (${(gz.length / 1e6).toFixed(2)} MB gzipped)`);
-  for (const { source, boards } of countCatalog(rows)) console.log(`  ${source.padEnd(16)} ${boards}`);
+  for (const { source, boards } of countCatalog(withContributions)) console.log(`  ${source.padEnd(16)} ${boards}`);
 }
 
 main();

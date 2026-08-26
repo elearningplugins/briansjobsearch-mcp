@@ -163,7 +163,14 @@ const CAREER_URL: Record<BoardSource, (token: string) => string> = {
   recruitee: (t) => `https://${t}.recruitee.com/`,
   workable: (t) => `https://apply.workable.com/${t}/`,
   jobdiva: (t) => `https://${t.split(":")[0]}.jobdiva.com/`,
-  zoho: (t) => `https://${t}.zohorecruit.com/jobs/Careers`,
+  // The region rides in the token: "acme" is .com, "acme:in" is the Indian
+  // data centre. See ZOHO_REGIONS in expandBoards.
+  zoho: (t) => {
+    const at = t.lastIndexOf(":");
+    const region = at < 0 ? "com" : t.slice(at + 1);
+    const sub = at < 0 ? t : t.slice(0, at);
+    return `https://${sub}.zohorecruit.${region}/jobs/Careers`;
+  },
 };
 
 /** The public board URL for a row: the stored one if any, else the derived one. */
@@ -228,8 +235,20 @@ export function rowFromDataset(raw: DatasetRow, resolve?: BoardResolver): Catalo
   // is the only route in and is kept.
   if (url && !sameUrl(url, CAREER_URL[source](token))) {
     const ref = resolve?.(url);
-    const derivable = ref?.source === source && ref?.token === token;
-    if (!derivable) row.career_url = url;
+    if (ref?.source === source && ref.token !== token && ref.token.split(":")[0] === token) {
+      // The URL qualifies the slug rather than contradicting it — "facctum"
+      // served from Zoho's Indian data centre is "facctum:in". The slug alone
+      // cannot reach that board, so the qualified token wins and the URL
+      // becomes derivable again.
+      //
+      // Only ever a qualification. A URL naming a *different* board than the
+      // slug is not a correction, it is a second board — a parent company's,
+      // often — and quietly adopting it would repoint a company at somebody
+      // else's postings.
+      row.token = ref.token;
+    } else if (!(ref?.source === source && ref.token === token)) {
+      row.career_url = url;
+    }
   }
   return row;
 }

@@ -220,3 +220,59 @@ function changedAny(existing: LearnedBoard[], merged: LearnedBoard[]): boolean {
     return !after || after.last_seen !== board.last_seen || after.name !== board.name;
   });
 }
+
+/**
+ * A board offered back to the shipped catalog.
+ *
+ * Identity only, and deliberately without the dates the local file keeps: a
+ * learned list is a record of which companies someone looked at and when, which
+ * is a job hunt described in public. Contributing must never carry that, which
+ * is also why nothing here is ever uploaded on its own — a person exports this
+ * file, reads it, and decides.
+ */
+export interface BoardContribution {
+  source: string;
+  token: string;
+  name: string;
+}
+
+/**
+ * The boards worth offering: everything learned that the shipped export does
+ * not already hold, in a stable order so two people's files diff cleanly.
+ */
+export function learnedContribution(learned: LearnedBoard[], shipped: CatalogRow[]): BoardContribution[] {
+  const known = new Set(shipped.map((r) => `${r.source}:${r.token}`));
+  return learned
+    .filter((b) => b.token.trim() && !known.has(`${b.source}:${b.token}`))
+    .map((b) => ({ source: b.source, token: b.token, name: b.name }))
+    .sort((a, b) => a.source.localeCompare(b.source) || a.token.localeCompare(b.token));
+}
+
+/**
+ * Folds contributed boards into an export.
+ *
+ * The dataset row always wins where both have a board: it carries an industry
+ * and a country that a contributed row cannot know. A contributed board keeps
+ * both fields empty rather than guessing — an invented industry would make it
+ * match filters it has no business matching, which is how a hint index starts
+ * telling lies.
+ */
+export function mergeContributions(dataset: CatalogRow[], contributions: BoardContribution[]): CatalogRow[] {
+  const known = new Set(dataset.map((r) => `${r.source}:${r.token}`));
+  const added: CatalogRow[] = [];
+  for (const entry of contributions) {
+    if (!entry?.source) throw new Error(`contributed board has no source: ${JSON.stringify(entry)}`);
+    if (!entry?.token?.trim()) throw new Error(`contributed board has no token: ${JSON.stringify(entry)}`);
+    const key = `${entry.source}:${entry.token}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    added.push({
+      source: entry.source as CatalogRow["source"],
+      token: entry.token,
+      name: entry.name ?? "",
+      industry: "",
+      country: "",
+    });
+  }
+  return [...dataset, ...added];
+}

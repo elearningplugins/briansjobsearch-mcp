@@ -7,7 +7,9 @@ import { join } from "node:path";
 
 import {
   LEARNED_BOARDS_MAX,
+  learnedContribution,
   learnedFromCatalogRows,
+  mergeContributions,
   mergeLearned,
   parseLearned,
   pruneLearned,
@@ -16,6 +18,7 @@ import {
   serializeLearned,
 } from "../src/core/learnedBoards.js";
 import type { LearnedBoard } from "../src/core/learnedBoards.js";
+import type { CatalogRow } from "../src/core/catalog.js";
 
 const T1 = Date.parse("2026-08-01T00:00:00Z");
 const T2 = Date.parse("2026-08-26T00:00:00Z");
@@ -206,4 +209,60 @@ test("property: a merge never loses a board it already knew", () => {
       }
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Contributing learned boards back, so a release carries what people found
+// ---------------------------------------------------------------------------
+
+test("a contribution offers only boards the shipped catalog does not already have", () => {
+  const shipped: CatalogRow[] = [
+    { source: "ashby", token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+  ];
+  const learned = [board("numentica"), { ...board("second-nature", T2, "ashby") }];
+  const contribution = learnedContribution(learned, shipped);
+  assert.deepEqual(
+    contribution.map((c) => `${c.source}:${c.token}`),
+    ["zoho:numentica"],
+    "a board already in the export is not worth contributing",
+  );
+});
+
+test("a contribution carries board identity and no trace of who searched for what", () => {
+  // The privacy line: this file names companies, which is enough. It must not
+  // also say what someone searched, or when they were job hunting.
+  const [entry] = learnedContribution([board("numentica")], []);
+  assert.deepEqual(Object.keys(entry!).sort(), ["name", "source", "token"]);
+});
+
+test("contributions are ordered so two people's files diff cleanly", () => {
+  const learned = [board("zeta", T2, "zoho"), board("alpha", T1, "ashby"), board("beta", T1, "zoho")];
+  assert.deepEqual(
+    learnedContribution(learned, []).map((c) => `${c.source}:${c.token}`),
+    ["ashby:alpha", "zoho:beta", "zoho:zeta"],
+  );
+});
+
+test("contributed boards merge into an export without claiming an industry", () => {
+  const dataset = [
+    { source: "ashby" as const, token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+  ];
+  const merged = mergeContributions(dataset, [{ source: "zoho", token: "numentica", name: "Numentica" }]);
+  assert.equal(merged.length, 2);
+  const numentica = merged.find((r) => r.token === "numentica")!;
+  assert.equal(numentica.industry, "", "a contributed board's industry is unknown, not guessed");
+  assert.equal(numentica.country, "");
+});
+
+test("a contribution never overwrites what the dataset already knows", () => {
+  const dataset = [
+    { source: "ashby" as const, token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+  ];
+  const merged = mergeContributions(dataset, [{ source: "ashby", token: "second-nature", name: "SECOND NATURE LLC" }]);
+  assert.deepEqual(merged, dataset, "the dataset row wins: it carries an industry and a country");
+});
+
+test("a malformed contribution file is rejected rather than half-merged", () => {
+  assert.throws(() => mergeContributions([], [{ source: "", token: "x" } as never]), /source/i);
+  assert.throws(() => mergeContributions([], [{ source: "zoho", token: "" } as never]), /token/i);
 });

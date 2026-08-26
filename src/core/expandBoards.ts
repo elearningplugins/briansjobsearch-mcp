@@ -47,6 +47,29 @@ async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]
   }
 }
 
+/**
+ * Zoho's data centres. `.com` is the default and stays unqualified in a token,
+ * so every board token already in use keeps working unchanged.
+ *
+ * Ordered longest-first: `.com.au` has to be tested before `.com`, or an
+ * Australian board reads as a `.com` one named "acme.zohorecruit".
+ */
+export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
+
+/** The host a Zoho token names, region included. */
+export function zohoHost(token: string): string {
+  const [sub, region] = splitZohoToken(token);
+  return `${sub}.zohorecruit.${region}`;
+}
+
+/** Splits "acme:in" into its subdomain and region, defaulting to .com. */
+export function splitZohoToken(token: string): [string, string] {
+  const at = token.lastIndexOf(":");
+  if (at < 0) return [token, "com"];
+  const region = token.slice(at + 1);
+  return (ZOHO_REGIONS as readonly string[]).includes(region) ? [token.slice(0, at), region] : [token, "com"];
+}
+
 /** join.com serves five jobs a page; cap the paging so one board cannot run away. */
 const MAX_JOIN_PAGES = 20;
 
@@ -283,10 +306,19 @@ export function boardFromUrl(url: string): BoardRef | null {
     const sub = host.slice(0, -".bamboohr.com".length);
     return sub ? { source: "bamboohr", token: sub } : null;
   }
-  // Zoho Recruit: <token>.zohorecruit.com/jobs/Careers or /jobs/careers/<id>/...
-  if (host.endsWith(".zohorecruit.com")) {
-    const sub = host.slice(0, -".zohorecruit.com".length);
-    return sub && sub !== "www" ? { source: "zoho", token: sub } : null;
+  // Zoho Recruit: <token>.zohorecruit.<region>/jobs/Careers, or /jobs/careers/<id>/...
+  //
+  // Zoho runs regional data centres, and a company's board lives on exactly
+  // one of them — .in and .eu together hold more than a third of the boards
+  // this tool knows about, and matching only .com made every one unreachable
+  // while their URLs sat in the catalog going unused. The region therefore
+  // belongs in the token, the way Workday's site and Oracle's do.
+  for (const region of ZOHO_REGIONS) {
+    const suffix = `.zohorecruit.${region}`;
+    if (!host.endsWith(suffix)) continue;
+    const sub = host.slice(0, -suffix.length);
+    if (!sub || sub === "www") return null;
+    return { source: "zoho", token: region === "com" ? sub : `${sub}:${region}` };
   }
   // Breezy puts the company in the subdomain, not the path. The leading dot
   // matters here as it does for BambooHR: breezy.hr itself is the vendor.
@@ -1614,7 +1646,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
  * are attached later, only for role matches (see `attachZohoDates`).
  */
 async function fetchZoho(token: string): Promise<RawPosting[] | null> {
-  const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+  const url = `https://${zohoHost(token)}/jobs/Careers`;
   const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
   if (!page.ok) return null;
   // A catch-all or marketing response without the Careers embed is not a board.
@@ -1629,7 +1661,7 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
         company,
         location: [job.City, job.Country].filter(Boolean).join(", "),
         posted_at: null,
-        apply_url: `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/careers/${id}/${zohoTitleSlug(title)}`,
+        apply_url: `https://${zohoHost(token)}/jobs/careers/${id}/${zohoTitleSlug(title)}`,
         snippet: "",
         remote: Boolean(job.Remote_Job),
         dayResolutionOnly: true,
