@@ -2,6 +2,7 @@ import { httpFetch } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { cleanTitle } from "../core/normalize.js";
 import type { RawHit } from "../core/types.js";
+import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
 /** Phrases an ATS shows on a posting that is no longer accepting applications. */
@@ -19,8 +20,13 @@ export const CLOSED_MARKERS = [
 ];
 
 export function looksClosed(text: string): boolean {
+  return closedMarker(text) !== null;
+}
+
+/** Which closed-marker the text contains, so a rejection can quote it back. */
+export function closedMarker(text: string): string | null {
   const haystack = text.toLowerCase();
-  return CLOSED_MARKERS.some((marker) => haystack.includes(marker));
+  return CLOSED_MARKERS.find((marker) => haystack.includes(marker)) ?? null;
 }
 
 interface JsonLdJobPosting {
@@ -32,6 +38,11 @@ interface JsonLdJobPosting {
   jobLocationType?: string;
   hiringOrganization?: { name?: string } | string;
   jobLocation?: unknown;
+  /**
+   * schema.org MonetaryAmount. Structured and stated by the employer, so it
+   * beats anything scraped out of the description prose.
+   */
+  baseSalary?: unknown;
 }
 
 function collectNodes(value: unknown, out: JsonLdJobPosting[]): void {
@@ -98,7 +109,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     retries: 1,
   });
   if (response.status === 404 || response.status === 410) {
-    return { ...fallback(hit), closed: true };
+    return { ...fallback(hit), closed: "gone", closedDetail: `HTTP ${response.status}` };
   }
   if (!response.ok) return null;
 
@@ -106,8 +117,9 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const ld = parseJobPostingJsonLd(html);
   const bodyText = stripTags(html);
 
-  if (looksClosed(bodyText.slice(0, 8000))) {
-    return { ...fallback(hit), closed: true };
+  const marker = closedMarker(bodyText.slice(0, 8000));
+  if (marker) {
+    return { ...fallback(hit), closed: "stated-filled", closedDetail: `the page says "${marker}"` };
   }
 
   const expired = ld?.validThrough ? new Date(ld.validThrough).getTime() < Date.now() : false;
@@ -119,18 +131,190 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const posted = ld?.datePosted ? new Date(ld.datePosted) : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
+  const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
+
   return {
-    title: cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title),
-    company: org ?? metaContent(html, "og:site_name") ?? companyFromHost(hit.url),
+    // Platforms that put the employer in the <title> leave it on the front of
+    // the job title too, so a card reads "DCM SERVICES LLC - DCM SERVICES LLC
+    // - QA Engineer" once the company is shown beside it.
+    title: stripCompanyPrefix(cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title), company),
+    company: company,
     location: locationText(ld?.jobLocation),
     posted_at: postedValid ? postedValid.toISOString() : null,
     freshness_confidence: postedValid ? "medium" : "low",
     apply_url: hit.url,
     snippet: (ld?.description ? stripTags(ld.description) : hit.snippet).slice(0, 400),
     source: sourceForUrl(hit.url),
-    remote: /remote/i.test(`${ld?.jobLocationType ?? ""} ${locationText(ld?.jobLocation)} ${hit.title}`),
-    closed: expired,
+    // Read from the whole page, not the 400-character snippet. Pay is usually
+    // stated near the foot of a posting, so a snippet almost never carries it —
+    // which is why every platform without a board API silently reported no
+    // salary even when the posting stated one plainly.
+    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(bodyText) ?? null,
+    // TELECOMMUTE is schema.org's own word for remote and contains no "remote"
+    // substring, so matching on the word alone marked fully-remote postings as
+    // onsite — HomeTeams' "Remote (Work from Home)" role among them.
+    remote: isRemote(ld?.jobLocationType, locationText(ld?.jobLocation), hit.title),
+    closed: expired ? "expired" : undefined,
+    closedDetail: expired ? String(ld?.validThrough) : undefined,
   };
+}
+
+/**
+ * Names belonging to the ATS vendor rather than to the employer.
+ *
+ * Some platforms put their own brand where the company belongs. Rippling serves
+ * `og:site_name: "Rippling Recruiting"`, and Paylocity states nothing at all, so
+ * the hostname fallback produced the company name "recruiting". Both reached
+ * reports as the employer, which is worse than saying nothing: a reader cannot
+ * tell it is wrong.
+ */
+const VENDOR_NAMES =
+  /^(?:recruiting|careers?|jobs?|ats|apply|hiring|talent|workday|greenhouse|lever|ashby|rippling|paylocity|smartrecruiters|workable|jazzhr|icims|bamboohr|breezy|personio|jobvite|isolved|paycom|dayforce|adp|ultipro|oracle|zoho)\b/i;
+
+/**
+ * The employer behind a posting, preferring whoever is most likely to be right.
+ *
+ * schema.org `hiringOrganization` first, since the employer filled it in. Then
+ * the URL, because on every ATS the token names the employer even when the page
+ * does not. Only then the page's own metadata, and never a value that is really
+ * the ATS's brand.
+ */
+export function employerName(
+  url: string,
+  fromJsonLd: string | null | undefined,
+  fromMeta: string | null | undefined,
+  html: string,
+): string {
+  const usable = (value: string | undefined | null): string | null => {
+    const trimmed = (value ?? "").trim();
+    if (!trimmed || VENDOR_NAMES.test(trimmed)) return null;
+    return trimmed;
+  };
+
+  return (
+    usable(fromJsonLd) ??
+    usable(companyFromAtsUrl(url)) ??
+    usable(fromMeta) ??
+    usable(companyFromTitleTag(html)) ??
+    companyFromHost(url)
+  );
+}
+
+/**
+ * The employer as the URL states it.
+ *
+ * Paylocity's path carries a readable company name before the job title, and
+ * Rippling's first path segment is the employer's own slug — both are right
+ * where the page's metadata is wrong or missing.
+ */
+export function companyFromAtsUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+
+  if (host.endsWith("paylocity.com")) {
+    // /recruiting/jobs/Details/<id>/<COMPANY>/<Job-Title>
+    const index = segments.findIndex((s2) => /^\d+$/.test(s2));
+    return index >= 0 && segments[index + 1] ? prettify(segments[index + 1]) : null;
+  }
+  if (host.endsWith("rippling.com") || host.endsWith("rippling-ats.com")) {
+    return segments[0] ? prettify(segments[0]) : null;
+  }
+  if (host.endsWith("applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
+  if (host.endsWith("isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
+  return null;
+}
+
+/** Drops a leading company name from a job title, when it is exactly that. */
+export function stripCompanyPrefix(title: string, company: string): string {
+  if (!company || company.length < 2) return title;
+  const trimmed = title.trim();
+  const lowerTitle = trimmed.toLowerCase();
+  const lowerCompany = company.trim().toLowerCase();
+  if (!lowerTitle.startsWith(lowerCompany)) return trimmed;
+
+  const rest = trimmed.slice(company.length).replace(/^\s*[-|–—:]\s*/, "").trim();
+  // Only when something recognisable is left: a posting genuinely titled after
+  // the company must not be emptied.
+  return rest.length >= 3 ? rest : trimmed;
+}
+
+/** "DCM SERVICES LLC - QA Engineer" -> "DCM SERVICES LLC". */
+function companyFromTitleTag(html: string): string | null {
+  const title = html.match(/<title[^>]*>([^<]*)</i)?.[1];
+  if (!title) return null;
+  const [first] = title.split(/\s+[-|–]\s+/);
+  const trimmed = (first ?? "").trim();
+  return trimmed.length >= 2 && trimmed.length <= 60 ? trimmed : null;
+}
+
+/** "planhub-inc" -> "Planhub Inc". Separators and casing only, never guessing. */
+function prettify(slug: string): string {
+  return slug
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w) => (w === w.toUpperCase() && w.length > 1 ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
+    .join(" ");
+}
+
+/** Whether a posting is remote, in the several vocabularies used to say so. */
+export function isRemote(jobLocationType: unknown, location: string, title: string): boolean {
+  const declared = String(jobLocationType ?? "").toUpperCase();
+  // The structured field is authoritative when present.
+  if (declared.includes("TELECOMMUTE")) return true;
+  return /\bremote\b|work from home|\bwfh\b|distributed|anywhere/i.test(`${location} ${title}`);
+}
+
+/**
+ * Pay from schema.org `baseSalary`, which most ATS templates emit.
+ *
+ * Preferred over reading the description because the employer put it in a
+ * structured field: there is no prose to misread, and no chance of picking up
+ * an equity line or a funding round by accident.
+ */
+export function salaryFromLd(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const node = value as Record<string, any>;
+  const amount = node.value ?? node;
+  if (!amount || typeof amount !== "object") return null;
+
+  const currency = symbolFor(String(node.currency ?? amount.currency ?? "USD"));
+  const unit = unitSuffix(String(amount.unitText ?? ""));
+
+  const min = Number(amount.minValue);
+  const max = Number(amount.maxValue);
+  if (Number.isFinite(min) && Number.isFinite(max) && min > 0 && max > 0) {
+    return `${currency}${min.toLocaleString()} - ${currency}${max.toLocaleString()}${unit}`;
+  }
+
+  const single = Number(amount.value);
+  // A lone figure is only pay when it is plausibly pay-sized; schema.org
+  // templates emit 0 and 1 as placeholders more often than you would hope.
+  if (Number.isFinite(single) && single >= 1000) {
+    return `${currency}${single.toLocaleString()}${unit}`;
+  }
+  return null;
+}
+
+function symbolFor(currency: string): string {
+  const known: Record<string, string> = { USD: "$", CAD: "CA$", AUD: "A$", EUR: "\u20ac", GBP: "\u00a3" };
+  return known[currency.toUpperCase()] ?? `${currency.toUpperCase()} `;
+}
+
+function unitSuffix(unitText: string): string {
+  const unit = unitText.toUpperCase();
+  if (unit === "HOUR") return "/hr";
+  if (unit === "DAY") return "/day";
+  if (unit === "WEEK") return "/wk";
+  if (unit === "MONTH") return "/mo";
+  return "";
 }
 
 /** What we know from the search hit alone, when the page tells us nothing. */

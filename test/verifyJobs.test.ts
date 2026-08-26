@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { verifyJobs, MAX_VERIFY_URLS } from "../src/core/verifyJobs.js";
+import { verifyJobs, MAX_VERIFY_URLS, closedReason } from "../src/core/verifyJobs.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -148,4 +148,39 @@ test("the batch is capped and the cap is disclosed", async () => {
   const result = await verifyJobs({ urls, freshness_hours: 0, require_live: false });
   assert.equal(result.meta.submitted, MAX_VERIFY_URLS);
   assert.match(result.warnings.join(" "), new RegExp(`first ${MAX_VERIFY_URLS}`));
+});
+
+test("a closed posting says which evidence closed it", () => {
+  assert.equal(closedReason("gone", "HTTP 404"), "the posting is gone (HTTP 404)");
+  assert.equal(closedReason("delisted", "Ashby marks it isListed: false"), "the platform no longer lists this posting (Ashby marks it isListed: false)");
+  assert.equal(closedReason("stated-filled", 'the page says "this position has been filled"'), 'the posting says it is closed (the page says "this position has been filled")');
+  // Named as the employer's claim, not as fact: an unmaintained expiry date is
+  // a common false positive and the caller should be able to see it as one.
+  assert.equal(closedReason("expired", "2026-05-20"), "the employer's stated expiry has passed (2026-05-20)");
+  assert.equal(closedReason("gone"), "the posting is gone");
+});
+
+test("an elapsed validThrough is reported with its date, not as a bare closure", async () => {
+  const page = `<script type="application/ld+json">${JSON.stringify({
+    "@type": "JobPosting",
+    title: "Quality Assurance Analyst",
+    datePosted: "2026-05-17",
+    validThrough: "2026-05-20",
+    hiringOrganization: { name: "City of Detroit" },
+  })}</script>`;
+  globalThis.fetch = (async () => ({
+    ok: true, status: 200, headers: new Headers({ "content-type": "text/html" }),
+    text: async () => page,
+  }) as Response) as typeof fetch;
+
+  const result = await verifyJobs({
+    urls: ["https://www.governmentjobs.com/careers/detroit/jobs/5337305/qa-analyst"],
+    freshness_hours: 0,
+  });
+  assert.equal(result.jobs.length, 0, "an expired posting should not be returned");
+  const reason = result.rejected?.[0]?.reason ?? "";
+  assert.match(reason, /expiry has passed/);
+  // The date is the point: without it there is no way to judge whether the
+  // employer simply never updated the field.
+  assert.match(reason, /2026-05-20/);
 });

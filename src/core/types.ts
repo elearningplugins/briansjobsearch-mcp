@@ -30,6 +30,12 @@ export interface FindJobsInput {
   sources?: string[];
   exclude?: string[];
   limit?: number;
+  /**
+   * Read the whole board behind every Greenhouse, Lever and Ashby hit. Default
+   * true, and it is what lets a run see postings published today — search
+   * ranking cannot. Set false only to reproduce a search-only result.
+   */
+  expand_boards?: boolean;
 }
 
 export interface FindJobsMeta {

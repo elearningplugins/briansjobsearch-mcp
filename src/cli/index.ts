@@ -5,7 +5,7 @@ import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
-import { renderReport } from "../report/html.js";
+import { renderReport, snapWindow } from "../report/html.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
 
@@ -158,7 +158,8 @@ async function main() {
       jobs,
       title: typeof flags.title === "string" ? flags.title : undefined,
       // Open on the window the search actually used, or the page loads empty.
-      window: typeof flags.window === "string" ? (flags.window as never) : undefined,
+      // Snapped rather than trusted: an off-list value used to select nothing.
+      window: typeof flags.window === "string" ? snapWindow(flags.window) : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
       analytics: !flags["no-analytics"],
       analyticsHostname: typeof flags["analytics-hostname"] === "string" ? flags["analytics-hostname"] : undefined,

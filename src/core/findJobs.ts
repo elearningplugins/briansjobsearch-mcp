@@ -9,6 +9,8 @@ import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
+import { expandBoards } from "./expandBoards.js";
+import { widenRoles } from "./roleSynonyms.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
@@ -205,15 +207,60 @@ async function runPipeline(
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
-      salary: extractSalary(fields.snippet) || null,
+      // The enricher reads the whole page; the snippet is 400 characters and
+      // almost never reaches the pay, which is usually stated at the foot.
+      salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: Boolean(fields.closed) };
   });
 
   const openJobs = enriched.filter((entry) => !entry.closed && entry.job.title).map((entry) => entry.job);
 
+  // --- board expansion ------------------------------------------------------
+  // Without this step nothing published today can ever be returned, however many
+  // queries ran. Search engines rank on accumulated links, so a posting hours
+  // old is invisible to them — but the company that published it ranks fine, and
+  // Greenhouse, Lever and Ashby each serve a whole board, with authoritative
+  // timestamps, in one request. So every hit is worth reading as a pointer to a
+  // board, including the stale ones that are useless as jobs.
+  //
+  // This belongs here rather than in the caller's hands: a run that skips it
+  // still returns jobs and still looks successful, which is exactly what makes
+  // the omission so easy to miss.
+  let boardJobs: Job[] = [];
+  if (input.expand_boards !== false) {
+    try {
+      const expanded = await expandBoards({
+        urls: [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])],
+        freshness_hours: freshnessHours,
+        // Widened here because the board is already fetched: matching more
+        // titles against postings in memory costs nothing and only finds more.
+        roles: widenRoles(roles),
+        exclude: input.exclude,
+        remote: input.remote,
+        limit: Math.max(limit * 2, 50),
+      });
+      boardJobs = expanded.jobs;
+      log.info("expanded boards during find", {
+        boards: expanded.meta.boards_expanded,
+        seen: expanded.meta.postings_seen,
+        found: boardJobs.length,
+      });
+    } catch (error) {
+      // Discovery already produced results; losing the expansion should degrade
+      // the run, not fail it — but say so, because the run is now blind to
+      // anything posted today.
+      warnings.push(
+        "Board expansion failed, so this run cannot include postings published in the last day or so: " +
+          String(error),
+      );
+    }
+  }
+
   // --- dedupe / freshness / liveness --------------------------------------
-  const deduped = dedupe(openJobs).filter((job) => !excluded(job, input.exclude ?? []));
+  // Board records carry an authoritative timestamp, so dedupe's authority rules
+  // keep them over the search-derived copy of the same posting.
+  const deduped = dedupe([...openJobs, ...boardJobs]).filter((job) => !excluded(job, input.exclude ?? []));
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {

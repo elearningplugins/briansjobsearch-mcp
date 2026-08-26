@@ -2,14 +2,19 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname, isAbsolute } from "node:path";
 
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
-import { createProvider } from "../providers/index.js";
+import { renderReport, snapWindow } from "../report/html.js";
+import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
 
 const SOURCE_SLUGS = SOURCES.map((s) => s.slug);
@@ -58,6 +63,8 @@ const EXPAND_BOARDS_DESCRIPTION = [
   "",
   "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for the other ATS platforms, which have no board API and must be checked posting by posting.",
   "",
+  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in.",
+  "",
   "Every result carries freshness_confidence \"high\", because the timestamp comes from the ATS itself rather than from a search engine's crawl date. Nothing is stored between calls; board names are rediscovered from the URLs each time.",
 ].join("\n");
 
@@ -78,6 +85,8 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
   "",
+  "Runs the whole methodology itself, board expansion included: every Greenhouse, Lever and Ashby hit is read back as a whole board with authoritative timestamps, which is what makes postings published today reachable at all. Search ranking alone cannot see them. Pass expand_boards: false only to reproduce a search-only result.",
+  "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
   "",
   "Every apply_url has been checked to still resolve to a live posting. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
@@ -92,6 +101,78 @@ function textResult(payload: unknown) {
  * tool is called, which is the only place to state the things a caller has to
  * know *before* choosing a tool.
  */
+const discoverWellfoundShape = {
+  roles: z.array(z.string()).min(1)
+    .describe('Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.'),
+  location: z.string().optional()
+    .describe('Optional location, e.g. "United States". Adds the located list alongside the remote one.'),
+  limit: z.number().int().positive().max(200).optional()
+    .describe("Maximum posting URLs to return. Default 100."),
+};
+
+const DISCOVER_WELLFOUND_DESCRIPTION = [
+  "Find Wellfound job postings, which no search and no board expansion can reach.",
+  "",
+  "Wellfound is the one source with no way in through the usual routes. It publishes no per-company board API, and /company/<name> answers 403 to anything that is not a browser — so a stale hit cannot be expanded into a board the way Greenhouse, Lever and Ashby allow. Search engines index it poorly: a posting three hours old is simply absent.",
+  "",
+  "Its /role/ browse pages do serve, and robots.txt permits them, so this reads those and returns posting URLs. Pass them straight to verify_jobs, which reads Wellfound postings perfectly — schema.org JobPosting with a real datePosted and baseSalary.",
+  "",
+  "Returns URLs rather than jobs on purpose: the browse page carries no trustworthy timestamp, so each posting still has to be read individually.",
+  "",
+  "Wellfound rate-limits hard. Discovery is paced and stops the moment it is refused; verify what it returns before asking for more, and if verify_jobs reports the host blocked the request, wait rather than treating those postings as gone.",
+].join("\n");
+
+const jobShape = z.object({
+  id: z.string().optional(),
+  title: z.string(),
+  company: z.string(),
+  location: z.string().optional(),
+  remote: z.boolean().optional(),
+  posted_at: z.string().nullable().optional(),
+  freshness_confidence: z.enum(["high", "medium", "low"]).optional(),
+  source: z.string().optional(),
+  apply_url: z.string(),
+  snippet: z.string().optional(),
+  salary: z.string().nullable().optional(),
+}).passthrough();
+
+const renderReportShape = {
+  jobs: z.array(jobShape).min(1)
+    .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
+  title: z.string().optional()
+    .describe('The theme of the search as a person would say it — "QA", "Product Manager". Heads the report.'),
+  window: z.string().optional()
+    .describe("Which time filter is selected when the page loads, in hours (\"24\", \"168\", \"720\") or \"all\". Set it to the window the search actually used, or the report opens on 24h and looks empty. A value between the page's fixed ranges — \"336\" for a fortnight — widens to the next one up, so nothing asked for is hidden."),
+  query: z.string().optional()
+    .describe("The search that produced this, echoed back on the page for context."),
+  path: z.string().optional()
+    .describe("Where to write the file. Defaults to a timestamped file in the system temp directory."),
+  open: z.boolean().optional()
+    .describe("Open the report in the desktop's default browser. Default true. Opening is best-effort — on a headless or remote host it is skipped and the tool still succeeds, reporting `opened: false`."),
+};
+
+const RENDER_REPORT_DESCRIPTION = [
+  "Render verified jobs as the HTML report briansjobsearch.com uses, write it to disk, and open it in the user's browser.",
+  "",
+  "Call this at the end of every run that produced more than a couple of jobs. A job list pasted into a terminal scrolls away; the report is a file the user can keep, re-sort, filter by time window, and click through to apply. Returning jobs without it leaves the work half-delivered.",
+  "",
+  "Pass the jobs exactly as verify_jobs or expand_boards returned them — same titles, same URLs, same posted_at, same null salaries. This renders what it is given, so anything invented here reaches the user looking authoritative.",
+  "",
+  "Set `window` to the freshness window the search actually used. The page filters client-side and defaults to 24 hours, so a 7-day search rendered without it opens on an empty list.",
+  "",
+  "Returns the path plus whether the browser actually opened. Give the user the path either way — opening is best-effort and is skipped on headless hosts.",
+].join("\n");
+
+/** Where the report goes when the caller did not say. */
+function resolveReportPath(path: string | undefined, title: string | undefined): string {
+  if (path) return isAbsolute(path) ? path : join(process.cwd(), path);
+  const slug = (title ?? "jobs").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "jobs";
+  // Timestamped, so a second run never silently overwrites a report the user
+  // still has open.
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  return join(tmpdir(), `bjs-${slug}-${stamp}.html`);
+}
+
 const SERVER_INSTRUCTIONS = [
   "Brian's Job Search finds job postings that are genuinely fresh, by searching ATS platforms directly rather than a job aggregator.",
   "",
@@ -100,7 +181,21 @@ const SERVER_INSTRUCTIONS = [
   "1. Never state a posting age from search results alone. Google's `qdr:` filter restricts by *crawl* date, not posting date — a months-old posting re-enters it whenever Google recrawls. Only `posted_at` with `freshness_confidence: \"high\"` comes from the ATS's own timestamp. Anything else is unverified; say so rather than implying a posting is new.",
   "2. Never infer a salary. `salary` is null unless the posting states pay verbatim. A wrong salary is worse than no salary.",
   "",
-  "The intended flow is find_jobs for a complete run, or plan_search -> (run the searches yourself) -> verify_jobs when you want to control discovery. verify_jobs is also the way to check any posting URL a user pastes.",
+  "The intended flow, when you have a web search tool of your own, is four steps and every one of them earns its place:",
+  "",
+  "  plan_search -> (run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
+  "",
+  "**expand_boards is not optional.** Pass it every URL your searches returned, stale ones included. Search engines rank on accumulated links, so a job posted today is effectively invisible to them — but the company that posted it ranks fine, and expand_boards turns that pointer into the company's whole board with authoritative timestamps. Skip it and you will silently miss every posting published today, which is exactly the job this tool exists to find, and the run will still look like it succeeded. A stale search hit is a pointer to a board, not a dead end.",
+  "",
+  "plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses \"Software Development Engineer in Test\" and \"Playwright Specialist Sales Engineer\" entirely. Then run the precise `searches`.",
+  "",
+  "Widen the roles before you start. Employers name the same job many ways, and searching only the phrase the user happened to say is the other half of what gets missed — asking for \"QA\" and not searching \"Software Engineer in Test\" or \"Test Engineer\" loses real jobs. plan_search returns `suggested_adjacent_roles`; search those too. expand_boards widens automatically, because there it costs nothing.",
+  "",
+  "Wellfound needs its own step: discover_wellfound. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it. Run it alongside the sweeps whenever Wellfound is in scope, then verify what it returns.",
+  "",
+  "Finish every multi-job run with render_report. It writes the HTML report the site itself uses — sortable, filterable by time window, with working apply links — and opens it. A list of jobs pasted into a terminal is not a deliverable the user can come back to; the report is.",
+  "",
+  "Use find_jobs instead only when you have no web search of your own. verify_jobs is also the way to check any posting URL a user pastes.",
   "",
   "Results are not a ranking. Sources flagged as aggregators (Built In, Glassdoor, staffing boards) always lose to a first-party ATS posting for the same job, and a staffing-agency listing usually does not name the employer at all.",
 ].join("\n");
@@ -188,8 +283,10 @@ export function createServer(): McpServer {
       title: "Expand search hits into full ATS boards",
       description: EXPAND_BOARDS_DESCRIPTION,
       inputSchema: {
-        urls: z.array(z.string()).min(1)
+        urls: z.array(z.string()).optional()
           .describe("Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company."),
+        companies: z.array(z.string()).optional()
+          .describe('Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()
           .describe("Only return postings published within this window. Default 24."),
         roles: z.array(z.string()).optional()
@@ -214,6 +311,79 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
+    "render_report",
+    {
+      title: "Render and open the HTML job report",
+      description: RENDER_REPORT_DESCRIPTION,
+      inputSchema: renderReportShape,
+    },
+    async (args) => {
+      try {
+        const jobs = args.jobs as Parameters<typeof renderReport>[0]["jobs"];
+        const html = renderReport({
+          jobs,
+          title: args.title,
+          window: snapWindow(args.window),
+          query: args.query,
+          // A report opened from disk has no hostname to report under, and a
+          // local file is not a site visit. Off unless asked for.
+          analytics: false,
+        });
+
+        const path = resolveReportPath(args.path, args.title);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, html);
+
+        const opened = args.open === false
+          ? { opened: false, reason: "open: false was passed" }
+          : openInBrowser(path);
+
+        return textResult({
+          path,
+          jobs: jobs.length,
+          opened: opened.opened,
+          ...(opened.reason ? { open_skipped_because: opened.reason } : {}),
+          note: opened.opened
+            ? "The report is open in the user's browser. Give them the path too, so they can reopen it."
+            : "The report was written but not opened. Give the user the path.",
+        });
+      } catch (error) {
+        log.error("render_report failed", String(error));
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: `render_report failed: ${String(error)}` }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    "discover_wellfound",
+    {
+      title: "Find Wellfound postings",
+      description: DISCOVER_WELLFOUND_DESCRIPTION,
+      inputSchema: discoverWellfoundShape,
+    },
+    async (args) => {
+      try {
+        const result = await discoverWellfound(args);
+        return textResult({
+          urls: result.urls,
+          count: result.urls.length,
+          pages: result.pages,
+          next_step: "Pass these to verify_jobs for dates, pay and liveness.",
+        });
+      } catch (error) {
+        log.error("discover_wellfound failed", String(error));
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: `discover_wellfound failed: ${String(error)}` }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
     "list_sources",
     {
       title: "List supported ATS platforms",
@@ -231,7 +401,14 @@ export function createServer(): McpServer {
           aggregator: Boolean(source.aggregator),
         })),
         default_sources: DEFAULT_SOURCES,
-        search_provider: createProvider().name,
+        // The configured search backend is deliberately not reported here.
+        // Which provider is wired up — a local browser over CDP, a Brave or
+        // Serper key, a SearXNG instance — is an operator's concern, set by
+        // environment and chosen for local testing. Naming it over MCP invites
+        // an assistant to treat it as a knob to reach for or to suggest to the
+        // user, when the honest answer to a bad run is a better query, not a
+        // different backend. It also constructed a provider as a side effect of
+        // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
       }),
   );

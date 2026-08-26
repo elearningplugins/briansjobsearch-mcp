@@ -49,7 +49,8 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
     return {
       title: "", company: ref.board, location: "", posted_at: null,
       freshness_confidence: "low", apply_url: url, snippet: "",
-      source: "ashby", closed: true,
+      source: "ashby", closed: "gone",
+      closedDetail: "the board API no longer carries this posting",
     };
   }
 
@@ -63,6 +64,7 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
     snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
     source: "ashby",
     remote: Boolean(job.isRemote),
-    closed: job.isListed === false,
+    closed: job.isListed === false ? "delisted" : undefined,
+    closedDetail: job.isListed === false ? "Ashby marks it isListed: false" : undefined,
   };
 }

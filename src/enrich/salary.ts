@@ -25,6 +25,32 @@ const SALARY_RE = new RegExp(
 
 const CURRENCY_FIGURE = /(?:\$|US\$|USD|CAD|AUD|C\$|A\$|€|EUR|£|GBP)\s?\d/gi;
 
+/**
+ * Wording that means the figures next to it are pay.
+ *
+ * Plenty of postings state a range with no currency mark at all — "Annual Base
+ * Salary Range of 100k-110k". Without a currency symbol the only thing
+ * separating that from a headcount, a funding round or a date range is the
+ * words around it, so those words become the requirement.
+ */
+const PAY_CONTEXT =
+  /\b(?:salary|salaries|compensation|pay\s+range|pay\s+rate|base\s+pay|rate\s+of\s+pay|hourly\s+rate|remuneration|earn(?:s|ing|ings)?)\b/gi;
+
+/** How far after the pay wording a figure can sit and still be that figure. */
+const CONTEXT_WINDOW = 120;
+
+/**
+ * Retirement plans and tax-code sections read exactly like a salary in `k`
+ * notation — "401k" is a number followed by k. They are never pay.
+ */
+const NOT_PAY = /\b(?:401\s?k|403\s?b|457\s?b|409\s?a|125)\b/gi;
+
+/** A range with no currency mark: "100k-110k", "100,000 - 110,000". */
+const UNCURRENCIED_RANGE = new RegExp(
+  `(${NUMBER})\\s?(?:-|–|—|to)\\s?(${NUMBER})${PER}`,
+  "i",
+);
+
 /** A lone small number is a fee or a count, not a salary — unless it says k or per-hour. */
 function bigEnough(value: string | undefined): boolean {
   if (!value) return false;
@@ -32,19 +58,110 @@ function bigEnough(value: string | undefined): boolean {
   return parseFloat(value.replace(/,/g, "")) >= 1000;
 }
 
+/**
+ * The most salary-like currency figure in the text, not merely the first.
+ *
+ * Taking the first one is wrong often enough to matter: Webflow's posting opens
+ * with a "$6,000/year" equity line and states the real "$212,000-255,000" base
+ * range further down, so first-match reported six thousand dollars for a
+ * quarter-million-dollar job. A wrong salary is worse than no salary, and a
+ * wrong one that looks precise is worst of all.
+ *
+ * Ranges win over lone figures, and among ranges the largest sum wins — pay is
+ * the biggest money on a job page, above equity refreshes, bonuses and fees.
+ */
+function bestCurrencyMatch(normalized: string): RegExpMatchArray | null {
+  const all = [...normalized.matchAll(new RegExp(SALARY_RE.source, "gi"))];
+  if (!all.length) return null;
+
+  let best: RegExpMatchArray | null = null;
+  let bestScore = -1;
+  for (const candidate of all) {
+    const isRange = Boolean(candidate[2]);
+    const low = parseFloat(String(candidate[1] ?? "").replace(/[,kK]/g, "")) || 0;
+    const magnitude = /[kK]/.test(candidate[1] ?? "") ? low * 1000 : low;
+    // A range is far stronger evidence than a lone figure, so it outranks any
+    // single number regardless of size.
+    const score = (isRange ? 1e12 : 0) + magnitude;
+    if (score > bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 /** Returns the pay text found, or "" when nothing convincing is present. */
 export function extractSalary(text: string | null | undefined): string {
   if (!text) return "";
   const normalized = String(text).replace(/\s+/g, " ");
-  const match = normalized.match(SALARY_RE);
-  if (!match) return "";
+  const match = bestCurrencyMatch(normalized);
+  // No currency mark anywhere is not the same as no pay stated: fall back to the
+  // stricter wording-led path before giving up.
+  if (!match) return extractUncurrenciedSalary(normalized);
 
   const whole = match[0].trim();
   const isRange = Boolean(match[2]);
   const hasPer = /(\/|per\s)/i.test(whole);
   if (!isRange && !hasPer && !bigEnough(match[1])) return "";
 
-  return whole.replace(/\s+/g, " ");
+  return withTrailingCurrency(whole.replace(/\s+/g, " "), normalized);
+}
+
+/**
+ * Keeps a currency code that follows the figures rather than preceding them.
+ *
+ * The match itself only ever starts at a currency mark, so "$158,200 to
+ * $217,600 CAD" comes back as a bare dollar range and reads as US pay. A
+ * Canadian salary reported in the wrong currency is worse than one reported
+ * with no currency at all, and this shape is common wherever an employer writes
+ * the amount the way a person would.
+ *
+ * Only applied when the code sits immediately after the matched figures, so a
+ * currency named elsewhere in a long description cannot be attached to them.
+ */
+function withTrailingCurrency(matched: string, source: string): string {
+  if (/\b(USD|CAD|AUD|EUR|GBP|NZD)\b/i.test(matched)) return matched;
+  const index = source.indexOf(matched);
+  if (index < 0) return matched;
+  const after = source.slice(index + matched.length, index + matched.length + 6);
+  const code = after.match(/^\s*(USD|CAD|AUD|EUR|GBP|NZD)\b/i);
+  return code ? `${matched} ${code[1].toUpperCase()}` : matched;
+}
+
+/**
+ * Pay stated without a currency mark — "Annual Base Salary Range of 100k-110k".
+ *
+ * Held to a deliberately higher bar than the currency path, because without a
+ * currency symbol the text itself is the only evidence. All three must hold:
+ *
+ * 1. Explicit pay wording within `CONTEXT_WINDOW` characters before the figures.
+ * 2. A *range*. A lone uncurrencied number is never taken as pay — far too much
+ *    on a job page is a single number near the word "compensation".
+ * 3. Both ends pay-sized, which throws out "5-10 years" and "10-15 people".
+ *
+ * Retirement plans are stripped first, so "401k" cannot be read as 401 thousand.
+ */
+function extractUncurrenciedSalary(normalized: string): string {
+  const cleaned = normalized.replace(NOT_PAY, " ");
+
+  PAY_CONTEXT.lastIndex = 0;
+  for (let context = PAY_CONTEXT.exec(cleaned); context; context = PAY_CONTEXT.exec(cleaned)) {
+    const from = context.index + context[0].length;
+    const window = cleaned.slice(from, from + CONTEXT_WINDOW);
+    const match = window.match(UNCURRENCIED_RANGE);
+    if (!match) continue;
+    // A percentage is a bonus or an equity band, never the pay itself.
+    if (new RegExp(`${escapeForRegExp(match[0])}\\s*%`).test(window)) continue;
+    if (!bigEnough(match[1]) || !bigEnough(match[2])) continue;
+    PAY_CONTEXT.lastIndex = 0;
+    return match[0].trim().replace(/\s+/g, " ");
+  }
+  return "";
+}
+
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export interface SalaryDiagnosis {

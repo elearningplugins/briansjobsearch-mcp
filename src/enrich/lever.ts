@@ -66,6 +66,7 @@ function closedPosting(url: string, company: string): EnrichedFields {
     apply_url: url,
     snippet: "",
     source: "lever",
-    closed: true,
+    closed: "gone",
+    closedDetail: "Lever answers 404 for a posting that has been closed or removed",
   };
 }

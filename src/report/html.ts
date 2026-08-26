@@ -63,6 +63,31 @@ export const WINDOW_ORDER: ReportWindow[] = [
   "older1month", "older3months", "older6months",
 ];
 
+/**
+ * Snaps a requested window onto one the page actually offers.
+ *
+ * The site has ten fixed ranges, and a caller who asks for anything else —
+ * `336` for a fortnight, say — used to get a page where *no* option was
+ * selected, so the browser fell back to whichever came first. That silently
+ * showed a different set of jobs than the one asked for, and looked deliberate.
+ *
+ * A request between two ranges widens to the next one up rather than down: a
+ * fortnight's results shown under "Past Month" are all present and merely
+ * labelled generously, while under "Past Week" half of them would vanish.
+ */
+export function snapWindow(requested: string | undefined): ReportWindow | undefined {
+  if (!requested) return undefined;
+  if ((WINDOW_ORDER as string[]).includes(requested)) return requested as ReportWindow;
+
+  const hours = Number(requested);
+  if (!Number.isFinite(hours) || hours <= 0) return undefined;
+
+  const numeric = WINDOW_ORDER.filter((w) => /^\d+$/.test(w)).map(Number).sort((a, b) => a - b);
+  const wider = numeric.find((n) => n >= hours);
+  // Wider than every range the page offers: "all" is the only honest answer.
+  return (wider === undefined ? "all" : String(wider)) as ReportWindow;
+}
+
 /** How many of these jobs fall inside a window. */
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
   if (w === "all") return jobs.length;
@@ -168,9 +193,28 @@ a.title:hover { text-decoration: underline; }
   .job-side { grid-area: side; flex-direction: row; align-items: center; height: auto;
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 }
+.snippet {
+  margin: .35rem 0 .1rem;
+  font-size: .86rem;
+  line-height: 1.45;
+  color: var(--muted);
+  max-width: 68ch;
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
+
+/** Roughly two lines of the posting: enough to tell two similar cards apart. */
+const SNIPPET_MAX = 220;
+
+function trimSnippet(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= SNIPPET_MAX) return clean;
+  // Cut on a word so the tail does not end mid-token.
+  const cut = clean.slice(0, SNIPPET_MAX);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > SNIPPET_MAX * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}\u2026`;
+}
 
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
@@ -183,12 +227,21 @@ function jobRow(job: Job, now: number): string {
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`
     : `<span class="meta">salary not stated</span>`;
+  // Two openings at one company can share a title, a location and a date and
+  // still be entirely different jobs — a Java/Selenium role and a
+  // Playwright/TypeScript role both called "Senior SDET". Without a line of the
+  // posting itself the card cannot tell them apart, and the reader reads them
+  // as a duplicate.
+  const snippet = job.snippet && job.snippet.trim()
+    ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>`
+    : "";
 
   return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? ageHours.toFixed(1) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
           <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(job.location || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
+          ${snippet}
           <div class="tag-row">${remote}${confidence}</div>
         </div>
         <div class="job-side">
@@ -205,7 +258,7 @@ function jobRow(job: Job, now: number): string {
 export function renderReport(input: ReportInput): string {
   const now = input.now ?? Date.now();
   // An explicit window wins; otherwise widen until the page has something on it.
-  const selected: ReportWindow = input.window ?? pickWindow(input.jobs, now);
+  const selected: ReportWindow = snapWindow(input.window) ?? pickWindow(input.jobs, now);
   // Newest first; the window buttons hide the rest client-side.
   const dated = input.jobs
     .filter((job) => job.posted_at)

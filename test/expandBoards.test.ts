@@ -1,7 +1,8 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -372,4 +373,521 @@ test("an unreachable board is reported separately from an empty one", async () =
   } finally {
     globalThis.fetch = original;
   }
+});
+
+// --- Board token vs company display name ------------------------------------
+// Real miss: Novara's Lever API is served at "novara" while the board names the
+// company "Novara". attachSalaries built the API URL from the display name, so
+// every such posting 404'd into a silent catch and lost its salary.
+
+test("the board token comes from the URL, not the company's display name", () => {
+  const board = boardFromUrl("https://jobs.lever.co/novara/01ba17b0-4808-401f-baa3-f5b93b672902");
+  assert.equal(board?.token, "novara");
+  assert.notEqual(board?.token, "Novara");
+});
+
+test("tokens survive names that would not round-trip through a display name", () => {
+  assert.equal(
+    boardFromUrl("https://job-boards.greenhouse.io/paretocaptiveservicesllc/jobs/4705528006")?.token,
+    "paretocaptiveservicesllc",
+  );
+  assert.equal(
+    boardFromUrl("https://job-boards.greenhouse.io/alphafmcroles/jobs/8729829002")?.token,
+    "alphafmcroles",
+  );
+});
+
+// --- find_jobs expands boards itself ----------------------------------------
+// find_jobs is documented as running the methodology end to end, but it never
+// called expandBoards — so it could not return anything published today, and a
+// run that missed everything still looked successful.
+
+test("find_jobs expands the boards behind its search hits", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+
+  // A provider that returns one stale Greenhouse hit and nothing else. Search
+  // ranking behaves exactly like this: it surfaces the company, never the
+  // posting that went up an hour ago.
+  const provider = {
+    name: "stub",
+    concurrency: 1,
+    async search() {
+      return [{
+        url: "https://job-boards.greenhouse.io/stubco/jobs/1",
+        title: "QA Engineer at StubCo",
+        snippet: "",
+        source: "greenhouse",
+      }];
+    },
+    async close() {},
+  };
+
+  const expandedUrls: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input?.url ?? input);
+    // The board request is the thing under test: it proves the stale hit was
+    // treated as a pointer to a board rather than as a job.
+    if (url.includes("boards-api.greenhouse.io")) {
+      expandedUrls.push(url);
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    await findJobs({ roles: ["QA Engineer"], freshness_hours: 168 }, { provider, skipLiveness: true });
+  } catch {
+    // The stub network makes the run itself fail; only the attempt matters.
+  } finally {
+    globalThis.fetch = original;
+  }
+
+  assert.ok(expandedUrls.length > 0, "find_jobs never asked for the board behind its hit");
+  assert.ok(
+    expandedUrls.some((u) => u.includes("stubco")),
+    `expected the stubco board to be fetched, got ${JSON.stringify(expandedUrls)}`,
+  );
+});
+
+// --- Platforms added from the public-dataset survey --------------------------
+// The dataset records JazzHR's 145,000 postings and isolved's 14,000 as undated.
+// That is its crawler, not the platform: both emit a schema.org datePosted on
+// the posting page, which the enricher reads. Rejecting a platform on a
+// second-hand claim would have cost 4,776 and 3,160 companies respectively.
+
+test("Oracle HCM tokens carry both tenant host and career site", () => {
+  const board = boardFromUrl(
+    "https://alleghenycollege-ibwwjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/224",
+  );
+  assert.equal(board?.source, "oracle");
+  assert.equal(board?.token, "alleghenycollege-ibwwjb.fa.ocs.oraclecloud.com:CX_1");
+});
+
+test("an Oracle URL with no site falls back to the default site", () => {
+  const board = boardFromUrl("https://acme-xy.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/job/9");
+  assert.equal(board?.token, "acme-xy.fa.ocs.oraclecloud.com:CX_1");
+});
+
+test("JazzHR and isolved take their token from the subdomain", () => {
+  assert.deepEqual(
+    boardFromUrl("https://10pearls.applytojob.com/apply/3jbnEGJNrN/Senior-Desktop-Support-Engineer"),
+    { source: "jazzhr", token: "10pearls" },
+  );
+  assert.deepEqual(
+    boardFromUrl("https://shepherdofthevalley.isolvedhire.com/jobs/1842942"),
+    { source: "isolved", token: "shepherdofthevalley" },
+  );
+});
+
+// --- A refused board is not an empty one ------------------------------------
+// Performant's Workday tenant answers 403 "permission denied" on the CXS API.
+// fetchWorkday broke out of its paging loop on any non-ok response and returned
+// [], so expand_boards reported reachable: true with 0 postings — indis-
+// tinguishable from a company that simply is not hiring.
+
+test("Workday tokens keep tenant and site together", () => {
+  assert.deepEqual(
+    boardFromUrl("https://performant.wd1.myworkdayjobs.com/en-US/Performant/job/United-States-Remote/X_R-1"),
+    { source: "workday", token: "performant.wd1/Performant" },
+  );
+});
+
+// --- JobScore, nearly rejected on a wrong field name -------------------------
+// A survey of a public dataset suggested JobScore's feed carried no date. It
+// carries three; the field is `opened_date`, not the `posted_at` or `created_at`
+// that was looked for. Reading a platform's own payload beats assuming its
+// field names — the feed also states pay and an explicit remote flag.
+
+test("JobScore board tokens come from the careers path", () => {
+  assert.deepEqual(
+    boardFromUrl("https://careers.jobscore.com/careers/accelmarketingsolutionsinc/feed"),
+    { source: "jobscore", token: "accelmarketingsolutionsinc" },
+  );
+  // Its apply links carry the job in a query string and name no company.
+  assert.equal(
+    boardFromUrl("https://careers.jobscore.com/apply_flow/applications/go?job_id=x")?.source,
+    undefined,
+  );
+});
+
+test("a BambooHR board token is read from its subdomain", () => {
+  assert.deepEqual(boardFromUrl("https://addigy.bamboohr.com/careers/35"), { source: "bamboohr", token: "addigy" });
+  assert.equal(boardFromUrl("https://www.bamboohr.com/careers/35"), null);
+});
+
+test("BambooHR postings take their date and pay from the detail endpoint", async () => {
+  // The listing states no date at all; both come from /detail. Fetching only
+  // the listing would date every BambooHR posting null and reject the platform,
+  // which is exactly the mistake this integration exists to correct.
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.endsWith("/list")
+      ? {
+          meta: { totalCount: 1 },
+          result: [{ id: "90", jobOpeningName: "QA Engineer", locationType: "0", isRemote: null }],
+        }
+      : {
+          result: {
+            jobOpening: {
+              jobOpeningShareUrl: "https://tctnetwork.bamboohr.com/careers/90",
+              datePosted: "2026-08-14",
+              compensation: "$55,000 to $65,000 annually",
+              location: { city: "Akron", state: "Ohio", addressCountry: "United States" },
+            },
+          },
+        };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "bamboohr", token: "tctnetwork" }], roles: ["QA Engineer"], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "QA Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-08-14T00:00:00.000Z");
+  assert.equal(job!.location, "Akron, Ohio, United States");
+  assert.match(String(job!.salary), /55,000/);
+});
+
+test("BambooHR compensation that states no figure yields no salary", () => {
+  // Real boards put "TBD" and "Volunteer (unpaid)" in this field. Reporting
+  // either as pay would be worse than reporting nothing.
+  for (const stated of ["TBD", "Volunteer (unpaid)", ""]) {
+    assert.equal(extractSalary(stated), "", `"${stated}" should not read as pay`);
+  }
+});
+
+test("a BambooHR location is built from whichever shape the posting uses", () => {
+  assert.equal(bambooLocation({ location: { city: "Akron", state: "Ohio", addressCountry: "United States" } }), "Akron, Ohio, United States");
+  // Postings with no street address carry an atsLocation instead.
+  assert.equal(bambooLocation({ location: { city: null }, atsLocation: { country: "Argentina" } }), "Argentina");
+  assert.equal(bambooLocation({}), "");
+});
+
+test("an ApplicantPro board token is read from its subdomain", () => {
+  assert.deepEqual(boardFromUrl("https://harneydh.applicantpro.com/jobs/4162010"), { source: "applicantpro", token: "harneydh" });
+  assert.equal(boardFromUrl("https://www.applicantpro.com/openings/harneydh"), null);
+});
+
+test("an ApplicantPro board is addressed by the numeric id in its page", () => {
+  assert.equal(applicantProDomainId('{ componentData: { organizationId : 9154, domainId : 11796, getParams :'), "11796");
+  assert.equal(applicantProDomainId("<html>no bootstrap here</html>"), null);
+});
+
+test("ApplicantPro pay keeps one-sided ranges and marks currency only for US postings", () => {
+  assert.equal(applicantProPay({ minSalary: "40.47", maxSalary: "54.39", payTypeFrame: "per hour", iso3: "USA" }), "$40.47 - $54.39 per hour");
+  // Boards routinely state a floor and no ceiling.
+  assert.equal(applicantProPay({ minSalary: "26.90", maxSalary: "", payTypeFrame: "per hour", iso3: "USA" }), "from $26.90 per hour");
+  // No currency is stated anywhere in the payload, so a non-US posting gets no
+  // dollar sign rather than a wrong one.
+  assert.equal(applicantProPay({ minSalary: "80,000", maxSalary: "95,000", payTypeFrame: "per year", iso3: "CAN" }), "80,000 - 95,000 per year");
+  assert.equal(applicantProPay({ minSalary: "", maxSalary: "" }), null);
+});
+
+test("ApplicantPro postings take date, workplace type and pay from the board feed", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.includes("/core/jobs/")
+      ? JSON.stringify({
+          data: {
+            jobs: [{
+              id: 4162010,
+              title: "QA Analyst",
+              jobUrl: "https://harneydh.applicantpro.com/jobs/4162010",
+              startDateRef: "Jul 29, 2026",
+              workplaceType: "Remote",
+              jobLocation: "557 West Washington Street, Burns, OR, USA",
+              iso3: "USA",
+              minSalary: "57,603.52",
+              maxSalary: "77,396.80",
+              payTypeFrame: "per year",
+            }],
+          },
+        })
+      : "{ componentData: { domainId : 11796, } }";
+    return { ok: true, status: 200, text: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "applicantpro", token: "harneydh" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "QA Analyst");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-07-29T00:00:00.000Z");
+  // The platform states remoteness outright, and the location names a street.
+  // Reading the words instead would call this job onsite.
+  assert.equal(job!.remote, true);
+  assert.equal(job!.salary, "$57,603.52 - $77,396.80 per year");
+});
+
+test("Trakstar board tokens are read from both its hosts", () => {
+  assert.deepEqual(boardFromUrl("https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4"), { source: "trakstar", token: "sunsetsignsoc" });
+  // Trakstar was Recruiterbox, and its own feeds still link the old domain.
+  assert.deepEqual(boardFromUrl("https://getharvest.recruiterbox.com/jobs/fk0csr/?apply=true"), { source: "trakstar", token: "getharvest" });
+});
+
+test("a Trakstar feed item yields a dated posting on the live host", async () => {
+  const xml = `<rss><channel><item>
+    <title>Sign Designer</title>
+    <link>http://sunsetsignsoc.recruiterbox.com/jobs/fk0p5a4</link>
+    <description>&lt;p&gt;Remote considered&lt;/p&gt;</description>
+    <pubDate>Wed, 28 Jan 2026 00:00:00 +0530</pubDate>
+    <job:locationCity>Anaheim</job:locationCity>
+    <job:locationState>California</job:locationState>
+    <job:locationCountry>United States</job:locationCountry>
+  </item></channel></rss>`;
+  globalThis.fetch = (async () => ({ ok: true, status: 200, text: async () => xml }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "trakstar", token: "sunsetsignsoc" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "Sign Designer");
+  assert.ok(job, "the feed item should survive the board expansion");
+  assert.equal(job!.location, "Anaheim, California, United States");
+  // +0530 midnight is the previous day in UTC; the feed dates by day only.
+  assert.equal(job!.posted_at, "2026-01-27T18:30:00.000Z");
+  // The old host still appears in the feed, but only the live one serves.
+  assert.equal(job!.apply_url, "https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4");
+  assert.equal(job!.remote, true);
+});
+
+test("a Trakstar feed with no items is an empty board, not a broken one", () => {
+  assert.deepEqual(parseTrakstarFeed("<rss><channel></channel></rss>"), []);
+});
+
+test("a Pinpoint board token is read from its subdomain", () => {
+  assert.deepEqual(boardFromUrl("https://photonic.pinpointhq.com/en/postings/1995ce7d"), { source: "pinpoint", token: "photonic" });
+});
+
+test("Pinpoint prefers its structured pay fields to its prose", () => {
+  assert.equal(
+    pinpointPay({ compensation_minimum: "80000", compensation_maximum: "95000", compensation_currency: "GBP", compensation_frequency: "annual" }),
+    "80000 - 95000 GBP annual",
+  );
+  // The prose is the fallback, and it carries the currency the fields would have.
+  assert.equal(
+    pinpointPay({ compensation: "The base annual salary range is $158,200 to $217,600 CAD.", compensation_visible: true }),
+    "$158,200 to $217,600 CAD",
+  );
+  // An employer who chose to hide pay should not have it scraped back out.
+  assert.equal(pinpointPay({ compensation: "$100,000 to $120,000", compensation_visible: false }), null);
+  assert.equal(pinpointPay({}), null);
+});
+
+test("Pinpoint dates a posting from its page, since the board feed states none", async () => {
+  const page = `<script type="application/ld+json">${JSON.stringify({
+    "@type": "JobPosting", title: "Test Engineer", datePosted: "2026-07-31T09:00:00+00:00",
+  })}</script>`;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.endsWith("/postings.json")
+      ? JSON.stringify({ data: [{
+          id: "1", title: "Test Engineer",
+          url: "https://photonic.pinpointhq.com/en/postings/abc",
+          workplace_type: "remote", workplace_type_text: "Remote",
+          location: { city: "Coquitlam", name: "British Columbia, Canada" },
+          compensation_visible: true, compensation: "$130,000 to $150,000 CAD",
+        }] })
+      : page;
+    return { ok: true, status: 200, text: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "pinpoint", token: "photonic" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "Test Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-07-31T09:00:00.000Z");
+  assert.equal(job!.remote, true);
+  assert.equal(job!.salary, "$130,000 to $150,000 CAD");
+});
+
+test("Teamtailor and Recruitee board tokens are read from their subdomains", () => {
+  assert.deepEqual(boardFromUrl("https://footasylum.teamtailor.com/jobs/8265658-talent-acquisition-specialist"), { source: "teamtailor", token: "footasylum" });
+  assert.deepEqual(boardFromUrl("https://rebuy.recruitee.com/o/senior-data-scientist"), { source: "recruitee", token: "rebuy" });
+  // Recruitee's own support site is not a board.
+  assert.equal(boardFromUrl("https://support.recruitee.com/en/articles/1066242"), null);
+});
+
+test("a Teamtailor feed states remoteness rather than leaving it to be guessed", () => {
+  const items = parseTeamtailorFeed(`<rss><channel>
+    <item><title>Sales Assistant</title><link>https://x.teamtailor.com/jobs/1</link>
+      <pubDate>Tue, 25 Aug 2026 10:41:58 +0100</pubDate><remoteStatus>none</remoteStatus>
+      <tt:locations><tt:location><tt:city>Llanelli</tt:city><tt:country>United Kingdom</tt:country></tt:location></tt:locations>
+    </item>
+    <item><title>Engineer</title><link>https://x.teamtailor.com/jobs/2</link>
+      <pubDate>Tue, 25 Aug 2026 10:41:58 +0100</pubDate><remoteStatus>hybrid</remoteStatus>
+      <tt:locations><tt:location><tt:city>Rochdale</tt:city><tt:country>United Kingdom</tt:country></tt:location></tt:locations>
+    </item>
+  </channel></rss>`);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].remoteStatus, "none");
+  assert.equal(items[0].city, "Llanelli");
+  assert.equal(items[1].remoteStatus, "hybrid");
+});
+
+test("Recruitee pay keeps its stated currency and period, and one-sided ranges", () => {
+  assert.equal(recruiteePay({ min: "4850", max: "5350", currency: "PLN", period: "month" }), "4850 - 5350 PLN per month");
+  // A currency this tool would otherwise never guess right.
+  assert.equal(recruiteePay({ min: null, max: "16", currency: "USD", period: "hour" }), "up to 16 USD per hour");
+  assert.equal(recruiteePay({ min: "16", max: null, currency: "USD", period: "hour" }), "from 16 USD per hour");
+  assert.equal(recruiteePay({ max: null, min: null, period: null, currency: null }), null);
+  assert.equal(recruiteePay(null), null);
+});
+
+test("a Recruitee offer is dated by when it was published, not drafted", async () => {
+  globalThis.fetch = (async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ offers: [{
+      title: "Senior Data Scientist",
+      created_at: "2026-08-04 07:42:06 UTC",
+      published_at: "2026-08-12 08:21:42 UTC",
+      location: "Berlin, Berlin, Germany",
+      remote: false,
+      careers_url: "https://rebuy.recruitee.com/o/senior-data-scientist",
+      salary: { min: "120", max: "140", currency: "EUR", period: "hour" },
+    }] }),
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "recruitee", token: "rebuy" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "Senior Data Scientist");
+  assert.ok(job, "the offer should survive the board expansion");
+  // created_at is eight days earlier; the question being asked is when it went live.
+  assert.equal(job!.posted_at, "2026-08-12T08:21:42.000Z");
+  assert.equal(job!.salary, "120 - 140 EUR per hour");
+  assert.equal(job!.remote, false);
+});
+
+test("Workable board tokens are read from both its hosts", () => {
+  assert.deepEqual(boardFromUrl("https://apply.workable.com/wantable-careers/"), { source: "workable", token: "wantable-careers" });
+  assert.deepEqual(boardFromUrl("https://hotjar.workable.com/jobs/123"), { source: "workable", token: "hotjar" });
+  // A bare posting link names no account, so it cannot say whose board it is.
+  assert.equal(boardFromUrl("https://apply.workable.com/j/1E25CD145B"), null);
+});
+
+test("a Workable job repeated per location collapses to the most specific row", () => {
+  // A real board returned 77 rows for 65 jobs this way. The rows differ only in
+  // city and state, so ordinary de-duplication keeps all of them.
+  const collapsed = collapseWorkableJobs([
+    { shortcode: "1E25CD145B", title: "Account Executive", city: "", state: "", country: "South Africa" },
+    { shortcode: "1E25CD145B", title: "Account Executive", city: "", state: "Gauteng", country: "South Africa" },
+    { shortcode: "1E25CD145B", title: "Account Executive", city: "Cape Town", state: "Western Cape", country: "South Africa" },
+    { shortcode: "OTHER", title: "Bookkeeper", city: "Durban", state: "", country: "South Africa" },
+  ]);
+  assert.equal(collapsed.length, 2);
+  const exec = collapsed.find((j) => j.shortcode === "1E25CD145B");
+  assert.equal(exec!.city, "Cape Town", "the row naming a city says more than the one naming only a country");
+});
+
+test("a Workable posting is dated when it went live and named by the feed", async () => {
+  globalThis.fetch = (async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ name: "Exec", jobs: [{
+      shortcode: "ABC123", title: "QA Engineer",
+      published_on: "2026-08-09", created_at: "2026-07-01",
+      city: "San Francisco", state: "California", country: "United States",
+      telecommuting: true,
+      url: "https://apply.workable.com/j/ABC123",
+      description: "<p>We pay $120,000 - $150,000 per year</p>",
+    }] }),
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "workable", token: "exec" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "QA Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  // created_at is five weeks earlier; the question is when it went live.
+  assert.equal(job!.posted_at, "2026-08-09T00:00:00.000Z");
+  // The feed names the employer, which beats un-slugging the token.
+  assert.equal(job!.company, "Exec");
+  // Stated remote despite naming a city — reading the location would say onsite.
+  assert.equal(job!.remote, true);
+  assert.match(String(job!.salary), /120,000/);
+});
+
+test("a JobDiva board token carries both the portal host and its account", () => {
+  assert.deepEqual(
+    boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?a=abc123&from=COMP&id=32912683"),
+    { source: "jobdiva", token: "www1:abc123" },
+  );
+  assert.deepEqual(boardFromUrl("https://www2.jobdiva.com/portal/?a=xyz789"), { source: "jobdiva", token: "www2:xyz789" });
+  // Without the account there is no board to read.
+  assert.equal(boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?id=1"), null);
+});
+
+test("JobDiva locations are turned back around", () => {
+  assert.equal(jobDivaLocation("TX - San Antonio"), "San Antonio, TX");
+  assert.equal(jobDivaLocation("Toronto, ON"), "Toronto, ON");
+  assert.equal(jobDivaLocation(""), "");
+});
+
+test("onsiteflexibility is a share of flexibility, not of attendance", () => {
+  // Every posting at 100 on a real 200-job board said "Remote"; those at 0
+  // named an office and never mentioned remote work.
+  assert.equal(jobDivaRemote("100"), true);
+  assert.equal(jobDivaRemote("50"), true, "hybrid counts as remote here, as it does for every other platform");
+  assert.equal(jobDivaRemote("0"), false);
+  assert.equal(jobDivaRemote(""), false);
+});
+
+test("JobDiva pay reads a rate pair, and an empty rate is not free work", () => {
+  assert.equal(jobDivaPay("44.00", "48.00", "Hour"), "$44.00 - $48.00 per Hour");
+  assert.equal(jobDivaPay("101.00", "101.00", "Hour"), "$101.00 per Hour");
+  // The fields are present and zeroed on postings that state no rate.
+  assert.equal(jobDivaPay("0", "0", "Hour"), null);
+  assert.equal(jobDivaPay("", "", ""), null);
+});
+
+test("a JobDiva posting is dated to the minute and named by its agency", async () => {
+  const xml = `<outertag><jobs><job>
+    <jobdivaid>29146748</jobdivaid>
+    <title><![CDATA[DevOps Engineer]]></title>
+    <location>TX - San Antonio</location>
+    <issuedate>2026-08-25 16:26:00</issuedate>
+    <division><![CDATA[Artech LLC]]></division>
+    <ratemin>44.00</ratemin><ratemax>48.00</ratemax><rateper>Hour</rateper>
+    <onsiteflexibility>0</onsiteflexibility>
+    <portal_url><![CDATA[https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?a=abc&id=29146748]]></portal_url>
+    <p>Applicants must be able to work directly for Artech on W2.</p>
+  </job></jobs></outertag>`;
+  globalThis.fetch = (async () => ({ ok: true, status: 200, text: async () => xml }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "jobdiva", token: "www1:abc" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const job = result.jobs.find((j) => j.title === "DevOps Engineer");
+  assert.ok(job, "the posting should survive the board expansion");
+  assert.equal(job!.posted_at, "2026-08-25T16:26:00.000Z");
+  assert.equal(job!.location, "San Antonio, TX");
+  // The agency is the only employer a staffing posting ever names.
+  assert.equal(job!.company, "Artech LLC");
+  assert.equal(job!.salary, "$44.00 - $48.00 per Hour");
+});
+
+test("HTML entities are decoded, not left in the text", () => {
+  // Stripping tags is not decoding: an escaped feed leaves "&amp;" behind once
+  // the tags are gone, and the title reaches the report as
+  // "Java &amp; AWS Full Stack Developer".
+  assert.equal(decodeEntities("Java &amp; AWS Full Stack Developer"), "Java & AWS Full Stack Developer");
+  assert.equal(decodeEntities("Sales &quot;Lead&quot;"), 'Sales "Lead"');
+  assert.equal(decodeEntities("Client&#39;s industry"), "Client's industry");
+  assert.equal(decodeEntities("R&amp;D&nbsp;Engineer"), "R&D Engineer");
+  // Ampersand is decoded last, so an escaped entity does not become a tag.
+  assert.equal(decodeEntities("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
+  assert.equal(decodeEntities("nothing to do"), "nothing to do");
+});
+
+test("a body that fails mid-read is retried, not reported as an unreadable board", async () => {
+  // httpFetch retries the request, but the body is read afterwards — so a
+  // connection dropped mid-body threw outside every retry. JobDiva's 916KB
+  // feed hit this about one read in six, each time reported as a board that
+  // could not be read.
+  let attempt = 0;
+  globalThis.fetch = (async () => {
+    attempt++;
+    if (attempt === 1) {
+      return {
+        ok: true, status: 200,
+        text: async () => { throw new TypeError("terminated"); },
+      } as unknown as Response;
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ offers: [{
+      title: "Data Engineer", published_at: "2026-08-20 08:00:00 UTC",
+      location: "Remote", remote: true, careers_url: "https://x.recruitee.com/o/data-engineer",
+    }] }) } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "recruitee", token: "x" }], freshness_hours: 24 * 365 * 20 });
+  assert.equal(attempt >= 2, true, "the failed body read should have been retried");
+  assert.equal(result.jobs.length, 1, "the board is readable and should not be reported as a gap");
+  assert.equal(result.jobs[0].title, "Data Engineer");
 });

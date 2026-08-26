@@ -1,8 +1,9 @@
 import { enrich } from "../enrich/index.js";
+import type { ClosedReason } from "../enrich/types.js";
 import { log } from "../log.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { mapLimit } from "./http.js";
+import { mapLimit, RateLimitedError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { sourceForUrl } from "./sources.js";
@@ -18,7 +19,15 @@ export interface VerifyJobsInput {
   freshness_hours?: number;
   /** Drop postings whose posted date could not be established. Default false. */
   drop_undated?: boolean;
-  /** Verify each posting is still open. Default true. */
+  /**
+   * Make an extra request per posting to confirm the link still resolves.
+   * Default true.
+   *
+   * Postings the page itself declares closed — a 404, a "position filled"
+   * notice, or an elapsed `validThrough` — are dropped either way. That costs
+   * no request and is the employer's own statement, so this flag does not and
+   * should not suppress it.
+   */
   require_live?: boolean;
   exclude?: string[];
   limit?: number;
@@ -75,6 +84,33 @@ function excluded(job: Job, terms: string[]): boolean {
  * posting is still open. That is what this does, and the timestamps it reads
  * from the ATS are more trustworthy than any search engine's recency filter.
  */
+/**
+ * Says why a posting was dropped, rather than only that it was.
+ *
+ * These four verdicts deserve different amounts of trust. A 404 is conclusive.
+ * An elapsed `validThrough` is the weakest of them: employers set an expiry
+ * once and rarely revisit it, so a live posting can carry a date months past
+ * while still accepting applications. Reporting all four as "the posting is
+ * closed" left no way to tell a filled role from a stale field, which is
+ * exactly the judgement a caller asking "why is this job missing?" needs.
+ */
+export function closedReason(reason: ClosedReason, detail?: string): string {
+  const because = detail ? ` (${detail})` : "";
+  switch (reason) {
+    case "gone":
+      return `the posting is gone${because}`;
+    case "delisted":
+      return `the platform no longer lists this posting${because}`;
+    case "stated-filled":
+      return `the posting says it is closed${because}`;
+    case "expired":
+      // Named as the employer's claim rather than as fact, because that is what
+      // it is, and because an unmaintained expiry date is a common false
+      // positive worth double-checking by hand.
+      return `the employer's stated expiry has passed${because}`;
+  }
+}
+
 export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResult> {
   const started = Date.now();
   const warnings: string[] = [];
@@ -100,13 +136,23 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   // --- enrichment ---------------------------------------------------------
+  let blocked = 0;
   const enriched = await mapLimit(examined, 6, async (candidate) => {
-    const fields = await enrich({
+    let fields;
+    try {
+      fields = await enrich({
       url: candidate.url,
       title: candidate.title,
       snippet: candidate.snippet,
-      source: sourceForUrl(candidate.url),
-    });
+        source: sourceForUrl(candidate.url),
+      });
+    } catch (error) {
+      if (error instanceof RateLimitedError) {
+        blocked++;
+        return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true };
+      }
+      throw error;
+    }
     const job: Job = {
       id: jobId(fields.apply_url),
       title: fields.title,
@@ -118,16 +164,29 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
-      salary: extractSalary(fields.snippet) || null,
+      // The enricher reads the whole page; the snippet is 400 characters and
+      // almost never reaches the pay, which is usually stated at the foot.
+      salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
-    return { job, closed: Boolean(fields.closed), url: candidate.url };
+    return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
   });
 
   const open: Job[] = [];
   for (const entry of enriched) {
-    if (entry.closed) rejected.push({ url: entry.url, reason: "the posting is closed" });
+    if (entry.blocked || !entry.job) {
+      rejected.push({ url: entry.url, reason: "the host rate-limited or blocked the request; try again later" });
+    } else if (entry.closed) rejected.push({ url: entry.url, reason: closedReason(entry.closed, entry.detail) });
     else if (!entry.job.title) rejected.push({ url: entry.url, reason: "no job posting could be read from the page" });
     else open.push(entry.job);
+  }
+
+  if (blocked) {
+    // Worth saying loudly: these postings are not gone, and a caller who reads
+    // the rejections as "dead" will wrongly drop live jobs.
+    warnings.push(
+      `${blocked} posting(s) could not be read because the host rate-limited the request. ` +
+        "They are not closed — slow down and retry rather than treating them as gone.",
+    );
   }
 
   // --- dedupe / exclude ---------------------------------------------------
