@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { tokenCandidates, resolveBoards } from "../src/core/resolveBoard.js";
+import fc from "fast-check";
+
+import { tokenCandidates, resolveBoards, probeCandidates } from "../src/core/resolveBoard.js";
+import type { CatalogRow } from "../src/core/catalog.js";
 import { expandBoards } from "../src/core/expandBoards.js";
 
 // expand_boards reads a whole board, but only once it knows the token — and
@@ -83,5 +86,75 @@ test("Embrace Software resolves on Zoho Recruit via the Careers portal", async (
   assert.ok(
     expanded.jobs.some((j) => /senior qa automation/i.test(j.title)),
     `expected Senior QA from companies resolve, got ${expanded.jobs.map((j) => j.title).join(", ") || "(none)"}`,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Catalog-first probe order (#8)
+// ---------------------------------------------------------------------------
+
+const CATALOG: CatalogRow[] = [
+  { source: "ashby", token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+  { source: "greenhouse", token: "embrace", name: "Embrace", industry: "internet", country: "united states" },
+  { source: "smartrecruiters", token: "bigco", name: "BigCo", industry: "internet", country: "united states" },
+];
+
+test("a catalogued company is probed at its known board first", () => {
+  const candidates = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], CATALOG);
+  assert.deepEqual(candidates[0], { source: "ashby", token: "second-nature" });
+});
+
+test("the catalog only reorders the probes — every guess is still tried after it", () => {
+  const blind = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], []);
+  const guided = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], CATALOG);
+  // Not necessarily longer: "second-nature" is also one of the blind token
+  // guesses, so the catalog hit dedupes against it. What must hold is that the
+  // certain probe is first and nothing was taken away.
+  assert.deepEqual(guided[0], { source: "ashby", token: "second-nature" });
+  assert.ok(guided.length >= blind.length);
+  for (const guess of blind) {
+    assert.ok(
+      guided.some((c) => c.source === guess.source && c.token === guess.token),
+      "a catalog hit must never remove a fallback guess",
+    );
+  }
+});
+
+test("a catalogued board on a platform that cannot be probed is not offered as one", () => {
+  // SmartRecruiters has no name probe; pretending otherwise would resolve a
+  // company to a board nothing had confirmed exists.
+  const candidates = probeCandidates("BigCo", ["greenhouse", "lever", "ashby"], CATALOG);
+  // "bigco" is still a blind token guess on the probeable platforms; what must
+  // not appear is the catalogued SmartRecruiters board itself.
+  assert.equal(candidates.some((c) => String(c.source) === "smartrecruiters"), false);
+});
+
+test("an uncatalogued company probes exactly as it did before", () => {
+  assert.deepEqual(
+    probeCandidates("Alteva RCM", ["greenhouse", "lever", "ashby"], CATALOG),
+    probeCandidates("Alteva RCM", ["greenhouse", "lever", "ashby"], []),
+  );
+});
+
+test("probe candidates never repeat a source and token pair", () => {
+  const seen = new Set<string>();
+  for (const c of probeCandidates("Embrace", ["greenhouse", "lever", "ashby"], CATALOG)) {
+    const key = `${c.source}:${c.token}`;
+    assert.equal(seen.has(key), false, `duplicate probe ${key}`);
+    seen.add(key);
+  }
+});
+
+test("property: probe candidates are always a subset of token candidates × sources, plus catalog hits", () => {
+  fc.assert(
+    fc.property(fc.string({ maxLength: 20 }), (company) => {
+      const sources = ["greenhouse", "lever", "ashby"] as const;
+      const tokens = new Set(tokenCandidates(company));
+      for (const c of probeCandidates(company, [...sources], CATALOG)) {
+        const fromCatalog = CATALOG.some((r) => r.source === c.source && r.token === c.token);
+        assert.ok(fromCatalog || tokens.has(c.token), "a probe must come from the catalog or the token guesses");
+        assert.ok((sources as readonly string[]).includes(c.source));
+      }
+    }),
   );
 });

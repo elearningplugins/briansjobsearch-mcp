@@ -1,0 +1,552 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+
+import {
+  CATALOG_LIMIT_DEFAULT,
+  CATALOG_LIMIT_MAX,
+  UNFILTERED_SLICE_MAX,
+  atsToSource,
+  careerUrl,
+  catalogBoards,
+  catalogIndustries,
+  countCatalog,
+  decodeCatalog,
+  encodeCatalog,
+  lookupByName,
+  normalizeCompanyName,
+  rowFromDataset,
+} from "../src/core/catalog.js";
+import type { CatalogRow } from "../src/core/catalog.js";
+import { boardFromUrl } from "../src/core/expandBoards.js";
+
+/**
+ * The two employers the Aug 25 QA run missed (#5), plus the trap that makes
+ * fuzzy name matching unsafe: Greenhouse's "embrace" is a different company
+ * from Zoho's "embracesoftwareinc".
+ */
+const SECOND_NATURE: CatalogRow = {
+  source: "ashby",
+  token: "second-nature",
+  name: "Second Nature",
+  industry: "computer software",
+  country: "united states",
+};
+const EMBRACE_SOFTWARE: CatalogRow = {
+  source: "zoho",
+  token: "embracesoftwareinc",
+  name: "Embrace Software Inc.",
+  industry: "computer software",
+  country: "united states",
+};
+const EMBRACE_TRAP: CatalogRow = {
+  source: "greenhouse",
+  token: "embrace",
+  name: "Embrace",
+  industry: "internet",
+  country: "united states",
+};
+const ACME_UK: CatalogRow = {
+  source: "ashby",
+  token: "acme",
+  name: "Acme",
+  industry: "computer software",
+  country: "united kingdom",
+};
+const HEALTHCO: CatalogRow = {
+  source: "ashby",
+  token: "healthco",
+  name: "HealthCo",
+  industry: "hospital & health care",
+  country: "united states",
+};
+
+const FIXTURE: CatalogRow[] = [SECOND_NATURE, EMBRACE_SOFTWARE, EMBRACE_TRAP, ACME_UK, HEALTHCO];
+
+/** A slice big enough to trip the unfiltered-slice guard. */
+function bigSlice(n: number): CatalogRow[] {
+  return Array.from({ length: n }, (_, i) => ({
+    source: "ashby" as const,
+    token: `board-${i}`,
+    name: `Board ${i}`,
+    industry: i % 2 ? "computer software" : "internet",
+    country: "united states",
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Dataset mapping — the offline export step
+// ---------------------------------------------------------------------------
+
+test("the dataset's ATS labels map onto MCP board sources", () => {
+  assert.equal(atsToSource("ashbyhq"), "ashby");
+  assert.equal(atsToSource("AshbyHQ"), "ashby");
+  assert.equal(atsToSource("greenhouse"), "greenhouse");
+  assert.equal(atsToSource("zoho"), "zoho");
+});
+
+test("an ATS the MCP cannot expand maps to nothing, rather than to a guess", () => {
+  // icims, paycom and dayforce are in the dataset but have no board fetcher.
+  assert.equal(atsToSource("icims"), null);
+  assert.equal(atsToSource("paycom"), null);
+  assert.equal(atsToSource("dayforce"), null);
+  assert.equal(atsToSource(""), null);
+});
+
+test("a dataset row becomes a catalog row with lowercased geography and industry", () => {
+  const row = rowFromDataset({
+    name: "Second Nature",
+    ats: "ashbyhq",
+    slug: "second-nature",
+    career_url: "https://jobs.ashbyhq.com/second-nature",
+    industry: "Computer Software",
+    country: "United States",
+  });
+  assert.deepEqual(row, {
+    source: "ashby",
+    token: "second-nature",
+    name: "Second Nature",
+    industry: "computer software",
+    country: "united states",
+  });
+});
+
+test("a row with no slug, or an unmappable ATS, is dropped from the export", () => {
+  assert.equal(rowFromDataset({ name: "X", ats: "ashbyhq", slug: "" }), null);
+  assert.equal(rowFromDataset({ name: "X", ats: "ashbyhq", slug: "   " }), null);
+  assert.equal(rowFromDataset({ name: "X", ats: "icims", slug: "x" }), null);
+});
+
+test("a career_url is kept only when it is not derivable from the token", () => {
+  // Derivable: storing it for 90k rows would double the file for nothing.
+  const derivable = rowFromDataset({
+    name: "Second Nature",
+    ats: "ashbyhq",
+    slug: "second-nature",
+    career_url: "https://jobs.ashbyhq.com/second-nature",
+  });
+  assert.equal(derivable?.career_url, undefined);
+
+  // Not derivable: a white-label host is the only way back to the board.
+  const custom = rowFromDataset({
+    name: "Tellent",
+    ats: "recruitee",
+    slug: "tellent",
+    career_url: "https://careers.tellent.com/",
+  });
+  assert.equal(custom?.career_url, "https://careers.tellent.com/");
+});
+
+test("a career_url the ATS itself resolves back to this board is not stored", () => {
+  // The dataset spells Greenhouse as boards.greenhouse.io while the template
+  // uses job-boards.greenhouse.io. Both name the same board, so neither is
+  // worth 4,500 stored strings.
+  const gh = rowFromDataset(
+    { name: "Ad Council", ats: "greenhouse", slug: "adcouncil", career_url: "https://boards.greenhouse.io/adcouncil" },
+    boardFromUrl,
+  );
+  assert.equal(gh?.career_url, undefined);
+
+  // ADP hangs an extra menu parameter off the same board.
+  const adp = rowFromDataset(
+    {
+      name: "Acme",
+      ats: "adp",
+      slug: "33574b24-a1c3-467a-bbff-bb9062661715",
+      career_url:
+        "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=33574b24-a1c3-467a-bbff-bb9062661715&selectedMenuKey=CurrentOpenings",
+    },
+    boardFromUrl,
+  );
+  assert.equal(adp?.career_url, undefined);
+});
+
+test("a career_url pointing at a different board than the slug is kept", () => {
+  const row = rowFromDataset(
+    { name: "Acme", ats: "greenhouse", slug: "acme", career_url: "https://boards.greenhouse.io/acmeholdings" },
+    boardFromUrl,
+  );
+  assert.equal(row?.career_url, "https://boards.greenhouse.io/acmeholdings");
+});
+
+test("without a resolver, only an exactly-matching career_url is dropped", () => {
+  // The default is deliberately conservative: keep the URL unless the template
+  // reproduces it character for character.
+  const row = rowFromDataset({ name: "Ad Council", ats: "greenhouse", slug: "adcouncil", career_url: "https://boards.greenhouse.io/adcouncil" });
+  assert.equal(row?.career_url, "https://boards.greenhouse.io/adcouncil");
+  const exact = rowFromDataset({ name: "X", ats: "greenhouse", slug: "x", career_url: "https://job-boards.greenhouse.io/x/" });
+  assert.equal(exact?.career_url, undefined);
+});
+
+test("every catalog row yields a career_url, derived when it was not stored", () => {
+  assert.equal(careerUrl(SECOND_NATURE), "https://jobs.ashbyhq.com/second-nature");
+  assert.equal(
+    careerUrl(EMBRACE_SOFTWARE),
+    "https://embracesoftwareinc.zohorecruit.com/jobs/Careers",
+  );
+  assert.equal(careerUrl(EMBRACE_TRAP), "https://job-boards.greenhouse.io/embrace");
+  assert.equal(
+    careerUrl({ ...ACME_UK, career_url: "https://careers.acme.example/" }),
+    "https://careers.acme.example/",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Encode / decode — the shipped file
+// ---------------------------------------------------------------------------
+
+test("the encoded catalog round-trips every row unchanged", () => {
+  const encoded = encodeCatalog(FIXTURE, { version: "v1", generated_at: "2026-08-26T00:00:00Z" });
+  const decoded = decodeCatalog(encoded);
+  assert.equal(decoded.version, "v1");
+  assert.equal(decoded.generated_at, "2026-08-26T00:00:00Z");
+  assert.deepEqual(decoded.rows, FIXTURE);
+});
+
+test("encoding drops a duplicate source:token, keeping the first row", () => {
+  const dup = { ...SECOND_NATURE, name: "Second Nature (dupe)" };
+  const decoded = decodeCatalog(encodeCatalog([SECOND_NATURE, dup], { version: "v1" }));
+  assert.equal(decoded.rows.length, 1);
+  assert.equal(decoded.rows[0]?.name, "Second Nature");
+});
+
+test("the same token on two different platforms is two boards, not a duplicate", () => {
+  const gh = { ...SECOND_NATURE, source: "greenhouse" as const };
+  const decoded = decodeCatalog(encodeCatalog([SECOND_NATURE, gh], { version: "v1" }));
+  assert.equal(decoded.rows.length, 2);
+});
+
+test("decoding rejects a payload whose field order is not the one it was written with", () => {
+  const encoded = encodeCatalog(FIXTURE, { version: "v1" });
+  const tampered = { ...encoded, fields: ["token", "source", "name", "industry", "country", "career_url"] };
+  assert.throws(() => decodeCatalog(tampered), /field/i);
+});
+
+// ---------------------------------------------------------------------------
+// catalogBoards — filtering
+// ---------------------------------------------------------------------------
+
+test("filtering by source, country and industry narrows to that slice", () => {
+  const out = catalogBoards({ sources: ["ashby"], country: "united states", industry: "computer software" }, FIXTURE);
+  assert.deepEqual(out.boards, [{ source: "ashby", token: "second-nature" }]);
+  assert.equal(out.total, 1);
+});
+
+test("filters are case- and whitespace-insensitive, because the dataset is free text", () => {
+  const out = catalogBoards({ sources: ["Ashby"], country: " United States ", industry: "Computer Software" }, FIXTURE);
+  assert.equal(out.total, 1);
+  assert.equal(out.boards[0]?.token, "second-nature");
+});
+
+test("several sources are a union, not an intersection", () => {
+  const out = catalogBoards({ sources: ["ashby", "zoho"], country: "united states" }, FIXTURE);
+  assert.deepEqual(
+    out.boards.map((b) => b.token),
+    ["second-nature", "embracesoftwareinc", "healthco"],
+  );
+});
+
+test("an omitted filter does not narrow: no country returns every country", () => {
+  const out = catalogBoards({ sources: ["ashby"] }, FIXTURE);
+  assert.deepEqual(
+    out.boards.map((b) => b.token),
+    ["second-nature", "acme", "healthco"],
+  );
+});
+
+test("an unknown source or industry returns an empty slice, not the whole catalog", () => {
+  assert.equal(catalogBoards({ sources: ["nosuchats"] }, FIXTURE).total, 0);
+  assert.equal(catalogBoards({ industry: "underwater basket weaving" }, FIXTURE).total, 0);
+  assert.equal(catalogBoards({ country: "atlantis" }, FIXTURE).total, 0);
+});
+
+test("catalogBoards takes no title parameter — roles stay on expand_boards", () => {
+  // The contract is structural: anything title-shaped must be inert here.
+  const withTitle = catalogBoards({ sources: ["ashby"], title: "QA Engineer" } as never, FIXTURE);
+  assert.deepEqual(catalogBoards({ sources: ["ashby"] }, FIXTURE).boards, withTitle.boards);
+});
+
+// ---------------------------------------------------------------------------
+// catalogBoards — caps and paging
+// ---------------------------------------------------------------------------
+
+test("the default page is 50 boards", () => {
+  assert.equal(CATALOG_LIMIT_DEFAULT, 50);
+  const out = catalogBoards({ sources: ["ashby"], industry: "computer software" }, bigSlice(600));
+  assert.equal(out.boards.length, 50);
+  assert.equal(out.limit, 50);
+});
+
+test("limit is clamped to the hard maximum, and to at least one", () => {
+  assert.equal(CATALOG_LIMIT_MAX, 200);
+  const over = catalogBoards({ limit: 5000, industry: "computer software" }, bigSlice(600));
+  assert.equal(over.boards.length, 200);
+  assert.equal(over.limit, 200);
+
+  const under = catalogBoards({ limit: 0, industry: "computer software" }, bigSlice(600));
+  assert.equal(under.boards.length, 1);
+  assert.equal(under.limit, 1);
+  const negative = catalogBoards({ limit: -7, industry: "computer software" }, bigSlice(600));
+  assert.equal(negative.boards.length, 1);
+});
+
+test("exactly `limit` rows is a complete slice; one more is not", () => {
+  const exact = catalogBoards({ limit: 3 }, FIXTURE.slice(0, 3));
+  assert.equal(exact.complete, true);
+  assert.equal(exact.next_offset, null);
+
+  const overflowing = catalogBoards({ limit: 3 }, FIXTURE.slice(0, 4));
+  assert.equal(overflowing.complete, false);
+  assert.equal(overflowing.next_offset, 3);
+});
+
+test("offset pages forward and the pages do not overlap", () => {
+  const catalog = bigSlice(120).filter((r) => r.industry === "computer software"); // 60 rows
+  const first = catalogBoards({ limit: 50, industry: "computer software" }, catalog);
+  const second = catalogBoards({ limit: 50, offset: 50, industry: "computer software" }, catalog);
+  assert.equal(first.next_offset, 50);
+  assert.equal(second.boards.length, 10);
+  assert.equal(second.next_offset, null);
+  assert.equal(second.complete, false, "a later page never claims to be the whole slice");
+  const overlap = first.boards.filter((b) => second.boards.some((o) => o.token === b.token));
+  assert.deepEqual(overlap, []);
+});
+
+test("an offset past the end returns nothing rather than wrapping", () => {
+  const out = catalogBoards({ offset: 999 }, FIXTURE);
+  assert.deepEqual(out.boards, []);
+  assert.equal(out.total, FIXTURE.length, "total still describes the whole slice");
+  assert.equal(out.next_offset, null);
+});
+
+test("a negative offset is treated as the first page", () => {
+  const out = catalogBoards({ offset: -5, limit: 2 }, FIXTURE);
+  assert.equal(out.boards[0]?.token, "second-nature");
+});
+
+test("total counts the filtered slice before the cap, so a page never implies completeness", () => {
+  const out = catalogBoards({ sources: ["ashby"], industry: "computer software", limit: 50 }, bigSlice(600));
+  assert.equal(out.total, 300);
+  assert.equal(out.boards.length, 50);
+  assert.equal(out.complete, false);
+  assert.ok(
+    out.warnings.some((w) => w.includes("50") && w.includes("300")),
+    "the warning states the slice it actually covered",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The unfiltered-slice guard
+// ---------------------------------------------------------------------------
+
+test("a large slice with no industry filter warns and refuses to page without an opt-in", () => {
+  assert.equal(UNFILTERED_SLICE_MAX, 1000);
+  const out = catalogBoards({ sources: ["ashby"] }, bigSlice(1001));
+  assert.equal(out.boards.length, 50, "the first page is still served");
+  assert.equal(out.next_offset, null, "but paging through 1001 boards needs an explicit opt-in");
+  assert.ok(out.warnings.some((w) => /industry/i.test(w)));
+});
+
+test("the opt-in restores paging through a large unfiltered slice", () => {
+  const out = catalogBoards({ sources: ["ashby"], allow_unfiltered: true }, bigSlice(1001));
+  assert.equal(out.next_offset, 50);
+});
+
+test("an industry filter is itself the opt-in: a large filtered slice pages freely", () => {
+  const catalog = bigSlice(4000).filter((r) => r.industry === "computer software"); // 2000 rows
+  const out = catalogBoards({ sources: ["ashby"], industry: "computer software" }, catalog);
+  assert.equal(out.total, 2000);
+  assert.equal(out.next_offset, 50);
+  assert.equal(out.warnings.some((w) => /industry/i.test(w)), false);
+});
+
+test("the guard trips above the threshold, not at it", () => {
+  assert.equal(catalogBoards({ sources: ["ashby"] }, bigSlice(1000)).next_offset, 50);
+  assert.equal(catalogBoards({ sources: ["ashby"] }, bigSlice(1001)).next_offset, null);
+});
+
+// ---------------------------------------------------------------------------
+// Name lookup — and the Embrace trap
+// ---------------------------------------------------------------------------
+
+test("a name lookup finds the board without probing four ATS platforms", () => {
+  assert.deepEqual(lookupByName("Second Nature", FIXTURE), [SECOND_NATURE]);
+  assert.deepEqual(lookupByName("  second   nature  ", FIXTURE), [SECOND_NATURE]);
+});
+
+test("legal suffixes and punctuation do not stop a name matching", () => {
+  assert.deepEqual(lookupByName("Embrace Software Inc.", FIXTURE), [EMBRACE_SOFTWARE]);
+  assert.deepEqual(lookupByName("Embrace Software, LLC", FIXTURE), [EMBRACE_SOFTWARE]);
+});
+
+test("the Embrace trap: a bare name never fuzzy-matches a longer company", () => {
+  // greenhouse:embrace is a different company from zoho:embracesoftwareinc.
+  assert.deepEqual(lookupByName("Embrace", FIXTURE), [EMBRACE_TRAP]);
+  assert.deepEqual(lookupByName("Embrace Softwar", FIXTURE), []);
+  assert.deepEqual(lookupByName("Second", FIXTURE), []);
+});
+
+test("a name on two platforms returns both candidates rather than guessing", () => {
+  const twin = { ...SECOND_NATURE, source: "greenhouse" as const, token: "secondnature" };
+  const hits = lookupByName("Second Nature", [...FIXTURE, twin]);
+  assert.equal(hits.length, 2);
+  assert.deepEqual(hits.map((r) => r.source), ["ashby", "greenhouse"]);
+});
+
+test("a source hint narrows an ambiguous name to one board", () => {
+  const twin = { ...SECOND_NATURE, source: "greenhouse" as const, token: "secondnature" };
+  const hits = lookupByName("Second Nature", [...FIXTURE, twin], { source: "greenhouse" });
+  assert.deepEqual(hits, [twin]);
+});
+
+test("an empty or punctuation-only name matches nothing", () => {
+  assert.deepEqual(lookupByName("", FIXTURE), []);
+  assert.deepEqual(lookupByName("   ", FIXTURE), []);
+  assert.deepEqual(lookupByName("!!!", FIXTURE), []);
+  assert.deepEqual(lookupByName("Inc.", FIXTURE), []);
+});
+
+test("normalizeCompanyName strips exactly the legal suffixes, not word stems", () => {
+  assert.equal(normalizeCompanyName("Embrace Software Inc."), "embrace software");
+  assert.equal(normalizeCompanyName("The Incline Co"), "incline");
+  // "Incline" begins with "inc" and must survive intact.
+  assert.equal(normalizeCompanyName("Incline"), "incline");
+});
+
+// ---------------------------------------------------------------------------
+// Reporting helpers
+// ---------------------------------------------------------------------------
+
+test("the industries of a slice are listed once each, in order of size", () => {
+  const catalog = [...FIXTURE, { ...HEALTHCO, token: "healthco2" }];
+  // Two industries tie at two boards each, so the tie breaks alphabetically
+  // rather than by whichever the catalog happened to list first.
+  assert.deepEqual(catalogIndustries(catalog, { sources: ["ashby"] }), [
+    { industry: "computer software", boards: 2 },
+    { industry: "hospital & health care", boards: 2 },
+  ]);
+});
+
+test("countCatalog reports boards per source across the whole catalog", () => {
+  assert.deepEqual(countCatalog(FIXTURE), [
+    { source: "ashby", boards: 3 },
+    { source: "greenhouse", boards: 1 },
+    { source: "zoho", boards: 1 },
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// Properties
+// ---------------------------------------------------------------------------
+
+const anyText = fc.oneof(
+  fc.string(),
+  fc.constantFrom("__proto__", "constructor", "toString", "", " ", "\n\t", "Inc."),
+);
+
+const rowArb: fc.Arbitrary<CatalogRow> = fc.record({
+  source: fc.constantFrom("ashby", "greenhouse", "lever", "zoho"),
+  token: fc.string({ minLength: 1, maxLength: 12 }),
+  name: anyText,
+  industry: fc.constantFrom("computer software", "internet", "hospital & health care", ""),
+  country: fc.constantFrom("united states", "united kingdom", "india", ""),
+}) as fc.Arbitrary<CatalogRow>;
+
+test("property: every returned board came from the catalog, unchanged", () => {
+  fc.assert(
+    fc.property(fc.array(rowArb, { maxLength: 60 }), fc.integer({ min: -5, max: 80 }), fc.integer({ min: -5, max: 300 }), (rows, offset, limit) => {
+      const out = catalogBoards({ offset, limit, allow_unfiltered: true }, rows);
+      for (const board of out.boards) {
+        assert.ok(
+          rows.some((r) => r.source === board.source && r.token === board.token),
+          "catalogBoards must never synthesise a board",
+        );
+      }
+    }),
+  );
+});
+
+test("property: a page never exceeds the cap, and total is never below what was returned", () => {
+  fc.assert(
+    fc.property(fc.array(rowArb, { maxLength: 60 }), fc.integer({ min: -5, max: 300 }), (rows, limit) => {
+      const out = catalogBoards({ limit, allow_unfiltered: true }, rows);
+      assert.ok(out.boards.length <= CATALOG_LIMIT_MAX);
+      assert.ok(out.boards.length <= out.limit);
+      assert.ok(out.total >= out.boards.length);
+    }),
+  );
+});
+
+test("property: paging with the returned next_offset visits every board exactly once", () => {
+  fc.assert(
+    fc.property(fc.array(rowArb, { maxLength: 60 }), fc.integer({ min: 1, max: 7 }), (rows, limit) => {
+      const unique = new Map(rows.map((r) => [`${r.source}:${r.token}`, r]));
+      const seen: string[] = [];
+      let offset: number | null = 0;
+      let guard = 0;
+      while (offset !== null && guard++ < 200) {
+        const page: ReturnType<typeof catalogBoards> = catalogBoards(
+          { limit, offset, allow_unfiltered: true },
+          [...unique.values()],
+        );
+        seen.push(...page.boards.map((b) => `${b.source}:${b.token}`));
+        offset = page.next_offset;
+      }
+      assert.deepEqual(seen, [...unique.keys()], "conservation: every board once, in catalog order");
+    }),
+  );
+});
+
+test("property: filtering is a subset of the unfiltered slice", () => {
+  fc.assert(
+    fc.property(fc.array(rowArb, { maxLength: 60 }), fc.constantFrom("ashby", "zoho"), (rows, source) => {
+      const filtered = catalogBoards({ sources: [source], limit: 200, allow_unfiltered: true }, rows);
+      const all = catalogBoards({ limit: 200, allow_unfiltered: true }, rows);
+      assert.ok(filtered.total <= all.total);
+      for (const board of filtered.boards) assert.equal(board.source, source);
+    }),
+  );
+});
+
+test("property: lookupByName never throws and only returns rows whose name normalises equal", () => {
+  fc.assert(
+    fc.property(fc.array(rowArb, { maxLength: 40 }), anyText, (rows, name) => {
+      const hits = lookupByName(name, rows);
+      const wanted = normalizeCompanyName(name);
+      for (const hit of hits) {
+        assert.notEqual(wanted, "");
+        assert.equal(normalizeCompanyName(hit.name), wanted);
+      }
+    }),
+  );
+});
+
+test("property: normalizeCompanyName is idempotent", () => {
+  fc.assert(
+    fc.property(anyText, (name) => {
+      const once = normalizeCompanyName(name);
+      assert.equal(normalizeCompanyName(once), once);
+    }),
+  );
+});
+
+test("property: careerUrl always returns an absolute https URL for a mappable row", () => {
+  fc.assert(
+    fc.property(rowArb, (row) => {
+      const url = careerUrl({ ...row, token: row.token.replace(/[^\w-]/g, "") || "x" });
+      assert.match(url, /^https:\/\//);
+      assert.doesNotThrow(() => new URL(url));
+    }),
+  );
+});
+
+test("property: encode/decode round-trips any catalog", () => {
+  fc.assert(
+    fc.property(fc.array(rowArb, { maxLength: 40 }), (rows) => {
+      // fast-check hands back null-prototype records; spread them so the
+      // comparison is about the values, not the prototype.
+      const unique = [...new Map(rows.map((r) => [`${r.source}:${r.token}`, { ...r }])).values()];
+      assert.deepEqual(decodeCatalog(encodeCatalog(unique, { version: "v1" })).rows, unique);
+    }),
+  );
+});

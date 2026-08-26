@@ -7,6 +7,16 @@ code depends on.
 
 ---
 
+## The dataset is research input — and, since the catalog, one shipped export
+
+**This section changed with `catalog_boards`.** For everything before it, the
+dataset was research input only. It is now also the source of one versioned,
+checked-in export: `data/catalog/boards-v1.json.gz`, 91,431 boards across the 20
+platforms this code can expand. Read [The board catalog](#the-board-catalog)
+below for the boundary that keeps this from turning BJS into an aggregator.
+
+The rest of this section still describes the dataset itself.
+
 ## The dataset is research input, not a dependency
 
 Coverage percentages are measured against
@@ -14,9 +24,9 @@ Coverage percentages are measured against
 on Hugging Face — specifically `data/companies/companies.parquet`: **109,313
 companies**, each labelled with the ATS it uses and its board slug.
 
-**Nothing in `src/` or `scripts/` reads it.** Grep for `huggingface` or
-`parquet` in the code and you will find nothing. It was used three ways, all
-offline:
+**Nothing in `src/` reads it, and nothing reads it at request time.**
+`scripts/catalogExport.ts` reads it offline, by hand, to build the shipped
+catalog. Beyond that it was used three ways, all offline:
 
 1. **To find out which ATS platforms exist at all** — its `ats` column has 32
    distinct values, which is where the candidate list came from.
@@ -25,10 +35,10 @@ offline:
 3. **To get real slugs for testing** — `check:ats` probes hard-code employer
    boards found this way.
 
-`expand_boards` only ever reaches boards it is *handed*, via URLs from a search.
-It holds no company list, which is the constraint the whole design is built
-around. If the dataset vanished tomorrow the code would behave identically; only
-the ability to restate coverage percentages would be lost.
+`expand_boards` still only ever reaches boards it is *handed* — by a search
+result, by name, or now by the catalog. If the dataset vanished tomorrow every
+route in still works; the catalog would simply stop being refreshed, and would
+age into a shorter list of boards that still exist.
 
 ### Fields used
 
@@ -165,3 +175,88 @@ print(collections.Counter(r['ats'] for r in t.to_pylist()).most_common())"
 
 That listing is the starting point for both the platform diff in
 `IMPROVING-BRIANSJOBSEARCH.md` and the priority order used here.
+
+
+---
+
+## The board catalog
+
+`catalog_boards` ships the board list the ATS APIs do not publish. It exists
+because of a constraint that is easy to state and easy to forget:
+
+> There is no global "search Ashby for QA" API. Every one of these platforms
+> publishes **one board per company** and nothing else. A role only reaches an
+> ATS once something has revealed which board tokens exist.
+
+Until now that something was a search engine, and search ranks on accumulated
+links — so a board nobody has linked to is invisible, and so is every posting on
+it. That is precisely how a QA run missed Second Nature's Staff QA role: the
+board was fine, the posting was fine, nothing had ever revealed the token
+`second-nature`.
+
+### What it stores, and what it must never store
+
+| Stored | Never stored |
+| --- | --- |
+| Platform, board token, company name | Any posting |
+| Industry, country | Any job title |
+| A career URL, only when the token cannot reproduce it | Any timestamp, salary, or status |
+
+The catalog is a **hint index**, not a source of truth. Nothing in it is ever
+reported to a user as a fact about a job. Every posting and every timestamp
+still comes from a live ATS fetch through `expand_boards`, exactly as before.
+
+That is the property worth defending: a row that has gone stale costs one
+wasted HTTP request and a warning. It cannot produce a wrong answer, only a
+missed one — and a missed one is what the search-only design already produced.
+Recall decays as the export ages; correctness does not. The day this file
+starts holding postings is the day BJS becomes a job database with all the
+upkeep that implies, and it should not be that day.
+
+### Coverage, and how it is stated
+
+91,431 boards, from 109,314 dataset rows. 17,865 rows are dropped for having no
+slug or an ATS with no fetcher here, and 18 repeat a `source:token` already
+seen.
+
+| Platform | Boards | | Platform | Boards |
+| --- | ---: | --- | --- | ---: |
+| join | 16,692 | | breezy | 2,518 |
+| adp | 10,517 | | ashby | 2,477 |
+| bamboohr | 8,326 | | applicantpro | 2,422 |
+| paylocity | 6,810 | | gohire | 1,998 |
+| personio | 5,461 | | lever | 1,954 |
+| smartrecruiters | 5,137 | | rippling | 1,469 |
+| jazzhr | 4,776 | | jobvite | 545 |
+| greenhouse | 4,514 | | pinpoint | 540 |
+| workday | 4,454 | | jobscore | 215 |
+| zoho | 4,250 | | ultipro | 3,214 |
+| isolved | 3,160 | | | |
+
+**Workable, Recruitee, Teamtailor and JobDiva are expandable here but absent
+from the dataset** — four of the 26 platforms. They stay search-only. So does
+every employer the dataset never had, which is many: the catalog is a partial
+list of employers and every response says so, with the slice size it actually
+covered. "The catalog knows 608 Ashby software boards in the US and I read the
+first 50" is an honest sentence; "there are no QA jobs" is not.
+
+`NextGig-Rocks/global-job-postings-multi-ats` was evaluated as a second spine
+and rejected: no board tokens, no apply URLs, no Zoho, and a June 2026 snapshot
+of postings rather than boards. At most it is a company-name list for the four
+platforms above, which still leaves the tokens to resolve.
+
+### Refreshing it
+
+```sh
+curl -L -o companies.parquet \
+  "https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket/resolve/data/companies/companies.parquet"
+BJS_PARQUET=./companies.parquet npm run catalog:export
+```
+
+Needs python with `pyarrow` (`BJS_PYTHON` points at the interpreter). Writes
+`data/catalog/boards-v1.json.gz` — 2.4 MB, shipped in the npm package, loaded
+lazily in about 175 ms and then held in memory. No network at request time, no
+credentials, no Hugging Face dependency for anyone installing this.
+
+Refreshing the catalog is a release, which is the honest cadence for a list
+that ages by the week rather than by the hour.

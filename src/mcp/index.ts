@@ -11,6 +11,7 @@ import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { catalogBoards, catalogIndustries, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -68,6 +69,22 @@ const EXPAND_BOARDS_DESCRIPTION = [
   "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in. Name resolve probes Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit.",
   "",
   "Results from time-stamped ATS APIs carry freshness_confidence \"high\"; day-resolution boards (including Zoho's Date_Opened) are \"medium\". Nothing is stored between calls; board names are rediscovered from the URLs each time.",
+].join("\n");
+
+const CATALOG_BOARDS_DESCRIPTION = [
+  "Get a page of ATS board tokens to expand, without needing a search engine to reveal them first.",
+  "",
+  "There is no global \"search Ashby for QA\" API. Ashby, Greenhouse, Lever, Zoho Recruit and the rest publish one board per company and nothing else, so a role can only reach an ATS once something has revealed which boards exist. Search was that something — and search ranks on accumulated links, so a board nobody has linked to is invisible and so is every posting on it.",
+  "",
+  "This tool is the board list. Filter by platform, country and industry; pass `boards` straight to expand_boards with your roles. Catalog first, search second: search is now the way to reach employers the catalog does not know, rather than the only way in.",
+  "",
+  "It takes no job title, deliberately. Titles are matched against postings that have actually been fetched, inside expand_boards, where widening a role costs nothing because the whole board is already in memory. A title here would only filter company names.",
+  "",
+  "The catalog is a partial list of employers and always will be. It never claims completeness: every response carries `total` for the slice and a warning naming the page it actually covered. Say \"the catalog knows 608 Ashby software boards in the US and I read the first 50\" — never \"there are no QA jobs\".",
+  "",
+  "It holds boards, never postings: no titles, no dates, no salaries. Every posting and every timestamp still comes from a live ATS fetch, so a stale row costs one wasted request, not a wrong answer.",
+  "",
+  "Page with `offset` until you have enough jobs or run out of budget — a single page is not a search. Second Nature's board sits at index 472 of the Ashby US software slice, so a cap-50 first page misses it and ten pages find it. A slice above 1000 boards with no `industry` filter serves one page and stops there unless you pass `allow_unfiltered`.",
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
@@ -186,6 +203,8 @@ const SERVER_INSTRUCTIONS = [
   "The intended flow, when you have a web search tool of your own, is four steps and every one of them earns its place:",
   "",
   "  plan_search -> (run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
+  "",
+  "**Start with catalog_boards, and run search alongside it rather than before it.** There is no global \"search Ashby for QA\" API — every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list: filter it by platform, country and industry, pass `boards` to expand_boards, and page with `offset`. Search is now how you reach the employers the catalog does not know, not the only way in. The catalog is partial and says so in every response; never report its slice size as the number of jobs that exist.",
   "",
   "**expand_boards is not optional.** Pass it every URL your searches returned, stale ones included. Search engines rank on accumulated links, so a job posted today is effectively invisible to them — but the company that posted it ranks fine, and expand_boards turns that pointer into the company's whole board with authoritative timestamps. Skip it and you will silently miss every posting published today, which is exactly the job this tool exists to find, and the run will still look like it succeeded. A stale search hit is a pointer to a board, not a dead end.",
   "",
@@ -415,6 +434,64 @@ export function createServer(): McpServer {
         // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
       }),
+  );
+
+  server.registerTool(
+    "catalog_boards",
+    {
+      title: "List ATS boards to expand, without search",
+      description: CATALOG_BOARDS_DESCRIPTION,
+      inputSchema: {
+        sources: z.array(z.string()).optional()
+          .describe('ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.'),
+        country: z.string().optional()
+          .describe('Country as the dataset spells it, lowercased, e.g. "united states". Omit for every country.'),
+        industry: z.string().optional()
+          .describe('Industry as the dataset spells it, e.g. "computer software", "hospital & health care". Omit for every industry — but a slice above 1000 boards then serves one page only, unless allow_unfiltered is set. The `industries` list in the response names the real values.'),
+        limit: z.number().int().positive().max(CATALOG_LIMIT_MAX).optional()
+          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX}. Fifty is about what expand_boards reads comfortably inside one call.`),
+        offset: z.number().int().nonnegative().optional()
+          .describe("Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat."),
+        allow_unfiltered: z.boolean().optional()
+          .describe("Page through a large slice that has no industry filter. Off by default: a whole platform is thousands of boards, and paging it 50 at a time is a crawl."),
+        company: z.string().optional()
+          .describe('Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.'),
+      },
+    },
+    async (args) => {
+      if (args.company) {
+        const rows = lookupByName(args.company).filter(
+          (row) => !args.sources?.length || args.sources.map((s) => s.toLowerCase()).includes(row.source),
+        );
+        return textResult({
+          boards: rows.map(({ source, token }) => ({ source, token })),
+          rows: rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
+          total: rows.length,
+          warnings: rows.length
+            ? rows.length > 1
+              ? [`"${args.company}" names ${rows.length} boards. They are different companies unless you know otherwise — pick by platform, or expand both and read the postings.`]
+              : []
+            : [
+                `The catalog does not know "${args.company}". It is a partial list. Pass the name to expand_boards \`companies\` instead, which probes the platforms directly, or find the company with a search.`,
+              ],
+          next_step:
+            "Pass `boards` to expand_boards with your roles and freshness_hours.",
+        });
+      }
+
+      const page = catalogBoards(args);
+      return textResult({
+        ...page,
+        rows: page.rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
+        industries: args.industry ? undefined : catalogIndustries(undefined, { sources: args.sources, country: args.country }).slice(0, 20),
+        catalog: page.total === 0 ? countCatalog() : undefined,
+        next_step:
+          `Pass \`boards\` to expand_boards with your roles and freshness_hours. ` +
+          (page.next_offset === null
+            ? "This is the last page of the slice."
+            : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
+      });
+    },
   );
 
   server.registerTool(

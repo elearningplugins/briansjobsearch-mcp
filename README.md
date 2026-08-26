@@ -103,7 +103,9 @@ stale hit, or tell whether a posting has been filled — so `expand_boards` and
 ### The full delegated pipeline
 
 ```
-plan_search -> board_discovery sweeps -> precise searches -> expand_boards -> verify_jobs -> render_report
+catalog_boards ─┐
+                ├─> expand_boards -> verify_jobs -> render_report
+plan_search -> board_discovery sweeps -> precise searches ─┘
 ```
 
 `find_jobs` performs all of this internally — it expands boards on its own, so a
@@ -126,10 +128,37 @@ Sauce Labs' *Playwright Specialist Sales Engineer*. Measured on one run, two
 bare sweeps surfaced **eight Greenhouse boards that five precise QA queries
 missed**, carrying jobs the precise queries never saw.
 
-There is no way to enumerate boards directly — Greenhouse serves a per-board API
-but publishes no index of boards, and BJS deliberately stores no company list
-(`expandBoards` rediscovers tokens from URLs on every run). Broad sweeps are the
-cheapest available substitute for an index.
+There is no way to enumerate boards from the platforms themselves — Greenhouse
+serves a per-board API but publishes no index of boards, and neither do Lever or
+Ashby. Two things stand in for the index that does not exist. Broad sweeps are
+one. `catalog_boards` is the other.
+
+### `catalog_boards`: the board list, without a search engine
+
+```
+catalog_boards({ sources: ["ashby"], country: "united states",
+                 industry: "computer software", limit: 50, offset: 0 })
+  -> expand_boards({ boards, roles: ["QA Engineer", ...], freshness_hours: 24 })
+  -> page with next_offset until you have enough, or run out of budget
+```
+
+91,431 board tokens across 20 platforms, shipped with the package as a 2.4 MB
+gzipped file — no network, no credentials, no Hugging Face at request time. It
+takes **no job title**: titles are matched against postings that have actually
+been fetched, inside `expand_boards`, where widening a role costs nothing
+because the board is already in memory.
+
+It stores **boards, never postings** — no titles, no dates, no salaries. Every
+posting and every timestamp still comes from a live ATS fetch, so a row that has
+gone stale costs one wasted request, not a wrong answer. And it never claims to
+be complete: every response carries the slice size and the page it covered,
+because a partial list reported as a total is how "no QA jobs" gets said about a
+platform holding hundreds.
+
+Catalog first, search second. Search is now how you reach the employers the
+catalog does not know — and there are many — rather than the only way in. See
+[ATS-COVERAGE.md](ATS-COVERAGE.md#the-board-catalog) for what it holds and what
+it deliberately does not.
 
 **`expand_boards` is the step it is tempting to skip, and the one that costs the
 most to skip.** Search engines rank on accumulated links, so a job posted today

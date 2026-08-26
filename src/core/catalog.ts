@@ -1,0 +1,480 @@
+import { gunzipSync } from "node:zlib";
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { log } from "../log.js";
+import type { BoardRef, BoardSource } from "./expandBoards.js";
+
+/**
+ * A catalog of *boards*, and never of postings.
+ *
+ * There is no global "search Ashby for QA" API. Every one of these platforms
+ * publishes a per-company board and nothing else, so a role like "QA" can only
+ * reach an ATS once something has revealed which board tokens exist. Until now
+ * the only thing that revealed them was a search engine — and search ranks on
+ * accumulated links, so a board that has never been linked is invisible, and so
+ * is every posting on it. That is exactly how the Aug 25 run missed Second
+ * Nature's Staff QA role (#5).
+ *
+ * The catalog closes that hole by shipping the token list. What it must not do
+ * is become a job database. The line is drawn precisely:
+ *
+ *   - It stores a board's identity — platform, token, name, industry, country.
+ *   - It stores no posting, no title, no timestamp, and no salary.
+ *   - Nothing it holds is ever reported to a caller as fact about a job. Every
+ *     posting still comes from a live ATS fetch through expand_boards, and
+ *     every timestamp still comes from the ATS itself.
+ *
+ * That is what keeps it a hint index rather than an aggregator: a row that has
+ * gone stale costs one wasted HTTP request and a warning. It cannot produce a
+ * wrong answer, only a missed one — and a missed one is what we already have.
+ * Recall degrades as the export ages; correctness does not.
+ */
+export interface CatalogRow {
+  source: BoardSource;
+  /** The board token, exactly as expand_boards wants it. */
+  token: string;
+  name: string;
+  /** Lowercased dataset industry, free text — "computer software" and so on. */
+  industry: string;
+  /** Lowercased dataset country. */
+  country: string;
+  /**
+   * Only present when the board's public URL cannot be derived from the token.
+   * Storing it for all ninety thousand rows would double the shipped file to
+   * restate what a template already says.
+   */
+  career_url?: string;
+}
+
+/** A page of the catalog, plus everything needed to page it honestly. */
+export interface CatalogResult {
+  boards: BoardRef[];
+  rows: CatalogRow[];
+  /** Size of the filtered slice *before* the cap — never the page length. */
+  total: number;
+  limit: number;
+  offset: number;
+  /** Where the next page starts, or null when there is no honest next page. */
+  next_offset: number | null;
+  /** True only when this one page is the entire filtered slice. */
+  complete: boolean;
+  catalog_version: string;
+  warnings: string[];
+}
+
+export interface CatalogFilter {
+  sources?: string[];
+  country?: string;
+  industry?: string;
+  limit?: number;
+  offset?: number;
+  /**
+   * Page through a large slice that carries no industry filter. Off by default:
+   * a full platform is thousands of boards, and expanding it a page at a time
+   * is a crawl wearing a filter's clothes.
+   */
+  allow_unfiltered?: boolean;
+}
+
+/** Default boards per page. Fifty is what the experiments in #8 were run at. */
+export const CATALOG_LIMIT_DEFAULT = 50;
+/** Hard ceiling per call, whatever the caller asks for. */
+export const CATALOG_LIMIT_MAX = 200;
+/**
+ * Above this many boards, a slice with no industry filter is too broad to page
+ * without saying so out loud.
+ */
+export const UNFILTERED_SLICE_MAX = 1000;
+
+/**
+ * Dataset ATS label → the source expand_boards knows it by.
+ *
+ * Deliberately partial. The dataset labels thirty-two platforms; twenty of them
+ * have a fetcher here. An unmapped label maps to null rather than to a guess,
+ * because a row that cannot be expanded is worse than no row: it looks like
+ * coverage and behaves like a dead end.
+ */
+const ATS_TO_SOURCE: Record<string, BoardSource> = {
+  ashbyhq: "ashby",
+  ashby: "ashby",
+  greenhouse: "greenhouse",
+  lever: "lever",
+  smartrecruiters: "smartrecruiters",
+  breezy: "breezy",
+  breezyhr: "breezy",
+  workday: "workday",
+  rippling: "rippling",
+  paylocity: "paylocity",
+  join: "join",
+  ultipro: "ultipro",
+  personio: "personio",
+  jobvite: "jobvite",
+  adp: "adp",
+  oracle: "oracle",
+  jazzhr: "jazzhr",
+  isolved: "isolved",
+  jobscore: "jobscore",
+  gohire: "gohire",
+  bamboohr: "bamboohr",
+  applicantpro: "applicantpro",
+  trakstar: "trakstar",
+  pinpoint: "pinpoint",
+  teamtailor: "teamtailor",
+  recruitee: "recruitee",
+  workable: "workable",
+  jobdiva: "jobdiva",
+  zoho: "zoho",
+};
+
+/** Maps a dataset ATS label to a board source, or null when we cannot expand it. */
+export function atsToSource(ats: string | null | undefined): BoardSource | null {
+  const key = (ats ?? "").trim().toLowerCase();
+  if (!key) return null;
+  return Object.prototype.hasOwnProperty.call(ATS_TO_SOURCE, key) ? ATS_TO_SOURCE[key]! : null;
+}
+
+/** Where each platform serves a board, given its token. */
+const CAREER_URL: Record<BoardSource, (token: string) => string> = {
+  greenhouse: (t) => `https://job-boards.greenhouse.io/${t}`,
+  lever: (t) => `https://jobs.lever.co/${t}`,
+  ashby: (t) => `https://jobs.ashbyhq.com/${t}`,
+  smartrecruiters: (t) => `https://jobs.smartrecruiters.com/${t}`,
+  breezy: (t) => `https://${t}.breezy.hr/`,
+  workday: (t) => `https://${t.split("/")[0]}.myworkdayjobs.com/${t.split("/")[1] ?? ""}`,
+  rippling: (t) => `https://ats.rippling.com/${t}/jobs`,
+  paylocity: (t) => `https://recruiting.paylocity.com/recruiting/jobs/All/${t}`,
+  join: (t) => `https://join.com/companies/${t}`,
+  ultipro: (t) => `https://${t}.ultipro.com/`,
+  personio: (t) => `https://${t}.jobs.personio.de/`,
+  jobvite: (t) => `https://jobs.jobvite.com/${t}`,
+  adp: (t) => `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${t}`,
+  oracle: (t) => `https://${t.split(":")[0]}/hcmUI/CandidateExperience/en/sites/${t.split(":")[1] ?? "CX_1"}`,
+  jazzhr: (t) => `https://${t}.applytojob.com/apply`,
+  isolved: (t) => `https://${t}.isolvedhire.com/jobs/`,
+  jobscore: (t) => `https://careers.jobscore.com/careers/${t}`,
+  gohire: (t) => `https://jobs.gohire.io/${t}`,
+  bamboohr: (t) => `https://${t}.bamboohr.com/careers`,
+  applicantpro: (t) => `https://${t}.applicantpro.com/jobs/`,
+  trakstar: (t) => `https://${t}.hire.trakstar.com/`,
+  pinpoint: (t) => `https://${t}.pinpointhq.com/`,
+  teamtailor: (t) => `https://${t}.teamtailor.com/jobs`,
+  recruitee: (t) => `https://${t}.recruitee.com/`,
+  workable: (t) => `https://apply.workable.com/${t}/`,
+  jobdiva: (t) => `https://${t.split(":")[0]}.jobdiva.com/`,
+  zoho: (t) => `https://${t}.zohorecruit.com/jobs/Careers`,
+};
+
+/** The public board URL for a row: the stored one if any, else the derived one. */
+export function careerUrl(row: CatalogRow): string {
+  if (row.career_url) return row.career_url;
+  return CAREER_URL[row.source](row.token);
+}
+
+/** Trailing slashes and case are not a difference worth storing a URL over. */
+function sameUrl(a: string, b: string): boolean {
+  const trim = (u: string) => u.trim().toLowerCase().replace(/\/+$/, "");
+  return trim(a) === trim(b);
+}
+
+/**
+ * Reads a board back out of a URL — expand_boards' own `boardFromUrl`, injected
+ * rather than imported.
+ *
+ * Injected because catalog.ts must not depend on expandBoards.ts: the name
+ * lookup below is wired into board resolution, and importing in both directions
+ * would make a cycle out of two modules that are perfectly happy as a leaf and
+ * a caller. The export script passes the real one.
+ */
+export type BoardResolver = (url: string) => { source: string; token: string } | null;
+
+/** One row of the Hugging Face companies dataset, as the export script reads it. */
+export interface DatasetRow {
+  name?: string | null;
+  ats?: string | null;
+  slug?: string | null;
+  career_url?: string | null;
+  industry?: string | null;
+  country?: string | null;
+}
+
+/**
+ * Turns a dataset row into a catalog row, or drops it.
+ *
+ * Dropped rather than repaired, in both cases: a row with no slug names no
+ * board, and a row on a platform with no fetcher cannot be expanded. Neither
+ * is worth shipping.
+ */
+export function rowFromDataset(raw: DatasetRow, resolve?: BoardResolver): CatalogRow | null {
+  const source = atsToSource(raw.ats);
+  const token = (raw.slug ?? "").trim();
+  if (!source || !token) return null;
+
+  const row: CatalogRow = {
+    source,
+    token,
+    name: (raw.name ?? "").trim(),
+    industry: (raw.industry ?? "").trim().toLowerCase(),
+    country: (raw.country ?? "").trim().toLowerCase(),
+  };
+  const url = (raw.career_url ?? "").trim();
+  // Keep the URL only when it says something the token does not. The dataset
+  // spells the same board many ways — boards.greenhouse.io against
+  // job-boards.greenhouse.io, ADP with an extra menu parameter — and storing
+  // thirty thousand cosmetic variants would be a third of the file spent
+  // restating the token. A URL that resolves back to this same board is
+  // therefore dropped; a white-label careers host, which resolves to nothing,
+  // is the only route in and is kept.
+  if (url && !sameUrl(url, CAREER_URL[source](token))) {
+    const ref = resolve?.(url);
+    const derivable = ref?.source === source && ref?.token === token;
+    if (!derivable) row.career_url = url;
+  }
+  return row;
+}
+
+/** The field order the shipped file is written with. */
+const FIELDS = ["source", "token", "name", "industry", "country", "career_url"] as const;
+
+export interface EncodedCatalog {
+  version: string;
+  generated_at?: string;
+  source_dataset?: string;
+  fields: readonly string[];
+  rows: Array<Array<string>>;
+}
+
+export interface CatalogMeta {
+  version: string;
+  generated_at?: string;
+  source_dataset?: string;
+}
+
+/**
+ * Encodes rows as arrays rather than objects. Ninety thousand rows of repeated
+ * keys is the difference between a 19 MB file and a 7.7 MB one, and the whole
+ * point of the shipped catalog is that it fits in the package.
+ */
+export function encodeCatalog(rows: CatalogRow[], meta: CatalogMeta): EncodedCatalog {
+  const seen = new Set<string>();
+  const out: Array<Array<string>> = [];
+  for (const row of rows) {
+    const key = `${row.source}:${row.token}`;
+    // The same token on two platforms is two boards; the same one twice is not.
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push([row.source, row.token, row.name, row.industry, row.country, row.career_url ?? ""]);
+  }
+  return { ...meta, fields: FIELDS, rows: out };
+}
+
+export function decodeCatalog(encoded: EncodedCatalog): CatalogMeta & { rows: CatalogRow[] } {
+  const fields = encoded.fields ?? [];
+  if (fields.length !== FIELDS.length || FIELDS.some((f, i) => fields[i] !== f)) {
+    throw new Error(
+      `catalog field order is ${JSON.stringify(fields)}, expected ${JSON.stringify(FIELDS)}`,
+    );
+  }
+  const rows: CatalogRow[] = encoded.rows.map(([source, token, name, industry, country, url]) => {
+    const row: CatalogRow = {
+      source: source as BoardSource,
+      token: token ?? "",
+      name: name ?? "",
+      industry: industry ?? "",
+      country: country ?? "",
+    };
+    if (url) row.career_url = url;
+    return row;
+  });
+  return { version: encoded.version, generated_at: encoded.generated_at, source_dataset: encoded.source_dataset, rows };
+}
+
+/** Free-text dataset values need the same flattening on both sides of a compare. */
+function norm(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Filters the catalog down to a page of boards.
+ *
+ * Takes no job title, by design. Titles are matched against postings that have
+ * actually been fetched, in expand_boards, where widening a role costs nothing
+ * because the board is already in memory. A title here would only ever filter
+ * company names, which is not the same question and answers it wrongly.
+ */
+export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): CatalogResult {
+  const warnings: string[] = [];
+  const limit = Math.min(CATALOG_LIMIT_MAX, Math.max(1, Math.trunc(filter.limit ?? CATALOG_LIMIT_DEFAULT)));
+  const offset = Math.max(0, Math.trunc(filter.offset ?? 0));
+
+  const sources = (filter.sources ?? []).map(norm).filter(Boolean);
+  const sourceSet = sources.length ? new Set(sources) : null;
+  const country = norm(filter.country);
+  const industry = norm(filter.industry);
+
+  const slice = catalog.filter((row) => {
+    if (sourceSet && !sourceSet.has(row.source)) return false;
+    if (country && norm(row.country) !== country) return false;
+    if (industry && norm(row.industry) !== industry) return false;
+    return true;
+  });
+
+  const total = slice.length;
+  const rows = slice.slice(offset, offset + limit);
+  const complete = offset === 0 && total <= limit;
+  let next: number | null = offset + limit < total ? offset + limit : null;
+
+  // A broad slice with no industry filter is the shape that turns paging into
+  // crawling. It still gets its first page — refusing outright would just make
+  // the tool useless for a caller who has no industry in mind — but it does not
+  // get to page on by default.
+  if (!industry && total > UNFILTERED_SLICE_MAX && !filter.allow_unfiltered) {
+    warnings.push(
+      `This slice is ${total} boards with no industry filter. Serving the first ${rows.length} only: ` +
+        "narrow it with `industry`, or pass `allow_unfiltered` to page the whole platform.",
+    );
+    next = null;
+  }
+  if (!complete) {
+    warnings.push(
+      `Catalog slice ${offset + 1}-${offset + rows.length} of ${total} board(s). ` +
+        "The catalog is a partial list of boards, not a list of every employer — search still finds the ones it does not know.",
+    );
+  }
+
+  return {
+    boards: rows.map(({ source, token }) => ({ source, token })),
+    rows,
+    total,
+    limit,
+    offset,
+    next_offset: next,
+    complete,
+    catalog_version: catalogVersion(catalog),
+    warnings,
+  };
+}
+
+/** Legal suffixes are not part of a company's identity; word stems are. */
+const LEGAL_SUFFIXES = new Set(["inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "plc", "sa", "bv", "ag", "the"]);
+
+/**
+ * Flattens a company name to the form two spellings of it share.
+ *
+ * Exact after normalising, never fuzzy. "Embrace" and "Embrace Software Inc."
+ * are two different companies on two different platforms, and a prefix match
+ * would hand back Greenhouse's `embrace` for a Zoho employer — a wrong board is
+ * a wrong answer, which is worse than no answer.
+ */
+export function normalizeCompanyName(name: string): string {
+  const cleaned = (name ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  const words = cleaned.split(" ").filter((w) => !LEGAL_SUFFIXES.has(w));
+  return words.join(" ");
+}
+
+/**
+ * Every board whose name matches, exactly, after normalising.
+ *
+ * Returns all candidates rather than picking one: a name on two platforms is
+ * genuinely ambiguous, and the caller knows things the catalog does not.
+ */
+export function lookupByName(
+  name: string,
+  catalog: CatalogRow[] = loadCatalog(),
+  opts: { source?: string } = {},
+): CatalogRow[] {
+  const wanted = normalizeCompanyName(name);
+  if (!wanted) return [];
+  const source = norm(opts.source);
+  return catalog.filter(
+    (row) => normalizeCompanyName(row.name) === wanted && (!source || row.source === source),
+  );
+}
+
+/** Industries present in a slice, largest first — so a caller can pick a real one. */
+export function catalogIndustries(
+  catalog: CatalogRow[] = loadCatalog(),
+  filter: Pick<CatalogFilter, "sources" | "country"> = {},
+): Array<{ industry: string; boards: number }> {
+  const sources = (filter.sources ?? []).map(norm).filter(Boolean);
+  const sourceSet = sources.length ? new Set(sources) : null;
+  const country = norm(filter.country);
+  const counts = new Map<string, number>();
+  for (const row of catalog) {
+    if (sourceSet && !sourceSet.has(row.source)) continue;
+    if (country && norm(row.country) !== country) continue;
+    if (!row.industry) continue;
+    counts.set(row.industry, (counts.get(row.industry) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([industry, boards]) => ({ industry, boards }))
+    .sort((a, b) => b.boards - a.boards || a.industry.localeCompare(b.industry));
+}
+
+/** Boards per source across the whole catalog, largest first. */
+export function countCatalog(catalog: CatalogRow[] = loadCatalog()): Array<{ source: BoardSource; boards: number }> {
+  const counts = new Map<BoardSource, number>();
+  for (const row of catalog) counts.set(row.source, (counts.get(row.source) ?? 0) + 1);
+  return [...counts]
+    .map(([source, boards]) => ({ source, boards }))
+    .sort((a, b) => b.boards - a.boards || a.source.localeCompare(b.source));
+}
+
+// ---------------------------------------------------------------------------
+// Loading the shipped file
+// ---------------------------------------------------------------------------
+
+/** Where the built package keeps the export. */
+export const CATALOG_FILE = "boards-v1.json.gz";
+
+let cached: { rows: CatalogRow[]; version: string } | null = null;
+const versions = new WeakMap<CatalogRow[], string>();
+
+function catalogVersion(catalog: CatalogRow[]): string {
+  if (cached && catalog === cached.rows) return cached.version;
+  return versions.get(catalog) ?? "unversioned";
+}
+
+function catalogPath(): string {
+  // dist/src/core/catalog.js → the repo's data/catalog, in both source and build
+  // layouts, because the build mirrors the tree under dist/.
+  const here = fileURLToPath(new URL(".", import.meta.url));
+  const candidates = [
+    new URL(`../../../data/catalog/${CATALOG_FILE}`, import.meta.url),
+    new URL(`../../data/catalog/${CATALOG_FILE}`, import.meta.url),
+  ].map((u) => fileURLToPath(u));
+  for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+  return candidates[0] ?? here;
+}
+
+/**
+ * Loads the shipped catalog, once.
+ *
+ * Deliberately synchronous and local: no network at request time, no Hugging
+ * Face dependency, nothing to authenticate against. A missing file is not fatal
+ * — every other route into expand_boards still works — so it degrades to an
+ * empty catalog and says so.
+ */
+export function loadCatalog(): CatalogRow[] {
+  if (cached) return cached.rows;
+  const path = catalogPath();
+  try {
+    const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
+    cached = { rows: decoded.rows, version: decoded.version };
+    versions.set(decoded.rows, decoded.version);
+    log.debug("catalog loaded", { path, rows: decoded.rows.length, version: decoded.version });
+  } catch (error) {
+    log.debug("catalog unavailable", { path, error: String(error) });
+    cached = { rows: [], version: "missing" };
+  }
+  return cached.rows;
+}
+
+/** Test seam: forget the memoised catalog. */
+export function resetCatalogCache(): void {
+  cached = null;
+}

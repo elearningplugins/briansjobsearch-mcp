@@ -5,6 +5,7 @@ import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { catalogBoards, catalogIndustries, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
@@ -16,6 +17,8 @@ Usage:
   bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
   bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
+  bjs catalog --sources ashby --country "united states" --industry "computer software"
+  bjs catalog --company "Second Nature"        # board tokens without a search
   bjs report --in jobs.json --out report.html --title "QA" [--window 24|48|72|168|all]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
@@ -32,6 +35,17 @@ Options for \`find\`:
   --exclude <a,b>        Terms or companies to filter out.
   --limit <n>            Default 25, cap ${MAX_LIMIT}.
   --json                 Print the raw result object instead of a readable list.
+
+Options for \`catalog\`:
+  --sources <a,b>        ATS platforms to draw boards from.
+  --country <text>       e.g. "united states".
+  --industry <text>      e.g. "computer software". Omit and a slice over 1000
+                         boards serves one page only, unless --allow-unfiltered.
+  --company <name>       Look one employer up by name instead of filtering.
+  --limit <n>            Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX}.
+  --offset <n>           Where the page starts; use next_offset from the last one.
+  --industries           List the industries in the slice instead of the boards.
+  --json                 Print the raw page object.
 
 Environment:
   SERPER_API_KEY   Optional. Uses serper.dev (Google) instead of DuckDuckGo.
@@ -171,6 +185,47 @@ async function main() {
     const out = typeof flags.out === "string" ? flags.out : "report.html";
     writeFileSync(out, html);
     process.stderr.write(`wrote ${out} (${jobs.length} jobs)\n`);
+    return;
+  }
+
+  if (command === "catalog") {
+    if (typeof flags.company === "string") {
+      const rows = lookupByName(flags.company);
+      if (flags.json) {
+        process.stdout.write(`${JSON.stringify(rows.map((r) => ({ ...r, career_url: careerUrl(r) })), null, 2)}\n`);
+      } else if (!rows.length) {
+        // A miss is not a dead end: the catalog is partial by construction.
+        process.stdout.write(`no catalogued board for "${flags.company}" — try \`bjs expand --companies\` or a search\n`);
+      } else {
+        for (const row of rows) process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name} — ${careerUrl(row)}\n`);
+        if (rows.length > 1) process.stdout.write(`! ${rows.length} boards share this name; they are different companies unless you know otherwise\n`);
+      }
+      return;
+    }
+
+    const filter = {
+      sources: list(flags.sources),
+      country: typeof flags.country === "string" ? flags.country : undefined,
+      industry: typeof flags.industry === "string" ? flags.industry : undefined,
+      limit: flags.limit ? Number(flags.limit) : undefined,
+      offset: flags.offset ? Number(flags.offset) : undefined,
+      allow_unfiltered: Boolean(flags["allow-unfiltered"]),
+    };
+    if (flags.industries) {
+      for (const { industry, boards } of catalogIndustries(undefined, filter).slice(0, 40)) {
+        process.stdout.write(`${String(boards).padStart(6)}  ${industry}\n`);
+      }
+      return;
+    }
+    const page = catalogBoards(filter);
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(page, null, 2)}\n`);
+    } else {
+      if (!page.total) for (const { source, boards } of countCatalog()) process.stdout.write(`${source.padEnd(16)} ${boards}\n`);
+      for (const row of page.rows) process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name}\n`);
+      process.stdout.write(`boards=${page.boards.length} of ${page.total} offset=${page.offset} next=${page.next_offset ?? "-"} catalog=${page.catalog_version}\n`);
+      for (const w of page.warnings) process.stdout.write(`  ! ${w}\n`);
+    }
     return;
   }
 
