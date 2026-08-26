@@ -5,6 +5,7 @@ import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { scanSite } from "../core/siteScan.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { writeFileSync, readFileSync } from "node:fs";
@@ -19,6 +20,7 @@ Usage:
   bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
   bjs catalog --sources ashby --country "united states" --industry "computer software"
   bjs catalog --company "Second Nature"        # board tokens without a search
+  bjs scan numentica.com                       # which ATS does this company use?
   bjs report --in jobs.json --out report.html --title "QA" [--window 24|48|72|168|all]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
@@ -200,6 +202,25 @@ async function main() {
     const out = typeof flags.out === "string" ? flags.out : "report.html";
     writeFileSync(out, html);
     process.stderr.write(`wrote ${out} (${jobs.length} jobs)\n`);
+    return;
+  }
+
+  if (command === "scan") {
+    const sites = [...(list(flags.sites) ?? []), ...rest.filter((a) => !a.startsWith("-"))];
+    if (!sites.length) {
+      process.stderr.write("error: scan needs one or more domains, e.g. `bjs scan numentica.com`\n");
+      process.exit(2);
+    }
+    const results = await Promise.all(sites.map((site) => scanSite(site)));
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
+    } else {
+      for (const r of results) {
+        const found = r.boards.map((b) => `${b.source}:${b.token}`).join(", ") || "—";
+        process.stdout.write(`${r.site.padEnd(34)} ${found}   (${r.meta.pages_read} page(s), ${r.meta.scripts_read} script(s), ${r.meta.elapsed_ms}ms)\n`);
+        for (const w of r.warnings) process.stdout.write(`  ! ${w}\n`);
+      }
+    }
     return;
   }
 

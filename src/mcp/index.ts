@@ -12,6 +12,7 @@ import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import { scanSite } from "../core/siteScan.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -93,6 +94,18 @@ const CATALOG_BOARDS_DESCRIPTION = [
   "It holds boards, never postings: no titles, no dates, no salaries. Every posting and every timestamp still comes from a live ATS fetch, so a stale row costs one wasted request, not a wrong answer.",
   "",
   "Page with `offset` until you have enough jobs or run out of budget — a single page is not a search. Second Nature's board sits at index 472 of the Ashby US software slice, so a cap-50 first page misses it and ten pages find it. A slice above 1000 boards with no `industry` filter serves one page and stops there unless you pass `allow_unfiltered`.",
+].join("\n");
+
+const SCAN_SITE_DESCRIPTION = [
+  "Find out which ATS a company uses by reading the company's own website, and get the board token expand_boards needs.",
+  "",
+  "Nobody publishes an index of board tokens — but company domains are everywhere. A company's own site almost always links to wherever it takes applications, so one or two requests turn a domain into a board. Use this whenever you have a company's website and want its jobs: it is faster than searching for the company and far more certain, because the company states its own ATS rather than a search engine ranking a page about it.",
+  "",
+  "It reaches boards nothing else can name. Guessing a token from a company name only works when the token *is* the name; it will never find a BambooHR board at `gvi`, a Paylocity UUID, or a Workday `tenant.wdN/site`. A careers link states all three outright.",
+  "",
+  "Reads the markup first, and only falls back to the site's own scripts when the markup gave nothing away — a single-page app renders its careers link from JavaScript, so the board can be a string inside a bundle and nowhere else. Bounded to a few pages and a few scripts: this is a lookup, not a crawl, and it never leaves the company's own domain.",
+  "",
+  "What it finds is remembered, so the next run needs no scan at all. Pass the boards straight to expand_boards for the postings.",
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
@@ -504,6 +517,30 @@ export function createServer(): McpServer {
           (page.next_offset === null
             ? "This is the last page of the slice."
             : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
+      });
+    },
+  );
+
+  server.registerTool(
+    "scan_site",
+    {
+      title: "Find a company's ATS from its website",
+      description: SCAN_SITE_DESCRIPTION,
+      inputSchema: {
+        sites: z.array(z.string()).min(1).max(20)
+          .describe('Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.'),
+      },
+    },
+    async ({ sites }) => {
+      const results = await Promise.all(sites.map((site) => scanSite(site)));
+      const boards = results.flatMap((r) => r.boards);
+      return textResult({
+        sites: results.map((r) => ({ site: r.site, boards: r.boards, ...r.meta })),
+        boards,
+        warnings: results.flatMap((r) => r.warnings),
+        next_step: boards.length
+          ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
+          : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
       });
     },
   );
