@@ -245,7 +245,9 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   if (host.endsWith(".workable.com")) {
     const sub = host.slice(0, -".workable.com".length);
-    return sub && sub !== "apply" && sub !== "www" ? { source: "workable", token: sub } : null;
+    // jobs.workable.com is Workable's own cross-company listing, not a board:
+    // read as a token it becomes the company "jobs", which expands to nothing.
+    return sub && sub !== "apply" && sub !== "www" && sub !== "jobs" ? { source: "workable", token: sub } : null;
   }
   if (host.endsWith(".teamtailor.com")) {
     const sub = host.slice(0, -".teamtailor.com".length);

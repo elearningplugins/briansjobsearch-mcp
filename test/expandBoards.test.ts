@@ -1120,3 +1120,16 @@ test("board roots and posting URLs read back as the same board", () => {
     assert.deepEqual(boardFromUrl(root), boardFromUrl(posting), root);
   }
 });
+
+
+test("Workable's own aggregate job board is not a company board", () => {
+  // jobs.workable.com/view/<code>/... is Workable's cross-company listing. Read
+  // as a subdomain token it becomes the board "jobs", which expands to nothing
+  // and reports an unreachable board — found by a live run, where a real search
+  // hit turned into `token: "jobs"`.
+  assert.equal(boardFromUrl("https://jobs.workable.com/view/abc123/remote-developer-at-acme"), null);
+  assert.equal(boardFromUrl("https://jobs.workable.com/"), null);
+  // The company's own host and the apply host still resolve.
+  assert.deepEqual(boardFromUrl("https://acme.workable.com/"), { source: "workable", token: "acme" });
+  assert.deepEqual(boardFromUrl("https://apply.workable.com/acme/j/123"), { source: "workable", token: "acme" });
+});
