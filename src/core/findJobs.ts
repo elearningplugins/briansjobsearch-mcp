@@ -16,6 +16,15 @@ import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
 export const MAX_LIMIT = 50;
+/**
+ * Challenges tolerated before a search that has produced nothing is abandoned.
+ *
+ * Measured in #7: a scraped provider blocked every one of fifteen queries, and
+ * the pacer's five cool-offs turned that into a twenty-eight minute run that
+ * returned five irrelevant jobs. Two is enough to tell a blocked provider from
+ * one bad query.
+ */
+const FAIL_FAST_CHALLENGES = 2;
 const DEFAULT_LIMIT = 25;
 /**
  * Enrichment and liveness both fetch pages, so the candidate pool is capped.
@@ -136,6 +145,8 @@ async function runPipeline(
   // --- discovery -----------------------------------------------------------
   const queries = buildQueries({ ...input, roles, sources: sources.map((s) => s.slug) });
   let rateLimited = 0;
+  // Nothing found yet means nothing to lose by stopping.
+  let producedSomething = false;
   const failedSources = new Set<string>();
 
   const searchConcurrency = provider.concurrency ?? 4;
@@ -147,10 +158,20 @@ async function runPipeline(
     if (abandoned) return [] as RawHit[];
     try {
       await pacer.wait();
-      return await provider.search(query);
+      const hits = await provider.search(query);
+      if (hits.length) producedSomething = true;
+      return hits;
     } catch (error) {
       if (error instanceof RateLimitedError) {
         rateLimited++;
+        // A provider that has blocked the first few queries and produced
+        // nothing has made up its mind. Waiting out five cool-offs to prove it
+        // costs twenty-five minutes and returns the same nothing, long after
+        // the host that asked has given up. Stop now and say why.
+        if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
+          abandoned = true;
+          return [] as RawHit[];
+        }
         if (!(await pacer.challenged())) abandoned = true;
       } else {
         log.warn("search failed", { source: query.source, error: String(error) });
@@ -162,9 +183,11 @@ async function runPipeline(
 
   if (abandoned) {
     warnings.push(
-      `Stopped searching after ${pacer.challengeCount} challenges from ${provider.name}. ` +
-        `Results are partial. Wait for the engine to cool off, raise BJS_SEARCH_INTERVAL_MS, ` +
-        `or use a different backend.`,
+      `Stopped searching: ${provider.name} rate-limited or challenged the first ${rateLimited} ` +
+        `quer${rateLimited === 1 ? "y" : "ies"} and returned nothing. This is what a scraped search engine does to a ` +
+        `sweep, and waiting it out takes tens of minutes for the same result. ` +
+        `Set BRAVE_API_KEY (free tier, and the provider this tool prefers) or SERPER_API_KEY to search reliably; ` +
+        `until then the catalog and the cross-company platform indexes are the routes that do not depend on a search engine.`,
     );
   }
 
@@ -176,11 +199,10 @@ async function runPipeline(
     .filter((hit) => looksLikeJobPosting(hit.url) && matchesTargetSource(hit.url, hit.source));
   log.info("discovery complete", { queries: queries.length, hits: rawHits.length });
 
-  if (rateLimited > 0) {
+  if (rateLimited > 0 && !abandoned) {
     warnings.push(
       `The ${provider.name} search provider rate-limited or challenged ${rateLimited} of ${queries.length} queries; ` +
-        `coverage for this run is incomplete.` +
-        (provider.name === "duckduckgo" ? " Set SERPER_API_KEY for a more reliable provider." : ""),
+        `coverage for this run is incomplete. Set BRAVE_API_KEY or SERPER_API_KEY for a provider that will answer.`,
     );
   }
   if (failedSources.size) {

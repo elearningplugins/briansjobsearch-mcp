@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { findJobs } from "../src/core/findJobs.js";
 import type { SearchProvider } from "../src/providers/index.js";
+import { RateLimitedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
 
 /**
@@ -169,4 +170,54 @@ test("a run where both search and the catalog come back empty says so plainly", 
   );
   assert.deepEqual(result.jobs, []);
   assert.ok(result.warnings.some((w) => /No postings matched this search/.test(w)));
+});
+
+// ---------------------------------------------------------------------------
+// Failing fast when the search provider is blocking (#7)
+// ---------------------------------------------------------------------------
+
+/** A provider that is rate-limited, the way a scraper is within a few queries. */
+function blockedProvider(): SearchProvider {
+  return {
+    name: "scrape",
+    search: async () => {
+      throw new RateLimitedError("https://example.test/search");
+    },
+  };
+}
+
+test("a blocked provider ends the run quickly instead of burning cooloffs", async () => {
+  // The behaviour #7 measured: five challenges at five minutes each, so a run
+  // spent twenty-eight minutes to return five irrelevant jobs. Nobody waits
+  // that long, and the MCP host has long since timed out.
+  const started = Date.now();
+  const result = await findJobs(
+    { roles: ["QA Engineer"], sources: ["ashby", "greenhouse", "lever"] },
+    { provider: blockedProvider(), skipLiveness: true, sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never },
+  );
+  assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started}ms`);
+  assert.deepEqual(result.jobs, []);
+});
+
+test("the warning says what happened and what to do about it", async () => {
+  const result = await findJobs(
+    { roles: ["QA Engineer"], sources: ["ashby"] },
+    { provider: blockedProvider(), skipLiveness: true, sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never },
+  );
+  const text = result.warnings.join(" ");
+  // Naming the provider, the cause, and a way out — not "0 results".
+  assert.match(text, /scrape/i);
+  assert.match(text, /rate.?limit|challenge|block/i);
+  assert.match(text, /BRAVE_API_KEY|SERPER_API_KEY/);
+});
+
+test("a blocked search does not stop the catalog from carrying the run", async () => {
+  // Search being blocked is exactly when the catalog matters most.
+  const { sweep } = stubSweep([catalogJob("second-nature")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"], sources: ["ashby"] },
+    { provider: blockedProvider(), skipLiveness: true, sweep },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.ok(result.warnings.some((w) => /rate.?limit|challenge|block/i.test(w)));
 });
