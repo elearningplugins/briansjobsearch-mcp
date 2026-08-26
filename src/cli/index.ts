@@ -6,6 +6,7 @@ import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
+import { expandCareerPage } from "../core/careerPage.js";
 import { readLearned, learnedContribution } from "../core/learnedBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, loadCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -22,6 +23,7 @@ Usage:
   bjs catalog --sources ashby --country "united states" --industry "computer software"
   bjs catalog --company "Second Nature"        # board tokens without a search
   bjs scan numentica.com                       # which ATS does this company use?
+  bjs page https://careers.deliveryhero.com/jobs --roles "Engineer"
   bjs report --in jobs.json --out report.html --title "QA" [--window 24|48|72|168|all]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
@@ -206,6 +208,34 @@ async function main() {
     const out = typeof flags.out === "string" ? flags.out : "report.html";
     writeFileSync(out, html);
     process.stderr.write(`wrote ${out} (${jobs.length} jobs)\n`);
+    return;
+  }
+
+  if (command === "page") {
+    const urls = [...(list(flags.urls) ?? []), ...rest.filter((a) => a.startsWith("http"))];
+    if (!urls.length) {
+      process.stderr.write("error: page needs one or more URLs\n");
+      process.exit(2);
+    }
+    const results = await Promise.all(
+      urls.map((u) =>
+        expandCareerPage(u, {
+          roles: list(flags.roles),
+          freshness_hours: flags.freshness ? Number(flags.freshness) : 24 * 365,
+          follow: !flags["no-follow"],
+          limit: flags.limit ? Number(flags.limit) : undefined,
+        }),
+      ),
+    );
+    if (flags.json) {
+      process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
+    } else {
+      for (const r of results) {
+        process.stdout.write(`${r.meta.url}  seen=${r.meta.postings_seen} followed=${r.meta.pages_followed} in ${r.meta.elapsed_ms}ms\n`);
+        process.stdout.write(`${renderJobs(r.jobs)}\n`);
+        for (const w of r.warnings) process.stdout.write(`  ! ${w}\n`);
+      }
+    }
     return;
   }
 

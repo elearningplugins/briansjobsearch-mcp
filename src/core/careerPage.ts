@@ -1,0 +1,251 @@
+import { httpText } from "./http.js";
+import { jobId } from "./normalize.js";
+import { dedupe } from "./dedupe.js";
+import { widenRoles } from "./roleSynonyms.js";
+import { titleMatches, decodeEntities } from "./expandBoards.js";
+import { parseJobPostingsJsonLd, salaryFromLd, isRemote } from "../enrich/page.js";
+import { log } from "../log.js";
+import type { Job } from "./types.js";
+
+/**
+ * Reads a company's own careers page, when the company has no ATS board.
+ *
+ * Everything else here reaches jobs through an applicant tracking system, which
+ * leaves out every employer that publishes its openings on its own site. That
+ * is not a small remainder: a survey of one open-source job crawler's registry
+ * found 1,963 of its 6,575 configured boards were employer-hosted pages rather
+ * than ATS boards, and none of them are reachable by any other route in this
+ * tool.
+ *
+ * Most of them are readable anyway, because Google Jobs requires schema.org
+ * `JobPosting` markup to list a role — so the employer publishes title, company,
+ * location and, crucially, `datePosted` in the page itself. That is the
+ * employer's own statement of when the job went up, which is the same bar an
+ * ATS API clears and the reason this earns "high" confidence where a search
+ * engine's crawl date never could.
+ *
+ * Still no crawl: one page, fetched when asked, nothing stored.
+ */
+
+/** A page can be large; the structured data is always near the top or bottom. */
+const MAX_PAGE_BYTES = 2_000_000;
+
+/**
+ * Postings followed from one listing page.
+ *
+ * A listing page rarely carries the markup itself — a survey of ten
+ * employer-hosted boards found none of them did — because the structured data
+ * lives on each posting's own page. Following the links is the only way to
+ * reach those without a browser, so it is allowed, and bounded hard: this is a
+ * lookup that costs a dozen requests, not a crawler.
+ */
+export const MAX_FOLLOWED_PAGES = 12;
+
+/** File extensions a job posting never has. */
+const ASSET = /\.(css|js|mjs|json|png|jpe?g|gif|svg|webp|ico|pdf|docx?|xlsx?|zip|mp4|woff2?|ttf)($|\?)/i;
+
+/**
+ * Links on a listing page that look like individual postings.
+ *
+ * Same host only: following offsite would turn a lookup into a crawl of
+ * somebody else's website. A path that merely mentions jobs — `/job-alerts/`,
+ * `/job-search/` — is the listing's own furniture rather than a posting, so a
+ * link has to look like it identifies *one* role.
+ */
+export function jobLinksIn(html: string, pageUrl: string): string[] {
+  const base = new URL(pageUrl);
+  const out = new Set<string>();
+
+  for (const match of html.matchAll(/<a\b[^>]*href=["']([^"']+)["']/gi)) {
+    const href = match[1]!;
+    if (/^(javascript|mailto|tel):/i.test(href) || ASSET.test(href)) continue;
+    let url: URL;
+    try {
+      url = new URL(href, base);
+    } catch {
+      continue;
+    }
+    if (url.hostname.replace(/^www\./, "") !== base.hostname.replace(/^www\./, "")) continue;
+    if (url.pathname === base.pathname) continue;
+
+    // A posting's path names the role or its id, beyond the section it sits in.
+    const segments = url.pathname.split("/").filter(Boolean);
+    const sectionAt = segments.findIndex((s2) => /^(jobs?|careers?|vacanc(y|ies)|positions?|opportunit(y|ies)|stellen|offres)$/i.test(s2));
+    if (sectionAt < 0 || segments.length <= sectionAt + 1) continue;
+
+    url.hash = "";
+    out.add(url.toString());
+  }
+  return [...out];
+}
+
+/** Squeezes description markup into something worth showing a person. */
+function snippetFrom(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return decodeEntities(value)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+}
+
+/** Flattens schema.org's several shapes of place into one line of text. */
+function locationOf(value: unknown): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(locationOf).filter(Boolean).join("; ");
+  const node = value as Record<string, any>;
+  const address = node.address ?? node;
+  if (typeof address === "string") return address;
+  return [address?.addressLocality, address?.addressRegion, address?.addressCountry]
+    .filter((part) => typeof part === "string" && part)
+    .join(", ");
+}
+
+/** Every posting a careers page states, as jobs. */
+export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
+  const jobs: Job[] = [];
+
+  for (const posting of parseJobPostingsJsonLd(html)) {
+    if (!posting?.title) continue;
+
+    let applyUrl = pageUrl;
+    if (typeof posting.url === "string" && posting.url.trim()) {
+      try {
+        applyUrl = new URL(posting.url, pageUrl).toString();
+      } catch {
+        // A malformed url in the markup is not a reason to lose the posting;
+        // the page it was found on is still where a person can apply.
+      }
+    }
+
+    const stamp = typeof posting.datePosted === "string" ? Date.parse(posting.datePosted) : Number.NaN;
+    const company =
+      typeof posting.hiringOrganization === "string"
+        ? posting.hiringOrganization
+        : (posting.hiringOrganization?.name ?? "");
+    const location = locationOf(posting.jobLocation);
+
+    jobs.push({
+      id: jobId(applyUrl),
+      // JSON-LD is embedded in HTML and routinely carries entities with it.
+      title: decodeEntities(String(posting.title)),
+      company: decodeEntities(String(company ?? "")),
+      location,
+      remote: isRemote(posting.jobLocationType, location, String(posting.title)),
+      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
+      // The employer said when it was posted, in markup they maintain for
+      // Google. An undated posting is offered as undated, never as fresh.
+      freshness_confidence: Number.isNaN(stamp) ? "low" : "high",
+      source: "web",
+      apply_url: applyUrl,
+      snippet: snippetFrom(posting.description),
+      // Only what the markup states outright; nothing inferred from prose.
+      salary: salaryFromLd(posting.baseSalary),
+    });
+  }
+
+  return dedupe(jobs);
+}
+
+export interface CareerPageOptions {
+  /**
+   * Follow the page's own links when it states no postings itself, which is
+   * the usual case for a listing page. Bounded by MAX_FOLLOWED_PAGES.
+   */
+  follow?: boolean;
+  roles?: string[];
+  widen_roles?: boolean;
+  freshness_hours?: number;
+  include_undated?: boolean;
+  limit?: number;
+  now?: number;
+  fetch?: (url: string) => Promise<{ ok: boolean; status: number; text: string }>;
+}
+
+export interface CareerPageResult {
+  jobs: Job[];
+  warnings: string[];
+  meta: { url: string; postings_seen: number; returned: number; pages_followed: number; elapsed_ms: number };
+}
+
+/** Fetches one careers page and returns the postings it states. */
+export async function expandCareerPage(url: string, opts: CareerPageOptions = {}): Promise<CareerPageResult> {
+  const started = Date.now();
+  const now = opts.now ?? Date.now();
+  const warnings: string[] = [];
+  const fetchPage =
+    opts.fetch ??
+    (async (target: string) => {
+      const res = await httpText(target, { timeoutMs: 20_000, retries: 1 });
+      return { ok: res.ok, status: res.status, text: res.text.slice(0, MAX_PAGE_BYTES) };
+    });
+
+  let page: { ok: boolean; status: number; text: string };
+  try {
+    page = await fetchPage(url);
+  } catch (error) {
+    return { jobs: [], warnings: [`Could not read ${url}: ${String(error)}`], meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started } };
+  }
+  if (!page.ok) {
+    return { jobs: [], warnings: [`${url} answered ${page.status}.`], meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started } };
+  }
+
+  const all = jobsFromCareerPage(page.text, url);
+  let followed = 0;
+
+  // The listing said nothing itself, which is normal — the markup lives on each
+  // posting's own page. Follow a bounded number of them.
+  if (!all.length && opts.follow) {
+    const links = jobLinksIn(page.text, url).slice(0, MAX_FOLLOWED_PAGES);
+    for (const link of links) {
+      try {
+        const detail = await fetchPage(link);
+        followed++;
+        if (detail.ok) all.push(...jobsFromCareerPage(detail.text, link));
+      } catch (error) {
+        // One unreachable posting is not a reason to abandon the others.
+        log.debug("followed page failed", { link, error: String(error) });
+      }
+    }
+    if (links.length === MAX_FOLLOWED_PAGES) {
+      warnings.push(
+        `Followed the first ${MAX_FOLLOWED_PAGES} posting link(s) on ${url}; there may be more. ` +
+          "This reads a page, it does not crawl a site.",
+      );
+    }
+  }
+
+  if (!all.length) {
+    // "We could not read this page" and "this company is not hiring" are very
+    // different facts, and only one of them is about the company.
+    warnings.push(
+      `${url} states no schema.org JobPosting data, so its openings cannot be read here. ` +
+        "That is a fact about the page, not about whether the company is hiring.",
+    );
+  }
+
+  const asked = (opts.roles ?? []).filter((r) => r.trim());
+  const roles = opts.widen_roles === false ? asked : widenRoles(asked);
+  const cutoff = now - (opts.freshness_hours ?? 24) * 3600_000;
+
+  const kept = all.filter((job) => {
+    if (roles.length && !titleMatches(job.title, roles)) return false;
+    const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
+    if (Number.isNaN(stamp)) return opts.include_undated ?? true;
+    return stamp >= cutoff && stamp <= now + 3_600_000;
+  });
+
+  kept.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+  const returned = kept.slice(0, Math.max(1, opts.limit ?? 50));
+  log.info("career page read", { url, seen: all.length, returned: returned.length });
+
+  return {
+    jobs: returned,
+    warnings,
+    meta: { url, postings_seen: all.length, returned: returned.length, pages_followed: followed, elapsed_ms: Date.now() - started },
+  };
+}

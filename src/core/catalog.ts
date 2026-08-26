@@ -480,6 +480,45 @@ export function countCatalog(catalog: CatalogRow[] = loadCatalog()): Array<{ sou
 // Loading the shipped file
 // ---------------------------------------------------------------------------
 
+/**
+ * Drops rows whose token cannot address their own board.
+ *
+ * An audit of the export found 11,687 such rows — one in eight — each of them
+ * a board that looked like coverage and reached nothing: a Paylocity company
+ * name where the board is keyed by UUID, an Oracle stub where the token is a
+ * whole host and site, a token that had been percent-encoded twice. Every one
+ * was a silent loss, and finding them took a deliberate audit.
+ *
+ * So the audit becomes a gate. A row ships only if the URL its own token
+ * produces reads back as that same board, which is exactly the round trip a
+ * search hit makes. Structural and free: no network, no probing, nothing to
+ * rate-limit — it asks whether a row is *addressable*, not whether the company
+ * is still hiring.
+ */
+export function gateCatalog(
+  rows: CatalogRow[],
+  resolve: BoardResolver,
+): { kept: CatalogRow[]; rejected: Array<{ row: CatalogRow; reason: string }> } {
+  const kept: CatalogRow[] = [];
+  const rejected: Array<{ row: CatalogRow; reason: string }> = [];
+
+  for (const row of rows) {
+    const url = careerUrl(row);
+    const ref = resolve(url);
+    if (ref && ref.source === row.source && ref.token === row.token) {
+      kept.push(row);
+      continue;
+    }
+    rejected.push({
+      row,
+      reason: ref
+        ? `token does not address its own board: ${url} reads back as ${ref.source}:${ref.token}`
+        : `token does not address any board: ${url} names none`,
+    });
+  }
+  return { kept, rejected };
+}
+
 /** Where the built package keeps the export. */
 export const CATALOG_FILE = "boards-v1.json.gz";
 

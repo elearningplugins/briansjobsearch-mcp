@@ -13,6 +13,7 @@ import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
+import { expandCareerPage } from "../core/careerPage.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -106,6 +107,18 @@ const SCAN_SITE_DESCRIPTION = [
   "Reads the markup first, and only falls back to the site's own scripts when the markup gave nothing away — a single-page app renders its careers link from JavaScript, so the board can be a string inside a bundle and nowhere else. Bounded to a few pages and a few scripts: this is a lookup, not a crawl, and it never leaves the company's own domain.",
   "",
   "What it finds is remembered, so the next run needs no scan at all. Pass the boards straight to expand_boards for the postings.",
+].join("\n");
+
+const CAREER_PAGE_DESCRIPTION = [
+  "Read a company's own careers page, for the employers that have no ATS board at all.",
+  "",
+  "Everything else here reaches jobs through an applicant tracking system, which leaves out every employer that publishes openings on its own site — and that is not a small remainder. Use this when scan_site finds no board, or when a user points at a company careers URL directly.",
+  "",
+  "Most such pages are readable anyway, because Google Jobs requires schema.org JobPosting markup to list a role. So the employer publishes the title, the company, the location and `datePosted` in the page itself. That date is the employer's own statement of when the job went up — the same standard an ATS API meets, and why these come back with high confidence where a search engine's crawl date never could.",
+  "",
+  "A listing page usually states nothing itself; the markup lives on each posting's own page. Pass follow: true and a bounded number of its links are read. That is a lookup costing a dozen requests, not a crawl.",
+  "",
+  "It cannot see a page that renders its jobs in JavaScript, which many do. No postings returned is a fact about the page, never evidence that the company is not hiring — say it that way.",
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
@@ -541,6 +554,49 @@ export function createServer(): McpServer {
         next_step: boards.length
           ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
           : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "expand_career_page",
+    {
+      title: "Read an employer's own careers page",
+      description: CAREER_PAGE_DESCRIPTION,
+      inputSchema: {
+        urls: z.array(z.string()).min(1).max(10)
+          .describe("Careers page or job posting URLs, e.g. [\"https://careers.deliveryhero.com/jobs\"]."),
+        roles: z.array(z.string()).optional()
+          .describe("Keep only postings whose title matches one of these. Omit for everything the page states."),
+        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+          .describe("Only return postings published within this window. Default 24."),
+        follow: z.boolean().optional()
+          .describe("When the page states no postings itself, read a bounded number of the postings it links to. Default true — a listing page rarely carries the markup, each posting's own page does."),
+        include_undated: z.boolean().optional()
+          .describe("Also return postings the page gave no date for. They come back with posted_at: null and low confidence. Default true here, because a page that omits a date says nothing about whether the job is new."),
+        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+      },
+    },
+    async (args) => {
+      const results = await Promise.all(
+        args.urls.map((url) =>
+          expandCareerPage(url, {
+            roles: args.roles,
+            freshness_hours: args.freshness_hours,
+            follow: args.follow ?? true,
+            include_undated: args.include_undated ?? true,
+            limit: args.limit,
+          }),
+        ),
+      );
+      const jobs = results.flatMap((r) => r.jobs);
+      return textResult({
+        jobs,
+        warnings: results.flatMap((r) => r.warnings),
+        meta: results.map((r) => r.meta),
+        next_step: jobs.length
+          ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
+          : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
       });
     },
   );

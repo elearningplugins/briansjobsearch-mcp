@@ -11,6 +11,7 @@ import {
   catalogBoards,
   catalogIndustries,
   catalogMeta,
+  gateCatalog,
   countCatalog,
   decodeCatalog,
   encodeCatalog,
@@ -860,4 +861,51 @@ test("the catalog counts the boards it taught itself apart from the shipped ones
 
 test("an in-memory catalog reports no age rather than borrowing the shipped one", () => {
   assert.deepEqual(catalogMeta(FIXTURE), { version: "unversioned", rows: FIXTURE.length });
+});
+
+// ---------------------------------------------------------------------------
+// The export gate: a board that cannot be addressed must not ship
+// ---------------------------------------------------------------------------
+
+test("a row whose token cannot address its own board is rejected", () => {
+  // The audit that found 11,687 such rows was a one-off. This makes it a gate,
+  // so the same class of loss cannot arrive again unnoticed.
+  const good: CatalogRow = { source: "ashby", token: "second-nature", name: "Second Nature", industry: "", country: "" };
+  const bad: CatalogRow = { source: "paylocity", token: "ADC-Therapeutics", name: "ADC", industry: "", country: "" };
+  const { kept, rejected } = gateCatalog([good, bad], boardFromUrl);
+  assert.deepEqual(kept, [good]);
+  assert.deepEqual(rejected.map((r) => r.row.token), ["ADC-Therapeutics"]);
+  assert.match(rejected[0]!.reason, /address/i);
+});
+
+test("the gate reports what it dropped, grouped so a maintainer can act", () => {
+  const rows: CatalogRow[] = [
+    { source: "paylocity", token: "Name-One", name: "", industry: "", country: "" },
+    { source: "paylocity", token: "Name-Two", name: "", industry: "", country: "" },
+    { source: "oracle", token: "stub", name: "", industry: "", country: "" },
+  ];
+  const { rejected } = gateCatalog(rows, boardFromUrl);
+  const bySource = new Map<string, number>();
+  for (const r of rejected) bySource.set(r.row.source, (bySource.get(r.row.source) ?? 0) + 1);
+  assert.equal(bySource.get("paylocity"), 2);
+  assert.equal(bySource.get("oracle"), 1);
+});
+
+test("a row carrying its own career_url is judged by that URL", () => {
+  // A white-label host cannot be derived from a token, and is not a defect.
+  const row: CatalogRow = {
+    source: "zoho", token: "careers.facctum.com", name: "Facctum", industry: "", country: "",
+  };
+  assert.deepEqual(gateCatalog([row], boardFromUrl).kept, [row]);
+});
+
+test("the gate passes every source it knows, given a well-formed token", () => {
+  const rows: CatalogRow[] = [
+    { source: "greenhouse", token: "acme", name: "", industry: "", country: "" },
+    { source: "lever", token: "acme", name: "", industry: "", country: "" },
+    { source: "workday", token: "acme.wd1/careers", name: "", industry: "", country: "" },
+    { source: "zoho", token: "acme:in", name: "", industry: "", country: "" },
+    { source: "ultipro", token: "ACME1000/6bd3d301-045d-403b-a42f-c23b64fa8249", name: "", industry: "", country: "" },
+  ];
+  assert.deepEqual(gateCatalog(rows, boardFromUrl).kept.length, rows.length);
 });

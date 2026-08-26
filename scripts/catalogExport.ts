@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { encodeCatalog, rowFromDataset, countCatalog, CATALOG_FILE } from "../src/core/catalog.js";
+import { encodeCatalog, rowFromDataset, countCatalog, gateCatalog, CATALOG_FILE } from "../src/core/catalog.js";
 import { mergeContributions } from "../src/core/learnedBoards.js";
 import { atsScrapersSource, boardsFromCsvUrls, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
 import type { BoardContribution } from "../src/core/learnedBoards.js";
@@ -148,7 +148,20 @@ async function main(): Promise<void> {
   });
   const everything = [...withContributions, ...addedFromScrapers];
 
-  const encoded = encodeCatalog(everything, {
+  // Nothing ships that cannot address its own board. The audit that found
+  // 11,687 such rows was a one-off; this is the gate that keeps them out.
+  const gated = gateCatalog(everything, boardFromUrl);
+  if (gated.rejected.length) {
+    const bySource = new Map<string, number>();
+    for (const { row } of gated.rejected) bySource.set(row.source, (bySource.get(row.source) ?? 0) + 1);
+    console.error(`gate      rejected ${gated.rejected.length} unaddressable row(s):`);
+    for (const [source, count] of [...bySource].sort((a, b) => b[1] - a[1])) {
+      const example = gated.rejected.find((r) => r.row.source === source)!;
+      console.error(`  ${source.padEnd(16)} ${String(count).padStart(5)}   e.g. ${example.row.token.slice(0, 40)} — ${example.reason.slice(0, 70)}`);
+    }
+  }
+
+  const encoded = encodeCatalog(gated.kept, {
     version: "v1",
     generated_at: new Date().toISOString(),
     source_dataset: [
@@ -171,11 +184,12 @@ async function main(): Promise<void> {
   const kept = encoded.rows.length;
   console.log(`read      ${raw.length} dataset rows`);
   console.log(`dropped   ${dropped} (no slug, or an ATS with no board fetcher)`);
-  console.log(`deduped   ${everything.length - kept} repeat source:token`);
+  console.log(`deduped   ${gated.kept.length - kept} repeat source:token`);
+  console.log(`gated     ${gated.rejected.length} row(s) that could not address their own board`);
   if (contributed.length) console.log(`merged    ${withContributions.length - rows.length} contributed board(s) of ${contributed.length} offered`);
   if (imported.length) console.log(`imported  ${addedFromScrapers.length} new board(s) from ats-scrapers, of ${imported.length} listed`);
   console.log(`wrote     ${kept} boards → ${out} (${(gz.length / 1e6).toFixed(2)} MB gzipped)`);
-  for (const { source, boards } of countCatalog(everything)) console.log(`  ${source.padEnd(16)} ${boards}`);
+  for (const { source, boards } of countCatalog(gated.kept)) console.log(`  ${source.padEnd(16)} ${boards}`);
 }
 
 main().catch((error) => {

@@ -43,6 +43,7 @@ test("the server registers every tool it documents, catalog_boards included", as
       "catalog_boards",
       "discover_wellfound",
       "expand_boards",
+      "expand_career_page",
       "find_jobs",
       "list_sources",
       "plan_search",
