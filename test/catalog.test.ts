@@ -764,3 +764,25 @@ test("the Ashby US software slice still pages to Second Nature at offset 450", (
   assert.equal(page.boards.some((b) => b.token === "second-nature"), true);
   assert.ok(page.total > 500, `expected a slice of several hundred boards, got ${page.total}`);
 });
+
+test("a later page is never complete, even when the whole slice fits on one page", () => {
+  // Kills the `offset === 0` → true survivor: without it, a caller paging past
+  // the start is told it has seen everything.
+  const out = catalogBoards({ limit: 50, offset: 1 }, FIXTURE);
+  assert.equal(out.complete, false);
+  assert.equal(out.boards.length, FIXTURE.length - 1);
+});
+
+test("repeated trailing slashes are still not a difference worth storing a URL over", () => {
+  // Kills the /\/+$/ → /\/$/ survivor.
+  assert.equal(
+    rowFromDataset({ name: "Acme", ats: "ashbyhq", slug: "acme", career_url: "https://jobs.ashbyhq.com/acme//" })?.career_url,
+    undefined,
+  );
+});
+
+test("filter values are matched with their internal whitespace collapsed", () => {
+  // Kills the /\s+/g → /\s/g survivor in the filter normaliser.
+  assert.equal(catalogBoards({ country: "united  states" }, FIXTURE).total, 4);
+  assert.equal(catalogBoards({ industry: "computer   software" }, FIXTURE).total, 3);
+});
