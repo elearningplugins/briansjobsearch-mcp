@@ -1706,7 +1706,15 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
   });
 }
 
-const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
+/**
+ * A fetcher may take the roles the caller asked for.
+ *
+ * Almost none need them: a board is read whole and titles are matched in
+ * memory afterwards, which is what makes widening free. Apple is the exception
+ * — six thousand roles behind a paged API — where handing the terms to its own
+ * search is the difference between finding a title and never reaching it.
+ */
+const FETCHERS: Record<BoardSource, (token: string, roles?: string[]) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -1736,7 +1744,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   zoho: fetchZoho,
   // One employer rather than a platform, and the only way to see six thousand
   // openings that publish no markup of any kind.
-  apple: () => fetchApple(),
+  apple: (_token, roles) => fetchApple(undefined, roles),
 };
 
 /**
@@ -1827,9 +1835,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     );
   }
 
+  const asked = (input.roles ?? []).filter((r) => r.trim());
+  // Widening is free here: the postings are already in memory, so matching more
+  // titles against them costs nothing and only ever finds more. Computed before
+  // the fetch because a fetcher may take the roles — see FETCHERS.
+  const roles = input.widen_roles === false ? asked : widenRoles(asked);
+
   const perBoard = await mapLimit(boards, 4, async (board) => {
     try {
-      const postings = await FETCHERS[board.source](board.token);
+      const postings = await FETCHERS[board.source](board.token, roles);
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
@@ -1838,10 +1852,6 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     }
   });
 
-  const asked = (input.roles ?? []).filter((r) => r.trim());
-  // Widening is free here: the postings are already in memory, so matching more
-  // titles against them costs nothing and only ever finds more.
-  const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
 
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those

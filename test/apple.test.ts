@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 
-import { appleApplyUrl, appleLocation, parseAppleJobs } from "../src/core/apple.js";
+import { appleApplyUrl, appleLocation, fetchApple, parseAppleJobs } from "../src/core/apple.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 
 const PAGE = {
@@ -108,4 +108,46 @@ test("property: a parsed Apple job never invents a date", () => {
       assert.equal(jobs[0]?.posted_at, date ? new Date(date).toISOString() : null);
     }),
   );
+});
+
+test("roles are handed to Apple's own search rather than paged past", async () => {
+  // Apple posts constantly: the newest 200 postings were all from the same
+  // hour, so paging newest-first answers "posted today" and cannot answer
+  // "find this title". Their API takes a query, so use it.
+  const asked: string[] = [];
+  await fetchApple(2, ["Performance Lab and Tools", "SDET"], {
+    handshake: async () => ({ token: "t", cookie: "c" }),
+    search: async (body) => {
+      asked.push(String((body as { query?: string }).query ?? ""));
+      return { res: { searchResults: [] } };
+    },
+  });
+  assert.deepEqual(asked.slice(0, 2), ["Performance Lab and Tools", "SDET"]);
+});
+
+test("with no roles the search is left open, and read newest first", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  await fetchApple(1, [], {
+    handshake: async () => ({ token: "t", cookie: "c" }),
+    search: async (body) => {
+      bodies.push(body as Record<string, unknown>);
+      return { res: { searchResults: [] } };
+    },
+  });
+  assert.equal(bodies[0]!.query, "");
+  assert.equal(bodies[0]!.sort, "newest");
+});
+
+test("the same posting found by two role queries is returned once", async () => {
+  const job = { positionId: "1", postingTitle: "Software Engineer, Performance Lab and Tools", postDateInGMT: "2026-08-20T00:00:00Z" };
+  const jobs = await fetchApple(1, ["Performance Lab", "Performance Tools"], {
+    handshake: async () => ({ token: "t", cookie: "c" }),
+    search: async () => ({ res: { searchResults: [job] } }),
+  });
+  assert.equal(jobs?.length, 1);
+});
+
+test("a failed handshake is an unreadable board, not an empty one", async () => {
+  const jobs = await fetchApple(1, [], { handshake: async () => null, search: async () => ({ res: { searchResults: [] } }) });
+  assert.equal(jobs, null, "null means could not read; [] would mean Apple is not hiring");
 });

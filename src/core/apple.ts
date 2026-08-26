@@ -89,62 +89,89 @@ export function parseAppleJobs(payload: { res?: { searchResults?: AppleSearchRes
   return out;
 }
 
-/**
- * Fetches Apple's openings, newest first.
- *
- * The token and its cookies are a pair: the token comes back as a header on the
- * same request that sets the session cookie, and the search rejects either one
- * without the other.
- */
-export async function fetchApple(pages = MAX_APPLE_PAGES): Promise<AppleRawPosting[] | null> {
-  let token: string;
-  let cookie: string;
+/** Roles searched per expansion; each is its own trip through Apple's index. */
+const MAX_APPLE_QUERIES = 6;
+
+export interface AppleDeps {
+  handshake?: () => Promise<{ token: string; cookie: string } | null>;
+  search?: (body: unknown, ctx: { token: string; cookie: string }) => Promise<unknown>;
+}
+
+/** The token and its cookie are a pair; the search rejects either one alone. */
+async function appleHandshake(): Promise<{ token: string; cookie: string } | null> {
   try {
-    const handshake = await httpFetch(`${BASE}/api/v1/csrfToken`, { timeoutMs: 15_000, retries: 1 });
-    if (!handshake.ok) return null;
-    token = handshake.headers.get("x-apple-csrf-token") ?? "";
-    cookie = (handshake.headers.getSetCookie?.() ?? [])
+    const response = await httpFetch(`${BASE}/api/v1/csrfToken`, { timeoutMs: 15_000, retries: 1 });
+    if (!response.ok) return null;
+    const token = response.headers.get("x-apple-csrf-token") ?? "";
+    const cookie = (response.headers.getSetCookie?.() ?? [])
       .map((line) => line.split(";")[0])
       .filter(Boolean)
       .join("; ");
-    if (!token) return null;
+    return token ? { token, cookie } : null;
   } catch (error) {
     log.debug("apple handshake failed", { error: String(error) });
     return null;
   }
+}
 
-  const postings: AppleRawPosting[] = [];
-  for (let page = 1; page <= Math.max(1, pages); page++) {
-    try {
+/**
+ * Fetches Apple's openings.
+ *
+ * Roles are handed to Apple's own search rather than paged past. That is not an
+ * optimisation, it is the difference between working and not: Apple posts
+ * constantly, so the newest two hundred postings can all be from the same hour,
+ * and no amount of newest-first paging reaches a particular title. With no
+ * roles the search is left open and read newest-first, which is what answers a
+ * freshness window.
+ */
+export async function fetchApple(
+  pages = MAX_APPLE_PAGES,
+  roles: string[] = [],
+  deps: AppleDeps = {},
+): Promise<AppleRawPosting[] | null> {
+  const session = await (deps.handshake ?? appleHandshake)();
+  if (!session) return null;
+
+  const search =
+    deps.search ??
+    (async (body: unknown, ctx: { token: string; cookie: string }) => {
       const response = await httpFetch(`${BASE}/api/v1/search`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-apple-csrf-token": token,
-          ...(cookie ? { cookie } : {}),
+          "x-apple-csrf-token": ctx.token,
+          ...(ctx.cookie ? { cookie: ctx.cookie } : {}),
         },
-        body: JSON.stringify({
-          filters: {},
-          page,
-          locale: "en-us",
-          // Newest first, so a freshness window is answered by the first pages
-          // rather than by reading six thousand postings.
-          sort: "newest",
-          format: { longDate: "MMMM D, YYYY" },
-        }),
+        body: JSON.stringify(body),
         timeoutMs: 25_000,
         retries: 1,
       });
-      // A first page that will not answer is a broken board, not an empty one.
-      if (!response.ok) return page === 1 ? null : postings;
-      const parsed = parseAppleJobs((await response.json()) as never);
-      postings.push(...parsed);
-      if (parsed.length < PAGE_SIZE) break;
-    } catch (error) {
-      log.debug("apple page failed", { page, error: String(error) });
-      if (page === 1) return null;
-      break;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
+    });
+
+  const queries = roles.filter((r) => r.trim()).slice(0, MAX_APPLE_QUERIES);
+  const byUrl = new Map<string, AppleRawPosting>();
+  let readAnything = false;
+
+  for (const query of queries.length ? queries : [""]) {
+    for (let page = 1; page <= Math.max(1, pages); page++) {
+      try {
+        const payload = await search(
+          { query, filters: {}, page, locale: "en-us", sort: "newest", format: { longDate: "MMMM D, YYYY" } },
+          session,
+        );
+        const parsed = parseAppleJobs(payload as never);
+        readAnything = true;
+        for (const posting of parsed) byUrl.set(posting.apply_url, posting);
+        if (parsed.length < PAGE_SIZE) break;
+      } catch (error) {
+        log.debug("apple page failed", { query, page, error: String(error) });
+        break;
+      }
     }
   }
-  return postings;
+
+  // Nothing read at all is an unreadable board; an empty result is an answer.
+  return readAnything ? [...byUrl.values()] : null;
 }
