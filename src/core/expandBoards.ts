@@ -213,6 +213,11 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("ashbyhq.com")) return token ? { source: "ashby", token } : null;
   if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
   if (host === "ats.rippling.com") return token ? { source: "rippling", token } : null;
+  // ADP serves boards from two hosts: workforcenow keys the account on a cid
+  // query parameter, myjobs puts it in the path.
+  if (host === "myjobs.adp.com") {
+    return token ? { source: "adp", token } : null;
+  }
   if (host === "workforcenow.adp.com") {
     const cid = parsed.searchParams.get("cid");
     return cid ? { source: "adp", token: cid } : null;
@@ -220,8 +225,10 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host === "join.com" && segments[0] === "companies" && segments[1]) {
     return { source: "join", token: segments[1] };
   }
-  if (host.endsWith(".jobs.personio.de")) {
-    return { source: "personio", token: host.replace(/\.jobs\.personio\.de$/, "") };
+  // Personio publishes from .de and .com alike; 2,082 catalogued boards use
+  // the .com host, and matching only .de left every one unaddressable.
+  if (/\.jobs\.personio\.(de|com)$/.test(host)) {
+    return { source: "personio", token: host.replace(/\.jobs\.personio\.(de|com)$/, "") };
   }
   if (host === "jobs.jobvite.com" && segments[0]) return { source: "jobvite", token: segments[0] };
   // Oracle HCM: the host names the tenant and one tenant may run several career
@@ -241,7 +248,8 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith(".isolvedhire.com")) {
     return { source: "isolved", token: host.replace(/\.isolvedhire\.com$/, "") };
   }
-  if (host.endsWith("ultipro.com")) {
+  // UKG kept the UltiPro board shape when it rebranded the host.
+  if (host.endsWith("ultipro.com") || host.endsWith(".rec.pro.ukg.net")) {
     // /<tenant>/JobBoard/<uuid>
     const boardIndex = segments.findIndex((s2) => s2.toLowerCase() === "jobboard");
     return boardIndex > 0 && segments[boardIndex + 1]
@@ -256,7 +264,10 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("myworkdayjobs.com")) {
     // .../en-US/<site>/job/... — the tenant lives in the hostname.
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
-    const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
+    // The site is the first segment that is neither a locale nor the literal
+    // "job" path that precedes a posting. Skipping anything *starting* with
+    // "job" also skipped 44 boards whose site is itself named "jobs".
+    const site = segments.find((s2) => !/^[a-z]{2}-[A-Z]{2}$/.test(s2) && s2 !== "job" && s2 !== "en-US");
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
   }
   // JobDiva hosts every client portal on its own numbered hosts, and keys the

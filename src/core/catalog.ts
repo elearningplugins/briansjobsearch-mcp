@@ -119,6 +119,12 @@ const ATS_TO_SOURCE: Record<string, BoardSource> = {
   bamboohr: "bamboohr",
   applicantpro: "applicantpro",
   trakstar: "trakstar",
+  // The dataset's own spellings. Mapping only the tidy names dropped 2,384
+  // companies on two platforms this tool can read perfectly well.
+  trakstar_hire: "trakstar",
+  recruiterbox: "trakstar",
+  oracle_hcm: "oracle",
+  oraclecloud: "oracle",
   pinpoint: "pinpoint",
   teamtailor: "teamtailor",
   recruitee: "recruitee",
@@ -213,6 +219,31 @@ export interface DatasetRow {
  * board, and a row on a platform with no fetcher cannot be expanded. Neither
  * is worth shipping.
  */
+/**
+ * Puts a token in the form the platform actually answers to.
+ *
+ * Two ways a token reaches nothing. A subdomain platform is case-insensitive in
+ * DNS, so "Adgistics" fetches fine but dedupes as a second board beside
+ * "adgistics". And a token that arrives percent-encoded gets encoded a second
+ * time when the board is fetched — "1st%20formations" becomes
+ * "1st%2520formations" and reaches no board at all.
+ */
+export function normalizeToken(source: BoardSource, token: string): string {
+  let out = token;
+  if (/%[0-9a-f]{2}/i.test(out)) {
+    try {
+      out = decodeURIComponent(out);
+    } catch {
+      // A malformed escape is not worth losing the row over.
+    }
+  }
+  // Only where the token is a hostname label. Elsewhere — Workday sites,
+  // Oracle sites, Greenhouse and Lever paths — case can be meaningful.
+  const SUBDOMAIN_TOKENS: BoardSource[] = ["trakstar", "applicantpro", "isolved", "pinpoint", "bamboohr", "jazzhr", "breezy", "teamtailor", "recruitee", "personio", "zoho", "workable"];
+  if (SUBDOMAIN_TOKENS.includes(source)) out = out.toLowerCase();
+  return out.trim();
+}
+
 export function rowFromDataset(raw: DatasetRow, resolve?: BoardResolver): CatalogRow | null {
   const source = atsToSource(raw.ats);
   const token = (raw.slug ?? "").trim();
@@ -220,7 +251,7 @@ export function rowFromDataset(raw: DatasetRow, resolve?: BoardResolver): Catalo
 
   const row: CatalogRow = {
     source,
-    token,
+    token: normalizeToken(source, token),
     name: (raw.name ?? "").trim(),
     industry: (raw.industry ?? "").trim().toLowerCase(),
     country: (raw.country ?? "").trim().toLowerCase(),
@@ -233,20 +264,20 @@ export function rowFromDataset(raw: DatasetRow, resolve?: BoardResolver): Catalo
   // restating the token. A URL that resolves back to this same board is
   // therefore dropped; a white-label careers host, which resolves to nothing,
   // is the only route in and is kept.
-  if (url && !sameUrl(url, CAREER_URL[source](token))) {
+  if (url && !sameUrl(url, CAREER_URL[source](row.token))) {
     const ref = resolve?.(url);
-    if (ref?.source === source && ref.token !== token && ref.token.split(":")[0] === token) {
-      // The URL qualifies the slug rather than contradicting it — "facctum"
-      // served from Zoho's Indian data centre is "facctum:in". The slug alone
-      // cannot reach that board, so the qualified token wins and the URL
-      // becomes derivable again.
+    if (ref?.source === source && ref.token !== row.token) {
+      // The URL wins. It is what the company publishes, while the slug is a
+      // dataset artefact — and for whole platforms the slug simply cannot
+      // address a board: Paylocity keys on a UUID and treats the name as
+      // decorative, Oracle's token is a host and a site. An audit of the export
+      // found 11,687 rows, one in eight, whose slug reached nothing at all.
       //
-      // Only ever a qualification. A URL naming a *different* board than the
-      // slug is not a correction, it is a second board — a parent company's,
-      // often — and quietly adopting it would repoint a company at somebody
-      // else's postings.
-      row.token = ref.token;
-    } else if (!(ref?.source === source && ref.token === token)) {
+      // Same platform only. A careers page linking to a *different* platform is
+      // a second board, not a correction, and adopting across platforms would
+      // repoint a company at somebody else's postings.
+      row.token = normalizeToken(source, ref.token);
+    } else if (!(ref?.source === source && ref.token === row.token)) {
       row.career_url = url;
     }
   }

@@ -88,6 +88,15 @@ test("the dataset's ATS labels map onto MCP board sources", () => {
   assert.equal(atsToSource("zoho"), "zoho");
 });
 
+test("the dataset's own label spellings map, not just the tidy ones", () => {
+  // The dataset says "trakstar_hire" and "oracle_hcm". Mapping only "trakstar"
+  // and "oracle" silently dropped 1,497 and 887 companies from the export —
+  // on two platforms expand_boards fully supports.
+  assert.equal(atsToSource("trakstar_hire"), "trakstar");
+  assert.equal(atsToSource("oracle_hcm"), "oracle");
+  assert.equal(atsToSource("recruiterbox"), "trakstar", "Trakstar Hire's former name");
+});
+
 test("an ATS the MCP cannot expand maps to nothing, rather than to a guess", () => {
   // icims, paycom and dayforce are in the dataset but have no board fetcher.
   assert.equal(atsToSource("icims"), null);
@@ -177,12 +186,47 @@ test("a career_url on a regional host makes the row expandable, rather than mere
   assert.equal(careerUrl(row!), "https://facctum.zohorecruit.in/jobs/Careers");
 });
 
-test("a career_url pointing at a different board than the slug is kept", () => {
-  const row = rowFromDataset(
-    { name: "Acme", ats: "greenhouse", slug: "acme", career_url: "https://boards.greenhouse.io/acmeholdings" },
+test("the career URL is believed over the slug, because it is what the company publishes", () => {
+  // Reversed after auditing the export: 11,687 rows — one in eight — carried a
+  // slug that could not address their board at all. Paylocity boards are keyed
+  // by UUID and the slug is a decorative name; Oracle's token is a whole host
+  // and site. In both the URL is the only thing that can reach the board.
+  const paylocity = rowFromDataset(
+    {
+      name: "ADC Therapeutics",
+      ats: "paylocity",
+      slug: "ADC-Therapeutics",
+      career_url: "https://recruiting.paylocity.com/recruiting/jobs/All/8759d8d9-b6f5-49b5-b817-f3c4f69a25ed/ADC",
+    },
     boardFromUrl,
   );
-  assert.equal(row?.career_url, "https://boards.greenhouse.io/acmeholdings");
+  assert.equal(paylocity?.token, "8759d8d9-b6f5-49b5-b817-f3c4f69a25ed");
+
+  const oracle = rowFromDataset(
+    { name: "Eord", ats: "oracle_hcm", slug: "eord", career_url: "https://eord.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1" },
+    boardFromUrl,
+  );
+  assert.equal(oracle?.token, "eord.fa.us2.oraclecloud.com:CX_1");
+});
+
+test("a career URL for a different platform never overrides the slug", () => {
+  // A Greenhouse company whose careers page links to a Lever board is two
+  // boards, not a correction — adopting across platforms would repoint it.
+  const row = rowFromDataset(
+    { name: "Acme", ats: "greenhouse", slug: "acme", career_url: "https://jobs.lever.co/acmeholdings" },
+    boardFromUrl,
+  );
+  assert.equal(row?.token, "acme");
+  assert.equal(row?.career_url, "https://jobs.lever.co/acmeholdings");
+});
+
+test("a token is stored in the form the platform actually answers to", () => {
+  // Uppercase subdomains dedupe as two boards; a percent-encoded token gets
+  // encoded a second time when the board is fetched, and reaches nothing.
+  const trakstar = rowFromDataset({ name: "Adgistics", ats: "trakstar_hire", slug: "Adgistics" }, boardFromUrl);
+  assert.equal(trakstar?.token, "adgistics");
+  const ashby = rowFromDataset({ name: "1st Formations", ats: "ashbyhq", slug: "1st%20formations" }, boardFromUrl);
+  assert.equal(ashby?.token, "1st formations");
 });
 
 test("without a resolver, only an exactly-matching career_url is dropped", () => {

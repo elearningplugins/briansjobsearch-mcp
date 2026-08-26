@@ -1168,3 +1168,50 @@ test("a regional token rebuilds the host it came from", () => {
     assert.equal(zohoHost(ref.token), new URL(url).hostname, url);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Second homes: platforms that serve boards from more than one domain
+// ---------------------------------------------------------------------------
+
+test("Personio serves boards from .com as well as .de", () => {
+  // 2,082 catalogued Personio boards publish a jobs.personio.com URL, and
+  // matching only .de left every one of them unaddressable.
+  assert.deepEqual(boardFromUrl("https://additiv.jobs.personio.com"), { source: "personio", token: "additiv" });
+  assert.deepEqual(boardFromUrl("https://additiv.jobs.personio.de/"), { source: "personio", token: "additiv" });
+  assert.equal(boardFromUrl("https://jobs.personio.com/"), null, "the vendor's own host names no company");
+});
+
+test("UKG's newer host serves the same UltiPro boards", () => {
+  // 587 boards publish rec.pro.ukg.net URLs after UKG's rebrand.
+  assert.deepEqual(
+    boardFromUrl("https://additionfin.rec.pro.ukg.net/ADD1500ADDF/JobBoard/6bd3d301-045d-403b-a42f-c23b64fa8249"),
+    { source: "ultipro", token: "ADD1500ADDF/6bd3d301-045d-403b-a42f-c23b64fa8249" },
+  );
+});
+
+test("ADP's myjobs host is an ADP board", () => {
+  // 555 boards publish myjobs.adp.com URLs, where the account is a path
+  // segment rather than the cid query parameter workforcenow uses.
+  assert.deepEqual(boardFromUrl("https://myjobs.adp.com/academybankcareers"), {
+    source: "adp",
+    token: "academybankcareers",
+  });
+  assert.deepEqual(boardFromUrl("https://myjobs.adp.com/academybankcareers/jobs/123"), {
+    source: "adp",
+    token: "academybankcareers",
+  });
+  assert.equal(boardFromUrl("https://myjobs.adp.com/"), null);
+});
+
+test("a Workday site may itself be called jobs", () => {
+  // The site segment is found by skipping anything starting with "job", which
+  // silently skipped 44 boards whose site is literally named "jobs".
+  assert.deepEqual(boardFromUrl("https://aims.wd1.myworkdayjobs.com/jobs"), {
+    source: "workday",
+    token: "aims.wd1/jobs",
+  });
+  assert.deepEqual(boardFromUrl("https://aims.wd1.myworkdayjobs.com/en-US/jobs/job/Remote/Engineer_R1"), {
+    source: "workday",
+    token: "aims.wd1/jobs",
+  });
+});
