@@ -7,6 +7,7 @@ import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import { recordLearnedBoards } from "./learnedBoards.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
@@ -1871,6 +1872,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     }
     boardStats.push({ ...board, postings: postings.length, fresh, reachable });
   }
+
+  // A board that answered is a board worth remembering: the shipped catalog is
+  // a snapshot and will never hear about a company it did not have on export
+  // day, but a board reached once is one request away forever after. Boards
+  // only — nothing about the postings just read.
+  recordLearnedBoards(
+    boardStats
+      .filter((b) => b.reachable)
+      .map((b) => ({ source: b.source, token: b.token, name: companyFromToken(b.token) })),
+  );
 
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.

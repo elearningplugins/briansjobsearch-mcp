@@ -792,6 +792,15 @@ test("the shipped catalog reports its own age, so a caller can weigh it", () => 
   assert.match(meta.source_dataset ?? "", /companies\.parquet/);
 });
 
+test("the catalog counts the boards it taught itself apart from the shipped ones", () => {
+  // "91,431 boards, 3 of them learned here" is a different claim from "91,434",
+  // because the export date says nothing about the three.
+  const meta = catalogMeta();
+  assert.equal(typeof meta.learned, "number");
+  assert.ok(meta.learned! >= 0);
+  assert.ok(meta.rows >= meta.learned!);
+});
+
 test("an in-memory catalog reports no age rather than borrowing the shipped one", () => {
   assert.deepEqual(catalogMeta(FIXTURE), { version: "unversioned", rows: FIXTURE.length });
 });

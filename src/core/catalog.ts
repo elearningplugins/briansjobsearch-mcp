@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
+import { readLearned, learnedFromCatalogRows, learnedEnabled } from "./learnedBoards.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
 
 /**
@@ -466,13 +467,15 @@ export function loadCatalog(): CatalogRow[] {
   const path = catalogPath();
   try {
     const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
-    cached = { rows: decoded.rows, version: decoded.version };
+    cached = { rows: withLearned(decoded.rows), version: decoded.version };
     shippedMeta = { version: decoded.version, generated_at: decoded.generated_at, source_dataset: decoded.source_dataset };
     versions.set(decoded.rows, decoded.version);
     log.debug("catalog loaded", { path, rows: decoded.rows.length, version: decoded.version });
   } catch (error) {
+    // A missing export is not a missing catalog: whatever this tool has reached
+    // for itself is still worth having.
     log.debug("catalog unavailable", { path, error: String(error) });
-    cached = { rows: [], version: "missing" };
+    cached = { rows: withLearned([]), version: "missing" };
   }
   return cached.rows;
 }
@@ -485,12 +488,32 @@ export function loadCatalog(): CatalogRow[] {
  * months old can weigh a missing employer accordingly, rather than concluding
  * they are not hiring.
  */
-export function catalogMeta(catalog?: CatalogRow[]): CatalogMeta & { rows: number } {
+export function catalogMeta(catalog?: CatalogRow[]): CatalogMeta & { rows: number; learned?: number } {
   if (catalog && !(cached && catalog === cached.rows)) {
     return { version: versions.get(catalog) ?? "unversioned", rows: catalog.length };
   }
   const rows = catalog ?? loadCatalog();
-  return { ...(shippedMeta ?? { version: cached?.version ?? "missing" }), rows: rows.length };
+  // Reported separately: a board this tool taught itself is a different kind of
+  // claim from one the dataset shipped, and the export date says nothing about it.
+  const learned = learnedEnabled() ? readLearned().length : 0;
+  return { ...(shippedMeta ?? { version: cached?.version ?? "missing" }), rows: rows.length, learned };
+}
+
+/**
+ * Boards this tool has reached, in front of the shipped snapshot.
+ *
+ * In front because they are the ones proven to answer, and because they are
+ * few — a caller reading one page of a slice should see them first. A board in
+ * both lists keeps the shipped row, which carries an industry and a country the
+ * learned one cannot know.
+ */
+function withLearned(shipped: CatalogRow[]): CatalogRow[] {
+  if (!learnedEnabled()) return shipped;
+  const known = new Set(shipped.map((r) => `${r.source}:${r.token}`));
+  const learned = learnedFromCatalogRows(readLearned()).filter((r) => !known.has(`${r.source}:${r.token}`));
+  if (!learned.length) return shipped;
+  log.debug("catalog includes learned boards", { learned: learned.length });
+  return [...learned, ...shipped];
 }
 
 /** Test seam: forget the memoised catalog. */

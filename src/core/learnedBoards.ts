@@ -1,0 +1,222 @@
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { log } from "../log.js";
+import type { CatalogRow } from "./catalog.js";
+
+/**
+ * Boards this tool has actually reached, remembered so it never has to find
+ * them again.
+ *
+ * The shipped catalog is a snapshot: it holds what the dataset held on export
+ * day and changes only when someone re-exports it. That leaves a gap with a
+ * sharp edge. Numentica posts on Zoho Recruit at `numentica.zohorecruit.com`;
+ * its board was reachable in five seconds the moment someone said the name,
+ * and a "Dynamics 365" search found nothing, because search ranks on
+ * accumulated links and the catalog had never heard of the company. Nothing
+ * remembered the board afterwards either, so the next run would fail the same
+ * way.
+ *
+ * This is the other half of the catalog, and it runs the opposite direction:
+ * the export decays as it ages, while this compounds as the tool is used. A
+ * board found once — by a search hit, by name, by anything — is one request
+ * away forever after.
+ *
+ * The same line holds as for the shipped catalog, and it is the whole reason
+ * this is not a job database: **boards, never postings**. A record is a
+ * platform, a token, a name and two dates. No title, no timestamp, no salary,
+ * nothing about a job. A stale record costs one wasted request; it cannot
+ * produce a wrong answer.
+ */
+export interface LearnedBoard {
+  source: string;
+  token: string;
+  name: string;
+  /** When this board was first reached. */
+  first_seen: string;
+  /** When it was last reached. */
+  last_seen: string;
+}
+
+/** What a caller hands in — the dates are this module's business. */
+export interface BoardSighting {
+  source: string;
+  token: string;
+  name?: string;
+}
+
+/**
+ * How many boards to keep. Twenty thousand records is roughly a megabyte, and
+ * a bound is the difference between a memory and a crawl log that grows until
+ * someone notices.
+ */
+export const LEARNED_BOARDS_MAX = 20_000;
+
+/** JSON Lines: appending one board is one line, so concurrent runs cannot corrupt each other's writes. */
+export function serializeLearned(boards: LearnedBoard[]): string {
+  return boards.map((b) => JSON.stringify(b)).join("\n") + (boards.length ? "\n" : "");
+}
+
+/** Parses the file, skipping anything unreadable — a half-written line must not cost the rest. */
+export function parseLearned(text: string): LearnedBoard[] {
+  const out: LearnedBoard[] = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as Partial<LearnedBoard>;
+      if (!parsed?.source || !parsed?.token) continue;
+      out.push({
+        source: String(parsed.source),
+        token: String(parsed.token),
+        name: String(parsed.name ?? ""),
+        first_seen: String(parsed.first_seen ?? ""),
+        last_seen: String(parsed.last_seen ?? ""),
+      });
+    } catch {
+      // A corrupt line is a corrupt line, not a corrupt file.
+    }
+  }
+  return out;
+}
+
+/** Keeps the most recently seen boards, so the bound drops what is least likely to still exist. */
+export function pruneLearned(boards: LearnedBoard[], max = LEARNED_BOARDS_MAX): LearnedBoard[] {
+  if (boards.length <= max) return boards;
+  return [...boards]
+    .sort((a, b) => Date.parse(b.last_seen || "0") - Date.parse(a.last_seen || "0"))
+    .slice(0, max);
+}
+
+/**
+ * Folds new sightings into what is already known.
+ *
+ * A board seen again keeps its first sighting and moves its last: the pair is
+ * what lets a caller weigh a record that has not been confirmed in months.
+ */
+export function mergeLearned(existing: LearnedBoard[], incoming: LearnedBoard[], now: number): LearnedBoard[] {
+  const stamp = new Date(now).toISOString();
+  const byKey = new Map<string, LearnedBoard>();
+  for (const board of existing) {
+    if (!board.token.trim()) continue;
+    byKey.set(`${board.source}:${board.token}`, board);
+  }
+
+  for (const board of incoming) {
+    const token = board.token.trim();
+    if (!token || !board.source) continue;
+    const key = `${board.source}:${token}`;
+    const known = byKey.get(key);
+    if (!known) {
+      byKey.set(key, {
+        source: board.source,
+        token,
+        name: board.name ?? "",
+        first_seen: board.first_seen || stamp,
+        last_seen: board.last_seen || stamp,
+      });
+      continue;
+    }
+    byKey.set(key, {
+      ...known,
+      // A later sighting often carries the company's real name where the first
+      // one only had a token.
+      name: board.name?.trim() ? board.name : known.name,
+      first_seen: known.first_seen || board.first_seen || stamp,
+      last_seen: board.last_seen || stamp,
+    });
+  }
+
+  return pruneLearned([...byKey.values()]);
+}
+
+/**
+ * Presents learned boards as catalog rows.
+ *
+ * Industry and country stay empty on purpose. The dataset knows a company's
+ * industry; a board we merely reached does not, and inventing one would make it
+ * match filters it has no business matching — which is how a hint index starts
+ * telling lies.
+ */
+export function learnedFromCatalogRows(boards: LearnedBoard[]): CatalogRow[] {
+  return boards.map((b) => ({
+    source: b.source as CatalogRow["source"],
+    token: b.token,
+    name: b.name,
+    industry: "",
+    country: "",
+  }));
+}
+
+/** Where the file lives. Outside the package, which may be read-only. */
+export function learnedPath(): string {
+  const configured = process.env.BJS_LEARNED_BOARDS;
+  if (configured && configured !== "off") return configured;
+  const stateHome = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
+  return join(stateHome, "briansjobsearch", "learned-boards.jsonl");
+}
+
+/** Off switch, for anyone who wants the tool to remember nothing. */
+export function learnedEnabled(): boolean {
+  return process.env.BJS_LEARNED_BOARDS !== "off";
+}
+
+export function readLearned(path = learnedPath()): LearnedBoard[] {
+  try {
+    return parseLearned(readFileSync(path, "utf8"));
+  } catch {
+    // No file yet is the normal case on a first run.
+    return [];
+  }
+}
+
+/**
+ * Remembers the boards a run reached.
+ *
+ * Never throws. Learning is a side benefit of a run, and a read-only install,
+ * a full disk or a locked file must not cost the caller the jobs it just found.
+ */
+export function recordLearnedBoards(
+  sightings: BoardSighting[],
+  opts: { path?: string; now?: number } = {},
+): void {
+  if (!sightings.length) return;
+  if (!opts.path && !learnedEnabled()) return;
+  const path = opts.path ?? learnedPath();
+  const now = opts.now ?? Date.now();
+
+  try {
+    const existing = readLearned(path);
+    const merged = mergeLearned(
+      existing,
+      sightings.map((s) => ({ ...s, name: s.name ?? "", first_seen: "", last_seen: "" })),
+      now,
+    );
+    if (merged.length === existing.length && sameBoards(existing, merged)) return;
+
+    mkdirSync(dirname(path), { recursive: true });
+    // Rewritten rather than appended when the merge changed existing records or
+    // pruned any; appended when it is purely new boards, which is the common
+    // case and the cheap one.
+    const added = merged.filter((b) => !existing.some((e) => e.source === b.source && e.token === b.token));
+    if (added.length === merged.length - existing.length && merged.length <= LEARNED_BOARDS_MAX && !changedAny(existing, merged)) {
+      appendFileSync(path, serializeLearned(added));
+    } else {
+      writeFileSync(path, serializeLearned(merged));
+    }
+    log.debug("learned boards", { path, added: added.length, total: merged.length });
+  } catch (error) {
+    log.debug("could not record learned boards", { path, error: String(error) });
+  }
+}
+
+function sameBoards(a: LearnedBoard[], b: LearnedBoard[]): boolean {
+  return a.length === b.length && a.every((board, i) => board.source === b[i]?.source && board.token === b[i]?.token && board.last_seen === b[i]?.last_seen);
+}
+
+function changedAny(existing: LearnedBoard[], merged: LearnedBoard[]): boolean {
+  return existing.some((board) => {
+    const after = merged.find((m) => m.source === board.source && m.token === board.token);
+    return !after || after.last_seen !== board.last_seen || after.name !== board.name;
+  });
+}

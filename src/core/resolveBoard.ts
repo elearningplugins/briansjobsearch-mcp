@@ -4,6 +4,7 @@ import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
 import { isZohoCareersPortal, parseZohoJobsList, zohoPublishedJobs } from "./zoho.js";
 import { lookupByName, loadCatalog } from "./catalog.js";
+import { recordLearnedBoards } from "./learnedBoards.js";
 import type { CatalogRow } from "./catalog.js";
 
 /**
@@ -204,6 +205,9 @@ export async function resolveBoards(
     }
     if (!found) unresolved.push(company);
   }
+
+  // A name resolved the hard way is exactly the board the catalog did not have.
+  recordLearnedBoards(boards.map(({ source, token, company }) => ({ source, token, name: company })));
 
   return { boards, unresolved, attempts };
 }

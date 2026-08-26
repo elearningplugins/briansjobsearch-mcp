@@ -260,3 +260,59 @@ credentials, no Hugging Face dependency for anyone installing this.
 
 Refreshing the catalog is a release, which is the honest cadence for a list
 that ages by the week rather than by the hour.
+
+
+---
+
+## Learned boards
+
+The shipped catalog decays. It holds what the dataset held on export day, and
+re-exporting will not add a small consultancy the dataset never had.
+
+Numentica is the case that made this concrete. It posts on Zoho Recruit at
+`numentica.zohorecruit.com`, and on 2026-08-26 it had a Dynamics 365 role posted
+that day. Search could not reach it — twenty Zoho portals came back for the
+exact title phrase and none was Numentica, because ranking rewards accumulated
+links and the posting was minutes old. The catalog could not reach it either: it
+is not among the 4,250 catalogued Zoho boards. Naming the company found the
+board in five seconds. Nothing remembered it, so the next run would have failed
+in exactly the same way.
+
+So every board this tool actually reaches is now written down:
+
+```
+~/.local/state/briansjobsearch/learned-boards.jsonl     # $XDG_STATE_HOME honoured
+BJS_LEARNED_BOARDS=/some/path.jsonl                     # or point it somewhere
+BJS_LEARNED_BOARDS=off                                  # or remember nothing
+```
+
+One JSON object per line, and this is the whole of it:
+
+```json
+{"source":"zoho","token":"numentica","name":"Numentica",
+ "first_seen":"2026-08-26T14:53:50.362Z","last_seen":"2026-08-26T14:53:52.465Z"}
+```
+
+**Boards, never postings** — the same line the shipped catalog holds, and the
+reason neither is a job database. A record is a platform, a token, a name and
+two dates. No title, no timestamp, no salary. A record that has gone stale costs
+one wasted request and a warning; it cannot produce a wrong answer.
+
+Written by `expand_boards` for every board that answered, and by name
+resolution for every board it resolved. Read back in front of the shipped rows,
+because a board proven to answer deserves the first page. Bounded at 20,000
+records — roughly a megabyte — dropping the least recently seen first. Failing
+to write is never an error a run sees: a read-only install still works, it just
+does not learn.
+
+The two halves run in opposite directions, which is the point:
+
+| | Shipped catalog | Learned boards |
+| --- | --- | --- |
+| Source | Hugging Face dataset export | this tool's own runs |
+| Direction | decays as it ages | compounds as it is used |
+| Knows industry/country | yes | no — and never guesses |
+| Refreshed by | a maintainer re-exporting | using the tool |
+
+`catalog_boards` reports the two counts separately, because "91,431 boards, 3 of
+them learned here" is a different claim from "91,434".
