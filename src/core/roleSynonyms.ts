@@ -27,6 +27,13 @@
 interface SynonymGroup {
   triggers: string[];
   titles: string[];
+  /**
+   * Phrases that veto the group even when a trigger fires. The bare triggers
+   * "developer" and "designer" are the ones that need this: a Curriculum
+   * Developer is not a Software Developer, and an Instructional Designer is not
+   * a Product Designer. Both were widening into engineering and product design.
+   */
+  excludes?: string[];
 }
 
 const GROUPS: SynonymGroup[] = [
@@ -60,7 +67,10 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: ["software engineer", "developer", "swe", "programmer"],
+    triggers: [
+      "software engineer", "developer", "swe", "programmer",
+      "mobile engineer", "ios", "android",
+    ],
     titles: [
       "Software Engineer",
       "Software Developer",
@@ -69,7 +79,11 @@ const GROUPS: SynonymGroup[] = [
       "Full Stack Engineer",
       "Platform Engineer",
       "Application Developer",
+      "Mobile Engineer",
+      "iOS Engineer",
+      "Android Engineer",
     ],
+    excludes: ["curriculum developer", "instructional developer", "business developer", "land developer", "real estate developer"],
   },
   {
     triggers: ["devops", "sre", "reliability", "infrastructure", "platform"],
@@ -95,6 +109,7 @@ const GROUPS: SynonymGroup[] = [
   },
   {
     triggers: ["designer", "ux", "ui", "product design"],
+    excludes: ["instructional designer", "curriculum designer", "learning experience designer"],
     titles: [
       "Product Designer",
       "UX Designer",
@@ -201,6 +216,210 @@ const GROUPS: SynonymGroup[] = [
       "Recruiting Coordinator",
     ],
   },
+  // Everything below covers disciplines that had no family at all. A role with
+  // no family matches only its own exact phrase, so `expand_boards` discards a
+  // board carrying an obvious neighbour — the failure that made "Cyber Threat
+  // Intelligence" find nothing. A survey of 52 common titles found 39 of them
+  // in this state, almost all outside software.
+  {
+    triggers: ["account executive", "sales", "business development", "sdr", "bdr", "account manager"],
+    titles: [
+      "Account Executive",
+      "Enterprise Account Executive",
+      "Sales Development Representative",
+      "Business Development Representative",
+      "Account Manager",
+      "Sales Manager",
+      "Regional Sales Manager",
+      "Inside Sales Representative",
+    ],
+    // A Sales *Engineer* is presales and already has a group of its own.
+    excludes: ["sales engineer"],
+  },
+  {
+    triggers: ["marketing", "demand generation", "growth", "seo", "brand", "communications"],
+    titles: [
+      "Marketing Manager",
+      "Product Marketing Manager",
+      "Content Marketing Manager",
+      "Growth Marketing Manager",
+      "Demand Generation Manager",
+      "Digital Marketing Manager",
+      "Marketing Specialist",
+      "Communications Manager",
+    ],
+  },
+  {
+    triggers: ["accountant", "accounting", "finance", "financial", "controller", "bookkeeper", "payroll", "auditor", "fp&a"],
+    titles: [
+      "Financial Analyst",
+      "Senior Financial Analyst",
+      "Staff Accountant",
+      "Accountant",
+      "Accounting Manager",
+      "Controller",
+      "Assistant Controller",
+      "Bookkeeper",
+      "Payroll Specialist",
+      "Internal Auditor",
+      "FP&A Analyst",
+    ],
+    // "Financial Services Consultant" and the like are sales jobs.
+    excludes: ["financial advisor", "financial services representative"],
+  },
+  {
+    triggers: [
+      "system administrator", "sysadmin", "network engineer", "network administrator",
+      "help desk", "helpdesk", "desktop support", "it support", "database administrator",
+      "dba", "cloud architect", "solutions architect",
+    ],
+    titles: [
+      "Systems Administrator",
+      "Network Engineer",
+      "Network Administrator",
+      "Database Administrator",
+      "IT Support Specialist",
+      "Help Desk Technician",
+      "Desktop Support Technician",
+      "IT Administrator",
+      "Cloud Architect",
+      "Enterprise Architect",
+    ],
+  },
+  {
+    triggers: [
+      "nurse", "rn", "lpn", "clinical", "physician", "therapist", "medical assistant",
+      "pharmacy", "phlebotomist", "radiology", "caregiver",
+    ],
+    titles: [
+      "Registered Nurse",
+      "Licensed Practical Nurse",
+      "Nurse Practitioner",
+      "Clinical Nurse",
+      "Medical Assistant",
+      "Physical Therapist",
+      "Occupational Therapist",
+      "Respiratory Therapist",
+      "Pharmacy Technician",
+      "Phlebotomist",
+      "Clinical Research Coordinator",
+    ],
+  },
+  {
+    triggers: [
+      "mechanical engineer", "electrical engineer", "civil engineer", "manufacturing engineer",
+      "hardware", "controls engineer", "process engineer", "industrial engineer",
+    ],
+    titles: [
+      "Mechanical Engineer",
+      "Electrical Engineer",
+      "Civil Engineer",
+      "Manufacturing Engineer",
+      "Hardware Engineer",
+      "Design Engineer",
+      "Process Engineer",
+      "Industrial Engineer",
+      "Controls Engineer",
+      "Project Engineer",
+    ],
+  },
+  {
+    triggers: ["technician", "maintenance", "field service", "electrician", "mechanic", "installer", "hvac"],
+    titles: [
+      "Field Service Technician",
+      "Maintenance Technician",
+      "Service Technician",
+      "Installation Technician",
+      "Electrician",
+      "HVAC Technician",
+      "Mechanic",
+      "Maintenance Mechanic",
+    ],
+    // Pharmacy Technician is clinical, and has a family above.
+    excludes: ["pharmacy technician", "help desk technician", "desktop support technician"],
+  },
+  {
+    triggers: ["paralegal", "attorney", "counsel", "legal", "compliance officer", "contracts"],
+    titles: [
+      "Paralegal",
+      "Legal Assistant",
+      "Corporate Counsel",
+      "Associate General Counsel",
+      "Attorney",
+      "Contracts Manager",
+      "Contracts Administrator",
+      "Compliance Manager",
+    ],
+  },
+  {
+    triggers: ["human resources", "hr", "people operations", "people ops", "benefits", "compensation", "hris"],
+    titles: [
+      "HR Generalist",
+      "HR Manager",
+      "HR Business Partner",
+      "People Operations Manager",
+      "People Operations Specialist",
+      "Benefits Specialist",
+      "Compensation Analyst",
+      "HRIS Analyst",
+    ],
+  },
+  {
+    triggers: ["supply chain", "logistics", "procurement", "warehouse", "inventory", "buyer", "purchasing", "fulfillment"],
+    titles: [
+      "Supply Chain Manager",
+      "Supply Chain Analyst",
+      "Logistics Coordinator",
+      "Logistics Manager",
+      "Procurement Specialist",
+      "Buyer",
+      "Purchasing Manager",
+      "Inventory Analyst",
+      "Warehouse Supervisor",
+      "Warehouse Associate",
+    ],
+  },
+  {
+    triggers: [
+      "instructional designer", "curriculum", "instructional design", "learning and development",
+      "learning experience", "training", "elearning", "e-learning",
+    ],
+    titles: [
+      "Instructional Designer",
+      "Senior Instructional Designer",
+      "Curriculum Developer",
+      "Curriculum Designer",
+      "Learning Experience Designer",
+      "Learning and Development Specialist",
+      "Training Specialist",
+      "Training Manager",
+      "eLearning Developer",
+    ],
+  },
+  {
+    triggers: ["executive assistant", "administrative assistant", "office manager", "receptionist", "office coordinator"],
+    titles: [
+      "Executive Assistant",
+      "Senior Executive Assistant",
+      "Administrative Assistant",
+      "Office Manager",
+      "Office Coordinator",
+      "Receptionist",
+      "Operations Coordinator",
+    ],
+  },
+  {
+    triggers: ["engineering manager", "director of engineering", "vp of engineering", "head of engineering"],
+    titles: [
+      "Engineering Manager",
+      "Senior Engineering Manager",
+      "Director of Engineering",
+      "Head of Engineering",
+      "VP of Engineering",
+      "Software Engineering Manager",
+      "Technical Lead",
+    ],
+  },
 ];
 
 /** Seniority words that sit in front of a title and carry no role meaning. */
@@ -241,10 +460,19 @@ export function adjacentRoles(roles: string[]): string[] {
   const out = new Set<string>();
 
   for (const group of GROUPS) {
-    const fires = bases.some((base) =>
-      group.triggers.some((trigger) => matchesTrigger(base, trigger)),
+    // A group fires on its own titles as well as its triggers. Without this the
+    // tables are asymmetric: `plan_search` would recommend "Backend Engineer",
+    // and searching that recommendation back widened to nothing, because
+    // "backend engineer" was a title of the software group but not a trigger
+    // for it. Twenty of the ninety-two titles these groups can emit were
+    // orphaned that way. Membership is matched exactly, so this adds the
+    // round trip without broadening what a trigger already covers.
+    const owned = new Set(group.titles.map(baseTitle));
+    const fires = bases.some(
+      (base) => owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger)),
     );
     if (!fires) continue;
+    if (group.excludes?.some((phrase) => bases.some((base) => base.includes(phrase)))) continue;
     for (const title of group.titles) {
       if (!asked.has(baseTitle(title))) out.add(title);
     }

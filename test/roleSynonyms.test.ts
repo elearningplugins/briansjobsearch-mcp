@@ -50,3 +50,65 @@ test("widenRoles keeps the asked-for titles first and deduplicates", () => {
   const bases = widened.map(baseTitle);
   assert.equal(new Set(bases).size, bases.length, "no duplicate roles after widening");
 });
+
+test("every title a group can emit widens when asked back", () => {
+  // The tables were asymmetric: "Backend Engineer" was a *title* of the
+  // software group but not a *trigger* for it, so plan_search recommended it
+  // and searching that recommendation widened to nothing. Twenty of the
+  // ninety-two emittable titles were orphaned this way. Since expand_boards
+  // filters postings by the widened set, an orphan quietly discards a board
+  // full of neighbours.
+  const seeds = [
+    "QA Engineer", "Product Manager", "Software Engineer", "DevOps Engineer",
+    "Data Engineer", "UX Designer", "Sales Engineer", "Security Engineer",
+    "Program Manager", "Business Analyst", "Technical Writer", "Recruiter",
+    "Account Executive", "Marketing Manager", "Staff Accountant", "Network Engineer",
+    "Registered Nurse", "Mechanical Engineer", "Field Service Technician", "Paralegal",
+    "HR Generalist", "Supply Chain Manager", "Instructional Designer",
+    "Executive Assistant", "Engineering Manager",
+  ];
+  const emitted = new Set<string>();
+  for (const seed of seeds) for (const title of widenRoles([seed])) emitted.add(title);
+
+  const orphans = [...emitted].filter((title) => widenRoles([title]).length <= 1);
+  assert.deepEqual(orphans, [], `titles that widen to nothing: ${orphans.join(", ")}`);
+});
+
+test("a bare 'developer' or 'designer' does not drag another discipline into software or product design", () => {
+  // Both fired before: a Curriculum Developer widened into Backend Engineer,
+  // and an Instructional Designer into Product Designer.
+  const curriculum = widenRoles(["Curriculum Developer"]);
+  assert.ok(!curriculum.includes("Backend Engineer"), "curriculum work is not software");
+  assert.ok(curriculum.includes("Instructional Designer"), "but it has a family of its own");
+
+  const instructional = widenRoles(["Instructional Designer"]);
+  assert.ok(!instructional.includes("Product Designer"), "instructional design is not product design");
+  assert.ok(instructional.includes("Curriculum Developer"));
+
+  // A Sales Engineer is presales, and must not widen into quota-carrying sales.
+  assert.ok(!widenRoles(["Sales Engineer"]).includes("Account Executive"));
+  // A Pharmacy Technician is clinical, not a field-service trade.
+  assert.ok(!widenRoles(["Pharmacy Technician"]).includes("HVAC Technician"));
+});
+
+test("disciplines outside software have families too", () => {
+  // A role with no family matches only its own exact phrase. A survey of 52
+  // common titles found 39 in that state, almost all non-engineering.
+  const cases: Array<[string, string]> = [
+    ["Account Executive", "Sales Development Representative"],
+    ["Financial Analyst", "Controller"],
+    ["Registered Nurse", "Nurse Practitioner"],
+    ["Network Engineer", "Systems Administrator"],
+    ["Mechanical Engineer", "Manufacturing Engineer"],
+    ["Paralegal", "Legal Assistant"],
+    ["HR Generalist", "People Operations Manager"],
+    ["Supply Chain Manager", "Logistics Coordinator"],
+    ["Growth Marketing Manager", "Demand Generation Manager"],
+    ["Executive Assistant", "Office Manager"],
+    ["Engineering Manager", "Director of Engineering"],
+    ["iOS Engineer", "Android Engineer"],
+  ];
+  for (const [asked, expected] of cases) {
+    assert.ok(widenRoles([asked]).includes(expected), `${asked} should reach ${expected}`);
+  }
+});
