@@ -41,6 +41,7 @@ test("the server registers every tool it documents, catalog_boards included", as
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
       "catalog_boards",
+      "deep_sweep",
       "discover_wellfound",
       "expand_boards",
       "expand_career_page",
@@ -50,6 +51,8 @@ test("the server registers every tool it documents, catalog_boards included", as
       "refine_search",
       "render_report",
       "scan_site",
+      "sweep_results",
+      "vendor_search",
       "verify_jobs",
     ]);
   } finally {

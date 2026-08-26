@@ -186,3 +186,73 @@ test("property: a sweep never reads a board twice, and never one outside the sli
     { numRuns: 40 },
   );
 });
+
+// ---------------------------------------------------------------------------
+// Exhaustive sweeps: reading the whole catalog rather than a budgeted sample
+// ---------------------------------------------------------------------------
+
+test("an exhaustive sweep reads every board, however long that takes", async () => {
+  const clock = { now: 0 };
+  // Each page costs far more than any default budget would allow.
+  const { seen, expand } = fakeExpander(60_000, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["QA"], exhaustive: true },
+    boards(500),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(seen.length, 500, "a budget must not cut an exhaustive sweep short");
+  assert.equal(result.meta.exhausted, true);
+});
+
+test("an exhaustive sweep does not stop when it has enough jobs", async () => {
+  // "Enough" is a sampling idea. Asked for everything, everything is read.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => true, clock);
+  const result = await catalogSweep(
+    { roles: ["QA"], limit: 5, exhaustive: true },
+    boards(200),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(seen.length, 200);
+  assert.ok(result.jobs.length >= 5);
+});
+
+test("a sweep reports each job as it is found, not only at the end", async () => {
+  // A sweep of the whole catalog runs for many minutes; results that arrive
+  // only at the end are results nobody watches.
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, (t) => t === "board-3" || t === "board-77", clock);
+  const streamed: string[] = [];
+  await catalogSweep(
+    { roles: ["QA"], exhaustive: true },
+    boards(120),
+    { expand, now: () => clock.now, onJob: (job) => streamed.push(job.company) },
+  );
+  assert.deepEqual(streamed, ["board-3", "board-77"]);
+});
+
+test("concurrency reads several pages at once without reading any board twice", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["QA"], exhaustive: true, concurrency: 4 },
+    boards(400),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(seen.length, 400);
+  assert.equal(new Set(seen).size, 400, "no board is read twice");
+  assert.equal(result.meta.boards_read, 400);
+});
+
+test("a sweep can resume where an earlier one stopped", async () => {
+  // A run of this length gets interrupted; starting over is not an answer.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["QA"], exhaustive: true, start_offset: 300 },
+    boards(400),
+    { expand, now: () => clock.now },
+  );
+  assert.equal(seen.length, 100);
+  assert.equal(seen[0], "board-300");
+});

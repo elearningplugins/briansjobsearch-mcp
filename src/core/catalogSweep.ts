@@ -1,5 +1,6 @@
 import { catalogBoards, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
+import { widenRoles } from "./roleSynonyms.js";
 import { log } from "../log.js";
 import type { CatalogRow } from "./catalog.js";
 import type { Job } from "./types.js";
@@ -31,6 +32,19 @@ export const CATALOG_SWEEP_BUDGET_MS = 12_000;
 
 export interface CatalogSweepInput {
   roles: string[];
+  /**
+   * Read every board in the slice, ignoring the time budget and the job count.
+   *
+   * The budgeted sweep is a sample, and says so. This is the other mode: the
+   * whole catalog, however long it takes. It belongs to a command someone runs
+   * and watches, not to a request with a deadline — a hundred and twenty-six
+   * thousand boards is not an answer anyone gets inside an MCP call.
+   */
+  exhaustive?: boolean;
+  /** Pages read at once. Each page is its own expand_boards call. */
+  concurrency?: number;
+  /** Where to start, so an interrupted sweep need not begin again. */
+  start_offset?: number;
   sources?: string[];
   country?: string;
   industry?: string;
@@ -39,6 +53,9 @@ export interface CatalogSweepInput {
   remote?: boolean;
   limit?: number;
   budget_ms?: number;
+  /** Match adjacent titles too. Default false here: a sweep is expensive and
+   * a widened role multiplies what counts as a match. */
+  widen_roles?: boolean;
 }
 
 /** Injected so the budget loop can be tested without a network or a clock. */
@@ -48,6 +65,10 @@ export interface CatalogSweepDeps {
     roles: string[];
   }) => Promise<{ jobs: Job[]; warnings: string[] }>;
   now?: () => number;
+  /** Called as each job is found, so a long sweep can be watched. */
+  onJob?: (job: Job) => void;
+  /** Called after each page, for progress. */
+  onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
 }
 
 export interface CatalogSweepResult {
@@ -103,41 +124,63 @@ export async function catalogSweep(
       return { jobs: result.jobs, warnings: result.warnings };
     });
 
+  // Widening is off by default here, unlike expand_boards: a sweep already
+  // costs thousands of requests, and a widened role multiplies what counts as
+  // a match rather than what is fetched.
+  const sweepRoles = input.widen_roles ? widenRoles(input.roles) : input.roles;
+
   const jobs: Job[] = [];
   const warnings: string[] = [];
-  let offset = 0;
   let pages = 0;
   let boardsRead = 0;
-  let total = 0;
   let exhausted = false;
+  let stop = false;
 
-  for (;;) {
-    const page = catalogBoards({ ...filter, offset }, catalog);
-    total = page.total;
-    if (!page.boards.length) {
-      exhausted = true;
-      break;
-    }
+  // The whole slice up front, so several pages can be read at once and no board
+  // is handed to two workers.
+  const slice = catalogBoards({ ...filter, limit: CATALOG_SWEEP_PAGE, offset: 0 }, catalog);
+  const total = slice.total;
+  const pageStarts: number[] = [];
+  for (let at = Math.max(0, input.start_offset ?? 0); at < total; at += CATALOG_SWEEP_PAGE) pageStarts.push(at);
 
-    try {
-      const result = await expand({ boards: page.boards, roles: input.roles });
-      jobs.push(...result.jobs);
-      warnings.push(...result.warnings);
-    } catch (error) {
-      // One bad page is not a reason to abandon the pages behind it.
-      warnings.push(`Catalog page at offset ${offset} could not be expanded: ${String(error)}`);
-    }
-    pages++;
-    boardsRead += page.boards.length;
+  let nextPage = 0;
+  const worker = async () => {
+    for (;;) {
+      if (stop) return;
+      const index = nextPage++;
+      if (index >= pageStarts.length) return;
+      const offset = pageStarts[index]!;
+      const page = catalogBoards({ ...filter, offset }, catalog);
+      if (!page.boards.length) return;
 
-    if (page.next_offset === null) {
-      exhausted = true;
-      break;
+      try {
+        const result = await expand({ boards: page.boards, roles: sweepRoles });
+        for (const job of result.jobs) {
+          jobs.push(job);
+          deps.onJob?.(job);
+        }
+        warnings.push(...result.warnings);
+      } catch (error) {
+        // One bad page is not a reason to abandon the pages behind it.
+        warnings.push(`Catalog page at offset ${offset} could not be expanded: ${String(error)}`);
+      }
+      pages++;
+      boardsRead += page.boards.length;
+      deps.onProgress?.({ boards_read: boardsRead, slice_total: total, jobs: jobs.length });
+
+      if (input.exhaustive) continue;
+      // A budgeted sweep is a sample: it stops when it has enough, or when the
+      // clock says the caller's deadline is closer than the next page.
+      if (jobs.length >= wanted || now() - started >= budget) {
+        stop = true;
+        return;
+      }
     }
-    offset = page.next_offset;
-    if (jobs.length >= wanted) break;
-    if (now() - started >= budget) break;
-  }
+  };
+
+  const workers = Math.max(1, Math.min(input.concurrency ?? 1, 16));
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
   if (!pages) {
     warnings.push(

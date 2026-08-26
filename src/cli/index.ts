@@ -7,6 +7,7 @@ import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
+import { catalogSweep } from "../core/catalogSweep.js";
 import { readLearned, learnedContribution } from "../core/learnedBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, loadCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -23,6 +24,7 @@ Usage:
   bjs catalog --sources ashby --country "united states" --industry "computer software"
   bjs catalog --company "Second Nature"        # board tokens without a search
   bjs scan numentica.com                       # which ATS does this company use?
+  bjs sweep --roles "Performance Lab" --all    # read every catalogued board
   bjs page https://careers.deliveryhero.com/jobs --roles "Engineer"
   bjs report --in jobs.json --out report.html --title "QA" [--window 24|48|72|168|all]
   bjs sources
@@ -44,6 +46,19 @@ Options for \`find\`:
   --catalog-country <t>  e.g. "united states". Narrows the catalog slice.
   --catalog-industry <t> e.g. "computer software". Narrows it further.
   --json                 Print the raw result object instead of a readable list.
+
+Options for \`sweep\`:
+  --roles <a,b>          Required. Titles to match, all words of one term.
+  --all                  Read every board in the slice, ignoring any budget.
+                         126k boards is roughly an hour; results stream as
+                         they are found. Without it, a bounded sample.
+  --sources <a,b>        Limit to these platforms.
+  --country <t>          e.g. "united states".
+  --industry <t>         e.g. "computer software".
+  --concurrency <n>      Pages read at once. Default 4, cap 16.
+  --offset <n>           Resume a sweep that was interrupted.
+  --freshness <hours>    Default 24. Use a wide window to hunt a title.
+  --widen                Also match adjacent titles.
 
 Options for \`catalog\`:
   --sources <a,b>        ATS platforms to draw boards from.
@@ -208,6 +223,50 @@ async function main() {
     const out = typeof flags.out === "string" ? flags.out : "report.html";
     writeFileSync(out, html);
     process.stderr.write(`wrote ${out} (${jobs.length} jobs)\n`);
+    return;
+  }
+
+  if (command === "sweep") {
+    const roles = list(flags.roles);
+    if (!roles?.length) {
+      process.stderr.write("error: sweep needs --roles\n");
+      process.exit(2);
+    }
+    const started = Date.now();
+    const result = await catalogSweep(
+      {
+        roles,
+        sources: list(flags.sources),
+        country: typeof flags.country === "string" ? flags.country : undefined,
+        industry: typeof flags.industry === "string" ? flags.industry : undefined,
+        freshness_hours: flags.freshness ? Number(flags.freshness) : undefined,
+        exhaustive: Boolean(flags.all),
+        concurrency: flags.concurrency ? Number(flags.concurrency) : 4,
+        start_offset: flags.offset ? Number(flags.offset) : undefined,
+        limit: flags.limit ? Number(flags.limit) : 200,
+        widen_roles: Boolean(flags.widen),
+      },
+      undefined,
+      {
+        // A sweep of the whole catalog runs for the better part of an hour.
+        // Results that arrive only at the end are results nobody watches.
+        onJob: (job) =>
+          process.stdout.write(
+            `${(job.posted_at ?? "undated").slice(0, 10)}  ${job.source.padEnd(16)} ${job.company.slice(0, 28).padEnd(30)} ${job.title}\n    ${job.apply_url}\n`,
+          ),
+        onProgress: ({ boards_read, slice_total, jobs }) => {
+          if (boards_read % 2000 !== 0) return;
+          const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
+          process.stderr.write(`  … ${boards_read}/${slice_total} boards, ${jobs} found, ${secs}s, ${Math.round(boards_read / secs)}/s\n`);
+        },
+      },
+    );
+    const m = result.meta;
+    process.stderr.write(
+      `read ${m.boards_read} of ${m.slice_total} board(s) in ${Math.round(m.elapsed_ms / 1000)}s — ` +
+        `${result.jobs.length} match(es)${m.exhausted ? ", slice exhausted" : ", stopped early"}\n`,
+    );
+    for (const w of result.warnings.slice(0, 5)) process.stderr.write(`  ! ${w}\n`);
     return;
   }
 

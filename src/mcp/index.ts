@@ -14,6 +14,9 @@ import { expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
+import { catalogSweep } from "../core/catalogSweep.js";
+import { vendorSearch } from "../core/vendorSearch.js";
+import { getSweep, listSweeps, startSweep } from "../core/sweepJobs.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -119,6 +122,26 @@ const CAREER_PAGE_DESCRIPTION = [
   "A listing page usually states nothing itself; the markup lives on each posting's own page. Pass follow: true and a bounded number of its links are read. That is a lookup costing a dozen requests, not a crawl.",
   "",
   "It cannot see a page that renders its jobs in JavaScript, which many do. No postings returned is a fact about the page, never evidence that the company is not hiring — say it that way.",
+].join("\n");
+
+const VENDOR_SEARCH_DESCRIPTION = [
+  "Search every company on the ATS platforms that publish a cross-company index — one request, no search engine, and the platform's own timestamps.",
+  "",
+  "The rule everywhere else here is that no global search exists: a platform publishes one board per company, so a role reaches it only once a board token is known. SmartRecruiters and Workable are the exceptions. Both run a public, keyless index across every company on them, so this answers \"who is hiring for this, anywhere on these platforms, and when did they post it\" in about two seconds. A live query returned a posting 21 minutes old.",
+  "",
+  "Run it first, always. It is the cheapest thing here by a wide margin, and SmartRecruiters names each company's board token, so every search also teaches the catalog boards it can read directly ever after — one Dynamics search learned 62.",
+  "",
+  "It covers those two platforms and no others. Everything else needs catalog_boards, scan_site, or a search.",
+].join("\n");
+
+const DEEP_SWEEP_DESCRIPTION = [
+  "Start a sweep of the whole catalog and watch it as it runs. For when the question is \"find this job wherever it is\" rather than \"what went up today\".",
+  "",
+  "126,000 boards is the better part of an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Call sweep_results with that id every few seconds and print what is new: results arrive throughout, not in a lump at the end.",
+  "",
+  "It begins with the two cross-company indexes, which cover thousands of boards in one request each, and then reads the catalog board by board.",
+  "",
+  "Tell the user what it is doing and roughly how long it will take, then show each job as it arrives. Always report coverage — `boards_read` of `slice_total` — because a sweep still running is a sample, and a sample is not evidence that nothing else exists.",
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
@@ -597,6 +620,112 @@ export function createServer(): McpServer {
         next_step: jobs.length
           ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
           : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "vendor_search",
+    {
+      title: "Search whole ATS platforms at once",
+      description: VENDOR_SEARCH_DESCRIPTION,
+      inputSchema: {
+        roles: z.array(z.string()).min(1)
+          .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
+        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+          .describe("Only return postings published within this window. Default 24."),
+        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
+        exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
+        widen_roles: z.boolean().optional()
+          .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
+        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+      },
+    },
+    async (args) => {
+      const result = await vendorSearch(args);
+      return textResult({
+        ...result,
+        next_step:
+          "These are live postings with the platform's own timestamps. The `boards` are now known to the catalog, so expand_boards can read them directly from here on.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "deep_sweep",
+    {
+      title: "Sweep every catalogued board (long-running)",
+      description: DEEP_SWEEP_DESCRIPTION,
+      inputSchema: {
+        roles: z.array(z.string()).min(1).describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
+        sources: z.array(z.string()).optional().describe("Limit to these platforms. Omit for every platform in the catalog."),
+        country: z.string().optional().describe('Dataset country, e.g. "united states".'),
+        industry: z.string().optional().describe('Dataset industry, e.g. "computer software".'),
+        freshness_hours: z.number().int().positive().max(24 * 365 * 3).optional()
+          .describe("Only return postings published within this window. Default 24. Widen it when hunting a specific title rather than today's postings."),
+        exhaustive: z.boolean().optional()
+          .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
+        concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
+        widen_roles: z.boolean().optional().describe("Also match adjacent titles. Default false: a sweep is expensive and widening multiplies what counts as a match."),
+      },
+    },
+    async (args) => {
+      const input = { ...args, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+      const handle = startSweep(input, async ({ onJob, onProgress }) => {
+        // The cross-company indexes first: thousands of boards for two
+        // requests, and the results start arriving immediately.
+        try {
+          const vendor = await vendorSearch({
+            roles: input.roles,
+            freshness_hours: input.freshness_hours,
+            widen_roles: input.widen_roles,
+            limit: 200,
+          });
+          for (const job of vendor.jobs) onJob(job);
+        } catch (error) {
+          log.debug("vendor leg of sweep failed", { error: String(error) });
+        }
+
+        const result = await catalogSweep(input, undefined, { onJob, onProgress });
+        return { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
+      });
+
+      return textResult({
+        sweep_id: handle.id,
+        status: handle.status,
+        next_step:
+          `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
+          "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "sweep_results",
+    {
+      title: "Read what a sweep has found so far",
+      description:
+        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample.",
+      inputSchema: {
+        sweep_id: z.string().optional().describe("The id deep_sweep returned. Omit for the most recent sweep."),
+        since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
+      },
+    },
+    async ({ sweep_id, since }) => {
+      const view = sweep_id ? getSweep(sweep_id, { since }) : (listSweeps()[0] ?? null);
+      if (!view) {
+        return textResult({
+          error: sweep_id ? `No sweep with id "${sweep_id}" in this session.` : "No sweep has been started in this session.",
+          next_step: "Start one with deep_sweep.",
+        });
+      }
+      const shown = sweep_id ? view : getSweep(view.id, { since })!;
+      return textResult({
+        ...shown,
+        next_step:
+          shown.status === "running"
+            ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
+            : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
       });
     },
   );
