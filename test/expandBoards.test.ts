@@ -865,3 +865,29 @@ test("HTML entities are decoded, not left in the text", () => {
   assert.equal(decodeEntities("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
   assert.equal(decodeEntities("nothing to do"), "nothing to do");
 });
+
+test("a body that fails mid-read is retried, not reported as an unreadable board", async () => {
+  // httpFetch retries the request, but the body is read afterwards — so a
+  // connection dropped mid-body threw outside every retry. JobDiva's 916KB
+  // feed hit this about one read in six, each time reported as a board that
+  // could not be read.
+  let attempt = 0;
+  globalThis.fetch = (async () => {
+    attempt++;
+    if (attempt === 1) {
+      return {
+        ok: true, status: 200,
+        text: async () => { throw new TypeError("terminated"); },
+      } as unknown as Response;
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ offers: [{
+      title: "Data Engineer", published_at: "2026-08-20 08:00:00 UTC",
+      location: "Remote", remote: true, careers_url: "https://x.recruitee.com/o/data-engineer",
+    }] }) } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "recruitee", token: "x" }], freshness_hours: 24 * 365 * 20 });
+  assert.equal(attempt >= 2, true, "the failed body read should have been retried");
+  assert.equal(result.jobs.length, 1, "the board is readable and should not be reported as a gap");
+  assert.equal(result.jobs[0].title, "Data Engineer");
+});

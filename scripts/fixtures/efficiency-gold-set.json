@@ -1,0 +1,49 @@
+[
+  {
+    "id": "second-nature-staff-qa",
+    "label": "Second Nature Staff QA",
+    "ats": "ashby",
+    "token": "second-nature",
+    "career_url": "https://jobs.ashbyhq.com/second-nature",
+    "catalog_slice": {
+      "sources": ["ashby"],
+      "country": "united states",
+      "industry": "computer software"
+    },
+    "match": {
+      "url_or_company": "second-nature|second nature",
+      "title": "(?=.*staff)(?=.*(quality|qa))"
+    },
+    "notes": "Gold from Aug 25 miss (#5). Same-day Ashby posting."
+  },
+  {
+    "id": "embrace-senior-qa-automation",
+    "label": "Embrace Senior QA Automation",
+    "ats": "zoho",
+    "token": "embracesoftwareinc",
+    "career_url": "https://embracesoftwareinc.zohorecruit.com/jobs/Careers",
+    "catalog_slice": {
+      "sources": ["zoho"],
+      "country": "united states",
+      "industry": "computer software"
+    },
+    "match": {
+      "url_or_company": "embrace|720166000044120234|embracesoftwareinc",
+      "title": "senior qa automation"
+    },
+    "notes": "Gold from Aug 25 miss (#5/#6). Zoho portal, not expandable via expand_boards."
+  },
+  {
+    "id": "trap-embrace-greenhouse",
+    "label": "TRAP: Greenhouse embrace ≠ Embrace Software",
+    "ats": "greenhouse",
+    "token": "embrace",
+    "career_url": "https://boards.greenhouse.io/embrace",
+    "trap": true,
+    "match": {
+      "url_or_company": "boards\\.greenhouse\\.io/embrace|job-boards\\.greenhouse\\.io/embrace",
+      "title": "."
+    },
+    "notes": "Negative control: catalog/name resolve must not treat this as Embrace Software QA success."
+  }
+]

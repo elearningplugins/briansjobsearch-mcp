@@ -56,6 +56,43 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
   throw lastError ?? new Error(`fetch failed: ${url}`);
 }
 
+/**
+ * Fetches a URL and reads its body, retrying the pair together.
+ *
+ * `httpFetch` retries the *request*, but the body is read by the caller
+ * afterwards, so a connection dropped mid-body throws outside every retry it
+ * has. That is not a corner case: it is where the failure actually lands on a
+ * large response. JobDiva's board feed is 916KB and failed roughly one read in
+ * six this way, each time reported as a board that "could not be read" — a
+ * readable board turned into a silent gap, which is the failure this whole
+ * tool exists to avoid.
+ *
+ * Returns the status rather than throwing on a non-2xx, matching `httpFetch`.
+ */
+export async function httpText(
+  url: string,
+  options: FetchOptions = {},
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const { retries = 2, ...rest } = options;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) await sleep(500 * 2 ** (attempt - 1));
+    try {
+      // The inner call does not retry: this loop owns that, so a body failure
+      // and a request failure cost the same number of attempts.
+      const response = await httpFetch(url, { ...rest, retries: 0 });
+      const text = response.ok ? await response.text() : "";
+      return { ok: response.ok, status: response.status, text };
+    } catch (error) {
+      if (error instanceof RateLimitedError) throw error;
+      lastError = error;
+      log.debug("fetch body failed", { url, attempt, error: String(error) });
+    }
+  }
+  throw lastError ?? new Error(`fetch failed: ${url}`);
+}
+
 /** Runs tasks with bounded concurrency so we never hammer a host. */
 export async function mapLimit<T, R>(
   items: T[],

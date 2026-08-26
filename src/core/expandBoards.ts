@@ -1,6 +1,6 @@
 import { dedupe } from "./dedupe.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
-import { httpFetch, mapLimit } from "./http.js";
+import { httpFetch, httpText, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
@@ -29,10 +29,7 @@ const boardCache = new RequestCache(cacheTtlFromEnv());
 
 /** Fetches through the shared cache, returning parsed JSON. */
 async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]): Promise<T | null> {
-  const res = await boardCache.run(url, async () => {
-    const r = await httpFetch(url, init);
-    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
-  });
+  const res = await boardCache.run(url, () => httpText(url, init));
   if (!res.ok) return null;
   try {
     return JSON.parse(res.text) as T;
@@ -1129,10 +1126,8 @@ const APPLICANTPRO_PARAMS = JSON.stringify({
 
 async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
   const base = `https://${encodeURIComponent(token)}.applicantpro.com`;
-  const page = await boardCache.run(`${base}/jobs/`, async () => {
-    const r = await httpFetch(`${base}/jobs/`, { timeoutMs: 20_000, retries: 1 });
-    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
-  });
+  const page = await boardCache.run(`${base}/jobs/`, () =>
+    httpText(`${base}/jobs/`, { timeoutMs: 20_000, retries: 1 }));
   if (!page.ok) return null;
   const siteId = applicantProDomainId(page.text);
   // The board exists but its feed cannot be addressed: unreachable, not empty.
@@ -1225,10 +1220,7 @@ export function parseTrakstarFeed(xml: string): Array<Record<string, string>> {
  */
 async function fetchTrakstar(token: string): Promise<RawPosting[] | null> {
   const url = `https://${encodeURIComponent(token)}.hire.trakstar.com/jobfeeds/${encodeURIComponent(token)}`;
-  const feed = await boardCache.run(url, async () => {
-    const r = await httpFetch(url, { timeoutMs: 20_000, retries: 1 });
-    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
-  });
+  const feed = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
   if (!feed.ok) return null;
 
   return parseTrakstarFeed(feed.text).map((item) => {
@@ -1359,10 +1351,7 @@ export function parseTeamtailorFeed(xml: string): Array<Record<string, string>> 
 
 async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
   const url = `https://${encodeURIComponent(token)}.teamtailor.com/jobs.rss`;
-  const feed = await boardCache.run(url, async () => {
-    const r = await httpFetch(url, { timeoutMs: 20_000, retries: 1 });
-    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
-  });
+  const feed = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
   if (!feed.ok) return null;
 
   return parseTeamtailorFeed(feed.text).map((item) => {
@@ -1550,10 +1539,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
   const [prefix, account] = token.split(":");
   if (!prefix || !account) return null;
   const url = `https://${encodeURIComponent(prefix)}.jobdiva.com/candidates/myjobs/getportaljobs.jsp?a=${encodeURIComponent(account)}`;
-  const feed = await boardCache.run(url, async () => {
-    const r = await httpFetch(url, { timeoutMs: 25_000, retries: 1 });
-    return { status: r.status, ok: r.ok, text: r.ok ? await r.text() : "" };
-  });
+  const feed = await boardCache.run(url, () => httpText(url, { timeoutMs: 25_000, retries: 1 }));
   if (!feed.ok) return null;
 
   const out: RawPosting[] = [];

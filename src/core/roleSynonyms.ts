@@ -116,6 +116,91 @@ const GROUPS: SynonymGroup[] = [
       "Implementation Consultant",
     ],
   },
+  // Security. "Cyber Threat Intelligence" widened to nothing at all, so a board
+  // carrying "Threat Intelligence Analyst" was filtered out for not containing
+  // the exact phrase — the same failure that made "Software Engineer in Test"
+  // miss "Software *Development* Engineer in Test".
+  {
+    triggers: [
+      "security", "cyber", "threat intelligence", "infosec", "appsec",
+      "soc analyst", "incident response", "penetration", "pentest", "grc",
+    ],
+    titles: [
+      "Security Engineer",
+      "Security Analyst",
+      "Cyber Security Engineer",
+      "Cyber Security Analyst",
+      "Information Security Analyst",
+      "Threat Intelligence Analyst",
+      "Cyber Threat Intelligence Analyst",
+      "Threat Detection Engineer",
+      "SOC Analyst",
+      "Security Operations Analyst",
+      "Incident Response Analyst",
+      "Application Security Engineer",
+      "Product Security Engineer",
+      "Detection Engineer",
+      "Penetration Tester",
+      "Security Architect",
+      "GRC Analyst",
+      "Security Compliance Analyst",
+    ],
+  },
+  // Programme and project delivery. Deliberately separate from the product
+  // group: a Program Manager and a Product Manager are different jobs, and the
+  // existing "pm" trigger reaches only the latter.
+  {
+    triggers: [
+      "program manager", "programme manager", "project manager", "delivery manager",
+      "scrum master", "tpm", "program management", "project management",
+    ],
+    titles: [
+      "Program Manager",
+      "Technical Program Manager",
+      "Senior Program Manager",
+      "Project Manager",
+      "Technical Project Manager",
+      "Delivery Manager",
+      "Scrum Master",
+      "Agile Coach",
+      "Portfolio Manager",
+      "Implementation Manager",
+    ],
+  },
+  {
+    triggers: ["business analyst", "systems analyst", "business systems", "requirements analyst"],
+    titles: [
+      "Business Analyst",
+      "Senior Business Analyst",
+      "Business Systems Analyst",
+      "Systems Analyst",
+      "Product Analyst",
+      "Operations Analyst",
+      "Process Analyst",
+    ],
+  },
+  {
+    triggers: ["technical writer", "documentation", "content designer", "tech writer"],
+    titles: [
+      "Technical Writer",
+      "Senior Technical Writer",
+      "Documentation Engineer",
+      "Content Designer",
+      "Information Developer",
+      "Documentation Specialist",
+    ],
+  },
+  {
+    triggers: ["recruiter", "talent acquisition", "sourcer", "recruiting"],
+    titles: [
+      "Recruiter",
+      "Technical Recruiter",
+      "Talent Acquisition Specialist",
+      "Talent Acquisition Partner",
+      "Sourcer",
+      "Recruiting Coordinator",
+    ],
+  },
 ];
 
 /** Seniority words that sit in front of a title and carry no role meaning. */
