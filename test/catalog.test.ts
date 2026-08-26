@@ -14,7 +14,9 @@ import {
   decodeCatalog,
   encodeCatalog,
   lookupByName,
+  loadCatalog,
   normalizeCompanyName,
+  resetCatalogCache,
   rowFromDataset,
 } from "../src/core/catalog.js";
 import type { CatalogRow } from "../src/core/catalog.js";
@@ -549,4 +551,216 @@ test("property: encode/decode round-trips any catalog", () => {
       assert.deepEqual(decodeCatalog(encodeCatalog(unique, { version: "v1" })).rows, unique);
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Mutation-driven tests. Each of these was written because a mutant survived
+// the suite above, and names the behaviour that mutant changed.
+// ---------------------------------------------------------------------------
+
+test("every platform's derived career_url resolves back to the same board", () => {
+  // Kills the StringLiteral survivors across the whole CAREER_URL table: only
+  // four of the twenty templates were asserted, so a typo in the other sixteen
+  // would have produced a URL that points at nothing.
+  const tokens: Partial<Record<string, string>> = {
+    workday: "acme.wd1/careers",
+    oracle: "acme.fa.oraclecloud.com:CX_2",
+    jobdiva: "j12345:acme",
+    adp: "33574b24-a1c3-467a-bbff-bb9062661715",
+    paylocity: "5f1c3a2e-0000-4444-8888-abcdefabcdef",
+    ultipro: "acme/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd",
+  };
+  const sources = [
+    "greenhouse", "lever", "ashby", "smartrecruiters", "breezy", "rippling",
+    "join", "personio", "jobvite", "jazzhr", "isolved", "jobscore", "gohire",
+    "bamboohr", "applicantpro", "trakstar", "pinpoint", "teamtailor",
+    "recruitee", "workable", "zoho", "workday", "ultipro",
+  ] as const;
+
+  for (const source of sources) {
+    const token = tokens[source] ?? "acme";
+    const url = careerUrl({ source, token, name: "Acme", industry: "", country: "" } as CatalogRow);
+    assert.match(url, /^https:\/\//, `${source} must yield an absolute URL`);
+    // boardFromUrl requires a path segment, so a platform whose board lives at
+    // the host root is read back through a posting-shaped URL. (That guard
+    // means a bare `https://acme.breezy.hr/` search hit is discarded today even
+    // though the host names the board — a pre-existing limitation, out of scope
+    // here, but worth its own fix.)
+    const parsed = new URL(url);
+    const ref = boardFromUrl(parsed.pathname.replace(/\//g, "") ? url : `${url}p/1`);
+    assert.deepEqual(
+      ref,
+      { source, token },
+      `${source}: ${url} must read back as the board it was built from`,
+    );
+  }
+});
+
+test("Workday and Oracle rebuild the composite tokens their URLs encode", () => {
+  // Kills the split() and ?? survivors: both tokens carry two parts, and a
+  // template that drops the second half names a board that does not exist.
+  assert.equal(
+    careerUrl({ source: "workday", token: "acme.wd1/careers", name: "", industry: "", country: "" }),
+    "https://acme.wd1.myworkdayjobs.com/careers",
+  );
+  assert.equal(
+    careerUrl({ source: "oracle", token: "acme.fa.oraclecloud.com:CX_2", name: "", industry: "", country: "" }),
+    "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_2",
+  );
+  // Oracle's site defaults to CX_1 when the token names no site.
+  assert.equal(
+    careerUrl({ source: "oracle", token: "acme.fa.oraclecloud.com", name: "", industry: "", country: "" }),
+    "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1",
+  );
+});
+
+test("a career_url differing only in case or a trailing slash is not stored", () => {
+  // Kills the trim/toUpperCase/regex survivors in the URL comparison.
+  for (const url of [
+    "https://jobs.ashbyhq.com/acme/",
+    "  https://jobs.ashbyhq.com/acme  ",
+    "https://JOBS.ashbyhq.com/acme",
+  ]) {
+    assert.equal(rowFromDataset({ name: "Acme", ats: "ashbyhq", slug: "acme", career_url: url })?.career_url, undefined, url);
+  }
+});
+
+test("a resolver that recognises no board leaves the career_url stored", () => {
+  // Kills the optional-chaining survivor: with `ref?.source` mutated to
+  // `ref.source` this throws, and nothing had ever passed a resolver that
+  // returns null for a URL it cannot read.
+  const row = rowFromDataset(
+    { name: "Acme", ats: "ashbyhq", slug: "acme", career_url: "https://careers.acme.example/" },
+    () => null,
+  );
+  assert.equal(row?.career_url, "https://careers.acme.example/");
+});
+
+test("dataset text is trimmed, not merely copied", () => {
+  // Kills the `?? \"\"` and StringLiteral survivors on each field.
+  const row = rowFromDataset({ name: "  Acme  ", ats: " ashbyhq ", slug: " acme ", industry: " Computer Software ", country: " United States " });
+  assert.deepEqual(row, { source: "ashby", token: "acme", name: "Acme", industry: "computer software", country: "united states" });
+});
+
+test("a dataset row missing every optional field still becomes a usable board", () => {
+  assert.deepEqual(rowFromDataset({ ats: "lever", slug: "acme" }), {
+    source: "lever",
+    token: "acme",
+    name: "",
+    industry: "",
+    country: "",
+  });
+});
+
+test("normalizeCompanyName collapses runs of whitespace to single spaces", () => {
+  // Kills the /\s+/g → /\s/g and join(" ") → join("") survivors.
+  assert.equal(normalizeCompanyName("Second   Nature"), "second nature");
+  assert.equal(normalizeCompanyName("Second\t\nNature"), "second nature");
+  assert.equal(normalizeCompanyName("Second Nature Inc"), "second nature");
+});
+
+test("normalizeCompanyName returns the empty string for a name with nothing in it", () => {
+  assert.equal(normalizeCompanyName("!!!"), "");
+  assert.equal(normalizeCompanyName(""), "");
+});
+
+test("the slice warning names the exact rows it covered", () => {
+  // Kills the `offset + 1` arithmetic survivors: an off-by-one in the warning
+  // is how a caller mis-pages and silently skips a board.
+  const out = catalogBoards({ limit: 2, offset: 1 }, FIXTURE);
+  assert.ok(
+    out.warnings.some((w) => w.includes("2-3 of 5")),
+    `expected a "2-3 of 5" slice warning, got: ${JSON.stringify(out.warnings)}`,
+  );
+});
+
+test("a complete slice warns about nothing", () => {
+  const out = catalogBoards({ limit: 50 }, FIXTURE);
+  assert.deepEqual(out.warnings, []);
+  assert.equal(out.complete, true);
+});
+
+test("an empty `sources` array does not filter, and an empty string in one is ignored", () => {
+  // Kills the ArrayDeclaration and MethodExpression survivors on the filter.
+  assert.equal(catalogBoards({ sources: [] }, FIXTURE).total, FIXTURE.length);
+  assert.equal(catalogBoards({ sources: ["", "  "] }, FIXTURE).total, FIXTURE.length);
+  assert.equal(catalogBoards({ sources: ["", "zoho"] }, FIXTURE).total, 1);
+});
+
+test("catalogIndustries respects the country filter and ignores blank industries", () => {
+  // Kills the filter and ConditionalExpression survivors in catalogIndustries.
+  const catalog = [...FIXTURE, { ...HEALTHCO, token: "blank", industry: "" }];
+  assert.deepEqual(catalogIndustries(catalog, { country: "united kingdom" }), [
+    { industry: "computer software", boards: 1 },
+  ]);
+  assert.equal(
+    catalogIndustries(catalog).some((i) => i.industry === ""),
+    false,
+    "a board with no industry is not an industry",
+  );
+});
+
+test("catalogIndustries orders by board count before it orders by name", () => {
+  // Kills the `-` → `+` and `||` → `&&` survivors in the comparator: "internet"
+  // sorts after "computer software" alphabetically but must come first here.
+  const catalog: CatalogRow[] = [
+    ...Array.from({ length: 3 }, (_, i) => ({ source: "ashby" as const, token: `i${i}`, name: "", industry: "internet", country: "us" })),
+    { source: "ashby", token: "c1", name: "", industry: "computer software", country: "us" },
+  ];
+  assert.deepEqual(catalogIndustries(catalog), [
+    { industry: "internet", boards: 3 },
+    { industry: "computer software", boards: 1 },
+  ]);
+});
+
+test("countCatalog orders by board count before it orders by name", () => {
+  const catalog: CatalogRow[] = [
+    { source: "zoho", token: "a", name: "", industry: "", country: "" },
+    { source: "zoho", token: "b", name: "", industry: "", country: "" },
+    { source: "ashby", token: "c", name: "", industry: "", country: "" },
+  ];
+  assert.deepEqual(countCatalog(catalog), [
+    { source: "zoho", boards: 2 },
+    { source: "ashby", boards: 1 },
+  ]);
+});
+
+test("an unversioned in-memory catalog says so rather than borrowing a version", () => {
+  assert.equal(catalogBoards({}, FIXTURE).catalog_version, "unversioned");
+});
+
+// ---------------------------------------------------------------------------
+// The shipped file. These read data/catalog/boards-v1.json.gz, which is checked
+// in — no network, and a missing or corrupt export fails here rather than in a
+// user's session.
+// ---------------------------------------------------------------------------
+
+test("the shipped catalog loads, is versioned, and holds the boards it claims", () => {
+  resetCatalogCache();
+  const rows = loadCatalog();
+  assert.ok(rows.length > 50_000, `expected a substantial catalog, got ${rows.length} rows`);
+  assert.equal(catalogBoards({ limit: 1 }, rows).catalog_version, "v1");
+  // Memoised: the second call must be the same array, not a second parse.
+  assert.equal(loadCatalog(), rows);
+});
+
+test("the shipped catalog contains the two boards the Aug 25 run missed", () => {
+  const rows = loadCatalog();
+  assert.deepEqual(
+    lookupByName("Second Nature", rows).filter((r) => r.source === "ashby"),
+    [{ source: "ashby", token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" }],
+  );
+  assert.deepEqual(lookupByName("Embrace Software Inc.", rows), [
+    { source: "zoho", token: "embracesoftwareinc", name: "Embrace Software Inc.", industry: "computer software", country: "united states" },
+  ]);
+});
+
+test("the Ashby US software slice still pages to Second Nature at offset 450", () => {
+  // The repro of experiment A2 in #8: a cap-50 first page misses this board and
+  // paging finds it, which is the whole argument for offset existing.
+  const filter = { sources: ["ashby"], country: "united states", industry: "computer software" };
+  assert.equal(catalogBoards({ ...filter }).boards.some((b) => b.token === "second-nature"), false);
+  const page = catalogBoards({ ...filter, offset: 450 });
+  assert.equal(page.boards.some((b) => b.token === "second-nature"), true);
+  assert.ok(page.total > 500, `expected a slice of several hundred boards, got ${page.total}`);
 });

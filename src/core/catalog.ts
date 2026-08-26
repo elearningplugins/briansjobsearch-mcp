@@ -144,7 +144,8 @@ const CAREER_URL: Record<BoardSource, (token: string) => string> = {
   rippling: (t) => `https://ats.rippling.com/${t}/jobs`,
   paylocity: (t) => `https://recruiting.paylocity.com/recruiting/jobs/All/${t}`,
   join: (t) => `https://join.com/companies/${t}`,
-  ultipro: (t) => `https://${t}.ultipro.com/`,
+  // <tenant>/<board uuid>, served under UKG's own host — not a subdomain.
+  ultipro: (t) => `https://recruiting2.ultipro.com/${t.split("/")[0]}/JobBoard/${t.split("/")[1] ?? ""}`,
   personio: (t) => `https://${t}.jobs.personio.de/`,
   jobvite: (t) => `https://jobs.jobvite.com/${t}`,
   adp: (t) => `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${t}`,
