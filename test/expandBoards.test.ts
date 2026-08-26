@@ -2,7 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities, parseZohoJobsList, parseZohoCompanyName } from "../src/core/expandBoards.js";
-import { parseZohoDateOpened } from "../src/enrich/page.js";
+import { parseZohoDateOpened } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;

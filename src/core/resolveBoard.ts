@@ -2,7 +2,7 @@ import { httpFetch, httpText } from "./http.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
-import { isZohoCareersPortal, parseZohoJobsList } from "./zoho.js";
+import { isZohoCareersPortal, parseZohoJobsList, zohoPublishedJobs } from "./zoho.js";
 
 /**
  * Finds the board a named company posts on, by trying the token it would have.
@@ -127,8 +127,7 @@ export async function resolveBoards(
             const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
             const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
             if (!page.ok || !isZohoCareersPortal(page.text)) continue;
-            const postings = parseZohoJobsList(page.text).filter((j) => j?.Publish !== false && j?.id)
-              .length;
+            const postings = zohoPublishedJobs(parseZohoJobsList(page.text)).length;
             boards.push({ source: "zoho", token, company, postings });
             log.info("resolved board", { company, source, token, postings });
             found = true;

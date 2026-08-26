@@ -2,8 +2,11 @@ import { httpFetch } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { cleanTitle } from "../core/normalize.js";
 import type { RawHit } from "../core/types.js";
+import { parseZohoDateOpened } from "../core/zoho.js";
 import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
+
+export { parseZohoDateOpened } from "../core/zoho.js";
 
 /** Phrases an ATS shows on a posting that is no longer accepting applications. */
 export const CLOSED_MARKERS = [
@@ -95,18 +98,6 @@ function metaContent(html: string, property: string): string | null {
     "i",
   );
   return html.match(re)?.[1] ?? null;
-}
-
-/**
- * `Date_Opened` from a Zoho detail page. The page embeds it inside a JS string
- * that uses `\x22` escapes, so a plain JSON parse of the whole page fails.
- */
-export function parseZohoDateOpened(html: string): string | null {
-  const escaped = html.match(/Date_Opened\\x22:\\x22(\d{4})\\-(\d{2})\\-(\d{2})\\x22/);
-  if (escaped) return `${escaped[1]}-${escaped[2]}-${escaped[3]}T00:00:00.000Z`;
-  const plain = html.match(/"Date_Opened"\s*:\s*"(\d{4}-\d{2}-\d{2})"/);
-  if (plain) return `${plain[1]}T00:00:00.000Z`;
-  return null;
 }
 
 /**

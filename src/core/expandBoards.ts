@@ -3,14 +3,16 @@ import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
-import { parseJobPostingJsonLd, salaryFromLd, parseZohoDateOpened } from "../enrich/page.js";
+import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
+  parseZohoDateOpened,
   parseZohoJobsList,
+  zohoPublishedJobs,
   zohoTitleSlug,
 } from "./zoho.js";
 import type { Job } from "./types.js";
@@ -19,6 +21,8 @@ export {
   decodeZohoEmbeddedJson,
   parseZohoJobsList,
   parseZohoCompanyName,
+  parseZohoDateOpened,
+  zohoPublishedJobs,
 } from "./zoho.js";
 
 /**
@@ -1607,11 +1611,9 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   if (!page.ok) return null;
   // A catch-all or marketing response without the Careers embed is not a board.
   if (!isZohoCareersPortal(page.text)) return null;
-  const jobs = parseZohoJobsList(page.text);
+  const jobs = zohoPublishedJobs(parseZohoJobsList(page.text));
   const company = parseZohoCompanyName(page.text, token);
-  return jobs
-    .filter((job) => job?.Publish !== false && job?.id)
-    .map((job) => {
+  return jobs.map((job) => {
       const title = String(job.Posting_Title ?? job.Job_Opening_Name ?? "");
       const id = String(job.id);
       return {

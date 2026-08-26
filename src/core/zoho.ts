@@ -29,9 +29,18 @@ export function parseZohoJobsList(html: string): Array<Record<string, any>> {
   return Array.isArray(list) ? list : [];
 }
 
+/**
+ * Careers list rows that are open on the public site.
+ * `Publish: false` is unpublished; a missing `id` cannot build an apply URL.
+ */
+export function zohoPublishedJobs(list: Array<Record<string, any>>): Array<Record<string, any>> {
+  return list.filter((job) => job?.Publish !== false && Boolean(job?.id));
+}
+
 /** Employer name from Careers HTML (`company_name` or og tags). */
 export function parseZohoCompanyName(html: string, fallbackToken: string): string {
-  const embedded = html.match(/&#34;company_name&#34;:&#34;([^&]+)&#34;/);
+  // Non-greedy until the closing &#34; so values may contain &amp; / &lt; / &#39;.
+  const embedded = html.match(/&#34;company_name&#34;:&#34;(.*?)&#34;/);
   if (embedded?.[1]) {
     return embedded[1]
       .replace(/&amp;/g, "&")
@@ -58,4 +67,16 @@ export function zohoTitleSlug(title: string): string {
 /** True when the HTML looks like a Zoho public Careers portal. */
 export function isZohoCareersPortal(html: string): boolean {
   return /\bid=["']jobs["']/.test(html);
+}
+
+/**
+ * `Date_Opened` from a Zoho detail page. The page embeds it inside a JS string
+ * that uses `\x22` escapes, so a plain JSON parse of the whole page fails.
+ */
+export function parseZohoDateOpened(html: string): string | null {
+  const escaped = html.match(/Date_Opened\\x22:\\x22(\d{4})\\-(\d{2})\\-(\d{2})\\x22/);
+  if (escaped) return `${escaped[1]}-${escaped[2]}-${escaped[3]}T00:00:00.000Z`;
+  const plain = html.match(/"Date_Opened"\s*:\s*"(\d{4}-\d{2}-\d{2})"/);
+  if (plain) return `${plain[1]}T00:00:00.000Z`;
+  return null;
 }
