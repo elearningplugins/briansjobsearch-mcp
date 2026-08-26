@@ -909,3 +909,44 @@ test("the gate passes every source it knows, given a well-formed token", () => {
   ];
   assert.deepEqual(gateCatalog(rows, boardFromUrl).kept.length, rows.length);
 });
+
+// ---------------------------------------------------------------------------
+// Filtering on a field a third of the catalog does not have
+// ---------------------------------------------------------------------------
+
+test("a filter excludes boards whose industry is unknown, and says how many", () => {
+  // A third of the catalog — every board imported from a board list rather
+  // than the dataset — records no industry at all. Filtering silently drops
+  // them, which is how a sweep of Teamtailor and Recruitee found zero boards
+  // when those platforms have 2,698.
+  const unclassified: CatalogRow = { source: "teamtailor", token: "acme", name: "Acme", industry: "", country: "" };
+  const out = catalogBoards({ industry: "internet" }, [...FIXTURE, unclassified]);
+  assert.equal(out.boards.some((b) => b.token === "acme"), false);
+  assert.ok(
+    out.warnings.some((w) => /1 board\(s\)/.test(w) && /industry/i.test(w)),
+    `expected a warning naming the exclusion, got ${JSON.stringify(out.warnings)}`,
+  );
+});
+
+test("unclassified boards can be kept, for a caller that wants reach over precision", () => {
+  const unclassified: CatalogRow = { source: "teamtailor", token: "acme", name: "Acme", industry: "", country: "" };
+  const out = catalogBoards({ industry: "internet", include_unclassified: true }, [...FIXTURE, unclassified]);
+  assert.equal(out.boards.some((b) => b.token === "acme"), true);
+  // The trap it must not fall into: keeping a board whose industry is known
+  // and different.
+  assert.equal(out.boards.some((b) => b.token === "healthco"), false);
+});
+
+test("the same holds for country, which a third of the catalog also lacks", () => {
+  const unclassified: CatalogRow = { source: "teamtailor", token: "acme", name: "Acme", industry: "", country: "" };
+  assert.equal(
+    catalogBoards({ country: "united states", include_unclassified: true }, [unclassified]).total,
+    1,
+  );
+  assert.equal(catalogBoards({ country: "united states" }, [unclassified]).total, 0);
+});
+
+test("a filter that excludes nothing says nothing about exclusions", () => {
+  const out = catalogBoards({ industry: "computer software" }, FIXTURE);
+  assert.equal(out.warnings.some((w) => /no industry recorded/i.test(w)), false);
+});

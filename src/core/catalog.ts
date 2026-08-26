@@ -75,6 +75,17 @@ export interface CatalogFilter {
    * is a crawl wearing a filter's clothes.
    */
   allow_unfiltered?: boolean;
+  /**
+   * Keep boards whose industry or country is simply not recorded.
+   *
+   * A third of the catalog has neither: every board imported from a published
+   * board list rather than the dataset, which is all of Teamtailor, Recruitee
+   * and Workable. Filtering strictly means an `industry` filter reads as
+   * "industry is X *and we happen to know it*", so a Teamtailor sweep matched
+   * none of its 2,698 boards. Off by default, because a filter should narrow;
+   * on where reach matters more than precision, as in a sweep.
+   */
+  include_unclassified?: boolean;
 }
 
 /** Default boards per page. Fifty is what the experiments in #8 were run at. */
@@ -365,10 +376,25 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
   const country = norm(filter.country);
   const industry = norm(filter.industry);
 
+  const keepUnknown = filter.include_unclassified ?? false;
+  let unclassified = 0;
+
   const slice = catalog.filter((row) => {
     if (sourceSet && !sourceSet.has(row.source)) return false;
-    if (country && norm(row.country) !== country) return false;
-    if (industry && norm(row.industry) !== industry) return false;
+    for (const [wanted, value] of [
+      [country, norm(row.country)],
+      [industry, norm(row.industry)],
+    ] as const) {
+      if (!wanted) continue;
+      if (!value) {
+        // Unknown, not different. Counted either way so the caller can see
+        // what a filter cost them.
+        unclassified++;
+        if (!keepUnknown) return false;
+        continue;
+      }
+      if (value !== wanted) return false;
+    }
     return true;
   });
 
@@ -387,6 +413,13 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
         "narrow it with `industry`, or pass `allow_unfiltered` to page the whole platform.",
     );
     next = null;
+  }
+  if (unclassified && !keepUnknown) {
+    warnings.push(
+      `${unclassified} board(s) were excluded for having no industry or country recorded — a third of the catalog ` +
+        "carries neither, because it was imported from a board list rather than the company dataset. " +
+        "Pass `include_unclassified` to keep them.",
+    );
   }
   if (!complete) {
     warnings.push(

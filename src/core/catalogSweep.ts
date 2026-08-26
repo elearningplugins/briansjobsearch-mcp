@@ -120,6 +120,9 @@ export async function catalogSweep(
     country: input.country,
     industry: input.industry,
     limit: CATALOG_SWEEP_PAGE,
+    // A sweep is for reach. Excluding a third of the catalog because a board
+    // list did not record an industry is the opposite of the point.
+    include_unclassified: true,
     // The guard exists to stop a caller paging a whole platform by accident.
     // This is not an accident: it is bounded by a clock and a job count.
     allow_unfiltered: true,
