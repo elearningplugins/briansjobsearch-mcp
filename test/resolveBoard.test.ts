@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { tokenCandidates } from "../src/core/resolveBoard.js";
+import { tokenCandidates, resolveBoards } from "../src/core/resolveBoard.js";
+import { expandBoards } from "../src/core/expandBoards.js";
 
 // expand_boards reads a whole board, but only once it knows the token — and
 // tokens come from search results. A company whose indexed postings do not match
@@ -59,4 +60,28 @@ test("an empty or meaningless name yields nothing to probe", () => {
 test("a company that is only a legal suffix still yields something", () => {
   // Stripping every word would otherwise leave nothing to try.
   assert.ok(tokenCandidates("The Co").length > 0);
+});
+
+test("Embrace Software resolves on Zoho Recruit via the Careers portal", async () => {
+  assert.ok(
+    tokenCandidates("Embrace Software Inc.").includes("embracesoftwareinc"),
+    "joined+inc form should be among candidates",
+  );
+  const resolved = await resolveBoards(["Embrace Software Inc."], ["zoho"]);
+  assert.equal(resolved.unresolved.length, 0, `unresolved=${resolved.unresolved}`);
+  assert.equal(resolved.boards[0]?.source, "zoho");
+  assert.equal(resolved.boards[0]?.token, "embracesoftwareinc");
+  assert.ok((resolved.boards[0]?.postings ?? 0) >= 20);
+
+  const expanded = await expandBoards({
+    companies: ["Embrace Software Inc."],
+    roles: ["QA Automation Engineer"],
+    freshness_hours: 24 * 14,
+    include_salary: false,
+  });
+  // Default probe order still reaches Zoho after GH/Lever/Ashby/Bamboo miss.
+  assert.ok(
+    expanded.jobs.some((j) => /senior qa automation/i.test(j.title)),
+    `expected Senior QA from companies resolve, got ${expanded.jobs.map((j) => j.title).join(", ") || "(none)"}`,
+  );
 });

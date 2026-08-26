@@ -845,12 +845,51 @@ test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", asy
     limit: 20,
   });
   assert.ok(result.meta.boards[0]?.reachable, `warnings: ${result.warnings.join("; ")}`);
+  assert.ok(
+    (result.meta.boards[0]?.postings ?? 0) >= 20,
+    `expected the Careers list (~23 roles), got postings=${result.meta.boards[0]?.postings}`,
+  );
   const hit = result.jobs.find((j) => /senior qa automation/i.test(j.title));
   assert.ok(hit, `expected Senior QA among ${result.jobs.map((j) => j.title).join(", ") || "(none)"}`);
   assert.equal(hit?.source, "zoho");
   assert.ok(hit?.posted_at, "Date_Opened should be attached from the detail page");
+  assert.match(hit?.posted_at ?? "", /^2026-08-25/);
+  // Day-resolution ATS dates are medium everywhere (BambooHR, Workday day stamps, …).
   assert.equal(hit?.freshness_confidence, "medium");
   assert.match(hit?.apply_url ?? "", /720166000044120234/);
+});
+
+test("expand_boards returns the full Zoho Careers list when undated roles are kept", async () => {
+  const result = await expandBoards({
+    urls: [
+      "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
+    ],
+    // No role filter: every open posting. Dates are skipped cost for this assertion —
+    // include_undated keeps list rows that have not been detail-fetched yet.
+    include_undated: true,
+    freshness_hours: 24 * 365,
+    include_salary: false,
+    widen_roles: false,
+    limit: 100,
+  });
+  assert.ok(result.meta.boards[0]?.reachable);
+  assert.ok(result.jobs.length >= 20, `expected full portal list, got ${result.jobs.length}`);
+  assert.ok(result.jobs.some((j) => /senior qa automation/i.test(j.title)));
+});
+
+test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
+  const result = await expandBoards({
+    boards: [{ source: "zoho", token: "this-zoho-portal-does-not-exist-zzzx" }],
+    roles: ["QA Engineer"],
+    freshness_hours: 24,
+    include_salary: false,
+  });
+  assert.equal(result.jobs.length, 0);
+  const board = result.meta.boards[0];
+  assert.ok(
+    board && (board.reachable === false || board.postings === 0),
+    `expected unreachable or empty portal, got ${JSON.stringify(board)}`,
+  );
 });
 
 test("JobDiva locations are turned back around", () => {

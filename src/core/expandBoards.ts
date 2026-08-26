@@ -7,7 +7,19 @@ import { parseJobPostingJsonLd, salaryFromLd, parseZohoDateOpened } from "../enr
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import {
+  isZohoCareersPortal,
+  parseZohoCompanyName,
+  parseZohoJobsList,
+  zohoTitleSlug,
+} from "./zoho.js";
 import type { Job } from "./types.js";
+
+export {
+  decodeZohoEmbeddedJson,
+  parseZohoJobsList,
+  parseZohoCompanyName,
+} from "./zoho.js";
 
 /**
  * The ATS platforms that publish a whole board *with a publish timestamp*. The
@@ -1584,48 +1596,6 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
 }
 
 /**
- * Decode the HTML-entity JSON Zoho embeds in hidden inputs on the Careers page.
- * The blob uses `&#34;` for quotes rather than a normal JSON string.
- */
-export function decodeZohoEmbeddedJson<T = unknown>(encoded: string): T | null {
-  try {
-    return JSON.parse(
-      encoded
-        .replace(/&#34;/g, '"')
-        .replace(/&amp;/g, "&")
-        .replace(/&#39;/g, "'")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">"),
-    ) as T;
-  } catch {
-    return null;
-  }
-}
-
-/** Pull the open-roles array from a Zoho Careers HTML page. */
-export function parseZohoJobsList(html: string): Array<Record<string, any>> {
-  const match =
-    html.match(/value="(\[\{&#34;Client_Name[^"]*)"\s+id="jobs"/) ||
-    html.match(/id="jobs"\s+value="(\[\{&#34;Client_Name[^"]*)"/);
-  if (!match) return [];
-  const list = decodeZohoEmbeddedJson<Array<Record<string, any>>>(match[1]);
-  return Array.isArray(list) ? list : [];
-}
-
-/** Employer name from Careers HTML (`company_name` or og tags). */
-export function parseZohoCompanyName(html: string, fallbackToken: string): string {
-  const embedded = html.match(/&#34;company_name&#34;:&#34;([^&]+)&#34;/);
-  if (embedded?.[1]) return decodeEntities(embedded[1]);
-  const og = html.match(/property="og:site_name"\s+content="([^"]+)"/i);
-  if (og?.[1]) return og[1];
-  return companyFromToken(fallbackToken);
-}
-
-function zohoTitleSlug(title: string): string {
-  return title.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
-}
-
-/**
  * Zoho Recruit. The public Careers portal embeds every open role in one HTML
  * page (`input#jobs`), but `Date_Opened` lives only on the detail page — and
  * those pages are large. So the board fetch returns the undated list; dates
@@ -1635,6 +1605,8 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
   const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
   if (!page.ok) return null;
+  // A catch-all or marketing response without the Careers embed is not a board.
+  if (!isZohoCareersPortal(page.text)) return null;
   const jobs = parseZohoJobsList(page.text);
   const company = parseZohoCompanyName(page.text, token);
   return jobs
@@ -1752,7 +1724,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // "No board found" and "no open roles" are different answers, and only
       // the second is about the company.
       warnings.push(
-        `No Greenhouse, Lever or Ashby board found for: ${resolved.unresolved.join(", ")}. ` +
+        `No expandable board found for: ${resolved.unresolved.join(", ")}. ` +
+          "Tried Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit. " +
           "They may use another ATS, or post under a different name.",
       );
     }
@@ -1803,17 +1776,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
 
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
-  // only for titles that already match (or the first N when no roles were given),
-  // so a catalog sweep does not download every detail page on every portal.
+  // only when a freshness cut needs them: role matches, or the whole board when
+  // undated rows would otherwise be dropped. Callers who ask for `include_undated`
+  // with no role filter get the Careers list alone (one request).
   await mapLimit(
     perBoard.filter((row) => row.board.source === "zoho" && row.postings.length),
     4,
     async (row) => {
-      const candidates = (roles.length
+      const titled = roles.length
         ? row.postings.filter((p) => titleMatches(p.title, roles))
-        : row.postings
-      ).slice(0, MAX_ZOHO_DATE_LOOKUPS);
-      await attachZohoDates(candidates);
+        : row.postings;
+      const needDates =
+        roles.length > 0 || !input.include_undated
+          ? titled.slice(0, MAX_ZOHO_DATE_LOOKUPS)
+          : [];
+      await attachZohoDates(needDates);
     },
   );
 

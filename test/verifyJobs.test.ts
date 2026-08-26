@@ -184,3 +184,21 @@ test("an elapsed validThrough is reported with its date, not as a bare closure",
   // employer simply never updated the field.
   assert.match(reason, /2026-05-20/);
 });
+
+test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
+  const result = await verifyJobs({
+    urls: [
+      "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
+    ],
+    // Day-resolution midnight UTC falls outside a strict 24h window the next morning.
+    freshness_hours: 24 * 14,
+    require_live: true,
+  });
+  assert.equal(result.jobs.length, 1, `rejected=${JSON.stringify(result.rejected)}`);
+  const job = result.jobs[0];
+  assert.match(job.title, /senior qa automation/i);
+  assert.ok(job.posted_at, "Date_Opened should populate posted_at");
+  assert.match(job.posted_at ?? "", /^2026-08-25/);
+  assert.equal(job.freshness_confidence, "medium");
+  assert.equal(job.source, "zoho");
+});

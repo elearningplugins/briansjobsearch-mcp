@@ -1,7 +1,8 @@
-import { httpFetch } from "./http.js";
+import { httpFetch, httpText } from "./http.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
+import { isZohoCareersPortal, parseZohoJobsList } from "./zoho.js";
 
 /**
  * Finds the board a named company posts on, by trying the token it would have.
@@ -65,10 +66,16 @@ export function tokenCandidates(company: string): string[] {
 /**
  * Only the platforms that answer "does this board exist?" in one cheap request.
  * The rest have no such endpoint, so a name cannot be probed against them.
+ *
+ * Zoho has no JSON existence API; a Careers HTML page with `input#jobs` is the
+ * signal (DNS failure / missing blob = not a portal).
  */
-export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby" | "bamboohr">;
+export type ProbeableSource = Extract<
+  BoardSource,
+  "greenhouse" | "lever" | "ashby" | "bamboohr" | "zoho"
+>;
 
-const PROBES: Record<ProbeableSource, (token: string) => string> = {
+const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
   lever: (t) => `https://api.lever.co/v0/postings/${encodeURIComponent(t)}?mode=json`,
   ashby: (t) => `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(t)}`,
@@ -103,7 +110,7 @@ const PROBE_INTERVAL_MS = 300;
  */
 export async function resolveBoards(
   companies: string[],
-  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "bamboohr"],
+  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "bamboohr", "zoho"],
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];
@@ -116,6 +123,18 @@ export async function resolveBoards(
         attempts++;
         if (attempts > 1) await sleep(PROBE_INTERVAL_MS);
         try {
+          if (source === "zoho") {
+            const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+            const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
+            if (!page.ok || !isZohoCareersPortal(page.text)) continue;
+            const postings = parseZohoJobsList(page.text).filter((j) => j?.Publish !== false && j?.id)
+              .length;
+            boards.push({ source: "zoho", token, company, postings });
+            log.info("resolved board", { company, source, token, postings });
+            found = true;
+            break outer;
+          }
+
           const response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
           if (!response.ok) continue;
           const payload = (await response.json()) as any;

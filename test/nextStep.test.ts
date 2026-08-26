@@ -27,6 +27,15 @@ test("guidance tells the caller not to skip expand_boards", () => {
   );
 });
 
+test("guidance tells the caller to expand Zoho portals like other boards", () => {
+  const plan = buildSearchPlan({ roles: ["QA Engineer"] });
+  assert.ok(
+    plan.guidance.some((line) => /zohorecruit\.com/i.test(line) && /expand_boards/i.test(line)),
+    "guidance should mention expanding *.zohorecruit.com via expand_boards",
+  );
+  assert.match(plan.next_step.why, /zohorecruit\.com/i);
+});
+
 test("widened titles match the posting a narrow QA search missed", () => {
   // The real case: Sauce Labs' "Playwright Specialist Sales Engineer /
   // Professional Services Consultant" is invisible to the five canonical QA
