@@ -11,7 +11,7 @@ import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
-import { catalogBoards, catalogIndustries, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -465,6 +465,7 @@ export function createServer(): McpServer {
         );
         return textResult({
           boards: rows.map(({ source, token }) => ({ source, token })),
+          catalog_exported: catalogMeta().generated_at,
           rows: rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
           total: rows.length,
           warnings: rows.length
@@ -482,6 +483,9 @@ export function createServer(): McpServer {
       const page = catalogBoards(args);
       return textResult({
         ...page,
+        // Stated so a caller can weigh a missing employer against the export's
+        // age rather than concluding nobody is hiring.
+        catalog_exported: catalogMeta().generated_at,
         rows: page.rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
         industries: args.industry ? undefined : catalogIndustries(undefined, { sources: args.sources, country: args.country }).slice(0, 20),
         catalog: page.total === 0 ? countCatalog() : undefined,

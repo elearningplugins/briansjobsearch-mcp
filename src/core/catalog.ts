@@ -433,6 +433,7 @@ export function countCatalog(catalog: CatalogRow[] = loadCatalog()): Array<{ sou
 export const CATALOG_FILE = "boards-v1.json.gz";
 
 let cached: { rows: CatalogRow[]; version: string } | null = null;
+let shippedMeta: CatalogMeta | null = null;
 const versions = new WeakMap<CatalogRow[], string>();
 
 function catalogVersion(catalog: CatalogRow[]): string {
@@ -466,6 +467,7 @@ export function loadCatalog(): CatalogRow[] {
   try {
     const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
     cached = { rows: decoded.rows, version: decoded.version };
+    shippedMeta = { version: decoded.version, generated_at: decoded.generated_at, source_dataset: decoded.source_dataset };
     versions.set(decoded.rows, decoded.version);
     log.debug("catalog loaded", { path, rows: decoded.rows.length, version: decoded.version });
   } catch (error) {
@@ -475,7 +477,24 @@ export function loadCatalog(): CatalogRow[] {
   return cached.rows;
 }
 
+/**
+ * What the loaded catalog says about itself: version, export date, size.
+ *
+ * Reported to callers because a hint index that cannot say how old it is
+ * invites being trusted as current. A caller that knows the export is three
+ * months old can weigh a missing employer accordingly, rather than concluding
+ * they are not hiring.
+ */
+export function catalogMeta(catalog?: CatalogRow[]): CatalogMeta & { rows: number } {
+  if (catalog && !(cached && catalog === cached.rows)) {
+    return { version: versions.get(catalog) ?? "unversioned", rows: catalog.length };
+  }
+  const rows = catalog ?? loadCatalog();
+  return { ...(shippedMeta ?? { version: cached?.version ?? "missing" }), rows: rows.length };
+}
+
 /** Test seam: forget the memoised catalog. */
 export function resetCatalogCache(): void {
   cached = null;
+  shippedMeta = null;
 }

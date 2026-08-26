@@ -5,7 +5,7 @@ import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
-import { catalogBoards, catalogIndustries, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
@@ -223,7 +223,8 @@ async function main() {
     } else {
       if (!page.total) for (const { source, boards } of countCatalog()) process.stdout.write(`${source.padEnd(16)} ${boards}\n`);
       for (const row of page.rows) process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name}\n`);
-      process.stdout.write(`boards=${page.boards.length} of ${page.total} offset=${page.offset} next=${page.next_offset ?? "-"} catalog=${page.catalog_version}\n`);
+      const meta = catalogMeta();
+      process.stdout.write(`boards=${page.boards.length} of ${page.total} offset=${page.offset} next=${page.next_offset ?? "-"} catalog=${page.catalog_version} exported=${meta.generated_at?.slice(0, 10) ?? "-"}\n`);
       for (const w of page.warnings) process.stdout.write(`  ! ${w}\n`);
     }
     return;

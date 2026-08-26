@@ -10,6 +10,7 @@ import {
   careerUrl,
   catalogBoards,
   catalogIndustries,
+  catalogMeta,
   countCatalog,
   decodeCatalog,
   encodeCatalog,
@@ -779,4 +780,18 @@ test("filter values are matched with their internal whitespace collapsed", () =>
   // Kills the /\s+/g → /\s/g survivor in the filter normaliser.
   assert.equal(catalogBoards({ country: "united  states" }, FIXTURE).total, 4);
   assert.equal(catalogBoards({ industry: "computer   software" }, FIXTURE).total, 3);
+});
+
+test("the shipped catalog reports its own age, so a caller can weigh it", () => {
+  // A hint index that cannot say how old it is invites being trusted as
+  // current. The export date is the one honest thing it can offer.
+  const meta = catalogMeta();
+  assert.equal(meta.version, "v1");
+  assert.ok(meta.rows > 50_000);
+  assert.ok(meta.generated_at && !Number.isNaN(Date.parse(meta.generated_at)), `bad generated_at: ${meta.generated_at}`);
+  assert.match(meta.source_dataset ?? "", /companies\.parquet/);
+});
+
+test("an in-memory catalog reports no age rather than borrowing the shipped one", () => {
+  assert.deepEqual(catalogMeta(FIXTURE), { version: "unversioned", rows: FIXTURE.length });
 });
