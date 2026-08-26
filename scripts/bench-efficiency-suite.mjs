@@ -21,8 +21,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expandBoards } from "../dist/src/core/expandBoards.js";
-import { httpText } from "../dist/src/core/http.js";
-import { widenRoles } from "../dist/src/core/roleSynonyms.js";
+import { mapLimit } from "../dist/src/core/http.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PARQUET = "/tmp/companies.parquet";
@@ -30,7 +29,9 @@ const CATALOG_JSON = "/tmp/bjs-catalog-export.json";
 const GOLD_PATH = join(__dirname, "fixtures/efficiency-gold-set.json");
 const OUT_JSON = "/tmp/bench-efficiency-suite.json";
 const PAGE = 50;
-const FRESHNESS = 24;
+/** Gold jobs are dated by calendar day; a strict 24h cut drops yesterday's
+ *  midnight UTC stamp the morning after. Effectiveness benches use 72h. */
+const FRESHNESS = 72;
 const ROLES = [
   "QA Engineer",
   "Quality Assurance Engineer",
@@ -146,55 +147,18 @@ function compileMatcher(gold) {
   return (j) => urlRe.test(`${j.company} ${j.apply_url}`) && titleRe.test(j.title);
 }
 
-function titleMatch(title, roles) {
-  const hay = title.toLowerCase();
-  return roles.some((role) =>
-    role
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((w) => hay.includes(w)),
-  );
-}
-
-async function parseZohoPortal(careerUrl, companyName) {
-  const url = careerUrl.includes("/jobs/")
-    ? careerUrl
-    : careerUrl.replace(/\/$/, "") + "/jobs/Careers";
-  const host = new URL(url).hostname;
-  const sub = host.replace(/\.zohorecruit\.com$/, "");
-  const res = await httpText(url, { timeoutMs: 20_000 });
-  if (!res.ok) return { jobs: [], warning: `HTTP ${res.status}` };
-  const m = res.text.match(/value="(\[\{&#34;Client_Name[^"]*)"\s+id="jobs"/);
-  if (!m) return { jobs: [], warning: "no #jobs blob" };
-  const list = JSON.parse(m[1].replace(/&#34;/g, '"').replace(/&amp;/g, "&").replace(/&#39;/g, "'"));
-  const slug = (t) => t.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
-  return {
-    jobs: list
-      .filter((j) => j.Publish !== false)
-      .map((j) => ({
-        title: j.Posting_Title ?? j.Job_Opening_Name,
-        company: companyName || sub,
-        apply_url: `https://${sub}.zohorecruit.com/jobs/careers/${j.id}/${slug(j.Posting_Title ?? "")}`,
-        source: "zoho",
-        posted_at: null,
-        freshness_confidence: "low",
-        remote: Boolean(j.Remote_Job),
-        location: j.City ?? "",
-        snippet: "",
-        id: String(j.id),
-      })),
-  };
-}
-
-async function expandPage(pageRows, roles) {
+async function expandPage(pageRows, roles, { deadlineMs = Infinity, t0 = Date.now(), concurrency = 8 } = {}) {
   const ashbyLike = pageRows.filter((r) => r.source !== "zoho");
   const zoho = pageRows.filter((r) => r.source === "zoho");
   const jobs = [];
   const warnings = [];
   let httpish = 0;
+  let aborted = false;
 
   if (ashbyLike.length) {
+    if (Date.now() - t0 >= deadlineMs) {
+      return { jobs, warnings, httpish, aborted: true };
+    }
     const exp = await expandBoards({
       boards: ashbyLike.map((r) => ({ source: r.source, token: r.token })),
       roles,
@@ -208,22 +172,39 @@ async function expandPage(pageRows, roles) {
   }
 
   if (zoho.length) {
-    const wide = widenRoles(roles);
-    for (const row of zoho) {
-      httpish += 1;
-      try {
-        const { jobs: portalJobs, warning } = await parseZohoPortal(row.career_url, row.name);
-        if (warning) warnings.push(`${row.token}: ${warning}`);
-        for (const j of portalJobs) {
-          if (titleMatch(j.title, wide)) jobs.push(j);
+    // Prefer product expand_boards (list + Date_Opened on role matches). Fan out
+    // portals so a 50-board page is not a 90s sequential crawl (#6 / efficiency).
+    const remaining = () => deadlineMs - (Date.now() - t0);
+    for (let i = 0; i < zoho.length; i += concurrency) {
+      if (remaining() <= 0) {
+        aborted = true;
+        break;
+      }
+      const chunk = zoho.slice(i, i + concurrency);
+      const batch = await mapLimit(chunk, concurrency, async (row) => {
+        if (remaining() <= 0) return { jobs: [], warnings: [`${row.token}: deadline`], httpish: 0 };
+        try {
+          const exp = await expandBoards({
+            boards: [{ source: "zoho", token: row.token }],
+            roles,
+            freshness_hours: FRESHNESS,
+            include_salary: false,
+            limit: 50,
+          });
+          return { jobs: exp.jobs, warnings: exp.warnings, httpish: 1 };
+        } catch (e) {
+          return { jobs: [], warnings: [`${row.token}: ${String(e).split("\n")[0]}`], httpish: 1 };
         }
-      } catch (e) {
-        warnings.push(`${row.token}: ${String(e).split("\n")[0]}`);
+      });
+      for (const part of batch) {
+        jobs.push(...part.jobs);
+        warnings.push(...part.warnings);
+        httpish += part.httpish;
       }
     }
   }
 
-  return { jobs, warnings, httpish };
+  return { jobs, warnings, httpish, aborted };
 }
 
 /**
@@ -277,7 +258,11 @@ async function pageUntil({
     pages++;
     const page = boards.slice(offset, offset + pageSize);
     boardsTouched += page.length;
-    const { jobs, httpish: h } = await expandPage(page, roles);
+    const { jobs, httpish: h, aborted } = await expandPage(page, roles, {
+      deadlineMs,
+      t0,
+      concurrency: 8,
+    });
     httpish += h;
     allJobs.push(...jobs);
 
@@ -287,6 +272,10 @@ async function pageUntil({
       hit = { title: found.title, company: found.company, url: found.apply_url };
       stopReason = "found";
       break; // early stop on first gold hit
+    }
+    if (aborted) {
+      stopReason = "deadline";
+      break;
     }
   }
 
@@ -566,10 +555,78 @@ async function testDeadline(catalog, flags) {
   return results;
 }
 
+// --- Test 4: Zoho portal concurrency (fixes the 88s page-1 miss) ---
+async function testZohoConcurrency(catalog, flags) {
+  console.log("\n=== 4. ZOHO PORTAL CONCURRENCY ===\n");
+  const gold = loadGold().find((g) => g.id === "embrace-senior-qa-automation");
+  const match = compileMatcher(gold);
+  const slice = orderBoards(catalogBoards(catalog, gold.catalog_slice), "parquet");
+  // First page only — Embrace is index 30; measuring concurrency on that page.
+  const page = slice.slice(0, PAGE);
+  const levels = flags.quick ? [1, 8] : [1, 4, 8, 16];
+  const results = [];
+
+  for (const concurrency of levels) {
+    const t0 = Date.now();
+    const { jobs, httpish, aborted } = await expandPage(page, ROLES, {
+      concurrency,
+      t0,
+      deadlineMs: flags.quick ? 60_000 : 120_000,
+    });
+    const ms = Date.now() - t0;
+    const hit = jobs.find(match);
+    const row = {
+      test: "zoho-concurrency",
+      concurrency,
+      ms,
+      found: Boolean(hit),
+      ttfh: hit ? ms : null,
+      jobCount: jobs.length,
+      httpish,
+      aborted,
+      hit: hit ? { title: hit.title, company: hit.company, url: hit.apply_url } : null,
+      under60s: Boolean(hit) && ms <= 60_000,
+      under30s: Boolean(hit) && ms <= 30_000,
+    };
+    results.push(row);
+    console.log(
+      `concurrency=${String(concurrency).padStart(2)} ms=${ms} found=${row.found} under30=${row.under30s} under60=${row.under60s} jobs=${jobs.length}`,
+    );
+  }
+
+  // Direct product path upper bound
+  const t0 = Date.now();
+  const direct = await expandBoards({
+    boards: [{ source: "zoho", token: gold.token }],
+    roles: ROLES,
+    freshness_hours: FRESHNESS,
+    include_salary: false,
+    limit: 20,
+  });
+  const dms = Date.now() - t0;
+  const dhit = direct.jobs.find(match);
+  results.push({
+    test: "zoho-concurrency",
+    concurrency: "direct",
+    ms: dms,
+    found: Boolean(dhit),
+    ttfh: dhit ? dms : null,
+    jobCount: direct.jobs.length,
+    posted_at: dhit?.posted_at ?? null,
+    freshness_confidence: dhit?.freshness_confidence ?? null,
+  });
+  console.log(
+    `direct token: ms=${dms} found=${Boolean(dhit)} posted_at=${dhit?.posted_at ?? null} conf=${dhit?.freshness_confidence ?? null}`,
+  );
+  return results;
+}
+
 async function main() {
   const flags = parseArgs(process.argv.slice(2));
   if (flags.help) {
-    console.log(`Usage: node scripts/bench-efficiency-suite.mjs --test all|budget|gold|deadline [--quick]`);
+    console.log(
+      `Usage: node scripts/bench-efficiency-suite.mjs --test all|budget|gold|deadline|zoho [--quick]`,
+    );
     process.exit(0);
   }
 
@@ -594,6 +651,9 @@ async function main() {
   }
   if (which === "all" || which === "deadline") {
     all.push(...(await testDeadline(catalog, flags)));
+  }
+  if (which === "all" || which === "zoho") {
+    all.push(...(await testZohoConcurrency(catalog, flags)));
   }
 
   writeFileSync(OUT_JSON, JSON.stringify({ when: new Date().toISOString(), results: all }, null, 2));

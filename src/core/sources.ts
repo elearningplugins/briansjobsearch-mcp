@@ -53,7 +53,10 @@ export const SOURCES: SourceDef[] = [
   { slug: "pinpoint", label: "Pinpoint", domains: ["pinpointhq.com"], siteClause: "site:pinpointhq.com/postings", structured: true },
   { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com", structured: true },
   { slug: "factorial", label: "Factorial", domains: ["factorialhr.com"], siteClause: "site:factorialhr.com" },
-  { slug: "zoho", label: "Zoho Recruit", domains: ["zohorecruit.com"], siteClause: "site:zohorecruit.com" },
+  // Expandable via the public Careers portal (`input#jobs`); dates need a detail
+  // fetch (`Date_Opened`). A stale *.zohorecruit.com hit is a pointer to the
+  // whole board, the same way Greenhouse/Lever/Ashby hits are.
+  { slug: "zoho", label: "Zoho Recruit", domains: ["zohorecruit.com"], siteClause: "site:zohorecruit.com", structured: true },
   { slug: "keka", label: "Keka", domains: ["keka.com"], siteClause: "site:keka.com" },
   { slug: "homerun", label: "Homerun", domains: ["homerun.co"], siteClause: "site:homerun.co" },
   { slug: "gem", label: "Gem", domains: ["gem.com"], siteClause: "site:gem.com" },

@@ -1,7 +1,8 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities, parseZohoJobsList, parseZohoCompanyName } from "../src/core/expandBoards.js";
+import { parseZohoDateOpened } from "../src/enrich/page.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -804,6 +805,52 @@ test("a JobDiva board token carries both the portal host and its account", () =>
   assert.deepEqual(boardFromUrl("https://www2.jobdiva.com/portal/?a=xyz789"), { source: "jobdiva", token: "www2:xyz789" });
   // Without the account there is no board to read.
   assert.equal(boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?id=1"), null);
+});
+
+test("Zoho Recruit board tokens come from the subdomain", () => {
+  assert.deepEqual(
+    boardFromUrl("https://embracesoftwareinc.zohorecruit.com/jobs/Careers"),
+    { source: "zoho", token: "embracesoftwareinc" },
+  );
+  assert.deepEqual(
+    boardFromUrl(
+      "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
+    ),
+    { source: "zoho", token: "embracesoftwareinc" },
+  );
+  assert.equal(boardFromUrl("https://www.zohorecruit.com/"), null);
+});
+
+test("Zoho Careers list JSON and Date_Opened parsers", () => {
+  const listHtml = `value="[{&#34;Client_Name&#34;:&#34;Tech&#34;,&#34;Posting_Title&#34;:&#34;Senior QA Automation Engineer&#34;,&#34;id&#34;:&#34;720166000044120234&#34;,&#34;Publish&#34;:true,&#34;Remote_Job&#34;:true,&#34;City&#34;:&#34;&#34;,&#34;Country&#34;:&#34;&#34;}]" id="jobs"`;
+  assert.equal(parseZohoJobsList(listHtml).length, 1);
+  assert.equal(parseZohoJobsList(listHtml)[0].id, "720166000044120234");
+  assert.equal(
+    parseZohoCompanyName(`&#34;company_name&#34;:&#34;Embrace Software Inc.&#34;`, "embracesoftwareinc"),
+    "Embrace Software Inc.",
+  );
+  assert.equal(
+    parseZohoDateOpened(`Date_Opened\\x22:\\x222026\\-08\\-25\\x22,\\x22Keep_on_Career_Site`),
+    "2026-08-25T00:00:00.000Z",
+  );
+  assert.equal(parseZohoDateOpened(`"Date_Opened":"2026-08-25"`), "2026-08-25T00:00:00.000Z");
+});
+
+test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", async () => {
+  const result = await expandBoards({
+    boards: [{ source: "zoho", token: "embracesoftwareinc" }],
+    roles: ["Senior QA Automation Engineer", "QA Automation Engineer"],
+    freshness_hours: 24 * 14,
+    include_salary: false,
+    limit: 20,
+  });
+  assert.ok(result.meta.boards[0]?.reachable, `warnings: ${result.warnings.join("; ")}`);
+  const hit = result.jobs.find((j) => /senior qa automation/i.test(j.title));
+  assert.ok(hit, `expected Senior QA among ${result.jobs.map((j) => j.title).join(", ") || "(none)"}`);
+  assert.equal(hit?.source, "zoho");
+  assert.ok(hit?.posted_at, "Date_Opened should be attached from the detail page");
+  assert.equal(hit?.freshness_confidence, "medium");
+  assert.match(hit?.apply_url ?? "", /720166000044120234/);
 });
 
 test("JobDiva locations are turned back around", () => {

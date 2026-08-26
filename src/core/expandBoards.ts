@@ -3,7 +3,7 @@ import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
-import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
+import { parseJobPostingJsonLd, salaryFromLd, parseZohoDateOpened } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
@@ -50,7 +50,13 @@ const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 /** Pinpoint dates postings only on the posting page, so likewise again. */
 const MAX_PINPOINT_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva";
+/**
+ * Zoho dates postings only on the detail page (`Date_Opened`), and those pages
+ * are large. Cap how many we open once roles have already narrowed the list.
+ */
+const MAX_ZOHO_DATE_LOOKUPS = 40;
+
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho";
 
 export interface BoardRef {
   source: BoardSource;
@@ -253,6 +259,11 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith(".bamboohr.com")) {
     const sub = host.slice(0, -".bamboohr.com".length);
     return sub ? { source: "bamboohr", token: sub } : null;
+  }
+  // Zoho Recruit: <token>.zohorecruit.com/jobs/Careers or /jobs/careers/<id>/...
+  if (host.endsWith(".zohorecruit.com")) {
+    const sub = host.slice(0, -".zohorecruit.com".length);
+    return sub && sub !== "www" ? { source: "zoho", token: sub } : null;
   }
   // Breezy puts the company in the subdomain, not the path.
   if (host.endsWith("breezy.hr")) {
@@ -1572,6 +1583,91 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
   return out;
 }
 
+/**
+ * Decode the HTML-entity JSON Zoho embeds in hidden inputs on the Careers page.
+ * The blob uses `&#34;` for quotes rather than a normal JSON string.
+ */
+export function decodeZohoEmbeddedJson<T = unknown>(encoded: string): T | null {
+  try {
+    return JSON.parse(
+      encoded
+        .replace(/&#34;/g, '"')
+        .replace(/&amp;/g, "&")
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">"),
+    ) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Pull the open-roles array from a Zoho Careers HTML page. */
+export function parseZohoJobsList(html: string): Array<Record<string, any>> {
+  const match =
+    html.match(/value="(\[\{&#34;Client_Name[^"]*)"\s+id="jobs"/) ||
+    html.match(/id="jobs"\s+value="(\[\{&#34;Client_Name[^"]*)"/);
+  if (!match) return [];
+  const list = decodeZohoEmbeddedJson<Array<Record<string, any>>>(match[1]);
+  return Array.isArray(list) ? list : [];
+}
+
+/** Employer name from Careers HTML (`company_name` or og tags). */
+export function parseZohoCompanyName(html: string, fallbackToken: string): string {
+  const embedded = html.match(/&#34;company_name&#34;:&#34;([^&]+)&#34;/);
+  if (embedded?.[1]) return decodeEntities(embedded[1]);
+  const og = html.match(/property="og:site_name"\s+content="([^"]+)"/i);
+  if (og?.[1]) return og[1];
+  return companyFromToken(fallbackToken);
+}
+
+function zohoTitleSlug(title: string): string {
+  return title.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+}
+
+/**
+ * Zoho Recruit. The public Careers portal embeds every open role in one HTML
+ * page (`input#jobs`), but `Date_Opened` lives only on the detail page — and
+ * those pages are large. So the board fetch returns the undated list; dates
+ * are attached later, only for role matches (see `attachZohoDates`).
+ */
+async function fetchZoho(token: string): Promise<RawPosting[] | null> {
+  const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+  const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
+  if (!page.ok) return null;
+  const jobs = parseZohoJobsList(page.text);
+  const company = parseZohoCompanyName(page.text, token);
+  return jobs
+    .filter((job) => job?.Publish !== false && job?.id)
+    .map((job) => {
+      const title = String(job.Posting_Title ?? job.Job_Opening_Name ?? "");
+      const id = String(job.id);
+      return {
+        title,
+        company,
+        location: [job.City, job.Country].filter(Boolean).join(", "),
+        posted_at: null,
+        apply_url: `https://${token}.zohorecruit.com/jobs/careers/${id}/${zohoTitleSlug(title)}`,
+        snippet: "",
+        remote: Boolean(job.Remote_Job),
+        dayResolutionOnly: true,
+      };
+    });
+}
+
+/** Fill `posted_at` from Zoho detail pages for a capped set of postings. */
+async function attachZohoDates(postings: RawPosting[]): Promise<void> {
+  const need = postings.filter((p) => p.apply_url && !p.posted_at).slice(0, MAX_ZOHO_DATE_LOOKUPS);
+  await mapLimit(need, 8, async (posting) => {
+    const res = await boardCache.run(posting.apply_url, () =>
+      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0 }),
+    );
+    if (!res.ok) return;
+    const opened = parseZohoDateOpened(res.text);
+    if (opened) posting.posted_at = opened;
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1599,6 +1695,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   recruitee: fetchRecruitee,
   workable: fetchWorkable,
   jobdiva: fetchJobDiva,
+  zoho: fetchZoho,
 };
 
 /**
@@ -1704,6 +1801,22 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // titles against them costs nothing and only ever finds more.
   const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
+
+  // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
+  // only for titles that already match (or the first N when no roles were given),
+  // so a catalog sweep does not download every detail page on every portal.
+  await mapLimit(
+    perBoard.filter((row) => row.board.source === "zoho" && row.postings.length),
+    4,
+    async (row) => {
+      const candidates = (roles.length
+        ? row.postings.filter((p) => titleMatches(p.title, roles))
+        : row.postings
+      ).slice(0, MAX_ZOHO_DATE_LOOKUPS);
+      await attachZohoDates(candidates);
+    },
+  );
+
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
   let seen = 0;

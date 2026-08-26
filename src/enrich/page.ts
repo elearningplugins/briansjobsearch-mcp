@@ -98,6 +98,18 @@ function metaContent(html: string, property: string): string | null {
 }
 
 /**
+ * `Date_Opened` from a Zoho detail page. The page embeds it inside a JS string
+ * that uses `\x22` escapes, so a plain JSON parse of the whole page fails.
+ */
+export function parseZohoDateOpened(html: string): string | null {
+  const escaped = html.match(/Date_Opened\\x22:\\x22(\d{4})\\-(\d{2})\\-(\d{2})\\x22/);
+  if (escaped) return `${escaped[1]}-${escaped[2]}-${escaped[3]}T00:00:00.000Z`;
+  const plain = html.match(/"Date_Opened"\s*:\s*"(\d{4}-\d{2}-\d{2})"/);
+  if (plain) return `${plain[1]}T00:00:00.000Z`;
+  return null;
+}
+
+/**
  * Last resort for the ATS platforms without a public API: fetch the page and
  * read its JSON-LD. A `datePosted` from markup is only medium confidence —
  * plenty of ATS templates emit the crawl date rather than the publish date.
@@ -113,7 +125,11 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   }
   if (!response.ok) return null;
 
-  const html = (await response.text()).slice(0, 400_000);
+  const fullHtml = await response.text();
+  // Zoho embeds `Date_Opened` near the end of a large page; a 400k head cut
+  // misses it. Parse dates from the full body, then trim for everything else.
+  const zohoOpened = /zohorecruit\.com/i.test(hit.url) ? parseZohoDateOpened(fullHtml) : null;
+  const html = fullHtml.slice(0, 400_000);
   const ld = parseJobPostingJsonLd(html);
   const bodyText = stripTags(html);
 
@@ -128,7 +144,11 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
       ? ld.hiringOrganization
       : ld?.hiringOrganization?.name;
 
-  const posted = ld?.datePosted ? new Date(ld.datePosted) : null;
+  const posted = zohoOpened
+    ? new Date(zohoOpened)
+    : ld?.datePosted
+      ? new Date(ld.datePosted)
+      : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
   const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
@@ -227,6 +247,10 @@ export function companyFromAtsUrl(url: string): string | null {
   }
   if (host.endsWith("applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
   if (host.endsWith("isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
+  if (host.endsWith(".zohorecruit.com")) {
+    const sub = host.slice(0, -".zohorecruit.com".length);
+    return sub && sub !== "www" ? prettify(sub) : null;
+  }
   return null;
 }
 
