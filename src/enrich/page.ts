@@ -2,6 +2,7 @@ import { httpFetch } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { cleanTitle } from "../core/normalize.js";
 import type { RawHit } from "../core/types.js";
+import { parseZohoDateOpened } from "../core/zoho.js";
 import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
@@ -113,7 +114,11 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   }
   if (!response.ok) return null;
 
-  const html = (await response.text()).slice(0, 400_000);
+  const fullHtml = await response.text();
+  // Zoho embeds `Date_Opened` near the end of a large page; a 400k head cut
+  // misses it. Parse dates from the full body, then trim for everything else.
+  const zohoOpened = /zohorecruit\.com/i.test(hit.url) ? parseZohoDateOpened(fullHtml) : null;
+  const html = fullHtml.slice(0, 400_000);
   const ld = parseJobPostingJsonLd(html);
   const bodyText = stripTags(html);
 
@@ -128,7 +133,11 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
       ? ld.hiringOrganization
       : ld?.hiringOrganization?.name;
 
-  const posted = ld?.datePosted ? new Date(ld.datePosted) : null;
+  const posted = zohoOpened
+    ? new Date(zohoOpened)
+    : ld?.datePosted
+      ? new Date(ld.datePosted)
+      : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
   const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
@@ -227,6 +236,10 @@ export function companyFromAtsUrl(url: string): string | null {
   }
   if (host.endsWith("applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
   if (host.endsWith("isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
+  if (host.endsWith(".zohorecruit.com")) {
+    const sub = host.slice(0, -".zohorecruit.com".length);
+    return sub && sub !== "www" ? prettify(sub) : null;
+  }
   return null;
 }
 

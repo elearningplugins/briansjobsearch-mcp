@@ -241,15 +241,15 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
     board_discovery: discoverySweeps(input, freshnessHours),
     next_step: {
       tool: "expand_boards",
-      first: "Run the `board_discovery` sweeps before the precise `searches`. They are broad on purpose and exist to reveal which companies are hiring on Greenhouse, Lever and Ashby; a stale or off-title hit is still a board, and that is all expand_boards needs.",
+      first: "Run the `board_discovery` sweeps before the precise `searches`. They are broad on purpose and exist to reveal which companies are hiring on expandable ATS platforms (Greenhouse, Lever, Ashby, Zoho Recruit, and the rest marked structured); a stale or off-title hit is still a board, and that is all expand_boards needs.",
       why:
         "Pass every URL these searches return — including the stale ones — to expand_boards before verifying. " +
         "Search engines rank on accumulated links, so a posting published today is effectively invisible to them, " +
-        "while the company that published it ranks fine. expand_boards reads the whole Greenhouse/Lever/Ashby board " +
-        "in one request with authoritative timestamps, which is the only way to see same-day postings. " +
-        "A stale hit is not a dead end, it is a pointer to a board.",
+        "while the company that published it ranks fine. expand_boards reads the whole board " +
+        "with authoritative timestamps, which is the only way to see same-day postings. " +
+        "A stale hit is not a dead end, it is a pointer to a board — including any `*.zohorecruit.com` URL.",
       then:
-        "Send what expand_boards returns, plus any non-Greenhouse/Lever/Ashby URLs it ignored, to verify_jobs " +
+        "Send what expand_boards returns, plus any URLs for platforms it could not expand, to verify_jobs " +
         "for liveness and dedupe. Then render_report to produce the HTML report for the user.",
     },
     suggested_adjacent_roles: adjacentRoles(input.roles ?? []),
@@ -263,8 +263,9 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
       prefer_employer_ats_over_repost: true,
     },
     guidance: [
-      "Run everything in `board_discovery` first and treat them differently from the rest: they are deliberately broad, and their job is to reveal which *companies* are hiring on Greenhouse, Lever and Ashby — not to return good jobs. Judge them by how many distinct boards they surface. Never discard one of their hits for looking stale or off-title; a stale hit is still a board, and expand_boards will read everything that board posted today.",
+      "Run everything in `board_discovery` first and treat them differently from the rest: they are deliberately broad, and their job is to reveal which *companies* are hiring on Greenhouse, Lever, Ashby and the other expandable platforms — not to return good jobs. Judge them by how many distinct boards they surface. Never discard one of their hits for looking stale or off-title; a stale hit is still a board, and expand_boards will read everything that board posted today.",
       "After running these searches, pass every URL you collected to expand_boards — stale results included. That step is not optional: it is what finds jobs posted today, which no search engine can rank yet. Then verify_jobs, then render_report.",
+      "Zoho Recruit is expandable the same way Greenhouse, Lever and Ashby are: any `*.zohorecruit.com` hit (including a stale or closed requisition) is a pointer to the employer Careers portal. Pass it to expand_boards — do not stop at the single posting Google ranked, and do not rely on title-only `site:zohorecruit.com` for same-day roles. Prefer `site:{subdomain}.zohorecruit.com` once you have a portal pointer; use industry-copy sweeps on `site:zohorecruit.com` when the employer is still unknown.",
       `Run these searches with your own web search tool, highest priority first, one per ATS platform, targeting the last ${freshnessHours} hours.`,
       "If your search tool takes a domain filter (Claude Code's WebSearch calls it `allowed_domains`), pass `query` together with `allowed_domains`. That measurably beats putting `site:` in the text: the filter is enforced before ranking, so it returns roughly twice as many usable results, no off-domain noise, and none of the years-old high-authority pages a text match drags in. Fall back to `site_query` only if your tool has no domain filter.",
       "Ask the search for each result's age, then use it only to throw candidates away. Appending something like \"For each result, report its page_age and how many days ago it was published\" to the query gets ages back for most results, because the underlying search returns a `page_age` field that structured results usually drop.",

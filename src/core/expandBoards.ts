@@ -7,6 +7,14 @@ import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import {
+  isZohoCareersPortal,
+  parseZohoCompanyName,
+  parseZohoDateOpened,
+  parseZohoJobsList,
+  zohoPublishedJobs,
+  zohoTitleSlug,
+} from "./zoho.js";
 import type { Job } from "./types.js";
 
 /**
@@ -50,7 +58,20 @@ const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 /** Pinpoint dates postings only on the posting page, so likewise again. */
 const MAX_PINPOINT_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva";
+/**
+ * How far ahead of `now` a day-resolution stamp may legitimately sit. Those
+ * boards state a calendar day in the employer's timezone, which we read as
+ * 00:00Z; the furthest-east zone is UTC+14, plus an hour of clock slack.
+ */
+const MAX_DAY_RESOLUTION_SKEW_MS = 15 * 3_600_000;
+
+/**
+ * Zoho dates postings only on the detail page (`Date_Opened`), and those pages
+ * are large. Cap how many we open once roles have already narrowed the list.
+ */
+const MAX_ZOHO_DATE_LOOKUPS = 40;
+
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho";
 
 export interface BoardRef {
   source: BoardSource;
@@ -253,6 +274,11 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith(".bamboohr.com")) {
     const sub = host.slice(0, -".bamboohr.com".length);
     return sub ? { source: "bamboohr", token: sub } : null;
+  }
+  // Zoho Recruit: <token>.zohorecruit.com/jobs/Careers or /jobs/careers/<id>/...
+  if (host.endsWith(".zohorecruit.com")) {
+    const sub = host.slice(0, -".zohorecruit.com".length);
+    return sub && sub !== "www" ? { source: "zoho", token: sub } : null;
   }
   // Breezy puts the company in the subdomain, not the path.
   if (host.endsWith("breezy.hr")) {
@@ -1572,6 +1598,49 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
   return out;
 }
 
+/**
+ * Zoho Recruit. The public Careers portal embeds every open role in one HTML
+ * page (`input#jobs`), but `Date_Opened` lives only on the detail page — and
+ * those pages are large. So the board fetch returns the undated list; dates
+ * are attached later, only for role matches (see `attachZohoDates`).
+ */
+async function fetchZoho(token: string): Promise<RawPosting[] | null> {
+  const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+  const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
+  if (!page.ok) return null;
+  // A catch-all or marketing response without the Careers embed is not a board.
+  if (!isZohoCareersPortal(page.text)) return null;
+  const jobs = zohoPublishedJobs(parseZohoJobsList(page.text));
+  const company = parseZohoCompanyName(page.text, token);
+  return jobs.map((job) => {
+      const title = String(job.Posting_Title ?? job.Job_Opening_Name ?? "");
+      const id = String(job.id);
+      return {
+        title,
+        company,
+        location: [job.City, job.Country].filter(Boolean).join(", "),
+        posted_at: null,
+        apply_url: `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/careers/${id}/${zohoTitleSlug(title)}`,
+        snippet: "",
+        remote: Boolean(job.Remote_Job),
+        dayResolutionOnly: true,
+      };
+    });
+}
+
+/** Fill `posted_at` from Zoho detail pages for a capped set of postings. */
+async function attachZohoDates(postings: RawPosting[]): Promise<void> {
+  const need = postings.filter((p) => p.apply_url && !p.posted_at).slice(0, MAX_ZOHO_DATE_LOOKUPS);
+  await mapLimit(need, 8, async (posting) => {
+    const res = await boardCache.run(posting.apply_url, () =>
+      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0 }),
+    );
+    if (!res.ok) return;
+    const opened = parseZohoDateOpened(res.text);
+    if (opened) posting.posted_at = opened;
+  });
+}
+
 const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -1599,6 +1668,7 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   recruitee: fetchRecruitee,
   workable: fetchWorkable,
   jobdiva: fetchJobDiva,
+  zoho: fetchZoho,
 };
 
 /**
@@ -1655,7 +1725,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // "No board found" and "no open roles" are different answers, and only
       // the second is about the company.
       warnings.push(
-        `No Greenhouse, Lever or Ashby board found for: ${resolved.unresolved.join(", ")}. ` +
+        `No expandable board found for: ${resolved.unresolved.join(", ")}. ` +
+          "Tried Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit. " +
           "They may use another ATS, or post under a different name.",
       );
     }
@@ -1704,6 +1775,34 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // titles against them costs nothing and only ever finds more.
   const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
+
+  // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
+  // only when a freshness cut needs them: role matches, or the whole board when
+  // undated rows would otherwise be dropped. Callers who ask for `include_undated`
+  // with no role filter get the Careers list alone (one request).
+  await mapLimit(
+    perBoard.filter((row) => row.board.source === "zoho" && row.postings.length),
+    4,
+    async (row) => {
+      const titled = roles.length
+        ? row.postings.filter((p) => titleMatches(p.title, roles))
+        : row.postings;
+      const needDates =
+        roles.length > 0 || !input.include_undated
+          ? titled.slice(0, MAX_ZOHO_DATE_LOOKUPS)
+          : [];
+      // Past the cap a posting stays undated, which usually means dropped. Say
+      // so: a quietly shortened board looks identical to a board with less on it.
+      if (titled.length > needDates.length && needDates.length > 0) {
+        warnings.push(
+          `${row.board.token}: dated the first ${needDates.length} of ${titled.length} matching Zoho postings; ` +
+            "the rest are undated. Narrow `roles` to date them all.",
+        );
+      }
+      await attachZohoDates(needDates);
+    },
+  );
+
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
   let seen = 0;
@@ -1724,7 +1823,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         if (stamp < cutoff) continue;
         // A timestamp ahead of now is a broken feed, not a very fresh job. An
         // hour of slack absorbs clock and timezone drift between systems.
-        if (stamp > now + 3_600_000) continue;
+        //
+        // Day-resolution boards need a wider allowance: the board states a
+        // calendar day in the employer's own timezone and we materialize it at
+        // 00:00Z. A recruiter east of UTC posting on their morning stamps a day
+        // UTC has not reached yet — up to UTC+14 — so the hour of slack would
+        // discard a genuinely same-day posting exactly when it is freshest.
+        const futureSlack = posting.dayResolutionOnly ? MAX_DAY_RESOLUTION_SKEW_MS : 3_600_000;
+        if (stamp > now + futureSlack) continue;
         fresh++;
       }
 
@@ -1740,7 +1846,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         company: posting.company,
         location: posting.location,
         remote,
-        posted_at: undated ? null : new Date(stamp).toISOString(),
+        // Never report a posting as published in the future: a day-resolution
+        // stamp can legitimately sit ahead of `now` (see the skew note above),
+        // and "posted in two hours" is not an answer a caller can use.
+        posted_at: undated ? null : new Date(Math.min(stamp, now)).toISOString(),
         // Straight from the ATS — but only "high" when the ATS gave a real
         // timestamp. Workday says "Posted 2 Days Ago", which cannot support an
         // hours-old claim, and an undated posting supports none at all.

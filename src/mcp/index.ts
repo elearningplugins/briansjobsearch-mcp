@@ -59,13 +59,15 @@ const PLAN_SEARCH_DESCRIPTION = [
 const EXPAND_BOARDS_DESCRIPTION = [
   "Turn search results into the *whole* job board they came from, and return only what was genuinely posted inside the freshness window. This is the most reliable way to find jobs posted today.",
   "",
-  "Why it works: search engines rank by relevance, which rewards the links and engagement a posting only accumulates over time — so a job posted an hour ago almost never appears, while the company that posted it does. Greenhouse, Lever and Ashby each publish their entire board in one request with an authoritative publish timestamp per posting. So a stale search hit is not a dead end, it is a pointer: one 11-day-old result led to a posting 0.9 hours old that no search would return.",
+  "Why it works: search engines rank by relevance, which rewards the links and engagement a posting only accumulates over time — so a job posted an hour ago almost never appears, while the company that posted it does. Greenhouse, Lever, Ashby and the other expandable platforms each publish their entire board (with an authoritative publish timestamp per posting). So a stale search hit is not a dead end, it is a pointer: one 11-day-old result led to a posting 0.9 hours old that no search would return.",
   "",
-  "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for the other ATS platforms, which have no board API and must be checked posting by posting.",
+  "Zoho Recruit is expandable the same way: any `*.zohorecruit.com` URL identifies the employer portal. The Careers page lists every open role; `Date_Opened` is read from detail pages for role matches. Do not stop at a single Zoho posting URL — expand it.",
   "",
-  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in.",
+  "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for platforms that still have no board expansion.",
   "",
-  "Every result carries freshness_confidence \"high\", because the timestamp comes from the ATS itself rather than from a search engine's crawl date. Nothing is stored between calls; board names are rediscovered from the URLs each time.",
+  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in. Name resolve probes Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit.",
+  "",
+  "Results from time-stamped ATS APIs carry freshness_confidence \"high\"; day-resolution boards (including Zoho's Date_Opened) are \"medium\". Nothing is stored between calls; board names are rediscovered from the URLs each time.",
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
@@ -192,6 +194,8 @@ const SERVER_INSTRUCTIONS = [
   "Widen the roles before you start. Employers name the same job many ways, and searching only the phrase the user happened to say is the other half of what gets missed — asking for \"QA\" and not searching \"Software Engineer in Test\" or \"Test Engineer\" loses real jobs. plan_search returns `suggested_adjacent_roles`; search those too. expand_boards widens automatically, because there it costs nothing.",
   "",
   "Wellfound needs its own step: discover_wellfound. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it. Run it alongside the sweeps whenever Wellfound is in scope, then verify what it returns.",
+  "",
+  "Zoho Recruit *is* expandable: any `*.zohorecruit.com` hit (including a stale or closed requisition URL) should go to expand_boards. Title-only Google on site:zohorecruit.com routinely misses same-day postings; the Careers portal list does not.",
   "",
   "Finish every multi-job run with render_report. It writes the HTML report the site itself uses — sortable, filterable by time window, with working apply links — and opens it. A list of jobs pasted into a terminal is not a deliverable the user can come back to; the report is.",
   "",
