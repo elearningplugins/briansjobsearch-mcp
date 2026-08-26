@@ -1,8 +1,11 @@
 import { catalogBoards, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { widenRoles, roleFamily } from "./roleSynonyms.js";
+import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
 import { log } from "../log.js";
 import type { CatalogRow } from "./catalog.js";
+import { boardFromUrl } from "./expandBoards.js";
+import type { BoardRef } from "./expandBoards.js";
 import type { Job } from "./types.js";
 
 /**
@@ -78,6 +81,10 @@ export interface CatalogSweepDeps {
   onJob?: (job: Job) => void;
   /** Called after each page, for progress. */
   onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+  /** Notes which boards carried a role of this family. Injected for tests. */
+  recordFamily?: (boards: BoardRef[], family: string | null) => void;
+  /** The boards already known to carry this family. Injected for tests. */
+  knownForFamily?: (family: string | null) => Set<string>;
 }
 
 export interface CatalogSweepResult {
@@ -141,30 +148,64 @@ export async function catalogSweep(
 
   const jobs: Job[] = [];
   const warnings: string[] = [];
-  let pages = 0;
+  let pagesRead = 0;
   let boardsRead = 0;
   let exhausted = false;
   let stop = false;
 
   // The whole slice up front, so several pages can be read at once and no board
   // is handed to two workers.
-  const slice = catalogBoards({ ...filter, limit: CATALOG_SWEEP_PAGE, offset: 0 }, catalog);
-  const total = slice.total;
-  const pageStarts: number[] = [];
-  for (let at = Math.max(0, input.start_offset ?? 0); at < total; at += CATALOG_SWEEP_PAGE) pageStarts.push(at);
+  // The family a sweep is for, and the boards already known to carry it. Those
+  // are read first: a sweep that stops early then stops having read the boards
+  // most likely to answer, rather than an arbitrary first fifty.
+  const family = roleFamily(input.roles[0] ?? "");
+  // No family, no reordering — whatever a lookup might return. A role nothing
+  // recognises has no boards known to carry it, and inventing an order from
+  // some other family's memory would be worse than catalog order.
+  const known = family ? (deps.knownForFamily ?? ((f: string | null) => boardsForFamily(f)))(family) : new Set<string>();
+  const record = deps.recordFamily ?? ((b: BoardRef[], f: string | null) => recordFamilyMatches(b, f));
+
+  // The whole slice up front, in memory and off the network, so it can be put
+  // in a useful order before any of it is read. Ordering one page at a time
+  // would only shuffle within a page — a known board on page three still waits
+  // for pages one and two.
+  const first = catalogBoards({ ...filter, limit: CATALOG_SWEEP_PAGE, offset: 0 }, catalog);
+  const total = first.total;
+  const everyBoard: BoardRef[] = [];
+  for (let at = 0; at < total; at += CATALOG_SWEEP_PAGE) {
+    everyBoard.push(...catalogBoards({ ...filter, offset: at }, catalog).boards);
+  }
+  const sweepOrder = orderByKnown(everyBoard, known);
+
+  const pages: BoardRef[][] = [];
+  for (let at = Math.max(0, input.start_offset ?? 0); at < sweepOrder.length; at += CATALOG_SWEEP_PAGE) {
+    pages.push(sweepOrder.slice(at, at + CATALOG_SWEEP_PAGE));
+  }
 
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
       if (stop) return;
       const index = nextPage++;
-      if (index >= pageStarts.length) return;
-      const offset = pageStarts[index]!;
-      const page = catalogBoards({ ...filter, offset }, catalog);
-      if (!page.boards.length) return;
+      if (index >= pages.length) return;
+      const ordered = pages[index]!;
+      if (!ordered.length) return;
 
       try {
-        const result = await expand({ boards: page.boards, roles: sweepRoles });
+        const result = await expand({ boards: ordered, roles: sweepRoles });
+        // A board that carried this kind of role is worth reading first next
+        // time. The board, the family and the date — nothing about the posting.
+        const inPage = new Set(ordered.map((b) => `${b.source}:${b.token}`));
+        const matched = new Map<string, BoardRef>();
+        for (const job of result.jobs) {
+          // Read the board back out of the apply URL rather than looking for a
+          // token inside it: "ashby" is a substring of every ashbyhq.com URL,
+          // and matching that way credited one board with the whole platform's
+          // postings.
+          const ref = boardFromUrl(job.apply_url);
+          if (ref && inPage.has(`${ref.source}:${ref.token}`)) matched.set(`${ref.source}:${ref.token}`, ref);
+        }
+        if (matched.size) record([...matched.values()], family);
         for (const job of result.jobs) {
           jobs.push(job);
           deps.onJob?.(job);
@@ -172,10 +213,10 @@ export async function catalogSweep(
         warnings.push(...result.warnings);
       } catch (error) {
         // One bad page is not a reason to abandon the pages behind it.
-        warnings.push(`Catalog page at offset ${offset} could not be expanded: ${String(error)}`);
+          warnings.push(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
       }
-      pages++;
-      boardsRead += page.boards.length;
+      pagesRead++;
+      boardsRead += ordered.length;
       deps.onProgress?.({ boards_read: boardsRead, slice_total: total, jobs: jobs.length });
 
       if (input.exhaustive) continue;
@@ -192,7 +233,7 @@ export async function catalogSweep(
   await Promise.all(Array.from({ length: workers }, () => worker()));
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
-  if (!pages) {
+  if (!pagesRead) {
     warnings.push(
       "The board catalog holds nothing matching that filter, so this run depends entirely on search. " +
         "The catalog is a partial list of employers; that is not evidence nobody is hiring.",
@@ -205,6 +246,6 @@ export async function catalogSweep(
   }
 
   const elapsed = now() - started;
-  log.info("catalog sweep", { pages, boards: boardsRead, total, found: jobs.length, elapsed_ms: elapsed, exhausted });
-  return { jobs, warnings, meta: { boards_read: boardsRead, slice_total: total, pages, exhausted, elapsed_ms: elapsed } };
+  log.info("catalog sweep", { pages: pagesRead, boards: boardsRead, total, found: jobs.length, elapsed_ms: elapsed, exhausted });
+  return { jobs, warnings, meta: { boards_read: boardsRead, slice_total: total, pages: pagesRead, exhausted, elapsed_ms: elapsed } };
 }

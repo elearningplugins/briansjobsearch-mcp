@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { adjacentRoles, baseTitle, widenRoles } from "../src/core/roleSynonyms.js";
+import { adjacentRoles, baseTitle, widenRoles, roleFamily } from "../src/core/roleSynonyms.js";
 
 test("strips seniority so titles collapse to their role", () => {
   assert.equal(baseTitle("Senior QA Engineer II"), "qa engineer");
@@ -124,4 +124,23 @@ test("widening an already-widened list is not idempotent, and must not be done t
   assert.equal(once.includes("Software Engineer"), false, "one pass must stay inside the QA family");
   // The guard the call sites rely on: pass raw roles and widen exactly once.
   assert.deepEqual(widenRoles(["QA Engineer"]).includes("Software Engineer"), false);
+});
+
+test("a role belongs to a family, named by the first trigger of its group", () => {
+  // A stable key, so what a board matched last week still means something now.
+  assert.equal(roleFamily("QA Engineer"), "qa");
+  assert.equal(roleFamily("Senior SDET"), "qa");
+  assert.equal(roleFamily("Software Engineer in Test"), "qa");
+  assert.equal(roleFamily("Product Manager"), roleFamily("Product Owner"));
+});
+
+test("a role in no group has no family, and is not forced into one", () => {
+  // A family nobody recognises would order a sweep by nonsense.
+  assert.equal(roleFamily("Underwater Basket Weaver"), null);
+  assert.equal(roleFamily(""), null);
+  assert.equal(roleFamily("   "), null);
+});
+
+test("seniority does not change which family a role is in", () => {
+  assert.equal(roleFamily("Staff QA Engineer"), roleFamily("Junior QA Engineer"));
 });

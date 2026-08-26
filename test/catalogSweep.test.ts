@@ -256,3 +256,92 @@ test("a sweep can resume where an earlier one stopped", async () => {
   assert.equal(seen.length, 100);
   assert.equal(seen[0], "board-300");
 });
+
+// ---------------------------------------------------------------------------
+// Family memory: reading the likely boards first
+// ---------------------------------------------------------------------------
+
+test("a sweep records the boards whose postings matched", async () => {
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, (t) => t === "board-2", clock);
+  const recorded: Array<{ boards: unknown[]; family: string | null }> = [];
+  await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(50),
+    { expand, now: () => clock.now, recordFamily: (b, family) => recorded.push({ boards: b, family }) },
+  );
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0]!.family, "qa", "the family, derived from the role");
+  assert.deepEqual(recorded[0]!.boards, [{ source: "ashby", token: "board-2" }]);
+});
+
+test("a match is attributed to the board it actually came from", async () => {
+  // Substring matching gets this wrong in a way that quietly poisons the
+  // memory: the token "ashby" appears in every jobs.ashbyhq.com URL, so a
+  // board called "ashby" was recorded as having carried every QA role anyone
+  // found anywhere on the platform.
+  const clock = { now: 0 };
+  const recorded: string[] = [];
+  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => ({
+    jobs: [
+      {
+        id: "1", title: "QA Engineer", company: "Real Co", location: "", remote: false,
+        posted_at: "2026-08-26T00:00:00.000Z", freshness_confidence: "high" as const,
+        source: "ashby", apply_url: "https://jobs.ashbyhq.com/real-co/123", snippet: "", salary: null,
+      },
+    ],
+    warnings: [],
+  });
+  await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    [
+      { source: "ashby", token: "ashby", name: "", industry: "computer software", country: "united states" },
+      { source: "ashby", token: "real-co", name: "", industry: "computer software", country: "united states" },
+    ],
+    { expand, now: () => clock.now, recordFamily: (b) => recorded.push(...b.map((x) => x.token)) },
+  );
+  assert.deepEqual(recorded, ["real-co"]);
+});
+
+test("nothing is recorded when nothing matched", async () => {
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, () => false, clock);
+  const recorded: unknown[] = [];
+  await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(50),
+    { expand, now: () => clock.now, recordFamily: (b) => recorded.push(b) },
+  );
+  assert.deepEqual(recorded, []);
+});
+
+test("boards known for the family are read before the rest", async () => {
+  // The payoff: a budgeted sweep that stops early stops having read the boards
+  // most likely to answer, rather than an arbitrary first fifty.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(150),
+    {
+      expand,
+      now: () => clock.now,
+      knownForFamily: () => new Set(["ashby:board-140", "ashby:board-99"]),
+    },
+  );
+  // Known boards come first; among themselves they keep catalog order, so
+  // that a sweep stays reproducible and can still be resumed by offset.
+  assert.deepEqual(seen.slice(0, 2), ["board-99", "board-140"]);
+  assert.equal(seen.length, 150, "ordering is not filtering");
+});
+
+test("a role with no known family is swept in catalog order", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["Underwater Basket Weaver"], exhaustive: true },
+    boards(60),
+    { expand, now: () => clock.now, knownForFamily: () => new Set(["ashby:board-50"]) },
+  );
+  assert.equal(seen[0], "board-0", "no family, no reordering");
+});

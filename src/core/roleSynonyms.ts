@@ -485,6 +485,22 @@ export function adjacentRoles(roles: string[]): string[] {
  * The caller's roles plus their adjacent titles — the widened set
  * `expand_boards` matches against, where widening is free.
  */
+/**
+ * The family a role belongs to, or null when nothing recognises it.
+ *
+ * Named by the first trigger of the group it matches, which is stable as long
+ * as the group is — so what a board was seen to carry last week still means the
+ * same thing now. Used only to decide which boards are worth reading first.
+ */
+export function roleFamily(role: string): string | null {
+  const base = baseTitle(role);
+  if (!base) return null;
+  for (const group of GROUPS) {
+    if (group.triggers.some((trigger) => matchesTrigger(base, trigger))) return group.triggers[0]!;
+  }
+  return null;
+}
+
 export function widenRoles(roles: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
