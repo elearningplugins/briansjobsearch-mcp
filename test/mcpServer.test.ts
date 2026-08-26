@@ -48,6 +48,7 @@ test("the server registers every tool it documents, catalog_boards included", as
       "plan_search",
       "refine_search",
       "render_report",
+      "scan_site",
       "verify_jobs",
     ]);
   } finally {
