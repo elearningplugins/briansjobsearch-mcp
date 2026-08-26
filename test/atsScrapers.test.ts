@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 
-import { atsScrapersSource, parseCsv, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
+import { atsScrapersSource, boardsFromCsvUrls, parseCsv, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 
 // ---------------------------------------------------------------------------
@@ -147,4 +147,49 @@ test("property: an imported row is always addressable or absent", () => {
       for (const row of rows) assert.ok(row.token.length > 0);
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Importing boards from any CSV that carries board URLs
+// ---------------------------------------------------------------------------
+
+test("boards are found in a CSV by their URLs, whatever the columns are called", () => {
+  // jobseek's registry is company_slug,board_slug,board_url,monitor_type,...
+  // — a different shape from ats-scrapers, and there will be others. What every
+  // such file has in common is a URL that names a board.
+  const csv = [
+    "company_slug,board_slug,board_url,monitor_type,scraper_type",
+    "stripe,stripe-gh,https://job-boards.greenhouse.io/stripe,http,skip",
+    "acme,acme-ashby,https://jobs.ashbyhq.com/acme,http,json-ld",
+  ].join("\n");
+  assert.deepEqual(boardsFromCsvUrls(csv, boardFromUrl), [
+    { source: "greenhouse", token: "stripe", name: "stripe", industry: "", country: "" },
+    { source: "ashby", token: "acme", name: "acme", industry: "", country: "" },
+  ]);
+});
+
+test("a row whose URL is a career page rather than a board is skipped", () => {
+  // Most of a registry like that is employer-hosted pages, which name no board.
+  const csv = "company_slug,board_url\nabbott,https://www.jobs.abbott/us/en/search-results\nacme,https://jobs.lever.co/acme\n";
+  assert.deepEqual(
+    boardsFromCsvUrls(csv, boardFromUrl).map((r) => `${r.source}:${r.token}`),
+    ["lever:acme"],
+  );
+});
+
+test("the same board listed twice is imported once", () => {
+  const csv = "board_url\nhttps://jobs.ashbyhq.com/acme\nhttps://jobs.ashbyhq.com/acme/jobs/1\n";
+  assert.equal(boardsFromCsvUrls(csv, boardFromUrl).length, 1);
+});
+
+test("a name column is used when there is one, and never invented", () => {
+  const withName = boardsFromCsvUrls("name,board_url\nAcme Inc,https://jobs.ashbyhq.com/acme\n", boardFromUrl);
+  assert.equal(withName[0]?.name, "Acme Inc");
+  const withoutName = boardsFromCsvUrls("board_url\nhttps://jobs.ashbyhq.com/acme\n", boardFromUrl);
+  assert.equal(withoutName[0]?.name, "");
+});
+
+test("a file with no URLs at all imports nothing rather than throwing", () => {
+  assert.deepEqual(boardsFromCsvUrls("a,b\n1,2\n", boardFromUrl), []);
+  assert.deepEqual(boardsFromCsvUrls("", boardFromUrl), []);
 });

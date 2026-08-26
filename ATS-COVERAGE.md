@@ -292,6 +292,28 @@ npm run catalog:export -- --ats-scrapers          # fetches their CSVs
 npm run catalog:export -- --ats-scrapers ./dir    # or reads a local copy
 ```
 
+### And any other registry that names boards by URL
+
+[`colophon-group/jobseek`](https://github.com/colophon-group/jobseek) (MIT code;
+its *job data* is CC BY-NC, which is why only the board registry is read here)
+publishes `apps/crawler/data/boards.csv`: 6,575 boards, each verified and
+configured for extraction. Ours recognises 4,612 of them as ATS boards and
+already held 4,003, so it contributed 593 — deeper than ours rather than
+broader, which is the opposite of ats-scrapers.
+
+```sh
+npm run catalog:export -- --boards-csv <path-or-url>   # repeatable
+```
+
+The columns are found rather than configured: every registry of this kind has
+its own shape — `name,slug,url` here, `company_slug,board_slug,board_url,...`
+there — but all of them name boards by URL, and a URL is the one thing this
+tool already knows how to read.
+
+The 1,963 rows of theirs that resolve to no board are the interesting number.
+They are employer-hosted career pages — JSON-LD, rendered DOM, Next.js data,
+even PDFs — which is a coverage class this tool cannot see at all.
+
 ### Refreshing it
 
 ```sh

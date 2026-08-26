@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { encodeCatalog, rowFromDataset, countCatalog, CATALOG_FILE } from "../src/core/catalog.js";
 import { mergeContributions } from "../src/core/learnedBoards.js";
-import { atsScrapersSource, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
+import { atsScrapersSource, boardsFromCsvUrls, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
 import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 import type { CatalogRow, DatasetRow } from "../src/core/catalog.js";
@@ -111,6 +111,25 @@ async function main(): Promise<void> {
     imported = await readAtsScrapers(dir);
   }
 
+  // Any other registry that names boards by URL. Repeatable, and a path or a
+  // URL alike — the columns are found rather than configured.
+  const csvSources: string[] = [];
+  for (let i = 0; i < process.argv.length; i++) {
+    if (process.argv[i] === "--boards-csv" && process.argv[i + 1]) csvSources.push(process.argv[i + 1]!);
+  }
+  for (const location of csvSources) {
+    try {
+      const csv = /^https?:\/\//i.test(location)
+        ? await fetch(location).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        : readFileSync(resolve(location), "utf8");
+      const found = boardsFromCsvUrls(csv, boardFromUrl);
+      console.error(`  ${location.slice(0, 70)}: ${found.length} board(s)`);
+      imported.push(...found);
+    } catch (error) {
+      console.error(`  ${location}: could not be read (${String(error)})`);
+    }
+  }
+
   const mergeFlag = process.argv.indexOf("--merge");
   let contributed: BoardContribution[] = [];
   let withContributions = rows;
@@ -132,7 +151,13 @@ async function main(): Promise<void> {
   const encoded = encodeCatalog(everything, {
     version: "v1",
     generated_at: new Date().toISOString(),
-    source_dataset: imported.length ? `${DATASET}; kalil0321/ats-scrapers (MIT)` : DATASET,
+    source_dataset: [
+      DATASET,
+      scrapersFlag >= 0 ? "kalil0321/ats-scrapers (MIT)" : "",
+      ...csvSources.map((c) => (c.includes("colophon-group/jobseek") ? "colophon-group/jobseek boards.csv (MIT)" : c)),
+    ]
+      .filter(Boolean)
+      .join("; "),
   });
 
   // Written relative to the working directory: this runs as `npm run

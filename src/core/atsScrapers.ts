@@ -143,3 +143,50 @@ export function rowsFromAtsScrapers(file: string, csv: string, resolve: BoardRes
   log.debug("ats-scrapers file read", { file, source, rows: out.length });
   return out;
 }
+
+
+/**
+ * Boards found in any CSV that carries board URLs, whatever its columns are
+ * called.
+ *
+ * Every registry of this kind has a different shape — ats-scrapers publishes
+ * `name,slug,url`, jobseek publishes
+ * `company_slug,board_slug,board_url,monitor_type,...` — but all of them name
+ * boards by URL, and a URL is the one thing this tool can already read. So the
+ * columns are not configured, they are found: any field that parses as a board
+ * is one.
+ *
+ * Rows naming a career page rather than a board are skipped, which is most of
+ * a registry built around employer-hosted sites. Those are a different problem
+ * and are not solved by pretending the page is a board.
+ */
+export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogRow[] {
+  const table = parseCsv(csv);
+  if (!table.length) return [];
+  const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
+  // Any column literally called a name, preferring the plainest.
+  const nameAt = ["name", "company_name", "company", "company_slug"].map((h) => header.indexOf(h)).find((i) => i >= 0) ?? -1;
+
+  const out: CatalogRow[] = [];
+  const seen = new Set<string>();
+  for (const line of table.slice(1)) {
+    for (const cell of line) {
+      const value = (cell ?? "").trim();
+      if (!/^https?:\/\//i.test(value)) continue;
+      const ref = resolve(value);
+      if (!ref) continue;
+      const key = `${ref.source}:${ref.token}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        source: ref.source as CatalogRow["source"],
+        token: ref.token,
+        name: nameAt >= 0 ? (line[nameAt] ?? "").trim() : "",
+        industry: "",
+        country: "",
+      });
+      break;
+    }
+  }
+  return out;
+}
