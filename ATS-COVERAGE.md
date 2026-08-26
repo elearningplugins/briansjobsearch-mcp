@@ -95,6 +95,21 @@ question this tool asks. Paycom reached step 4 with a working API and a JWT
 conveniently sitting in the page HTML — and was rejected because `postedOn` was
 empty on every posting across every company tried.
 
+### The four largest platforms still unsupported, and why (2026-08-26)
+
+Probed again after the dataset's label counts named them as the biggest gaps.
+Recorded here so the next person does not repeat the probing.
+
+| Platform | Companies | What a plain request gets | Verdict |
+| --- | ---: | --- | --- |
+| Paycom | 6,467 | nothing — the portal returned zero bytes to a plain client | Already rejected above: the API exists and its dates are empty. Volume does not rescue a platform with no timestamp. |
+| Betterteam | 3,471 | `<title>Quick security check</title>` | Behind a bot challenge. Needs a browser, which puts it in the same class as Wellfound. |
+| Dayforce | 1,887 | a client-rendered Next.js shell; its `__NEXT_DATA__` holds only translations, and `/api/jobs` guesses 404 | Reachable in principle — the UI clearly renders "Posted {{when}}" — but it needs step 4, recording the network in a headless browser. Not yet done. |
+| iCIMS | 1,741 | one 357KB catch-all page for `/jobs`, `/jobs/rss` and `/jobs/feed` alike | No feed, despite the paths answering 200. Would need per-posting parsing at best. |
+
+Dayforce is the one worth the browser session: it is the only one of the four
+that both publishes a date and does not fight a client for it.
+
 ### Then, before it counts as supported
 
 - A fetcher in `FETCHERS`, and a `boardFromUrl` branch so search hits resolve to it.
@@ -316,3 +331,43 @@ The two halves run in opposite directions, which is the point:
 
 `catalog_boards` reports the two counts separately, because "91,431 boards, 3 of
 them learned here" is a different claim from "91,434".
+
+
+---
+
+## Discovering boards without a search engine
+
+Three routes were added after a Dynamics 365 posting on an uncatalogued Zoho
+board proved unreachable by any amount of searching. In cost order:
+
+**1. Vendor cross-company search.** SmartRecruiters and Workable both run a
+keyword-searchable index across every company on the platform, keyless:
+
+```
+jobs.smartrecruiters.com/sr-jobs/search?keyword=dynamics%20365
+  -> 877 results, each with company.identifier (the board token)
+     and releasedDate (an authoritative timestamp)
+jobs.workable.com/api/v1/jobs?query=dynamics%20365
+  -> 329 results with `created` and full job objects
+```
+
+A posting 84 minutes old came back from the first, with no search engine
+involved. This contradicts the premise that no global search exists — for two
+platforms it does, and both hand back board tokens. **Not yet implemented**;
+recorded here because it is the highest-value discovery channel found so far.
+
+**2. `scan_site` — the company's own website.** Nobody publishes an index of
+board tokens, but company domains are everywhere. See `src/core/siteScan.ts`.
+It reads the markup, then the site's own scripts, and it recognises a career
+site an ATS serves on a custom domain by what serves it rather than by its
+hostname.
+
+**3. Learned boards.** Whatever any route reaches is remembered — see the
+section above.
+
+What none of them solve: a brand-new posting on a board nobody has ever
+reached, where the company is not named. No index anywhere holds it — not
+Google's, not Common Crawl's (queried directly: `numentica.zohorecruit.com` has
+zero captures across the June, July and August 2026 indexes, and neither do two
+other Zoho portals Google had indexed that day), and not the vendor's own,
+because Zoho runs no cross-portal search.
