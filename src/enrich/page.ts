@@ -6,8 +6,6 @@ import { parseZohoDateOpened } from "../core/zoho.js";
 import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
-export { parseZohoDateOpened } from "../core/zoho.js";
-
 /** Phrases an ATS shows on a posting that is no longer accepting applications. */
 export const CLOSED_MARKERS = [
   "no longer accepting applications",

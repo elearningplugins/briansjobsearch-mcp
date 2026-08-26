@@ -45,6 +45,40 @@ test("parseZohoJobsList tolerates multi-space and newline attribute gaps", () =>
   assert.equal(parseZohoJobsList(`id="jobs"\n\tvalue="${encoded}"`)[0].id, "99");
 });
 
+test("parseZohoJobsList does not depend on which key the payload leads with", () => {
+  // Regression: the parser used to anchor on `[{&#34;Client_Name`, which only
+  // exists on staffing-agency accounts. Zoho's own `zylker` demo portal leads
+  // with `Remote_Job`, and that portal silently parsed as zero open roles.
+  const agency = [{ Client_Name: "Tech", Posting_Title: "QA", id: "1", Publish: true }];
+  const direct = [{ Remote_Job: true, Posting_Title: "QA", id: "2", Publish: true }];
+  const unknownFirstKey = [{ Some_Future_Field: 1, Posting_Title: "QA", id: "3", Publish: true }];
+  for (const [jobs, expected] of [
+    [agency, "1"],
+    [direct, "2"],
+    [unknownFirstKey, "3"],
+  ] as const) {
+    assert.equal(parseZohoJobsList(careersHtml(jobs))[0].id, expected);
+  }
+});
+
+test("parseZohoJobsList ignores a non-jobs input that also holds a JSON array", () => {
+  // The Careers page carries several hidden inputs; only `#jobs` is the board.
+  const other = `<input type="hidden" value="${encodeJobsValue([{ id: "999" }])}" id="moduleMeta">`;
+  const html = careersHtml([{ Posting_Title: "QA", id: "7", Publish: true }], other);
+  const parsed = parseZohoJobsList(html);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].id, "7");
+});
+
+test("Zoho entity decoding does not decode &amp; twice", () => {
+  // `&amp;lt;` is a literal "&lt;" in the source text, not a "<".
+  assert.deepEqual(decodeZohoEmbeddedJson(`[{&#34;t&#34;:&#34;a&amp;lt;b&#34;}]`), [{ t: "a&lt;b" }]);
+  assert.equal(
+    parseZohoCompanyName(`&#34;company_name&#34;:&#34;A&amp;amp;B&#34;`, "x"),
+    "A&amp;B",
+  );
+});
+
 test("zohoPublishedJobs does not throw when a row is nullish", () => {
   // Kills OptionalChaining survivors on job?.Publish / job?.id.
   assert.doesNotThrow(() => zohoPublishedJobs([null as any, undefined as any]));
@@ -128,6 +162,11 @@ test("parseZohoDateOpened prefers the escaped JS embedding, then plain JSON", ()
     "2026-08-25T00:00:00.000Z",
   );
   assert.equal(parseZohoDateOpened(`"Date_Opened":"2026-01-02"`), "2026-01-02T00:00:00.000Z");
+  // Same \x22 embedding, hyphens not individually escaped.
+  assert.equal(
+    parseZohoDateOpened(`Date_Opened\\x22:\\x222026-08-25\\x22`),
+    "2026-08-25T00:00:00.000Z",
+  );
   assert.equal(parseZohoDateOpened("no date here"), null);
 });
 
@@ -322,13 +361,17 @@ test("property: round-trip Date_Opened for generated calendar days (escaped form
 });
 
 test("property: careers HTML with a generated job list round-trips ids", () => {
-  const jobArb = fc.record({
-    Client_Name: fc.constantFrom("Tech", "Ops"),
-    Posting_Title: fc.string({ minLength: 1, maxLength: 40 }).filter((s) => !s.includes("\0")),
-    id: fc.integer({ min: 1, max: 1e12 }).map(String),
-    Publish: fc.boolean(),
-    Remote_Job: fc.boolean(),
-  });
+  // The leading key is deliberately varied: pinning it to Client_Name is what
+  // let the payload-anchored parser pass every test while missing real portals.
+  const jobArb = fc
+    .record({
+      leadKey: fc.constantFrom("Client_Name", "Remote_Job", "Job_Type", "Some_Future_Field"),
+      Posting_Title: fc.string({ minLength: 1, maxLength: 40 }).filter((s) => !s.includes("\0")),
+      id: fc.integer({ min: 1, max: 1e12 }).map(String),
+      Publish: fc.boolean(),
+      Remote_Job: fc.boolean(),
+    })
+    .map(({ leadKey, ...rest }) => ({ [leadKey]: "Tech", ...rest }));
   fc.assert(
     fc.property(fc.array(jobArb, { minLength: 1, maxLength: 15 }), (jobs) => {
       const html = careersHtml(jobs);

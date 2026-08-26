@@ -17,14 +17,6 @@ import {
 } from "./zoho.js";
 import type { Job } from "./types.js";
 
-export {
-  decodeZohoEmbeddedJson,
-  parseZohoJobsList,
-  parseZohoCompanyName,
-  parseZohoDateOpened,
-  zohoPublishedJobs,
-} from "./zoho.js";
-
 /**
  * The ATS platforms that publish a whole board *with a publish timestamp*. The
  * timestamp is the requirement: a board that cannot be dated cannot answer
@@ -65,6 +57,13 @@ const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
 
 /** Pinpoint dates postings only on the posting page, so likewise again. */
 const MAX_PINPOINT_DATE_LOOKUPS = 40;
+
+/**
+ * How far ahead of `now` a day-resolution stamp may legitimately sit. Those
+ * boards state a calendar day in the employer's timezone, which we read as
+ * 00:00Z; the furthest-east zone is UTC+14, plus an hour of clock slack.
+ */
+const MAX_DAY_RESOLUTION_SKEW_MS = 15 * 3_600_000;
 
 /**
  * Zoho dates postings only on the detail page (`Date_Opened`), and those pages
@@ -1621,7 +1620,7 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
         company,
         location: [job.City, job.Country].filter(Boolean).join(", "),
         posted_at: null,
-        apply_url: `https://${token}.zohorecruit.com/jobs/careers/${id}/${zohoTitleSlug(title)}`,
+        apply_url: `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/careers/${id}/${zohoTitleSlug(title)}`,
         snippet: "",
         remote: Boolean(job.Remote_Job),
         dayResolutionOnly: true,
@@ -1792,6 +1791,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         roles.length > 0 || !input.include_undated
           ? titled.slice(0, MAX_ZOHO_DATE_LOOKUPS)
           : [];
+      // Past the cap a posting stays undated, which usually means dropped. Say
+      // so: a quietly shortened board looks identical to a board with less on it.
+      if (titled.length > needDates.length && needDates.length > 0) {
+        warnings.push(
+          `${row.board.token}: dated the first ${needDates.length} of ${titled.length} matching Zoho postings; ` +
+            "the rest are undated. Narrow `roles` to date them all.",
+        );
+      }
       await attachZohoDates(needDates);
     },
   );
@@ -1816,7 +1823,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         if (stamp < cutoff) continue;
         // A timestamp ahead of now is a broken feed, not a very fresh job. An
         // hour of slack absorbs clock and timezone drift between systems.
-        if (stamp > now + 3_600_000) continue;
+        //
+        // Day-resolution boards need a wider allowance: the board states a
+        // calendar day in the employer's own timezone and we materialize it at
+        // 00:00Z. A recruiter east of UTC posting on their morning stamps a day
+        // UTC has not reached yet — up to UTC+14 — so the hour of slack would
+        // discard a genuinely same-day posting exactly when it is freshest.
+        const futureSlack = posting.dayResolutionOnly ? MAX_DAY_RESOLUTION_SKEW_MS : 3_600_000;
+        if (stamp > now + futureSlack) continue;
         fresh++;
       }
 
@@ -1832,7 +1846,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         company: posting.company,
         location: posting.location,
         remote,
-        posted_at: undated ? null : new Date(stamp).toISOString(),
+        // Never report a posting as published in the future: a day-resolution
+        // stamp can legitimately sit ahead of `now` (see the skew note above),
+        // and "posted in two hours" is not an answer a caller can use.
+        posted_at: undated ? null : new Date(Math.min(stamp, now)).toISOString(),
         // Straight from the ATS — but only "high" when the ATS gave a real
         // timestamp. Workday says "Posted 2 Days Ago", which cannot support an
         // hours-old claim, and an undated posting supports none at all.

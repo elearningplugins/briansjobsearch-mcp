@@ -1,8 +1,8 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities, parseZohoJobsList, parseZohoCompanyName } from "../src/core/expandBoards.js";
-import { parseZohoDateOpened } from "../src/core/zoho.js";
+import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
 const realFetch = globalThis.fetch;
@@ -976,4 +976,51 @@ test("a body that fails mid-read is retried, not reported as an unreadable board
   assert.equal(attempt >= 2, true, "the failed body read should have been retried");
   assert.equal(result.jobs.length, 1, "the board is readable and should not be reported as a gap");
   assert.equal(result.jobs[0].title, "Data Engineer");
+});
+
+test("a day-resolution Zoho date one day ahead of UTC is kept, not read as a broken feed", async () => {
+  // Date_Opened is a calendar day in the employer's timezone, materialized at
+  // 00:00Z. A recruiter east of UTC posting on their morning stamps a day UTC
+  // has not reached yet; the generic "ahead of now = broken feed" guard used to
+  // discard that posting exactly when it was freshest.
+  // Pinned clock: 12:00Z, with the board stating the next calendar day — 12h
+  // ahead of "now", far past the one hour of slack a real feed gets.
+  const realNow = Date.now;
+  const pinned = Date.parse("2026-08-25T12:00:00Z");
+  Date.now = () => pinned;
+  const tomorrow = "2026-08-26";
+  const jobs = [
+    { Client_Name: "Tech", Posting_Title: "QA Engineer", id: "77", Publish: true, Remote_Job: true },
+  ];
+  const careers = `<input type="hidden" value="${JSON.stringify(jobs).replace(/"/g, "&#34;")}" id="jobs">`;
+
+  globalThis.fetch = (async (url: string) =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "text/html" }),
+      text: async () =>
+        String(url).includes("/jobs/careers/")
+          ? `Date_Opened\\x22:\\x22${tomorrow}\\x22`
+          : careers,
+    }) as unknown as Response) as unknown as typeof fetch;
+
+  let result;
+  try {
+    result = await expandBoards({
+      boards: [{ source: "zoho", token: "skewahead" }],
+      roles: ["QA Engineer"],
+      freshness_hours: 24,
+      include_salary: false,
+      widen_roles: false,
+    });
+  } finally {
+    Date.now = realNow;
+  }
+
+  const job = result.jobs.find((j) => j.title === "QA Engineer");
+  assert.ok(job, `expected the future-dated posting to survive: ${result.warnings.join("; ")}`);
+  assert.equal(job!.freshness_confidence, "medium");
+  // Reported, though, as no later than now — "posted in 12 hours" helps nobody.
+  assert.equal(job!.posted_at, new Date(pinned).toISOString());
 });

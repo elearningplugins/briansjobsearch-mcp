@@ -124,6 +124,11 @@ export async function resolveBoards(
         if (attempts > 1) await sleep(PROBE_INTERVAL_MS);
         try {
           if (source === "zoho") {
+            // Unlike the JSON probes this reads a whole HTML page, and the
+            // `#jobs` blob sits at the very end of it — so no byte cap can help.
+            // It stays affordable because Zoho answers an unknown subdomain with
+            // a ~2.6KB catch-all page: only a portal that really exists costs the
+            // full ~1.8MB, and finding one ends the search for this company.
             const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
             const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
             if (!page.ok || !isZohoCareersPortal(page.text)) continue;
