@@ -32,6 +32,12 @@ export const CATALOG_SWEEP_PAGE = 50;
  * network, which is 100-150 boards read that search never revealed.
  */
 export const CATALOG_SWEEP_BUDGET_MS = 12_000;
+/**
+ * Warnings kept. A sweep is thousands of pages and most of them have something
+ * to say about an unreachable board; all of them together is a leak and a
+ * response nobody reads.
+ */
+export const MAX_SWEEP_WARNINGS = 50;
 
 export interface CatalogSweepInput {
   roles: string[];
@@ -150,6 +156,9 @@ export async function catalogSweep(
   const warnings: string[] = [];
   let pagesRead = 0;
   let boardsRead = 0;
+  let dropped = 0;
+  /** How long a page has taken, so the budget can stop before overrunning. */
+  let slowestPage = 0;
   let exhausted = false;
   let stop = false;
 
@@ -191,6 +200,15 @@ export async function catalogSweep(
       const ordered = pages[index]!;
       if (!ordered.length) return;
 
+      // Checking the clock only after a page means always overrunning by one,
+      // and a page is fifty boards. If the last page would not have fitted,
+      // this one will not either.
+      const pageStarted = now();
+      if (!input.exhaustive && pageStarted + slowestPage > started + budget) {
+        stop = true;
+        return;
+      }
+
       try {
         const result = await expand({ boards: ordered, roles: sweepRoles });
         // A board that carried this kind of role is worth reading first next
@@ -210,13 +228,20 @@ export async function catalogSweep(
           jobs.push(job);
           deps.onJob?.(job);
         }
-        warnings.push(...result.warnings);
+        for (const warning of result.warnings) {
+          if (warnings.length >= MAX_SWEEP_WARNINGS) {
+            dropped++;
+            continue;
+          }
+          warnings.push(warning);
+        }
       } catch (error) {
         // One bad page is not a reason to abandon the pages behind it.
           warnings.push(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
       }
       pagesRead++;
       boardsRead += ordered.length;
+      slowestPage = Math.max(slowestPage, now() - pageStarted);
       deps.onProgress?.({ boards_read: boardsRead, slice_total: total, jobs: jobs.length });
 
       if (input.exhaustive) continue;
@@ -243,6 +268,10 @@ export async function catalogSweep(
       `Read ${boardsRead} of ${total} catalogued board(s) before the budget ran out. ` +
         "The rest were not looked at — this is a sample of the catalog, not a search of it.",
     );
+  }
+
+  if (dropped) {
+    warnings.push(`… and ${dropped} more warning(s) from boards that could not be read, not kept.`);
   }
 
   const elapsed = now() - started;

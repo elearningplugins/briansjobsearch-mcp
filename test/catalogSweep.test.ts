@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 
-import { catalogSweep, CATALOG_SWEEP_BUDGET_MS, CATALOG_SWEEP_PAGE } from "../src/core/catalogSweep.js";
+import { catalogSweep, CATALOG_SWEEP_BUDGET_MS, CATALOG_SWEEP_PAGE, MAX_SWEEP_WARNINGS } from "../src/core/catalogSweep.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import type { Job } from "../src/core/types.js";
 
@@ -344,4 +344,36 @@ test("a role with no known family is swept in catalog order", async () => {
     { expand, now: () => clock.now, knownForFamily: () => new Set(["ashby:board-50"]) },
   );
   assert.equal(seen[0], "board-0", "no family, no reordering");
+});
+
+test("warnings do not grow without bound over a sweep of thousands of pages", async () => {
+  // Every page of an unreachable-board-heavy slice adds warnings, and a sweep
+  // is 2,500 pages. Holding all of them for ninety minutes is a leak, and
+  // returning them is a response nobody can read.
+  const clock = { now: 0 };
+  const expand = async () => ({ jobs: [], warnings: [`board ${Math.random()} could not be read`] });
+  const result = await catalogSweep(
+    { roles: ["QA"], exhaustive: true },
+    boards(3_000),
+    { expand, now: () => clock.now },
+  );
+  assert.ok(result.warnings.length <= MAX_SWEEP_WARNINGS + 1, `kept ${result.warnings.length}`);
+  assert.ok(
+    result.warnings.some((w) => /more warning/i.test(w)),
+    "and it says how many it dropped rather than pretending there were none",
+  );
+});
+
+test("a budget stops a sweep before the next page, not after it", async () => {
+  // Checking the clock only after a page means always overrunning by one, and
+  // a page is fifty boards.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(9_000, () => false, clock);
+  await catalogSweep(
+    { roles: ["QA"], budget_ms: 10_000 },
+    boards(500),
+    { expand, now: () => clock.now },
+  );
+  // One page fits in the budget; the second would end at 18s, so it is not started.
+  assert.equal(seen.length, CATALOG_SWEEP_PAGE);
 });

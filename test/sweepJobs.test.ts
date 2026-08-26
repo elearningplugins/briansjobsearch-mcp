@@ -103,3 +103,31 @@ test("asking after a sweep that never existed says so rather than throwing", () 
   resetSweeps();
   assert.equal(getSweep("no-such-sweep"), null);
 });
+
+test("the same posting found by two legs of a sweep is shown once", async () => {
+  // A deep sweep asks the cross-company indexes first and then reads the
+  // catalog — which includes the very platforms those indexes cover. Without
+  // this, every SmartRecruiters match arrives twice and the user sees double.
+  resetSweeps();
+  const handle = startSweep({ roles: ["QA"] }, async ({ onJob }) => {
+    onJob(job("acme"));
+    onJob(job("acme"));
+    onJob(job("beta"));
+    return { boards_read: 1, slice_total: 1 };
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(getSweep(handle.id)!.jobs.map((j) => j.company), ["acme", "beta"]);
+});
+
+test("a duplicate never advances the cursor, so a poller is not shown a gap", async () => {
+  resetSweeps();
+  const handle = startSweep({ roles: ["QA"] }, async ({ onJob }) => {
+    onJob(job("one"));
+    onJob(job("one"));
+    return { boards_read: 1, slice_total: 1 };
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  const view = getSweep(handle.id, { since: 0 })!;
+  assert.equal(view.jobs.length, 1);
+  assert.equal(view.next_cursor, 1);
+});

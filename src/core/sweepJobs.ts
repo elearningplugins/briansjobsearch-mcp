@@ -30,6 +30,7 @@ export interface SweepRunner {
 
 interface SweepRecord {
   id: string;
+  seen: Set<string>;
   input: CatalogSweepInput;
   status: SweepStatus;
   jobs: Job[];
@@ -56,6 +57,7 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
     input,
     status: "running",
     jobs: [],
+    seen: new Set<string>(),
     started_at: Date.now(),
     boards_read: 0,
     slice_total: 0,
@@ -70,7 +72,16 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
   }
 
   void run({
-    onJob: (job) => record.jobs.push(job),
+    onJob: (job) => {
+      // A deep sweep asks the cross-company indexes first and then reads the
+      // catalog, which includes the platforms those indexes cover — so the
+      // same posting arrives twice. A caller polling for what is new must not
+      // be shown it twice.
+      const key = job.id || job.apply_url;
+      if (record.seen.has(key)) return;
+      record.seen.add(key);
+      record.jobs.push(job);
+    },
     onProgress: ({ boards_read, slice_total }) => {
       record.boards_read = boards_read;
       record.slice_total = slice_total;
