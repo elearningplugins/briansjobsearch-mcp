@@ -1,4 +1,5 @@
 import { httpText } from "./http.js";
+import { isZohoCareersPortal } from "./zoho.js";
 import { boardFromUrl } from "./expandBoards.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { SOURCES } from "./sources.js";
@@ -110,6 +111,38 @@ export function scriptUrlsIn(html: string, pageUrl: string): string[] {
   return [...out];
 }
 
+/**
+ * A career site an ATS serves on the company's own domain.
+ *
+ * Zoho Recruit lets a customer map a career site onto a host of their own, so
+ * `careers.facctum.com` and `jobs.axelites.com` are Zoho portals that say
+ * nothing about it in their hostnames — a survey of Zoho-using sites came back
+ * mostly such domains. Nothing that reads URLs can see them, but the page
+ * itself is unmistakable: served from Zoho's own bundles, carrying Zoho's jobs
+ * blob, and answering `/jobs/Careers` with the same payload a
+ * `*.zohorecruit.*` board does.
+ *
+ * Both signals are required. `static.zohocdn.com/recruit/` alone could be any
+ * page embedding a widget, and a `jobs` element alone is every careers page
+ * ever written; together they are a Zoho career site.
+ *
+ * The underlying tenant wins where the page names it, because one board reached
+ * by two hosts would otherwise return the same postings twice.
+ */
+export function whiteLabelBoardIn(html: string, pageUrl: string): BoardRef | null {
+  const servedByZoho = /static\.zohocdn\.com\/recruit\//.test(html);
+  if (!servedByZoho || !isZohoCareersPortal(html)) return null;
+
+  const named = boardsIn(html).find((b) => b.source === "zoho");
+  if (named) return named;
+
+  try {
+    return { source: "zoho", token: new URL(pageUrl).hostname.toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
 /** Accepts a domain however it is written, and refuses anything that is not one. */
 export function normalizeSite(input: string): string | null {
   const trimmed = (input ?? "").trim();
@@ -194,6 +227,12 @@ export async function scanSite(input: string, deps: SiteScanDeps = {}): Promise<
     pages++;
 
     add(boardsIn(page.text));
+    // Only when nothing named a board outright: a page that states its board is
+    // always the better answer than one inferred from how it is served.
+    if (!boards.length) {
+      const whiteLabel = whiteLabelBoardIn(page.text, url);
+      if (whiteLabel) add([whiteLabel]);
+    }
     if (boards.length) break;
 
     // Only the first page's careers links are followed: two hops from a

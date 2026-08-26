@@ -10,6 +10,7 @@ import {
   normalizeSite,
   scriptUrlsIn,
   scanSite,
+  whiteLabelBoardIn,
 } from "../src/core/siteScan.js";
 
 // ---------------------------------------------------------------------------
@@ -239,4 +240,65 @@ test("property: boardsIn never throws and never invents a board", () => {
       }
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// White-label career sites: Zoho on the company's own domain
+// ---------------------------------------------------------------------------
+
+test("a Zoho portal on a company's own domain is recognised by what it serves", () => {
+  // careers.facctum.com and jobs.axelites.com are Zoho career sites mapped onto
+  // custom domains. Nothing in the hostname says so, and the page need not
+  // mention the underlying tenant at all — but it is served by Zoho's own
+  // bundles and carries Zoho's jobs blob.
+  const page = `<html><script src="https://static.zohocdn.com/recruit/dist/lyte.js"></script>
+    <div id="jobs" value="[{&#34;Posting_Title&#34;:&#34;Senior AWS Data Engineer&#34;}]"></div></html>`;
+  assert.deepEqual(whiteLabelBoardIn(page, "https://careers.facctum.com/"), {
+    source: "zoho",
+    token: "careers.facctum.com",
+  });
+});
+
+test("a page that merely mentions Zoho is not a career site", () => {
+  // "We use Zoho" on a marketing page must not become a board that 404s.
+  assert.equal(whiteLabelBoardIn("<p>We run our hiring on Zoho Recruit.</p>", "https://acme.com/"), null);
+  assert.equal(whiteLabelBoardIn('<script src="https://static.zohocdn.com/crm/analytics.js"></script>', "https://acme.com/"), null);
+  assert.equal(whiteLabelBoardIn('<div id="jobs"></div>', "https://acme.com/"), null, "a jobs div alone is any careers page");
+});
+
+test("the underlying tenant wins over the custom domain when the page names it", () => {
+  // Two hosts for one board would be two boards, and the same postings twice.
+  const page = `<script src="https://static.zohocdn.com/recruit/dist/lyte.js"></script>
+    <div id="jobs" value="x"></div>
+    <a href="https://simplysmarthome.zohorecruit.com/jobs/Careers/123/role">Apply</a>`;
+  assert.deepEqual(whiteLabelBoardIn(page, "https://careers.golime.com/"), {
+    source: "zoho",
+    token: "simplysmarthome",
+  });
+});
+
+test("a white-label host is only trusted from the site it was served by", () => {
+  // The token is a hostname, so it has to come from the page's own origin —
+  // never from something the page merely links to.
+  const page = `<script src="https://static.zohocdn.com/recruit/dist/lyte.js"></script><div id="jobs" value="x"></div>`;
+  assert.deepEqual(whiteLabelBoardIn(page, "https://careers.acme.com/jobs/Careers"), {
+    source: "zoho",
+    token: "careers.acme.com",
+  });
+});
+
+test("scanning a white-label careers site finds its board", async () => {
+  const zohoPage = `<script src="https://static.zohocdn.com/recruit/dist/lyte.js"></script><div id="jobs" value="x"></div>`;
+  const { fetch } = fakeFetcher({ "https://careers.facctum.com/": zohoPage });
+  const result = await scanSite("careers.facctum.com", { fetch, record: () => {} });
+  assert.deepEqual(result.boards, [{ source: "zoho", token: "careers.facctum.com" }]);
+});
+
+test("a normal ATS link still wins over white-label detection", async () => {
+  // If the page names a board outright, that is the better answer.
+  const page = `<script src="https://static.zohocdn.com/recruit/dist/lyte.js"></script><div id="jobs" value="x"></div>
+    <a href="https://acme.zohorecruit.in/jobs/Careers">Careers</a>`;
+  const { fetch } = fakeFetcher({ "https://careers.acme.com/": page });
+  const result = await scanSite("careers.acme.com", { fetch, record: () => {} });
+  assert.deepEqual(result.boards, [{ source: "zoho", token: "acme:in" }]);
 });

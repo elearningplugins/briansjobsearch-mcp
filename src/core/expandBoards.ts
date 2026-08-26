@@ -56,9 +56,16 @@ async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]
  */
 export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
 
-/** The host a Zoho token names, region included. */
+/**
+ * The host a Zoho token names.
+ *
+ * Three shapes, and a dot is what tells them apart: "acme" is a .com board,
+ * "acme:in" is the Indian data centre, and "careers.facctum.com" is a career
+ * site Zoho serves on the company's own domain — a whole host, used as it is.
+ */
 export function zohoHost(token: string): string {
   const [sub, region] = splitZohoToken(token);
+  if (sub.includes(".")) return sub;
   return `${sub}.zohorecruit.${region}`;
 }
 
