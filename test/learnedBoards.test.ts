@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,7 @@ import {
   pruneLearned,
   readLearned,
   recordLearnedBoards,
+  resetLearnedCache,
   serializeLearned,
 } from "../src/core/learnedBoards.js";
 import type { LearnedBoard } from "../src/core/learnedBoards.js";
@@ -265,4 +266,64 @@ test("a contribution never overwrites what the dataset already knows", () => {
 test("a malformed contribution file is rejected rather than half-merged", () => {
   assert.throws(() => mergeContributions([], [{ source: "", token: "x" } as never]), /source/i);
   assert.throws(() => mergeContributions([], [{ source: "zoho", token: "" } as never]), /token/i);
+});
+
+// ---------------------------------------------------------------------------
+// Cost: recording must not re-read the whole file every time
+// ---------------------------------------------------------------------------
+
+test("recording a board already known does not rewrite the file", () => {
+  // The regression this guards: every expand_boards call re-read, merged and
+  // rewrote a three-megabyte file, which cost about a second per fifty boards
+  // and grew worse as the file did.
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned.jsonl");
+  resetLearnedCache();
+  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T1 });
+  const first = statSync(path).mtimeMs;
+  const size = statSync(path).size;
+
+  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T1 });
+  assert.equal(statSync(path).size, size, "nothing new, nothing written");
+  assert.equal(statSync(path).mtimeMs, first);
+});
+
+test("a new board is appended, not written out with everything before it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned.jsonl");
+  resetLearnedCache();
+  recordLearnedBoards(
+    Array.from({ length: 50 }, (_, i) => ({ source: "ashby", token: `b${i}` })),
+    { path, now: T1 },
+  );
+  const before = readFileSync(path, "utf8");
+  recordLearnedBoards([{ source: "ashby", token: "brand-new" }], { path, now: T2 });
+  const after = readFileSync(path, "utf8");
+  assert.ok(after.startsWith(before), "what was there is untouched; the new board is appended");
+  assert.equal(after.slice(before.length).trim().includes("brand-new"), true);
+});
+
+test("what is learned in one call is visible to the next without re-reading disk", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned.jsonl");
+  resetLearnedCache();
+  recordLearnedBoards([{ source: "zoho", token: "numentica", name: "Numentica" }], { path, now: T1 });
+  const read = readLearned(path);
+  assert.equal(read.length, 1);
+  assert.equal(read[0]?.name, "Numentica");
+});
+
+test("an appended file that has grown past the cap is compacted, not left to grow", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned.jsonl");
+  resetLearnedCache();
+  // Append-only means repeats accumulate on disk even though the set is bounded.
+  for (let i = 0; i < 40; i++) {
+    recordLearnedBoards(
+      Array.from({ length: 60 }, (_, n) => ({ source: "ashby", token: `t${n}` })),
+      { path, now: T1 + i, max: 50 },
+    );
+  }
+  assert.ok(readFileSync(path, "utf8").split("\n").filter(Boolean).length <= 100, "the file is kept near the cap");
+  assert.ok(readLearned(path).length <= 50);
 });

@@ -45,6 +45,15 @@ export interface CatalogSweepInput {
   concurrency?: number;
   /** Where to start, so an interrupted sweep need not begin again. */
   start_offset?: number;
+  /**
+   * How stale a board may be before it is read again. Default thirty minutes.
+   *
+   * A sweep is a snapshot taken over an hour, so insisting every board is live
+   * is a promise it cannot keep anyway — and without reuse a second search for
+   * a different role costs the whole hour again, to re-download boards whose
+   * postings are already in memory and hold every title either search matches.
+   */
+  max_age_ms?: number;
   sources?: string[];
   country?: string;
   industry?: string;
@@ -108,6 +117,7 @@ export async function catalogSweep(
     (async ({ boards, roles }) => {
       const result = await expandBoards({
         boards: boards as Array<{ source: never; token: string }>,
+        max_age_ms: input.max_age_ms ?? 30 * 60_000,
         // Raw, not widened. expand_boards widens for itself, and widening twice
         // is not idempotent — a second pass turns "QA Engineer" into "Software
         // Engineer" and the sweep comes back full of SRE and platform roles.

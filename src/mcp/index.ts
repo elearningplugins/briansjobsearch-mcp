@@ -666,7 +666,7 @@ export function createServer(): McpServer {
         exhaustive: z.boolean().optional()
           .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
         concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
-        widen_roles: z.boolean().optional().describe("Also match adjacent titles. Default false: a sweep is expensive and widening multiplies what counts as a match."),
+        widen_roles: z.boolean().optional().describe("Also match adjacent titles — \"QA\" then also matching \"SDET\" and \"Software Engineer in Test\". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched."),
       },
     },
     async (args) => {
@@ -678,7 +678,10 @@ export function createServer(): McpServer {
           const vendor = await vendorSearch({
             roles: input.roles,
             freshness_hours: input.freshness_hours,
-            widen_roles: input.widen_roles,
+            // A sweep does not widen unless asked. vendor_search widens by
+            // default because each title is one cheap request; here the same
+            // default would quietly change what the whole sweep matches.
+            widen_roles: input.widen_roles ?? false,
             limit: 200,
           });
           for (const job of vendor.jobs) onJob(job);

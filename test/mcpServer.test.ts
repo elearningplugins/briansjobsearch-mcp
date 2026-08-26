@@ -145,6 +145,20 @@ test("the limit a caller can ask for is capped at the schema, before any work ha
   }
 });
 
+test("a deep sweep does not widen titles behind the caller's back", async () => {
+  // vendor_search widens by default because each widened title is one cheap
+  // request. A sweep is the opposite: widening multiplies what counts as a
+  // match across a hundred thousand boards, so it stays off unless asked for.
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "deep_sweep")!.inputSchema as { properties: Record<string, { description?: string }> };
+    assert.match(schema.properties.widen_roles!.description ?? "", /default false/i);
+  } finally {
+    await close();
+  }
+});
+
 test("the server's instructions tell a host to reach for the catalog first", async () => {
   const { client, close } = await connect();
   try {

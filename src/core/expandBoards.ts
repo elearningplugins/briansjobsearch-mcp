@@ -9,6 +9,7 @@ import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
+import { cachedPostings, cachedUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
@@ -158,6 +159,16 @@ export interface ExpandBoardsInput {
    * survivors. Default true.
    */
   include_salary?: boolean;
+  /**
+   * How stale a board's postings may be before it is fetched again.
+   *
+   * Zero — the default — means never reuse. This tool answers "what went up
+   * today", and a board read ten minutes ago could have gained the very posting
+   * the caller is looking for. A sweep passes something larger on purpose,
+   * because reading a hundred thousand boards is already a snapshot taken over
+   * an hour and a half.
+   */
+  max_age_ms?: number;
 }
 
 export interface ExpandBoardsResult {
@@ -171,6 +182,8 @@ export interface ExpandBoardsResult {
      * rather than wondering why an unasked-for title came back.
      */
     roles_matched?: string[];
+    /** Boards answered from memory rather than fetched again. */
+    boards_cached?: number;
     boards_expanded: number;
     postings_seen: number;
     fresh: number;
@@ -1841,13 +1854,32 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // the fetch because a fetcher may take the roles — see FETCHERS.
   const roles = input.widen_roles === false ? asked : widenRoles(asked);
 
+  const maxAge = input.max_age_ms ?? 0;
+  let servedFromCache = 0;
+
   const perBoard = await mapLimit(boards, 4, async (board) => {
+    const cacheKey = `${board.source}:${board.token}`;
+    const remembered = cachedPostings<RawPosting[]>(cacheKey, maxAge);
+    if (remembered) {
+      servedFromCache++;
+      return { board, postings: remembered, reachable: true };
+    }
+    // A board that just refused to answer will refuse again, at full timeout.
+    if (maxAge > 0 && cachedUnreachable(cacheKey)) {
+      servedFromCache++;
+      return { board, postings: [] as RawPosting[], reachable: false };
+    }
     try {
       const postings = await FETCHERS[board.source](board.token, roles);
+      // A board that answered is worth keeping. One that could not be read is
+      // not: the next caller deserves a real attempt rather than the failure.
+      if (postings !== null) rememberPostings(cacheKey, postings);
+      else rememberUnreachable(cacheKey);
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
       log.debug("board fetch failed", { ...board, error: String(error) });
+      rememberUnreachable(cacheKey);
       return { board, postings: [] as RawPosting[], reachable: false };
     }
   });
@@ -2002,6 +2034,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     meta: {
       boards: boardStats,
       ...(roles.length ? { roles_matched: roles } : {}),
+      boards_cached: servedFromCache || undefined,
       boards_expanded: boards.length,
       postings_seen: seen,
       fresh: unique.length,

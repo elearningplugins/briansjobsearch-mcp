@@ -162,6 +162,9 @@ export function learnedEnabled(): boolean {
 }
 
 export function readLearned(path = learnedPath()): LearnedBoard[] {
+  const index = indexes.get(path);
+  // What this process has learned but not yet re-read is still learned.
+  if (index) return [...index.values()];
   try {
     return parseLearned(readFileSync(path, "utf8"));
   } catch {
@@ -178,36 +181,106 @@ export function readLearned(path = learnedPath()): LearnedBoard[] {
  */
 export function recordLearnedBoards(
   sightings: BoardSighting[],
-  opts: { path?: string; now?: number } = {},
+  opts: { path?: string; now?: number; max?: number } = {},
 ): void {
   if (!sightings.length) return;
   if (!opts.path && !learnedEnabled()) return;
   const path = opts.path ?? learnedPath();
   const now = opts.now ?? Date.now();
+  const max = opts.max ?? LEARNED_BOARDS_MAX;
 
   try {
-    const existing = readLearned(path);
-    const merged = mergeLearned(
-      existing,
-      sightings.map((s) => ({ ...s, name: s.name ?? "", first_seen: "", last_seen: "" })),
-      now,
-    );
-    if (merged.length === existing.length && sameBoards(existing, merged)) return;
+    const index = loadIndex(path);
+    const added: LearnedBoard[] = [];
+
+    for (const sighting of sightings) {
+      const token = (sighting.token ?? "").trim();
+      if (!token || !sighting.source) continue;
+      const key = `${sighting.source}:${token}`;
+      const known = index.get(key);
+      if (known) {
+        // Seen again. Worth knowing, not worth a disk write: the file is a
+        // list of boards, and this board is already on it.
+        known.last_seen = new Date(now).toISOString();
+        if (!known.name && sighting.name) known.name = sighting.name;
+        continue;
+      }
+      const record: LearnedBoard = {
+        source: sighting.source,
+        token,
+        name: sighting.name ?? "",
+        first_seen: new Date(now).toISOString(),
+        last_seen: new Date(now).toISOString(),
+      };
+      index.set(key, record);
+      added.push(record);
+    }
+
+    if (!added.length) return;
 
     mkdirSync(dirname(path), { recursive: true });
-    // Rewritten rather than appended when the merge changed existing records or
-    // pruned any; appended when it is purely new boards, which is the common
-    // case and the cheap one.
-    const added = merged.filter((b) => !existing.some((e) => e.source === b.source && e.token === b.token));
-    if (added.length === merged.length - existing.length && merged.length <= LEARNED_BOARDS_MAX && !changedAny(existing, merged)) {
-      appendFileSync(path, serializeLearned(added));
+    if (index.size > max) {
+      // The set is bounded, so an append-only file has to be compacted
+      // sometimes. Rare, because it only happens once the cap is passed.
+      const kept = pruneLearned([...index.values()], max);
+      index.clear();
+      for (const board of kept) index.set(`${board.source}:${board.token}`, board);
+      writeFileSync(path, serializeLearned(kept));
+      appendedSince.set(path, 0);
     } else {
-      writeFileSync(path, serializeLearned(merged));
+      // The common case, and the whole point: what is new is appended, and
+      // what was already there is not read, merged or rewritten. Re-reading a
+      // three-megabyte file on every board expansion cost about a second per
+      // fifty boards, and grew worse as the file did.
+      appendFileSync(path, serializeLearned(added));
+      appendedSince.set(path, (appendedSince.get(path) ?? 0) + added.length);
     }
-    log.debug("learned boards", { path, added: added.length, total: merged.length });
+    log.debug("learned boards", { path, added: added.length, total: index.size });
   } catch (error) {
     log.debug("could not record learned boards", { path, error: String(error) });
   }
+}
+
+/**
+ * The learned set, read from disk once per path and then kept.
+ *
+ * Reading is the expensive half — parsing every line of a file that grows all
+ * session — and it only has to happen once, because this process is the only
+ * thing writing it.
+ */
+const indexes = new Map<string, Map<string, LearnedBoard>>();
+const appendedSince = new Map<string, number>();
+
+function loadIndex(path: string): Map<string, LearnedBoard> {
+  const existing = indexes.get(path);
+  if (existing) return existing;
+  const index = new Map<string, LearnedBoard>();
+  for (const board of parseLearned(safeRead(path))) {
+    // A later line for the same board wins on last_seen but keeps the first
+    // sighting, which is what an append-only file means by an update.
+    const known = index.get(`${board.source}:${board.token}`);
+    index.set(`${board.source}:${board.token}`, {
+      ...board,
+      first_seen: known?.first_seen || board.first_seen,
+      name: board.name || known?.name || "",
+    });
+  }
+  indexes.set(path, index);
+  return index;
+}
+
+function safeRead(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** Test seam: forget the in-memory index, so the next read comes from disk. */
+export function resetLearnedCache(): void {
+  indexes.clear();
+  appendedSince.clear();
 }
 
 function sameBoards(a: LearnedBoard[], b: LearnedBoard[]): boolean {
