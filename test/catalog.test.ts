@@ -581,13 +581,7 @@ test("every platform's derived career_url resolves back to the same board", () =
     const token = tokens[source] ?? "acme";
     const url = careerUrl({ source, token, name: "Acme", industry: "", country: "" } as CatalogRow);
     assert.match(url, /^https:\/\//, `${source} must yield an absolute URL`);
-    // boardFromUrl requires a path segment, so a platform whose board lives at
-    // the host root is read back through a posting-shaped URL. (That guard
-    // means a bare `https://acme.breezy.hr/` search hit is discarded today even
-    // though the host names the board — a pre-existing limitation, out of scope
-    // here, but worth its own fix.)
-    const parsed = new URL(url);
-    const ref = boardFromUrl(parsed.pathname.replace(/\//g, "") ? url : `${url}p/1`);
+    const ref = boardFromUrl(url);
     assert.deepEqual(
       ref,
       { source, token },

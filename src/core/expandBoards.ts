@@ -164,19 +164,24 @@ export function boardFromUrl(url: string): BoardRef | null {
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
   const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
   const token = segments[0];
-  if (!token) return null;
+
+  // No path is required. On the platforms that put the company in the hostname,
+  // the board's own front page names the board as well as any posting link
+  // does — and a search hit at a board root is exactly as good a pointer to a
+  // company as a stale posting is. Demanding a path segment discarded them.
+  // Each path-token platform below guards `token` for itself instead.
 
   if (host.endsWith("greenhouse.io")) {
     // Embedded boards put the token in the query string instead.
-    if (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") {
+    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io")) {
       return { source: "greenhouse", token };
     }
     return null;
   }
-  if (host.endsWith("lever.co")) return { source: "lever", token };
-  if (host.endsWith("ashbyhq.com")) return { source: "ashby", token };
-  if (host === "jobs.smartrecruiters.com") return { source: "smartrecruiters", token };
-  if (host === "ats.rippling.com") return { source: "rippling", token };
+  if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
+  if (host.endsWith("ashbyhq.com")) return token ? { source: "ashby", token } : null;
+  if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
+  if (host === "ats.rippling.com") return token ? { source: "rippling", token } : null;
   if (host === "workforcenow.adp.com") {
     const cid = parsed.searchParams.get("cid");
     return cid ? { source: "adp", token: cid } : null;
@@ -184,25 +189,25 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host === "join.com" && segments[0] === "companies" && segments[1]) {
     return { source: "join", token: segments[1] };
   }
-  if (host.endsWith("jobs.personio.de")) {
+  if (host.endsWith(".jobs.personio.de")) {
     return { source: "personio", token: host.replace(/\.jobs\.personio\.de$/, "") };
   }
   if (host === "jobs.jobvite.com" && segments[0]) return { source: "jobvite", token: segments[0] };
   // Oracle HCM: the host names the tenant and one tenant may run several career
   // sites, so both belong in the token.
-  if (host.endsWith("oraclecloud.com")) {
+  if (host.endsWith(".oraclecloud.com")) {
     const siteIndex = segments.findIndex((s2) => s2.toLowerCase() === "sites");
     const site = siteIndex >= 0 ? segments[siteIndex + 1] : undefined;
     return { source: "oracle", token: `${host}:${site ?? "CX_1"}` };
   }
-  if (host.endsWith("applytojob.com")) {
+  if (host.endsWith(".applytojob.com")) {
     return { source: "jazzhr", token: host.replace(/\.applytojob\.com$/, "") };
   }
   if (host === "jobs.gohire.io" && segments[0]) return { source: "gohire", token: segments[0] };
   if (host === "careers.jobscore.com" && segments[0] === "careers" && segments[1]) {
     return { source: "jobscore", token: segments[1] };
   }
-  if (host.endsWith("isolvedhire.com")) {
+  if (host.endsWith(".isolvedhire.com")) {
     return { source: "isolved", token: host.replace(/\.isolvedhire\.com$/, "") };
   }
   if (host.endsWith("ultipro.com")) {
@@ -280,8 +285,9 @@ export function boardFromUrl(url: string): BoardRef | null {
     const sub = host.slice(0, -".zohorecruit.com".length);
     return sub && sub !== "www" ? { source: "zoho", token: sub } : null;
   }
-  // Breezy puts the company in the subdomain, not the path.
-  if (host.endsWith("breezy.hr")) {
+  // Breezy puts the company in the subdomain, not the path. The leading dot
+  // matters here as it does for BambooHR: breezy.hr itself is the vendor.
+  if (host.endsWith(".breezy.hr")) {
     const sub = host.replace(/\.breezy\.hr$/, "");
     return sub && sub !== "app" ? { source: "breezy", token: sub } : null;
   }

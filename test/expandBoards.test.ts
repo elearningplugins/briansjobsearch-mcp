@@ -1024,3 +1024,99 @@ test("a day-resolution Zoho date one day ahead of UTC is kept, not read as a bro
   // Reported, though, as no later than now — "posted in 12 hours" helps nobody.
   assert.equal(job!.posted_at, new Date(pinned).toISOString());
 });
+
+// ---------------------------------------------------------------------------
+// Board-root URLs. A search hit at a board's front page is a perfectly good
+// pointer to the company — on the platforms that put the company in the
+// hostname, the URL needs no path at all to name the board. Requiring a path
+// segment threw those away.
+// ---------------------------------------------------------------------------
+
+test("a board root names its board on every platform that lives in the hostname", () => {
+  const roots: Array<[string, { source: string; token: string }]> = [
+    ["https://adbro.breezy.hr/", { source: "breezy", token: "adbro" }],
+    ["https://acme.recruitee.com/", { source: "recruitee", token: "acme" }],
+    ["https://acme.teamtailor.com", { source: "teamtailor", token: "acme" }],
+    ["https://acme.bamboohr.com/", { source: "bamboohr", token: "acme" }],
+    ["https://acme.zohorecruit.com/", { source: "zoho", token: "acme" }],
+    ["https://acme.pinpointhq.com/", { source: "pinpoint", token: "acme" }],
+    ["https://acme.applicantpro.com/", { source: "applicantpro", token: "acme" }],
+    ["https://acme.hire.trakstar.com/", { source: "trakstar", token: "acme" }],
+    ["https://acme.recruiterbox.com/", { source: "trakstar", token: "acme" }],
+    ["https://acme.workable.com/", { source: "workable", token: "acme" }],
+    ["https://acme.applytojob.com/", { source: "jazzhr", token: "acme" }],
+    ["https://acme.isolvedhire.com/", { source: "isolved", token: "acme" }],
+    ["https://acme.jobs.personio.de/", { source: "personio", token: "acme" }],
+    ["https://acme.fa.oraclecloud.com/", { source: "oracle", token: "acme.fa.oraclecloud.com:CX_1" }],
+  ];
+  for (const [url, expected] of roots) {
+    assert.deepEqual(boardFromUrl(url), expected, url);
+  }
+});
+
+test("a platform's own front page is not a board", () => {
+  // The reason the path guard was there. Without the leading dot these hosts
+  // read as boards named after the vendor: `breezy.hr` would become the board
+  // "breezy.hr", and every one of its marketing pages a posting.
+  for (const url of [
+    "https://breezy.hr/",
+    "https://www.breezy.hr/pricing",
+    "https://recruitee.com/",
+    "https://www.teamtailor.com/",
+    "https://bamboohr.com/",
+    "https://www.bamboohr.com/features",
+    "https://zohorecruit.com/",
+    "https://applytojob.com/",
+    "https://isolvedhire.com/",
+    "https://jobs.personio.de/",
+    "https://oraclecloud.com/",
+    "https://pinpointhq.com/",
+    "https://applicantpro.com/",
+    "https://recruiterbox.com/",
+    "https://workable.com/",
+    "https://apply.workable.com/",
+    "https://app.breezy.hr/",
+    "https://support.recruitee.com/",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("a path-token platform still needs its path", () => {
+  // Greenhouse, Lever, Ashby, SmartRecruiters and Rippling put the company in
+  // the path, so their bare hosts name nothing.
+  for (const url of [
+    "https://boards.greenhouse.io/",
+    "https://job-boards.greenhouse.io/",
+    "https://jobs.lever.co/",
+    "https://jobs.ashbyhq.com/",
+    "https://ashbyhq.com/",
+    "https://jobs.smartrecruiters.com/",
+    "https://ats.rippling.com/",
+    "https://join.com/",
+    "https://jobs.jobvite.com/",
+    "https://jobs.gohire.io/",
+    "https://careers.jobscore.com/",
+    "https://acme.wd1.myworkdayjobs.com/",
+    "https://recruiting2.ultipro.com/",
+    "https://recruiting.paylocity.com/",
+    "https://workforcenow.adp.com/",
+    "https://j12345.jobdiva.com/",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("board roots and posting URLs read back as the same board", () => {
+  // The point of the fix: a stale front-page hit and a deep posting link are
+  // the same pointer, and expand_boards should not care which one it got.
+  const pairs: Array<[string, string]> = [
+    ["https://adbro.breezy.hr/", "https://adbro.breezy.hr/p/abc123-role"],
+    ["https://acme.zohorecruit.com/", "https://acme.zohorecruit.com/jobs/Careers"],
+    ["https://acme.bamboohr.com/", "https://acme.bamboohr.com/careers/42"],
+    ["https://acme.recruitee.com/", "https://acme.recruitee.com/o/engineer"],
+  ];
+  for (const [root, posting] of pairs) {
+    assert.deepEqual(boardFromUrl(root), boardFromUrl(posting), root);
+  }
+});
