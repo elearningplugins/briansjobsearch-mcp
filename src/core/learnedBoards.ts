@@ -360,3 +360,61 @@ export function mergeContributions(dataset: CatalogRow[], contributions: BoardCo
   }
   return [...dataset, ...added];
 }
+
+
+/**
+ * The boards a run learned, written up for a maintainer.
+ *
+ * The export file is for merging; this is for a person to read and decide on —
+ * an issue body, a pull request description, a message. It carries the same
+ * thing the file does and nothing more: boards, never postings, so it stays
+ * safe to post somewhere public even though the file it came from is a record
+ * of what somebody searched for.
+ */
+export function contributionReport(
+  boards: BoardContribution[],
+  context: { catalogVersion: string; found: number; total: number },
+): string | null {
+  if (!boards.length) return null;
+
+  const bySource = new Map<string, BoardContribution[]>();
+  for (const board of boards) {
+    const list = bySource.get(board.source) ?? [];
+    list.push(board);
+    bySource.set(board.source, list);
+  }
+
+  const lines: string[] = [
+    `Found ${boards.length} board(s) that catalog ${context.catalogVersion} does not have, ` +
+      `out of ${context.total.toLocaleString()} it does.`,
+    "",
+    "These are boards this tool reached and read — a platform and a token, nothing about any posting.",
+    "",
+  ];
+
+  for (const [source, list] of [...bySource].sort((a, b) => b[1].length - a[1].length)) {
+    lines.push(`**${source} (${list.length})**`, "");
+    for (const board of list.slice(0, 50)) {
+      lines.push(`- \`${board.token}\`${board.name ? ` — ${board.name}` : ""}`);
+    }
+    if (list.length > 50) lines.push(`- …and ${list.length - 50} more`);
+    lines.push("");
+  }
+
+  lines.push(
+    "To merge these into the shipped catalog:",
+    "",
+    "```sh",
+    "npm run catalog:export -- --merge boards.json",
+    "```",
+    "",
+    "<details><summary>boards.json</summary>",
+    "",
+    "```json",
+    JSON.stringify(boards, null, 2),
+    "```",
+    "",
+    "</details>",
+  );
+  return lines.join("\n");
+}

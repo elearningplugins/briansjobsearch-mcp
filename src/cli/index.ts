@@ -8,8 +8,9 @@ import { expandBoards } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { catalogSweep } from "../core/catalogSweep.js";
-import { readLearned, learnedContribution } from "../core/learnedBoards.js";
-import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, loadCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import { readLearned, learnedContribution, contributionReport } from "../core/learnedBoards.js";
+import { spawnSync } from "node:child_process";
+import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, loadCatalog, shippedCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
@@ -72,6 +73,10 @@ Options for \`catalog\`:
   --export-learned       Write the boards you have learned that the shipped
                          catalog lacks, for contributing back. Names the
                          companies you reached: read it before sharing.
+  --report               Print those boards as an issue body, ready to paste.
+  --file-issue <repo>    Open it as a GitHub issue, e.g. --file-issue
+                         elearningplugins/briansjobsearch-mcp. Prints the body
+                         and asks first, because it posts publicly.
   --json                 Print the raw page object.
 
 Environment:
@@ -318,11 +323,48 @@ async function main() {
   }
 
   if (command === "catalog") {
+    if (flags.report || flags["file-issue"]) {
+      const learned = readLearned();
+      // Against the shipped rows, not the merged catalog, which already
+      // contains everything this run learned.
+      const contribution = learnedContribution(learned, shippedCatalog());
+      const body = contributionReport(contribution, {
+        catalogVersion: catalogMeta().version,
+        found: contribution.length,
+        total: loadCatalog().length,
+      });
+      if (!body) {
+        process.stderr.write("nothing to contribute: every board you have reached is already in the catalog\n");
+        return;
+      }
+      process.stdout.write(`${body}\n`);
+
+      const repo = typeof flags["file-issue"] === "string" ? flags["file-issue"] : null;
+      if (!repo) return;
+      // Filing is a public, outward act, and the body names the companies
+      // somebody searched. Printing it first and requiring --yes means nobody
+      // posts their job hunt by running a command with the wrong flag.
+      if (!flags.yes) {
+        process.stderr.write(
+          `\nThat body would be filed as an issue on ${repo}. It names ${contribution.length} companies you reached.\n` +
+            "Read it, then re-run with --yes to file it.\n",
+        );
+        return;
+      }
+      const title = `Catalog: ${contribution.length} board(s) found that ${catalogMeta().version} does not have`;
+      const result = spawnSync("gh", ["issue", "create", "--repo", repo, "--title", title, "--body", body], {
+        encoding: "utf8",
+      });
+      process.stderr.write(result.status === 0 ? `filed: ${result.stdout.trim()}\n` : `could not file: ${result.stderr}\n`);
+      if (result.status !== 0) process.exitCode = 1;
+      return;
+    }
+
     if (flags["export-learned"]) {
       // What this file contains is a list of companies you have looked at, so
       // it is written for you to read before you share it — never uploaded.
       const learned = readLearned();
-      const contribution = learnedContribution(learned, loadCatalog());
+      const contribution = learnedContribution(learned, shippedCatalog());
       const out = typeof flags.out === "string" ? flags.out : "learned-boards-contribution.json";
       writeFileSync(out, `${JSON.stringify(contribution, null, 2)}\n`);
       process.stderr.write(

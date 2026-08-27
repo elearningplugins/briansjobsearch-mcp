@@ -557,7 +557,7 @@ export function gateCatalog(
 /** Where the built package keeps the export. */
 export const CATALOG_FILE = "boards-v1.json.gz";
 
-let cached: { rows: CatalogRow[]; version: string } | null = null;
+let cached: { rows: CatalogRow[]; shipped: CatalogRow[]; version: string } | null = null;
 /** The learned-boards version the cached rows were merged at. */
 let mergedLearnedAt = -1;
 let shippedMeta: CatalogMeta | null = null;
@@ -608,7 +608,7 @@ export function loadCatalog(): CatalogRow[] {
   const path = catalogPath();
   try {
     const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
-    cached = { rows: withLearned(decoded.rows), version: decoded.version };
+    cached = { rows: withLearned([...decoded.rows]), shipped: decoded.rows, version: decoded.version };
     mergedLearnedAt = learnedVersion();
     shippedMeta = { version: decoded.version, generated_at: decoded.generated_at, source_dataset: decoded.source_dataset };
     versions.set(decoded.rows, decoded.version);
@@ -617,7 +617,7 @@ export function loadCatalog(): CatalogRow[] {
     // A missing export is not a missing catalog: whatever this tool has reached
     // for itself is still worth having.
     log.debug("catalog unavailable", { path, error: String(error) });
-    cached = { rows: withLearned([]), version: "missing" };
+    cached = { rows: withLearned([]), shipped: [], version: "missing" };
     mergedLearnedAt = learnedVersion();
   }
   return cached.rows;
@@ -657,6 +657,18 @@ function withLearned(shipped: CatalogRow[]): CatalogRow[] {
   if (!learned.length) return shipped;
   log.debug("catalog includes learned boards", { learned: learned.length });
   return [...learned, ...shipped];
+}
+
+/**
+ * The catalog as shipped, without the boards this run has learned.
+ *
+ * Contributing means offering boards the *export* does not have. Comparing
+ * against the merged catalog compares the learned boards against themselves,
+ * and there is never anything to offer.
+ */
+export function shippedCatalog(): CatalogRow[] {
+  loadCatalog();
+  return cached?.shipped ?? [];
 }
 
 /** Test seam: forget the memoised catalog. */

@@ -23,6 +23,7 @@ import {
   loadCatalog,
   normalizeCompanyName,
   resetCatalogCache,
+  shippedCatalog,
   rowFromDataset,
 } from "../src/core/catalog.js";
 import type { CatalogRow } from "../src/core/catalog.js";
@@ -997,6 +998,27 @@ test("learning a board already in the catalog does not duplicate it", () => {
     const existing = before.find((r) => r.source === "ashby")!;
     recordLearnedBoards([{ source: existing.source, token: existing.token }], { path });
     assert.equal(loadCatalog().length, before.length);
+  } finally {
+    delete process.env.BJS_LEARNED_BOARDS;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
+
+test("the shipped catalog is readable apart from what this run has learned", () => {
+  // Contributing means offering boards the *export* lacks. Comparing against
+  // the merged catalog compares the learned boards against themselves, and
+  // there is never anything to contribute.
+  const path = join(mkdtempSync(join(tmpdir(), "bjs-ship-")), "learned.jsonl");
+  resetLearnedCache();
+  resetCatalogCache();
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const shippedBefore = shippedCatalog().length;
+    recordLearnedBoards([{ source: "zoho", token: "brand-new-board", name: "New" }], { path });
+    assert.equal(loadCatalog().length, shippedBefore + 1, "the merged catalog grew");
+    assert.equal(shippedCatalog().length, shippedBefore, "the shipped one did not");
+    assert.equal(shippedCatalog().some((r) => r.token === "brand-new-board"), false);
   } finally {
     delete process.env.BJS_LEARNED_BOARDS;
     resetCatalogCache();

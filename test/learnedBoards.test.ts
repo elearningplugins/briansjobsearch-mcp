@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import {
   LEARNED_BOARDS_MAX,
+  contributionReport,
   learnedContribution,
   learnedFromCatalogRows,
   mergeContributions,
@@ -326,4 +327,41 @@ test("an appended file that has grown past the cap is compacted, not left to gro
   }
   assert.ok(readFileSync(path, "utf8").split("\n").filter(Boolean).length <= 100, "the file is kept near the cap");
   assert.ok(readLearned(path).length <= 50);
+});
+
+// ---------------------------------------------------------------------------
+// Reporting learned boards upstream
+// ---------------------------------------------------------------------------
+
+test("a contribution report lists the boards, grouped by platform", () => {
+  const body = contributionReport(
+    [
+      { source: "workday", token: "gsk.wd5/GSKCareers", name: "GSK" },
+      { source: "workday", token: "wellcome.wd3/Wellcome", name: "Wellcome" },
+      { source: "zoho", token: "numentica", name: "Numentica" },
+    ],
+    { catalogVersion: "v1", found: 3, total: 126_401 },
+  )!;
+  assert.match(body, /3 board\(s\)/);
+  assert.match(body, /workday \(2\)/);
+  assert.match(body, /zoho \(1\)/);
+  assert.match(body, /gsk\.wd5\/GSKCareers/);
+  // Machine-readable too, so a maintainer can merge it without retyping.
+  assert.match(body, /```json/);
+  assert.ok(body.includes('"token": "numentica"'));
+});
+
+test("a report says where the boards came from and what it is not claiming", () => {
+  const body = contributionReport([{ source: "zoho", token: "numentica", name: "Numentica" }], {
+    catalogVersion: "v1",
+    found: 1,
+    total: 100,
+  })!;
+  // The boundary has to survive the trip: these are boards, not postings.
+  assert.match(body, /board/i);
+  assert.equal(/salary|posted_at|apply_url/i.test(body), false);
+});
+
+test("nothing to contribute produces no report rather than an empty one", () => {
+  assert.equal(contributionReport([], { catalogVersion: "v1", found: 0, total: 100 }), null);
 });
