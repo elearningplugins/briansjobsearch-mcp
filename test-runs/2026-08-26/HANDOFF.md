@@ -1,104 +1,124 @@
-# Handoff — MCP validation run, 2026-08-26
+# Handoff — MCP validation run
 
-You are picking up a paused validation run of the Brian's Job Search MCP.
-Read this, then `PLAN.md` in the same directory. `run-log.md` is the append-only
-record of what has actually happened.
+**Last updated: 2026-08-27.** Supersedes the 2026-08-26 version entirely.
+Read this, then `PLAN.md`. `run-log.md` is the append-only record — add to it, never rewrite it.
 
-## Where the run stopped and why
+## Read this part first
 
-Phase 0 is **complete**. Phase 1 had barely started (throwaway catalog paging only,
-no jobs collected) when it was paused to land two fixes.
+The previous session reported Phase 1 finished for two roles. **It was not finished, and the
+numbers it produced should not be trusted.** The catalog leg was never run: 152 boards read of
+15,524 the catalog offered — 1% coverage. Both role sets are search-engine results, which is
+precisely the failure this tool exists to prevent.
 
-**The run is blocked on one thing: the MCP server must be restarted.** The fix in
-this PR changes the `catalog_boards` input schema, and the server process loads its
-schema at startup. Until it restarts, `include_unclassified` is stripped on the way
-in and the run would measure the old, narrower behaviour.
+It was caught only because the operator named three postings by hand and asked whether the run
+had found them. All three were missing. All three were on boards the catalog was holding.
 
-Nobody can restart it from inside a Claude Code session — the MCP server is a child
-of the CLI process. The human operator restarts Claude Code. Your **first action**
-is to verify the restart took (step 1 below). Do not skip it: every number this run
-produces is wrong if you are talking to a stale server.
+The lesson is in `coverage-check.mjs` now, so it cannot happen quietly again. **Run it before
+you report anything.** If it exits non-zero the role is not done, whatever the job count says.
 
-## Run parameters (already decided — do not re-litigate)
+## Step 1 — verify the server is current
 
-- Roles: Software Engineer, QA, Data Analyst, Product Manager
-- Scope: **US, anywhere** (remote + onsite + hybrid)
-- Window: posted on or after **2026-07-26** (`freshness_hours: 744`)
-- Chrome validation: **8 hours, pre-authorised by the operator**, driving their real
-  Chrome on the debug port
-- On a CAPTCHA: **leave the tab open and untouched.** Do not reload, navigate away,
-  or open a second tab. The operator checks in periodically and will solve it.
-  Pause all Google querying, switch to the non-Google work, re-check that one tab
-  every ~15 min. See PLAN.md Phase 2.
-
-## Step 1 — verify the restart before anything else
+Everything in PR #20 is a schema or limit change, and **schemas register at MCP startup**. A
+stale server strips every argument below and reinstates every ceiling.
 
 ```
-npm test                     # expect 763 passing
+npm test                      # expect 769 passing
 ```
 
-Then over the live MCP, confirm the schema fix is actually in the running server:
+Then over the live MCP:
 
 ```
 catalog_boards({ sources:["greenhouse"], country:"united states",
-                 industry:"computer software", limit:1,
-                 include_unclassified:true })
+                 industry:"computer software", limit:1, include_unclassified:true })
 ```
 
-**Pass:** `total` is ~6,975 for the four-platform slice (or 44,066 across all
-platforms) and the response carries **no** warning mentioning `include_unclassified`.
+**Pass:** `total` ≈ 6,975, and **no** warning naming `include_unclassified`.
+**Fail:** `total` ≈ 1,631 and the warning still tells you to pass the flag → the server is
+stale. Stop and ask the operator to restart Claude Code. Do not work around it.
 
-**Fail:** `total` is ~1,631 and the warning still tells you to pass the flag. That
-means the server is stale. Stop and tell the operator to restart. Do not work around
-it.
+Also confirm the newer fixes reached the wire — all four are useless until they do:
 
-## Step 2 — resume Phase 1
+- `expand_boards` schema has **`boards`** (pass `catalog_boards`' array straight through)
+- `expand_boards` and `catalog_boards` accept **`limit: 0`** without erroring
+- `catalog_boards({ company: "Wedgewood Pharmacy" })` **finds** `greenhouse:wedgewoodpharmacy`
 
-Follow `PLAN.md`. The scoping decision already made, and worth keeping: `plan_search`
-emits 357 queries per role (204 precise + 153 board-discovery), which is 1,428 across
-four roles and not runnable. The agreed scope is **one board-discovery query per
-platform that exposes an authoritative timestamp — 28 platforms × 4 roles = 112
-searches**, run with your own `WebSearch` tool, not Chrome. Chrome is the validation
-instrument (Phases 2–3), never the search engine for Phase 1.
+## Step 2 — the run parameters (decided; do not re-litigate)
 
-Re-run `plan_search` yourself rather than reusing `mcp/plan-software-engineer.json` —
-it was generated against the pre-fix server.
+- Roles: Software Engineer, QA, Data Analyst, Product Manager
+- Scope: **US, anywhere** (remote + onsite + hybrid)
+- Window: posted on or after 2026-07-26 (`freshness_hours: 744`)
+- **No limits.** Pass `limit: 0`. The goal is every relevant posting, however long it takes;
+  caching makes the follow-up cheap. A capped answer is a wrong answer.
+- **No country or industry filter on a sweep.** Filtering on either drops every unclassified
+  board — the same mistake as the bug this PR opened with. Wedgewood's board is unclassified.
+- Chrome validation: 8 hours, **operator pre-authorised, but ask again before starting** —
+  it drives their real browser on the debug port.
+- On a CAPTCHA: leave the tab open and untouched, pause all Google querying, switch to the
+  non-Google work, re-check every ~15 min. Details in PLAN.md Phase 2.
+
+## Step 3 — redo Phase 1 properly, both legs
+
+Per role, and **both** legs are required:
+
+1. **Search leg.** `plan_search`, then run the board-discovery queries yourself with your own
+   web search — one per authoritative-timestamp platform, 28 of them. Feed every URL to
+   `expand_boards` with `limit: 0`. Stale hits are fine; they are pointers to boards.
+2. **Catalog leg — the one that was skipped.** This is what reaches employers search never
+   ranked. Either `deep_sweep` with `exhaustive: true` (preferred — it reads the whole
+   catalog), or `catalog_boards` paged with `offset` into `expand_boards`. `deep_sweep`
+   without `exhaustive: true` reads for **twelve seconds** and stops at 25 jobs.
+3. `verify_jobs`, then `render_report`, saved as `mcp/<role>.html` + `mcp/<role>.json`.
+4. **`node coverage-check.mjs <role>`.** Green or it is not done.
+
+Harvest `learnedContribution` **incrementally**, after every role and every hourly Chrome
+phase, into `catalog/contribution-running.json`. `pruneLearned` is LRU at 20,000, so a later
+sweep can evict boards learned earlier in the same run and the loss is not recoverable.
 
 ## State on disk
 
 | File | What it is |
 |---|---|
-| `PLAN.md` | The full five-phase plan. Authoritative. |
-| `run-log.md` | Append-only. Add to it; do not rewrite history. |
-| `catalog/learned-baseline.jsonl` | Learned store as captured — **contaminated, do not trust** |
-| `catalog/contribution-baseline.json` | 79 rows, also contaminated |
-| `catalog/learned-contaminated-preserved.jsonl` | The wiped store, kept for forensics |
-| `mcp/plan-software-engineer.json` | Pre-fix plan output. Regenerate. |
+| `PLAN.md` | The five-phase plan. Authoritative. |
+| `run-log.md` | Append-only. Eleven findings so far. |
+| `coverage-check.mjs` | The completeness gate. Run it. |
+| `harvest.mjs`, `catalog-leg.mjs` | Search-leg and catalog-leg replay scripts |
+| `mcp/swe.json`, `mcp/qa.json` | **Incomplete** — search leg only. Regenerate, do not build on. |
+| `mcp/urls-*.txt` | The URLs each role's 28 searches returned. Reusable. |
+| `catalog/contribution-running.json` | 69 boards learned so far that the shipped catalog lacks |
+| `catalog/*-baseline.*`, `*-contaminated-*` | Pre-fix baselines, contaminated. Do not trust. |
 
-**The learned-boards store was deliberately wiped to empty** before Phase 1, so that
-anything in it at the end is provably a discovery of this run. Verify it is still
-clean before you start:
+Verify the learned store before starting:
 
 ```
 node -e "const {readLearned}=require('./dist/src/core/learnedBoards.js'); console.log(readLearned().length)"
 ```
 
-Expect `0`, or only boards this run has since learned. If it holds ~20,000 rows again,
-something re-ran the old test suite from a stale build — rebuild and re-wipe.
+A few hundred is this run's own learning. **~20,000 means the old test suite ran against a
+stale build** — rebuild and re-wipe, or Phase 5's contribution is unmeasurable.
 
-## Two traps that already caught one agent
+## Traps that have already caught someone
 
-1. **`pruneLearned` is LRU on `last_seen`, capped at 20,000.** A later catalog sweep
-   can evict boards learned earlier in the same run. **Harvest
-   `learnedContribution` incrementally** — after every role and every hourly Chrome
-   phase — into `catalog/contribution-running.json`. Harvesting once at the end
-   loses data silently.
+1. **Verifying a fix is not doing the work.** The catalog leg was skipped because the bug
+   blocking it was found, fixed, and proven on five boards — and that felt like completion.
+   Five boards of 15,524 proves the plumbing and collects nothing.
+2. **Copying your own previous role, not the plan.** The QA role inherited the missing catalog
+   leg from the SWE role. Re-read `PLAN.md` at the start of each role.
+3. **A short answer looks exactly like a complete one.** `expand_boards` now warns on
+   truncation — read the warnings, every call.
+4. **Only 30 of 54 sources expose an authoritative timestamp.** iCIMS, Dayforce, Avature,
+   Gusto, TriNet, CATS, Keka, Gem, Dover and the `*-ats` catch-alls do not. Report those as
+   `age: unverified`. Never assert an age from a `qdr:` filter — that is a crawl date.
+5. **Never infer a salary.** Verbatim or null.
 
-2. **Only 30 of 54 sources expose an authoritative timestamp.** iCIMS, Dayforce,
-   Avature, Gusto, TriNet, CATS, Keka, Gem, Dover and the `*-ats` catch-alls do not.
-   Their postings can never reach `freshness_confidence: "high"`, so they are
-   structurally un-ageable. Report them as `age: unverified`. Never assert a posting
-   age from a `qdr:` filter — that is a crawl date, not a posting date.
+## Open findings, not yet fixed
+
+- **`jobs.workable.com/view/<id>` identifies no board** and warns about nothing. Search returns
+  that form routinely, so the loss is not marginal.
+- **Role widening crosses disciplines.** Ten QA titles returned "Staff Backend Software
+  Engineer". `widen_roles: false` exists in the core, is not on the MCP schema.
+- **City-permutation duplicates defeat dedupe.** Same title, same company, same body, different
+  city. Excluding named boards treats the symptom one company at a time.
+- **`deep_sweep`'s 12s default** is a trap for anyone who forgets `exhaustive: true`.
 
 ## Definition of done
 
@@ -109,6 +129,7 @@ something re-ran the old test suite from a stale build — rebuild and re-wipe.
 - the hand-validation error rate from the ~80 postings opened in Chrome
 - `catalog/contribution.json` and a PR regenerating `data/catalog/boards-v1.json.gz`
 - before/after Google-only counts proving the new boards mattered
+- **`coverage-check.mjs` green for all four roles**
 
-Success is **two** numbers moving: Google-only **down**, catalog boards **up**.
-A large MCP-only bucket is a success signal — search cannot rank a job posted today.
+Success is two numbers moving: Google-only **down**, catalog boards **up**. A large MCP-only
+bucket is a success signal — search cannot rank a job posted today.
