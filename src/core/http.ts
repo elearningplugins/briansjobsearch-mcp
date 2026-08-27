@@ -12,6 +12,16 @@ export interface FetchOptions {
   /** Number of retries on 429/5xx. Each retry waits twice as long as the last. */
   retries?: number;
   redirect?: RequestRedirect;
+  /**
+   * A caller's deadline. Aborts the request in flight, and — the part that
+   * matters — stops the retries and the backoff waits behind it.
+   *
+   * A budget that only decides whether to *start* a request still pays for one
+   * that has already begun: 15s of timeout plus two backoff waits and two more
+   * attempts, long after the caller's deadline passed. That is the difference
+   * between bounding what we ask for and bounding what we spend.
+   */
+  signal?: AbortSignal;
 }
 
 export class RateLimitedError extends Error {
@@ -21,17 +31,81 @@ export class RateLimitedError extends Error {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** A backoff wait that a caller's deadline can cut short. */
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      finish();
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      finish();
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+
+/**
+ * Reads a body under the caller's deadline.
+ *
+ * httpFetch's forwarding ends when httpFetch returns — it cannot know when the
+ * caller has finished with the body — so the response arrives holding a stream
+ * that nothing is watching the clock for. That is the half of a request that a
+ * slow endpoint actually spends its time in: a 916KB board feed trickling in
+ * has passed every check we made before it started.
+ *
+ * Cancelling the stream is what frees the socket; racing the abort is what
+ * makes the deadline prompt, since a cancel is not obliged to settle a read
+ * already in flight.
+ */
+async function readBody(response: Response, signal?: AbortSignal): Promise<string> {
+  if (!signal) return response.text();
+  if (signal.aborted) {
+    await response.body?.cancel().catch(() => {});
+    throw signal.reason;
+  }
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => {
+      void response.body?.cancel().catch(() => {});
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([response.text(), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    // Nothing else awaits this race, and an unobserved rejection is a crash.
+    aborted.catch(() => {});
+  }
+}
+
+/** True for the AbortError a deadline produces, however it reached us. */
+export function isAbortError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";
+}
 
 /** Fetch with a timeout and polite backoff. Never throws on a non-2xx status. */
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
-  const { timeoutMs = 15_000, retries = 2, ...rest } = options;
+  const { timeoutMs = 15_000, retries = 2, signal, ...rest } = options;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    if (attempt > 0) await sleep(500 * 2 ** (attempt - 1));
+    if (signal?.aborted) throw signal.reason;
+    if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // The request gets whichever deadline comes first: our own timeout, or the
+    // caller's. Forwarded rather than combined, so this needs nothing newer
+    // than the AbortController every supported Node already has.
+    const onAbort = () => controller.abort(signal!.reason);
+    signal?.addEventListener("abort", onAbort, { once: true });
     const started = Date.now();
     try {
       const response = await fetch(url, {
@@ -47,10 +121,14 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
       return response;
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
+      // A deadline is not a flaky network: retrying it burns the time the
+      // caller has already said it does not have.
+      if (signal?.aborted) throw signal.reason;
       lastError = error;
       log.debug("fetch failed", { url, error: String(error) });
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
   }
   throw lastError ?? new Error(`fetch failed: ${url}`);
@@ -73,19 +151,21 @@ export async function httpText(
   url: string,
   options: FetchOptions = {},
 ): Promise<{ ok: boolean; status: number; text: string }> {
-  const { retries = 2, ...rest } = options;
+  const { retries = 2, signal, ...rest } = options;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    if (attempt > 0) await sleep(500 * 2 ** (attempt - 1));
+    if (signal?.aborted) throw signal.reason;
+    if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
     try {
       // The inner call does not retry: this loop owns that, so a body failure
       // and a request failure cost the same number of attempts.
-      const response = await httpFetch(url, { ...rest, retries: 0 });
-      const text = response.ok ? await response.text() : "";
+      const response = await httpFetch(url, { ...rest, signal, retries: 0 });
+      const text = response.ok ? await readBody(response, signal) : "";
       return { ok: response.ok, status: response.status, text };
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
+      if (signal?.aborted) throw signal.reason;
       lastError = error;
       log.debug("fetch body failed", { url, attempt, error: String(error) });
     }

@@ -1,4 +1,4 @@
-import { httpText } from "./http.js";
+import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
@@ -162,14 +162,20 @@ export interface VendorSearchInput {
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
   /**
-   * Stop issuing requests once this many milliseconds have passed, and return
-   * what has been found. Omit for no clock bound — only the request count.
+   * Give up after this many milliseconds and return what has been found.
+   *
+   * Bounds two different things. No new request is started once the budget
+   * cannot fit one, and a request already in flight is aborted when the budget
+   * runs out — without the second, a single hung endpoint costs its whole
+   * timeout past the deadline whatever the first check decided.
+   *
+   * Omit for no clock bound: only the request count.
    */
   budget_ms?: number;
 }
 
 export interface VendorSearchDeps {
-  fetch?: (url: string) => Promise<Record<string, unknown>>;
+  fetch?: (url: string, signal?: AbortSignal) => Promise<Record<string, unknown>>;
   now?: () => number;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
@@ -200,10 +206,10 @@ export async function vendorSearch(
   const started = Date.now();
   const now = deps.now ?? Date.now;
   const record = deps.record ?? ((boards) => recordLearnedBoards(boards));
-  const fetchJson =
+  const fetchJson: (url: string, signal?: AbortSignal) => Promise<Record<string, unknown>> =
     deps.fetch ??
-    (async (url: string) => {
-      const res = await httpText(url, { timeoutMs: 20_000, retries: 1 });
+    (async (url: string, signal?: AbortSignal) => {
+      const res = await httpText(url, { timeoutMs: 20_000, retries: 1, signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return JSON.parse(res.text) as Record<string, unknown>;
     });
@@ -221,23 +227,35 @@ export async function vendorSearch(
   let exhausted = true;
   let searchedRoles = 0;
 
-  // Checking the clock only after a request means always overrunning by one,
-  // and one request can be a 20s timeout plus a retry. So the check asks
-  // whether the *next* request would fit, using the slowest seen so far.
+  // The budget is two bounds, not one. This is the soft half: it decides
+  // whether to *start* a request, asking whether the next one would fit rather
+  // than noticing the overrun afterwards — checking after the fact means always
+  // overrunning by one, and one request here can be a 20s timeout plus a retry.
   const clockStart = now();
   let slowestQuery = 0;
   let budgetStopped = false;
+
+  // And this is the hard half: it ends a request already in flight, which is
+  // the only thing that bounds an endpoint that has stopped answering
+  // altogether. unref'd and cleared, so a search that finishes early never
+  // holds the process open waiting for its own deadline.
+  const deadline = input.budget_ms === undefined ? undefined : new AbortController();
+  const deadlineTimer = deadline ? setTimeout(() => deadline.abort(), input.budget_ms) : undefined;
+  deadlineTimer?.unref?.();
+
   const outOfTime = () => {
     if (input.budget_ms === undefined) return false;
-    // Recorded rather than returned, so that a budget which stops the last
-    // role's pages is reported as loudly as one that stops the first role.
-    if (now() + slowestQuery > clockStart + input.budget_ms) budgetStopped = true;
+    // Recorded rather than merely returned, so that a budget which stops the
+    // last role's pages is reported as loudly as one that stops the first's.
+    if (deadline?.signal.aborted || now() + slowestQuery > clockStart + input.budget_ms) {
+      budgetStopped = true;
+    }
     return budgetStopped;
   };
   const timed = async (url: string) => {
     const at = now();
     try {
-      return await fetchJson(url);
+      return await fetchJson(url, deadline?.signal);
     } finally {
       slowestQuery = Math.max(slowestQuery, now() - at);
     }
@@ -285,6 +303,13 @@ export async function vendorSearch(
         if (!parsed.jobs.length) break;
         keep(parsed);
       } catch (error) {
+        // An abort here is the budget expiring mid-request, which the budget's
+        // own warning already reports. Calling it a SmartRecruiters failure
+        // would blame the platform for our deadline.
+        if (isAbortError(error)) {
+          budgetStopped = true;
+          break;
+        }
         warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
         break;
       }
@@ -300,6 +325,10 @@ export async function vendorSearch(
         token = typeof parsed.next === "string" ? parsed.next : null;
         if (!token) break;
       } catch (error) {
+        if (isAbortError(error)) {
+          budgetStopped = true;
+          break;
+        }
         warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
         break;
       }
@@ -323,6 +352,8 @@ export async function vendorSearch(
         "sample of the platform indexes, not a search of them.",
     );
   }
+
+  deadlineTimer && clearTimeout(deadlineTimer);
 
   // A board named by a search is a board this tool can read directly for ever
   // after, which is worth more than the postings that revealed it.

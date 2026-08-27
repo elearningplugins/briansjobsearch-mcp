@@ -403,3 +403,31 @@ test("a budget bounds the work even when the platforms are the slow part", async
   assert.equal(clock.now() - started, 40_000);
   assert.equal(result.meta.exhausted, false);
 });
+
+test("a budget ends a request already in flight, not just the next one", async (t) => {
+  // The gap the soft check alone leaves: an endpoint that has stopped answering
+  // altogether passes every "would the next one fit" test, because the first
+  // request never comes back to be measured. Real httpText here, so the abort
+  // is carried the whole way to the socket.
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  let calls = 0;
+  globalThis.fetch = (async (_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      calls++;
+      init.signal?.addEventListener("abort", () => reject((init.signal as AbortSignal).reason), { once: true });
+    })) as unknown as typeof fetch;
+
+  const started = Date.now();
+  const result = await vendorSearch({ roles: ["QA Engineer"], widen_roles: false, budget_ms: 150 });
+  const elapsed = Date.now() - started;
+
+  assert.ok(elapsed < 3_000, `took ${elapsed}ms, against a 20s timeout and a retry`);
+  assert.equal(calls, 1, "and it did not go on to try the other platform");
+  assert.equal(result.meta.exhausted, false);
+  assert.deepEqual(result.jobs, []);
+  // The deadline is ours; blaming the platform for it would send the caller
+  // hunting a SmartRecruiters outage that never happened.
+  assert.equal(result.warnings.some((w) => /failed/.test(w)), false, JSON.stringify(result.warnings));
+  assert.ok(result.warnings.some((w) => /budget/.test(w)));
+});
