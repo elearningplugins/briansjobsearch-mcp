@@ -208,3 +208,89 @@ test("the scope does not leak to work started outside it", async (t) => {
   assert.equal(after.ok, true);
   assert.equal(currentDeadline(), undefined);
 });
+
+test("a body read by an httpFetch caller is under the deadline too", async (t) => {
+  t.after(restore);
+  // Most per-platform readers call httpFetch and then .json() themselves. The
+  // request's own abort forwarding is gone by then, so without this the whole
+  // catalog sweep is bounded everywhere except where the time actually goes.
+  let cancelled = false;
+  globalThis.fetch = (async () => {
+    let failRead: (error: unknown) => void = () => {};
+    return {
+      ok: true,
+      status: 200,
+      body: { cancel: async () => { cancelled = true; failRead(new TypeError("terminated")); } },
+      json: () => new Promise((_resolve, reject) => { failRead = reject; }),
+      text: () => new Promise<string>((_resolve, reject) => { failRead = reject; }),
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
+
+  const started = Date.now();
+  await assert.rejects(
+    () => withDeadline(60, async () => {
+      const response = await httpFetch("https://example.test/board", { timeoutMs: 20_000 });
+      return response.json();
+    }),
+    isAbortError,
+  );
+  assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started}ms`);
+  assert.equal(cancelled, true);
+});
+
+test("guarding the body leaves no listener behind once a read completes", async (t) => {
+  t.after(restore);
+  // The reason this is a wrapper around the read rather than forwarding that
+  // outlives httpFetch: one deadline covers a whole sweep of requests.
+  globalThis.fetch = okFetch(() => {}, '{"jobs":[]}');
+  const controller = new AbortController();
+  for (let i = 0; i < 5; i++) {
+    const response = await httpFetch(`https://example.test/${i}`, { signal: controller.signal });
+    await response.text();
+  }
+  assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+});
+
+test("an unguarded response still reads normally", async (t) => {
+  t.after(restore);
+  globalThis.fetch = okFetch(() => {}, '{"jobs":[1]}');
+  const response = await httpFetch("https://example.test/a");
+  assert.equal(await response.text(), '{"jobs":[1]}');
+});
+
+test("a cancelled stream still reports the deadline, not a broken endpoint", async (t) => {
+  t.after(restore);
+  // Cancelling makes the read in flight fail with a network error. If that
+  // lands first, callers see "terminated" and remember a working board as
+  // unreachable for the whole session.
+  globalThis.fetch = (async () => {
+    let failRead: (error: unknown) => void = () => {};
+    return {
+      ok: true,
+      status: 200,
+      body: { cancel: async () => failRead(new TypeError("terminated")) },
+      text: () => new Promise<string>((_resolve, reject) => { failRead = reject; }),
+    } as unknown as Response;
+  }) as unknown as typeof fetch;
+
+  const controller = new AbortController();
+  const response = await httpFetch("https://example.test/a", { signal: controller.signal });
+  const pending = response.text();
+  controller.abort();
+  await assert.rejects(() => pending, isAbortError);
+});
+
+test("a read that fails on its own account past the deadline is still a deadline", async (t) => {
+  t.after(restore);
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    text: () => new Promise<string>((_resolve, reject) => setTimeout(() => reject(new TypeError("terminated")), 30)),
+  } as unknown as Response)) as unknown as typeof fetch;
+
+  const controller = new AbortController();
+  const response = await httpFetch("https://example.test/a", { signal: controller.signal });
+  const pending = response.text().catch((error: unknown) => error);
+  controller.abort();
+  assert.equal(isAbortError(await pending), true);
+});

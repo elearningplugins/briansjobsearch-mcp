@@ -1251,20 +1251,26 @@ test("a board the deadline cut off is retried later, not blacklisted for the ses
   // good board because one sweep ran out of time, and every later run would
   // skip it without ever trying.
   const realFetch = globalThis.fetch;
+  // The board cache lives for the process, so a token another test has already
+  // touched would answer from memory and prove nothing.
+  const token = `deadline-victim-${Date.now()}`;
   try {
+    let attempts = 0;
     globalThis.fetch = (async (_url: string, init: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
+        attempts++;
         init.signal?.addEventListener("abort", () => reject((init.signal as AbortSignal).reason), { once: true });
       })) as unknown as typeof fetch;
 
     const cut = await withDeadline(150, () =>
-      expandBoards({ boards: [{ source: "ashby", token: "deadline-victim" }], freshness_hours: 24 * 365, max_age_ms: 60_000 }),
+      expandBoards({ boards: [{ source: "ashby", token }], freshness_hours: 24 * 365, max_age_ms: 60_000 }),
     );
+    assert.equal(attempts, 1, "the first pass must actually reach the network to be cut off");
     assert.deepEqual(cut.jobs, []);
 
     let calls = 0;
     const board = {
-      jobs: [{ title: "QA Engineer", jobUrl: "https://jobs.ashbyhq.com/deadline-victim/1", publishedAt: "2026-08-26T00:00:00.000Z", location: "Remote", isRemote: true, isListed: true }],
+      jobs: [{ title: "QA Engineer", jobUrl: `https://jobs.ashbyhq.com/${token}/1`, publishedAt: "2026-08-26T00:00:00.000Z", location: "Remote", isRemote: true, isListed: true }],
     };
     globalThis.fetch = (async () => {
       calls++;
@@ -1272,7 +1278,7 @@ test("a board the deadline cut off is retried later, not blacklisted for the ses
     }) as unknown as typeof fetch;
 
     const retried = await expandBoards({
-      boards: [{ source: "ashby", token: "deadline-victim" }],
+      boards: [{ source: "ashby", token }],
       freshness_hours: 24 * 365 * 20,
       max_age_ms: 60_000,
     });

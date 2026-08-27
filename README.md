@@ -697,8 +697,9 @@ bench:order` over ten seeded trials put a run at 178 jobs with a first result at
 both legs off and reproduces a search-only run. Both legs run on a clock, since
 they run inside the caller's deadline: `catalog_budget_ms` (default 12000) and
 `vendor_budget_ms` (default 8000). Each budget bounds two things — whether the
-next request is started, and a request already in flight, which is the only
-thing that bounds an endpoint that has stopped answering. Each reports whether it finished —
+next request is started, and a request already in flight (its retries, its
+backoff waits and its body included), which is the only thing that bounds an
+endpoint that has stopped answering. Each reports whether it finished —
 `meta.catalog.exhausted` and `meta.vendor.exhausted` — because "we read a
 sample" and "there are no jobs" are very different statements.
 

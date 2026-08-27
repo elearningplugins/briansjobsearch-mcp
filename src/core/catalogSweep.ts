@@ -1,4 +1,4 @@
-import { catalogBoards, loadCatalog } from "./catalog.js";
+import { catalogSlice, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
 import { widenRoles, roleFamily } from "./roleSynonyms.js";
 import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
@@ -182,12 +182,14 @@ export async function catalogSweep(
   // in a useful order before any of it is read. Ordering one page at a time
   // would only shuffle within a page — a known board on page three still waits
   // for pages one and two.
-  const first = catalogBoards({ ...filter, limit: CATALOG_SWEEP_PAGE, offset: 0 }, catalog);
-  const total = first.total;
-  const everyBoard: BoardRef[] = [];
-  for (let at = 0; at < total; at += CATALOG_SWEEP_PAGE) {
-    everyBoard.push(...catalogBoards({ ...filter, offset: at }, catalog).boards);
-  }
+  //
+  // In one call, not a page at a time. Paging costs a filter of the whole
+  // 126,000-row catalog per page, so asking for a 48,000-board slice fifty at a
+  // time was 967 filters and 42 seconds — spent before a single board was read,
+  // and charged to the same budget, which then stopped the sweep at zero pages
+  // and reported the slice as empty.
+  const everyBoard = catalogSlice(filter, catalog);
+  const total = everyBoard.length;
   const sweepOrder = orderByKnown(everyBoard, known);
 
   const pages: BoardRef[][] = [];
@@ -273,10 +275,19 @@ export async function catalogSweep(
   );
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
-  if (!pagesRead) {
+  if (!total) {
     warnings.push(
       "The board catalog holds nothing matching that filter, so this run depends entirely on search. " +
         "The catalog is a partial list of employers; that is not evidence nobody is hiring.",
+    );
+  } else if (!pagesRead) {
+    // These were the same warning until a slow slice made the difference
+    // visible: a run that spent its whole budget before reading a board
+    // reported the catalog as empty, which is a claim about the world rather
+    // than about this run, and the opposite of true.
+    warnings.push(
+      `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
+        "Nothing here is evidence about those boards — raise budget_ms, or narrow the slice.",
     );
   } else if (!exhausted) {
     warnings.push(

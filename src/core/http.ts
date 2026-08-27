@@ -55,20 +55,13 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * Reads a body under the caller's deadline.
- *
- * httpFetch's forwarding ends when httpFetch returns — it cannot know when the
- * caller has finished with the body — so the response arrives holding a stream
- * that nothing is watching the clock for. That is the half of a request that a
- * slow endpoint actually spends its time in: a 916KB board feed trickling in
- * has passed every check we made before it started.
+ * Races a body read against the caller's deadline.
  *
  * Cancelling the stream is what frees the socket; racing the abort is what
  * makes the deadline prompt, since a cancel is not obliged to settle a read
  * already in flight.
  */
-async function readBody(response: Response, signal?: AbortSignal): Promise<string> {
-  if (!signal) return response.text();
+async function underDeadline<T>(read: () => Promise<T>, response: Response, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
     await response.body?.cancel().catch(() => {});
     throw signal.reason;
@@ -76,18 +69,59 @@ async function readBody(response: Response, signal?: AbortSignal): Promise<strin
   let onAbort!: () => void;
   const aborted = new Promise<never>((_resolve, reject) => {
     onAbort = () => {
-      void response.body?.cancel().catch(() => {});
+      // Rejected before the cancel, not after. Cancelling a stream makes the
+      // read in flight fail with a network error, and if that lands first the
+      // race reports a deadline as "terminated" — which every caller here
+      // reads as a broken endpoint. That is the difference between "we ran out
+      // of time" and "this board is unreachable", and the second is remembered
+      // for the session.
       reject(signal.reason);
+      void response.body?.cancel().catch(() => {});
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
-    return await Promise.race([response.text(), aborted]);
+    return await Promise.race([read(), aborted]);
+  } catch (error) {
+    // And the same guarantee for a read that failed on its own account once the
+    // deadline had passed: past the deadline, the deadline is the reason.
+    if (signal.aborted && !isAbortError(error)) throw signal.reason;
+    throw error;
   } finally {
     signal.removeEventListener("abort", onAbort);
     // Nothing else awaits this race, and an unobserved rejection is a crash.
     aborted.catch(() => {});
   }
+}
+
+/**
+ * Puts the response body under the same deadline as the request.
+ *
+ * The body is where a slow endpoint actually spends its time — a 916KB board
+ * feed trickling in has passed every check made before it started — and it is
+ * read after httpFetch has returned, so the request's own abort forwarding is
+ * long gone by then.
+ *
+ * Wrapping the two read methods here, rather than asking forty callers to read
+ * their bodies differently, is what makes that true everywhere at once,
+ * including in a reader written next year that never heard of deadlines. The
+ * listener lives only as long as a read is actually in flight, so a signal that
+ * outlives a thousand requests never accumulates a thousand listeners.
+ */
+function guardBody(response: Response, signal?: AbortSignal): Response {
+  if (!signal) return response;
+  for (const name of ["json", "text"] as const) {
+    const original = response[name];
+    // A stubbed response in a test may not offer both.
+    if (typeof original !== "function") continue;
+    const bound = original.bind(response) as () => Promise<unknown>;
+    Object.defineProperty(response, name, {
+      configurable: true,
+      writable: true,
+      value: () => underDeadline(bound, response, signal),
+    });
+  }
+  return response;
 }
 
 /** True for the AbortError a deadline produces, however it reached us. */
@@ -98,12 +132,9 @@ export function isAbortError(error: unknown): boolean {
 /**
  * Fetch with a timeout and polite backoff. Never throws on a non-2xx status.
  *
- * A deadline reaches the request, its retries and the waits between them. It
- * does not reach a body the caller reads itself: the forwarding has to end when
- * this returns, since nothing here can know when the caller has finished with
- * the response, and leaving a listener per request on a signal that outlives
- * them all is a leak that grows with the run. Callers who need the body under
- * the clock too should use httpText, which reads it here rather than after.
+ * A deadline reaches the request, its retries, the waits between them, and the
+ * body — `json()` and `text()` on the response come back under the same clock,
+ * so a caller that reads its own body needs to do nothing to be bounded.
  */
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
   // An explicit signal wins; otherwise a request inherits whatever deadline the
@@ -130,6 +161,8 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         signal: controller.signal,
       });
       log.debug("fetch", { url, status: response.status, ms: Date.now() - started });
+      // The body is read after we return, so it carries the deadline itself.
+      guardBody(response, signal);
       if (response.status === 429 || response.status >= 500) {
         if (attempt < retries) continue;
         if (response.status === 429) throw new RateLimitedError(url);
@@ -177,7 +210,8 @@ export async function httpText(
       // The inner call does not retry: this loop owns that, so a body failure
       // and a request failure cost the same number of attempts.
       const response = await httpFetch(url, { ...rest, signal, retries: 0 });
-      const text = response.ok ? await readBody(response, signal) : "";
+      // Already under the deadline: httpFetch guarded the body on the way out.
+      const text = response.ok ? await response.text() : "";
       return { ok: response.ok, status: response.status, text };
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
