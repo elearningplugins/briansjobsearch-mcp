@@ -517,6 +517,8 @@ export function createServer(): McpServer {
           .describe("Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat."),
         allow_unfiltered: z.boolean().optional()
           .describe("Page through a large slice that has no industry filter. Off by default: a whole platform is thousands of boards, and paging it 50 at a time is a crawl."),
+        include_unclassified: z.boolean().optional()
+          .describe("Keep boards that carry no industry or country. About a third of the catalog was imported from a board list rather than the company dataset, so it has neither — and an `industry` or `country` filter drops every one of them. Pass this to filter on what is known without discarding what is merely unrecorded."),
         company: z.string().optional()
           .describe('Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.'),
       },

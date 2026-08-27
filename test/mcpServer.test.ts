@@ -72,7 +72,16 @@ test("catalog_boards takes no title parameter, however a caller phrases it", asy
       properties: Record<string, unknown>;
     };
     const properties = Object.keys(schema.properties).sort();
-    assert.deepEqual(properties, ["allow_unfiltered", "company", "country", "industry", "limit", "offset", "sources"]);
+    assert.deepEqual(properties, [
+      "allow_unfiltered",
+      "company",
+      "country",
+      "include_unclassified",
+      "industry",
+      "limit",
+      "offset",
+      "sources",
+    ]);
   } finally {
     await close();
   }
@@ -181,6 +190,54 @@ test("plan_search and list_sources still answer over the wire", async () => {
     assert.ok(Array.isArray(plan.searches) && plan.searches.length > 0);
     const sources = await callJson(client, "list_sources", {});
     assert.ok(Array.isArray(sources.sources) && sources.sources.length > 0);
+  } finally {
+    await close();
+  }
+});
+
+/**
+ * A warning that names a flag the schema does not accept is worse than no
+ * warning: it tells the caller a third of the catalog is reachable and then
+ * silently drops the key on the way in. `include_unclassified` was implemented
+ * in the core, documented in the warning, and never exposed here — so over MCP
+ * it could not be passed at all, and an industry or country filter excluded
+ * ~5,770 boards with no way to get them back.
+ */
+test("catalog_boards accepts include_unclassified, the flag its own warning names", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "catalog_boards")!.inputSchema as {
+      properties: Record<string, unknown>;
+    };
+    assert.ok(
+      "include_unclassified" in schema.properties,
+      "the warning tells callers to pass include_unclassified, so the schema must accept it",
+    );
+
+    const filtered = await callJson(client, "catalog_boards", {
+      sources: ["greenhouse"],
+      country: "united states",
+      industry: "computer software",
+      limit: 1,
+    });
+    const widened = await callJson(client, "catalog_boards", {
+      sources: ["greenhouse"],
+      country: "united states",
+      industry: "computer software",
+      limit: 1,
+      include_unclassified: true,
+    });
+
+    assert.ok(
+      widened.total > filtered.total,
+      `include_unclassified must widen the slice, got ${widened.total} vs ${filtered.total}`,
+    );
+    // And the advice must stop being given once it has been taken.
+    assert.ok(
+      !widened.warnings.some((w: string) => w.includes("include_unclassified")),
+      "the exclusion warning must not repeat once the flag is set",
+    );
   } finally {
     await close();
   }

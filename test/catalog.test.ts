@@ -968,6 +968,7 @@ test("a board learned after the catalog was loaded is still in the catalog", () 
   const path = join(mkdtempSync(join(tmpdir(), "bjs-live-")), "learned.jsonl");
   resetLearnedCache();
   resetCatalogCache();
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
   process.env.BJS_LEARNED_BOARDS = path;
   try {
     const before = loadCatalog().length;
@@ -982,7 +983,8 @@ test("a board learned after the catalog was loaded is still in the catalog", () 
       "the board just learned is findable by name",
     );
   } finally {
-    delete process.env.BJS_LEARNED_BOARDS;
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
     resetCatalogCache();
     resetLearnedCache();
   }
@@ -992,6 +994,7 @@ test("learning a board already in the catalog does not duplicate it", () => {
   const path = join(mkdtempSync(join(tmpdir(), "bjs-live-")), "learned.jsonl");
   resetLearnedCache();
   resetCatalogCache();
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
   process.env.BJS_LEARNED_BOARDS = path;
   try {
     const before = loadCatalog();
@@ -999,7 +1002,8 @@ test("learning a board already in the catalog does not duplicate it", () => {
     recordLearnedBoards([{ source: existing.source, token: existing.token }], { path });
     assert.equal(loadCatalog().length, before.length);
   } finally {
-    delete process.env.BJS_LEARNED_BOARDS;
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
     resetCatalogCache();
     resetLearnedCache();
   }
@@ -1012,6 +1016,7 @@ test("the shipped catalog is readable apart from what this run has learned", () 
   const path = join(mkdtempSync(join(tmpdir(), "bjs-ship-")), "learned.jsonl");
   resetLearnedCache();
   resetCatalogCache();
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
   process.env.BJS_LEARNED_BOARDS = path;
   try {
     const shippedBefore = shippedCatalog().length;
@@ -1020,7 +1025,8 @@ test("the shipped catalog is readable apart from what this run has learned", () 
     assert.equal(shippedCatalog().length, shippedBefore, "the shipped one did not");
     assert.equal(shippedCatalog().some((r) => r.token === "brand-new-board"), false);
   } finally {
-    delete process.env.BJS_LEARNED_BOARDS;
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
     resetCatalogCache();
     resetLearnedCache();
   }
