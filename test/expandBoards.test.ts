@@ -5,6 +5,7 @@ import { withDeadline } from "../src/core/deadline.js";
 import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
+import { rememberPostings } from "../src/core/boardCache.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 
 const realFetch = globalThis.fetch;
@@ -1330,4 +1331,40 @@ test("board exclusion is not defeated by token casing, and states a reason", () 
   // across a list of cities. Collapsing them would lose why either is listed.
   assert.match(excludedBoardReason("lever", "jobgether")!, /^re-posted:/);
   assert.match(excludedBoardReason("lever", "bluelightconsulting")!, /^duplicated:/);
+});
+
+/**
+ * A short answer must not look like a complete one. `limit` caps at 200 and
+ * there is no offset, so a board with more matches than the cap cannot be read
+ * in full — and for the whole 2026-08-26 validation run nothing said so. One
+ * call returned 200 of 660 matches; the 30% shortfall surfaced only because the
+ * same boards were re-read in smaller batches and 123 more jobs appeared.
+ */
+test("expand_boards says so when it returns fewer jobs than matched", async () => {
+  const board = { source: "greenhouse" as const, token: "truncation-fixture" };
+  const postings = Array.from({ length: 5 }, (_, i) => ({
+    title: `QA Engineer ${i}`,
+    company: "Truncation Fixture",
+    location: "Remote",
+    posted_at: new Date().toISOString(),
+    apply_url: `https://job-boards.greenhouse.io/truncation-fixture/jobs/${i}`,
+    snippet: "",
+  }));
+  rememberPostings(`${board.source}:${board.token}`, postings);
+
+  const result = await expandBoards({
+    boards: [board],
+    roles: ["QA Engineer"],
+    freshness_hours: 744,
+    limit: 2,
+    max_age_ms: 60_000,
+    include_salary: false,
+  });
+
+  assert.equal(result.jobs.length, 2, "the cap is still honoured");
+  assert.ok(result.meta.fresh > result.meta.returned, "fixture must actually overflow the cap");
+  assert.ok(
+    result.warnings.some((w) => w.includes("Truncated") && w.includes(String(result.meta.fresh))),
+    `truncation must be stated with the real match count — got ${JSON.stringify(result.warnings)}`,
+  );
 });

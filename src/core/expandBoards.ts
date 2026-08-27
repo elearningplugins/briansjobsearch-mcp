@@ -2100,6 +2100,20 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     );
   }
 
+  // A short answer must never look like a complete one. `limit` is capped at
+  // 200 and there is no offset, so a board with more matches than the cap
+  // cannot be read in full — and `jobs` alone gives the caller no way to tell
+  // that apart from having found everything. In the 2026-08-26 validation run
+  // one call returned 200 of 660 matches, silently, and the 30% shortfall was
+  // only caught by re-reading the same boards in smaller batches.
+  if (returned.length < unique.length) {
+    warnings.push(
+      `Truncated: ${unique.length} postings matched but only ${returned.length} were returned ` +
+        `(limit ${limit}). The rest are not visible to this call — there is no offset to page ` +
+        "with, so split the boards across several calls, or narrow roles or freshness_hours.",
+    );
+  }
+
   return {
     jobs: returned,
     warnings,

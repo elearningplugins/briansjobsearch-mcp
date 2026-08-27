@@ -349,3 +349,49 @@ takes. Test uses this exact company. 767 passing.
 
 Note `expand_boards({companies:["Wedgewood Pharmacy"]})` **did** work — it probes platforms
 directly rather than consulting the catalog index. The defect was in the index path only.
+
+## Guards added, and the run restarted as a full sweep (2026-08-27)
+
+Operator's instruction: **always full and deep** — the target is every applicable QA posting
+reachable, not a sample.
+
+### Why the catalog leg was skipped, recorded so it cannot be repeated
+
+Finding the `boards` schema bug (FINDING 3) happened *at the moment the catalog leg was due
+to run*. The fix was written, tested, and verified on five boards — and verifying the fix was
+mistaken for completing the leg. Five boards of 15,524 proves the plumbing, collects nothing.
+QA then copied the SWE procedure, which by then had the leg missing from it; `PLAN.md` was not
+re-read after the first role.
+
+Three things hid it: the run-log line "Catalog leg: slice … page 1 of 200 saved" reads like
+progress but records a *listing*, not a read; nothing ever compared boards read against boards
+offered (152 of 15,524 — 1%); and the failure is silent, since 534 and 697 jobs look like a
+working search.
+
+### Guard 1 (code) — `expand_boards` now says when it truncates
+
+FINDING 4 fixed at the source: when `returned < fresh`, a warning states both numbers and
+that there is no offset to page with. A short answer can no longer pass for a complete one.
+Test drives a cached board over the cap and asserts the real match count appears in the
+warning.
+
+### Guard 2 (run) — `coverage-check.mjs` refuses to call a role complete
+
+Exits 1, printing the numbers either way, unless: both legs ran; catalog boards read equals
+boards offered; no call reported truncation; and every canary posting is present. Canaries are
+the three the operator found by hand — Wedgewood, Nortal, Deepgram — because a fix is proven
+by the posting coming back, not by the bug going quiet.
+
+Run against the QA set as it stood: **INCOMPLETE — catalog coverage 0.2%, 126,212 boards
+unread, all three canaries missing.** It fails the exact result that was reported as finished.
+
+### The full sweep
+
+`deep_sweep` exists and reads the whole catalog board by board — the right instrument for
+"find it wherever it is", and it was never used. Started for QA with 11 role terms,
+`freshness_hours: 744`, `exhaustive: true`, **no country and no industry filter**: filtering
+on either drops every unclassified board, which is the FINDING 2 mistake in a new place, and
+Wedgewood's board is unclassified.
+
+Sweep `435a70a7`. First 9 seconds: **200 postings** from the two cross-company indexes
+(SmartRecruiters 112, Workable 88) before the catalog phase has read a single board.
