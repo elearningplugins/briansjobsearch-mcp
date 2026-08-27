@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { recordLearnedBoards, resetLearnedCache } from "../src/core/learnedBoards.js";
 import fc from "fast-check";
 
 import {
@@ -949,4 +953,53 @@ test("the same holds for country, which a third of the catalog also lacks", () =
 test("a filter that excludes nothing says nothing about exclusions", () => {
   const out = catalogBoards({ industry: "computer software" }, FIXTURE);
   assert.equal(out.warnings.some((w) => /no industry recorded/i.test(w)), false);
+});
+
+// ---------------------------------------------------------------------------
+// A board learned mid-session is part of the catalog from that moment
+// ---------------------------------------------------------------------------
+
+test("a board learned after the catalog was loaded is still in the catalog", () => {
+  // The flow this breaks otherwise: discover_bluesky finds boards, and then
+  // catalog_boards in the same session cannot see them, because the catalog
+  // merged the learned list once at load and memoised the result. Every
+  // discovery tool is worthless to the run that used it.
+  const path = join(mkdtempSync(join(tmpdir(), "bjs-live-")), "learned.jsonl");
+  resetLearnedCache();
+  resetCatalogCache();
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const before = loadCatalog().length;
+    recordLearnedBoards([{ source: "workday", token: "gsk.wd5/GSKCareers", name: "GSK" }], { path });
+    const after = loadCatalog();
+    assert.equal(after.length, before + 1, "the catalog grew by the board just learned");
+    assert.ok(after.some((r) => r.token === "gsk.wd5/GSKCareers"));
+    // The dataset already knows a GSK board, so the name now matches two —
+    // which is right: they are two boards, and the caller chooses.
+    assert.ok(
+      lookupByName("GSK", after).some((r) => r.token === "gsk.wd5/GSKCareers"),
+      "the board just learned is findable by name",
+    );
+  } finally {
+    delete process.env.BJS_LEARNED_BOARDS;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
+
+test("learning a board already in the catalog does not duplicate it", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "bjs-live-")), "learned.jsonl");
+  resetLearnedCache();
+  resetCatalogCache();
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const before = loadCatalog();
+    const existing = before.find((r) => r.source === "ashby")!;
+    recordLearnedBoards([{ source: existing.source, token: existing.token }], { path });
+    assert.equal(loadCatalog().length, before.length);
+  } finally {
+    delete process.env.BJS_LEARNED_BOARDS;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
 });

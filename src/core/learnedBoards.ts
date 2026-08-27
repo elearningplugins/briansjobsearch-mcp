@@ -214,6 +214,7 @@ export function recordLearnedBoards(
       };
       index.set(key, record);
       added.push(record);
+      version++;
     }
 
     if (!added.length) return;
@@ -251,6 +252,15 @@ export function recordLearnedBoards(
 const indexes = new Map<string, Map<string, LearnedBoard>>();
 const appendedSince = new Map<string, number>();
 
+/**
+ * Bumped whenever a board is learned, so anything holding a merged copy of the
+ * catalog can tell that it is out of date without re-reading the file.
+ */
+let version = 0;
+export function learnedVersion(): number {
+  return version;
+}
+
 function loadIndex(path: string): Map<string, LearnedBoard> {
   const existing = indexes.get(path);
   if (existing) return existing;
@@ -281,6 +291,7 @@ function safeRead(path: string): string {
 export function resetLearnedCache(): void {
   indexes.clear();
   appendedSince.clear();
+  version++;
 }
 
 function sameBoards(a: LearnedBoard[], b: LearnedBoard[]): boolean {

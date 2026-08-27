@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
-import { readLearned, learnedFromCatalogRows, learnedEnabled } from "./learnedBoards.js";
+import { readLearned, learnedFromCatalogRows, learnedEnabled, learnedVersion } from "./learnedBoards.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
 
 /**
@@ -558,6 +558,8 @@ export function gateCatalog(
 export const CATALOG_FILE = "boards-v1.json.gz";
 
 let cached: { rows: CatalogRow[]; version: string } | null = null;
+/** The learned-boards version the cached rows were merged at. */
+let mergedLearnedAt = -1;
 let shippedMeta: CatalogMeta | null = null;
 const versions = new WeakMap<CatalogRow[], string>();
 
@@ -587,11 +589,27 @@ function catalogPath(): string {
  * empty catalog and says so.
  */
 export function loadCatalog(): CatalogRow[] {
-  if (cached) return cached.rows;
+  if (cached) {
+    // A board learned since this was merged belongs in it. Otherwise every
+    // discovery tool is worthless to the run that used it: scan_site or
+    // discover_bluesky finds a board and the very next catalog_boards in the
+    // same session cannot see it.
+    if (learnedEnabled() && learnedVersion() !== mergedLearnedAt) {
+      const known = new Set(cached.rows.map((r) => `${r.source}:${r.token}`));
+      for (const row of learnedFromCatalogRows(readLearned())) {
+        if (known.has(`${row.source}:${row.token}`)) continue;
+        // In front, like the rest of the learned boards: proven to answer.
+        cached.rows.unshift(row);
+      }
+      mergedLearnedAt = learnedVersion();
+    }
+    return cached.rows;
+  }
   const path = catalogPath();
   try {
     const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
     cached = { rows: withLearned(decoded.rows), version: decoded.version };
+    mergedLearnedAt = learnedVersion();
     shippedMeta = { version: decoded.version, generated_at: decoded.generated_at, source_dataset: decoded.source_dataset };
     versions.set(decoded.rows, decoded.version);
     log.debug("catalog loaded", { path, rows: decoded.rows.length, version: decoded.version });
@@ -600,6 +618,7 @@ export function loadCatalog(): CatalogRow[] {
     // for itself is still worth having.
     log.debug("catalog unavailable", { path, error: String(error) });
     cached = { rows: withLearned([]), version: "missing" };
+    mergedLearnedAt = learnedVersion();
   }
   return cached.rows;
 }
@@ -643,5 +662,6 @@ function withLearned(shipped: CatalogRow[]): CatalogRow[] {
 /** Test seam: forget the memoised catalog. */
 export function resetCatalogCache(): void {
   cached = null;
+  mergedLearnedAt = -1;
   shippedMeta = null;
 }
