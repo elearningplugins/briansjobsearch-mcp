@@ -1,6 +1,6 @@
 import { dedupe } from "./dedupe.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
-import { httpFetch, httpText, mapLimit } from "./http.js";
+import { httpFetch, httpText, isAbortError, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
@@ -1874,6 +1874,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   const maxAge = input.max_age_ms ?? 0;
   let servedFromCache = 0;
+  /** Boards the caller's deadline cut off — untested, not unreachable. */
+  const unread = new Set<string>();
 
   const perBoard = await mapLimit(boards, 4, async (board) => {
     const cacheKey = `${board.source}:${board.token}`;
@@ -1896,6 +1898,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
+      // A board cut off by the caller's deadline was never actually tested. It
+      // must not be remembered as unreachable — that memory is sticky for the
+      // session and would blacklist a perfectly good board because we ran out
+      // of time — and it must not be reported as one either.
+      if (isAbortError(error)) {
+        unread.add(`${board.source}:${board.token}`);
+        return { board, postings: [] as RawPosting[], reachable: false };
+      }
       log.debug("board fetch failed", { ...board, error: String(error) });
       rememberUnreachable(cacheKey);
       return { board, postings: [] as RawPosting[], reachable: false };
@@ -1903,6 +1913,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   });
 
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
+
 
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
   // only when a freshness cut needs them: role matches, or the whole board when
@@ -2004,10 +2015,19 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.
-  const unreachable = boardStats.filter((b) => !b.reachable);
+  const unreachable = boardStats.filter((b) => !b.reachable && !unread.has(`${b.source}:${b.token}`));
   if (unreachable.length) {
     warnings.push(
       `${unreachable.length} board(s) could not be read — the token may be wrong, or the board may not be public: ${unreachable.map((b) => b.token).join(", ")}.`,
+    );
+  }
+  // Ours, not theirs. A board we ran out of time for is a gap in this run's
+  // coverage, and saying "could not be read" about it would send the caller
+  // looking for a broken token that is not broken.
+  if (unread.size) {
+    warnings.push(
+      `${unread.size} board(s) were not read before the time budget ran out. That is a gap in this run, not a ` +
+        "problem with those boards — raise the budget, or narrow the slice, to reach them.",
     );
   }
   const empties = boardStats.filter((b) => b.reachable && b.postings === 0);

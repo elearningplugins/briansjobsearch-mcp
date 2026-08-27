@@ -366,6 +366,57 @@ function norm(value: string | null | undefined): string {
  * because the board is already in memory. A title here would only ever filter
  * company names, which is not the same question and answers it wrongly.
  */
+/** The one filter both the paged view and a whole-slice read share. */
+function filterRows(
+  catalog: CatalogRow[],
+  filter: { sourceSet: Set<string> | null; country: string; industry: string; keepUnknown: boolean },
+  onUnclassified: () => void,
+): CatalogRow[] {
+  const { sourceSet, country, industry, keepUnknown } = filter;
+  return catalog.filter((row) => {
+    if (sourceSet && !sourceSet.has(row.source)) return false;
+    for (const [wanted, value] of [
+      [country, norm(row.country)],
+      [industry, norm(row.industry)],
+    ] as const) {
+      if (!wanted) continue;
+      if (!value) {
+        // Unknown, not different. Counted either way so the caller can see
+        // what a filter cost them.
+        onUnclassified();
+        if (!keepUnknown) return false;
+        continue;
+      }
+      if (value !== wanted) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Every board matching a filter, in one pass.
+ *
+ * catalogBoards answers a *page*, and answering one costs a filter of the whole
+ * catalog — 126,000 rows. A caller that wants the whole slice and reaches for
+ * pages therefore pays that once per page: a 48,000-board slice is 967 pages
+ * and 122 million row tests, which measured at 42 seconds and spent a sweep's
+ * entire budget before a single board was read. The sweep wants the slice, not
+ * a page, so it should ask for the slice.
+ */
+export function catalogSlice(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): BoardRef[] {
+  const sources = (filter.sources ?? []).map(norm).filter(Boolean);
+  return filterRows(
+    catalog,
+    {
+      sourceSet: sources.length ? new Set(sources) : null,
+      country: norm(filter.country),
+      industry: norm(filter.industry),
+      keepUnknown: filter.include_unclassified ?? false,
+    },
+    () => {},
+  ).map(({ source, token }) => ({ source, token }));
+}
+
 export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): CatalogResult {
   const warnings: string[] = [];
   const limit = Math.min(CATALOG_LIMIT_MAX, Math.max(1, Math.trunc(filter.limit ?? CATALOG_LIMIT_DEFAULT)));
@@ -379,24 +430,7 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
   const keepUnknown = filter.include_unclassified ?? false;
   let unclassified = 0;
 
-  const slice = catalog.filter((row) => {
-    if (sourceSet && !sourceSet.has(row.source)) return false;
-    for (const [wanted, value] of [
-      [country, norm(row.country)],
-      [industry, norm(row.industry)],
-    ] as const) {
-      if (!wanted) continue;
-      if (!value) {
-        // Unknown, not different. Counted either way so the caller can see
-        // what a filter cost them.
-        unclassified++;
-        if (!keepUnknown) return false;
-        continue;
-      }
-      if (value !== wanted) return false;
-    }
-    return true;
-  });
+  const slice = filterRows(catalog, { sourceSet, country, industry, keepUnknown }, () => unclassified++);
 
   const total = slice.length;
   const rows = slice.slice(offset, offset + limit);

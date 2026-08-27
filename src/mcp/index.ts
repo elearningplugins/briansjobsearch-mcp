@@ -47,9 +47,11 @@ const findJobsShape = {
   limit: z.number().int().positive().max(MAX_LIMIT).optional()
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
   use_catalog: z.boolean().optional()
-    .describe("Also read boards from the shipped catalog, not only the ones search revealed. Default true. This is the half of the run that does not depend on search ranking, so it is what finds a board nobody has linked to. Set false to reproduce a search-only run."),
+    .describe("Also read the shipped catalog's boards and the cross-company platform indexes (SmartRecruiters, Workable), not only the boards search revealed. Default true. This is the half of the run that does not depend on search ranking, so it is what finds a board nobody has linked to. Set false to reproduce a search-only run."),
   catalog_budget_ms: z.number().int().positive().max(120_000).optional()
     .describe("How long the catalog sweep may spend. Default 12000. It pages 50 boards at a time and stops at whichever comes first: enough jobs, this budget, or the end of the slice — and always reports which."),
+  vendor_budget_ms: z.number().int().positive().max(120_000).optional()
+    .describe("How long the cross-company index leg (SmartRecruiters, Workable) may spend. Default 8000. It stops before a request that would overrun and reports `meta.vendor.exhausted: false` when titles went unsearched."),
   catalog_country: z.string().optional()
     .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
   catalog_industry: z.string().optional()
@@ -163,7 +165,7 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
   "",
-  "Reads the board catalog as well as searching, which is what makes this route usable when search is rate-limited or returns nothing: the catalog names board tokens outright, so a run whose searches came back empty can still return jobs. It is bounded by a clock (catalog_budget_ms, default 12s) and reports what it read — `meta.catalog` says how many of how many boards, and whether the slice was exhausted. Never restate that slice as the number of jobs that exist.",
+  "Reads the two cross-company platform indexes (SmartRecruiters and Workable) and the board catalog as well as searching, which is what makes this route usable when search is rate-limited or returns nothing: the indexes answer for every company on those platforms in one request each, and the catalog names board tokens outright, so a run whose searches came back empty can still return jobs. `meta.vendor` says what the indexes cost and found. It is bounded by a clock (catalog_budget_ms, default 12s) and reports what it read — `meta.catalog` says how many of how many boards, and whether the slice was exhausted. Never restate that slice as the number of jobs that exist.",
   "",
   "Runs the whole methodology itself, board expansion included: every Greenhouse, Lever and Ashby hit is read back as a whole board with authoritative timestamps, which is what makes postings published today reachable at all. Search ranking alone cannot see them. Pass expand_boards: false only to reproduce a search-only result.",
   "",
@@ -641,6 +643,8 @@ export function createServer(): McpServer {
         widen_roles: z.boolean().optional()
           .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
         limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        budget_ms: z.number().int().positive().max(120_000).optional()
+          .describe("Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched."),
       },
     },
     async (args) => {

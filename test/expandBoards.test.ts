@@ -1,5 +1,6 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { withDeadline } from "../src/core/deadline.js";
 
 import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
@@ -1241,4 +1242,49 @@ test("a company whose name happens to be an ordinary word is still a board", () 
     source: "greenhouse",
     token: "careerbuilder",
   });
+});
+
+test("a board the deadline cut off is retried later, not blacklisted for the session", async () => {
+  // The dangerous half of aborting a read. `rememberUnreachable` is sticky for
+  // the process — "a board that just refused will refuse again, at full
+  // timeout" — so recording our own deadline there would blacklist a perfectly
+  // good board because one sweep ran out of time, and every later run would
+  // skip it without ever trying.
+  const realFetch = globalThis.fetch;
+  // The board cache lives for the process, so a token another test has already
+  // touched would answer from memory and prove nothing.
+  const token = `deadline-victim-${Date.now()}`;
+  try {
+    let attempts = 0;
+    globalThis.fetch = (async (_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        attempts++;
+        init.signal?.addEventListener("abort", () => reject((init.signal as AbortSignal).reason), { once: true });
+      })) as unknown as typeof fetch;
+
+    const cut = await withDeadline(150, () =>
+      expandBoards({ boards: [{ source: "ashby", token }], freshness_hours: 24 * 365, max_age_ms: 60_000 }),
+    );
+    assert.equal(attempts, 1, "the first pass must actually reach the network to be cut off");
+    assert.deepEqual(cut.jobs, []);
+
+    let calls = 0;
+    const board = {
+      jobs: [{ title: "QA Engineer", jobUrl: `https://jobs.ashbyhq.com/${token}/1`, publishedAt: "2026-08-26T00:00:00.000Z", location: "Remote", isRemote: true, isListed: true }],
+    };
+    globalThis.fetch = (async () => {
+      calls++;
+      return { ok: true, status: 200, json: async () => board, text: async () => JSON.stringify(board) } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const retried = await expandBoards({
+      boards: [{ source: "ashby", token }],
+      freshness_hours: 24 * 365 * 20,
+      max_age_ms: 60_000,
+    });
+    assert.equal(calls > 0, true, "the board must be attempted again, not served from an unreachable memory");
+    assert.equal(retried.jobs.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

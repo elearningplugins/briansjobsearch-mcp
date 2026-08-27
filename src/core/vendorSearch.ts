@@ -1,4 +1,4 @@
-import { httpText } from "./http.js";
+import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
@@ -41,6 +41,20 @@ export const MAX_VENDOR_PAGES = 3;
  * for one question. The per-page caps bound depth; this bounds breadth.
  */
 export const MAX_VENDOR_QUERIES = 24;
+/**
+ * Eight seconds, for callers that run inside a host's request deadline.
+ *
+ * MAX_VENDOR_QUERIES bounds the *count* of requests, which is not the same as
+ * bounding the time they take: twenty-four requests against two endpoints that
+ * have gone slow, at a 20s timeout with one retry each, is minutes. That is
+ * fine for vendor_search, which is the whole of what the caller asked for, and
+ * for deep_sweep, which is explicitly long-running — so both stay unbounded by
+ * default. It is not fine inside find_jobs, where this leg is one of three and
+ * an overrun returns nothing at all. Eight seconds sits just above the 6.3s a
+ * widened two-platform search measured warm, so a healthy run finishes and a
+ * sick one is cut off.
+ */
+export const VENDOR_BUDGET_MS = 8_000;
 
 const SMARTRECRUITERS = "https://jobs.smartrecruiters.com/sr-jobs/search";
 const WORKABLE = "https://jobs.workable.com/api/v1/jobs";
@@ -147,10 +161,21 @@ export interface VendorSearchInput {
   limit?: number;
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
+  /**
+   * Give up after this many milliseconds and return what has been found.
+   *
+   * Bounds two different things. No new request is started once the budget
+   * cannot fit one, and a request already in flight is aborted when the budget
+   * runs out — without the second, a single hung endpoint costs its whole
+   * timeout past the deadline whatever the first check decided.
+   *
+   * Omit for no clock bound: only the request count.
+   */
+  budget_ms?: number;
 }
 
 export interface VendorSearchDeps {
-  fetch?: (url: string) => Promise<Record<string, unknown>>;
+  fetch?: (url: string, signal?: AbortSignal) => Promise<Record<string, unknown>>;
   now?: () => number;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
@@ -159,7 +184,13 @@ export interface VendorSearchResult {
   jobs: Job[];
   boards: BoardRef[];
   warnings: string[];
-  meta: { queries: number; platforms: string[]; elapsed_ms: number };
+  meta: {
+    queries: number;
+    platforms: string[];
+    elapsed_ms: number;
+    /** False when a budget or the request cap left titles unsearched. */
+    exhausted: boolean;
+  };
 }
 
 /**
@@ -175,10 +206,10 @@ export async function vendorSearch(
   const started = Date.now();
   const now = deps.now ?? Date.now;
   const record = deps.record ?? ((boards) => recordLearnedBoards(boards));
-  const fetchJson =
+  const fetchJson: (url: string, signal?: AbortSignal) => Promise<Record<string, unknown>> =
     deps.fetch ??
-    (async (url: string) => {
-      const res = await httpText(url, { timeoutMs: 20_000, retries: 1 });
+    (async (url: string, signal?: AbortSignal) => {
+      const res = await httpText(url, { timeoutMs: 20_000, retries: 1, signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return JSON.parse(res.text) as Record<string, unknown>;
     });
@@ -193,6 +224,42 @@ export async function vendorSearch(
   const boards: BoardRef[] = [];
   const warnings: string[] = [];
   let queries = 0;
+  let exhausted = true;
+  let searchedRoles = 0;
+
+  // The budget is two bounds, not one. This is the soft half: it decides
+  // whether to *start* a request, asking whether the next one would fit rather
+  // than noticing the overrun afterwards — checking after the fact means always
+  // overrunning by one, and one request here can be a 20s timeout plus a retry.
+  const clockStart = now();
+  let slowestQuery = 0;
+  let budgetStopped = false;
+
+  // And this is the hard half: it ends a request already in flight, which is
+  // the only thing that bounds an endpoint that has stopped answering
+  // altogether. unref'd and cleared, so a search that finishes early never
+  // holds the process open waiting for its own deadline.
+  const deadline = input.budget_ms === undefined ? undefined : new AbortController();
+  const deadlineTimer = deadline ? setTimeout(() => deadline.abort(), input.budget_ms) : undefined;
+  deadlineTimer?.unref?.();
+
+  const outOfTime = () => {
+    if (input.budget_ms === undefined) return false;
+    // Recorded rather than merely returned, so that a budget which stops the
+    // last role's pages is reported as loudly as one that stops the first's.
+    if (deadline?.signal.aborted || now() + slowestQuery > clockStart + input.budget_ms) {
+      budgetStopped = true;
+    }
+    return budgetStopped;
+  };
+  const timed = async (url: string) => {
+    const at = now();
+    try {
+      return await fetchJson(url, deadline?.signal);
+    } finally {
+      slowestQuery = Math.max(slowestQuery, now() - at);
+    }
+  };
 
   const keep = (parsed: ParsedPage) => {
     // Boards first, and regardless of whether any posting matched: these
@@ -216,7 +283,9 @@ export async function vendorSearch(
   };
 
   for (const role of roles) {
+    if (outOfTime()) break;
     if (queries >= MAX_VENDOR_QUERIES) {
+      exhausted = false;
       warnings.push(
         `Stopped after ${queries} requests, with ${roles.length - roles.indexOf(role)} widened title(s) unsearched. ` +
           "Pass fewer roles, or widen_roles: false, to spend the budget where you want it.",
@@ -227,35 +296,64 @@ export async function vendorSearch(
 
     // SmartRecruiters answers newest-first, so a page of results older than the
     // window means every page behind it is older still.
-    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES; page++) {
+    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
       try {
         queries++;
-        const parsed = parseSmartRecruiters(await fetchJson(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
+        const parsed = parseSmartRecruiters(await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
         if (!parsed.jobs.length) break;
         keep(parsed);
       } catch (error) {
+        // An abort here is the budget expiring mid-request, which the budget's
+        // own warning already reports. Calling it a SmartRecruiters failure
+        // would blame the platform for our deadline.
+        if (isAbortError(error)) {
+          budgetStopped = true;
+          break;
+        }
         warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
         break;
       }
     }
 
     let token: string | null = null;
-    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES; page++) {
+    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
       try {
         queries++;
-        const payload = await fetchJson(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+        const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
         const parsed = parseWorkable(payload);
         keep(parsed);
         token = typeof parsed.next === "string" ? parsed.next : null;
         if (!token) break;
       } catch (error) {
+        if (isAbortError(error)) {
+          budgetStopped = true;
+          break;
+        }
         warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
         break;
       }
     }
 
-    if (jobs.length >= limit * 2) break;
+    // A role the budget interrupted part-way is not a role that was searched;
+    // counting it as one would understate what the caller is missing.
+    if (!budgetStopped) searchedRoles++;
+    // Enough is enough, but it still means the remaining titles went unread.
+    if (jobs.length >= limit * 2) {
+      exhausted = exhausted && searchedRoles >= roles.length;
+      break;
+    }
   }
+
+  if (budgetStopped) {
+    exhausted = false;
+    warnings.push(
+      `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${roles.length - searchedRoles} of ` +
+        `${roles.length} title(s) unsearched. Raise budget_ms, or pass fewer roles, to search the rest. This is a ` +
+        "sample of the platform indexes, not a search of them.",
+    );
+  }
+
+  deadlineTimer && clearTimeout(deadlineTimer);
 
   // A board named by a search is a board this tool can read directly for ever
   // after, which is worth more than the postings that revealed it.
@@ -265,12 +363,12 @@ export async function vendorSearch(
   const unique = dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
   const elapsed = Date.now() - started;
-  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed });
+  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
 
   return {
     jobs: unique.slice(0, limit),
     boards: uniqueBoards,
     warnings,
-    meta: { queries, platforms: ["smartrecruiters", "workable"], elapsed_ms: elapsed },
+    meta: { queries, platforms: ["smartrecruiters", "workable"], elapsed_ms: elapsed, exhausted },
   };
 }
