@@ -425,3 +425,45 @@ Google's, not Common Crawl's (queried directly: `numentica.zohorecruit.com` has
 zero captures across the June, July and August 2026 indexes, and neither do two
 other Zoho portals Google had indexed that day), and not the vendor's own,
 because Zoho runs no cross-portal search.
+
+
+---
+
+## Social and community sources, measured (2026-08-26)
+
+Asked which networks are worth reading for board pointers. All four were tested
+rather than reasoned about, and only two are worth anything.
+
+| Source | Access | Yield | Verdict |
+| --- | --- | --- | --- |
+| **Hacker News** | Algolia index, keyless, dated | 15 requests → 1,228 comments → **525 boards, 230 new** | Built. The richest source found. |
+| **Bluesky** | curated feeds, keyless | 21 requests → 1,560 posts → 26 boards, 7 new | Built. Small but live, and it found GSK, BMS and Wellcome. |
+| Mastodon | public hashtag timelines, keyless | ~1 board link per 40 posts | Not built. Same density as Bluesky, but spread across many instances, so it costs a request per instance per tag for the same trickle. |
+| Discord | none | — | Not possible. |
+
+**Discord has no route at all.** Every endpoint answers 401 without a bot
+token, a bot must be invited to each server individually, and there is no
+cross-server search of any kind. `widget.json` is the one unauthenticated
+endpoint and servers disable it by default. This is the OAuth problem plus a
+per-server installation problem, and it is not worth revisiting.
+
+**Northsky needs no integration.** `northsky.social` is an AT Protocol service,
+and its accounts resolve through the ordinary public AppView — searching for
+them on `public.api.bsky.app` returns them. Anything its members post is
+already reachable through `discover_bluesky`. The same holds for any other AT
+Protocol community: federation means one reader covers them all.
+
+### Why Hacker News needs a check the others do not
+
+People type these links by hand into comments that are often years old, so
+roughly a quarter of them do not resolve — a platform's own blog, or a company
+that has since closed its board. Every candidate is read once before it is
+kept, and what fails is reported. A measured run: 187 candidates, 12 rejected,
+175 kept.
+
+That also produced a fix that matters everywhere. `jobs.ashbyhq.com/blog` and
+`/careers` parsed as boards called "blog" and "careers", because a company's
+token is the first path segment on those platforms. Any route that reads links
+out of prose would have created them. `boardFromUrl` now refuses a short list of
+segments that are a platform talking about itself — short on purpose, because
+"notion", "discord" and "careerbuilder" are all real boards.

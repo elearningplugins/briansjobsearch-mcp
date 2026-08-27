@@ -59,6 +59,21 @@ async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]
 export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
 
 /**
+ * First path segments that are a platform talking about itself.
+ *
+ * Reading links out of prose finds these constantly — Hacker News comments
+ * yielded jobs.ashbyhq.com/blog and /careers, which are Ashby writing about
+ * itself, and a board named "blog" answers nothing while costing a request on
+ * every sweep for ever. Kept deliberately short: "notion", "discord" and
+ * "careerbuilder" are all real boards, and a longer list starts eating them.
+ */
+const RESERVED_PATHS = new Set([
+  "blog", "careers", "career", "about", "pricing", "privacy", "terms", "legal",
+  "login", "signin", "signup", "search", "help", "support", "docs", "api",
+  "embed", "static", "assets", "images", "favicon.ico", "robots.txt", "sitemap.xml",
+]);
+
+/**
  * The host a Zoho token names.
  *
  * Three shapes, and a dot is what tells them apart: "acme" is a .com board,
@@ -208,7 +223,10 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
   const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
-  const token = segments[0];
+  // Only meaningful where the company *is* the first path segment. Elsewhere
+  // — BambooHR's /careers, JobScore's /careers/<token> — the path is the
+  // platform's own routing and says nothing about the company.
+  const token = segments[0] && RESERVED_PATHS.has(segments[0].toLowerCase()) ? undefined : segments[0];
 
   // No path is required. On the platforms that put the company in the hostname,
   // the board's own front page names the board as well as any posting link

@@ -1215,3 +1215,30 @@ test("a Workday site may itself be called jobs", () => {
     token: "aims.wd1/jobs",
   });
 });
+
+test("a platform's own pages are not company boards", () => {
+  // These turn up wherever links are read from text: Hacker News comments
+  // yielded jobs.ashbyhq.com/blog and /careers, which are Ashby writing about
+  // itself. A board named "blog" answers nothing and costs a request on every
+  // sweep for ever.
+  for (const url of [
+    "https://jobs.ashbyhq.com/blog",
+    "https://jobs.ashbyhq.com/careers",
+    "https://job-boards.greenhouse.io/privacy",
+    "https://jobs.lever.co/login",
+    "https://jobs.smartrecruiters.com/search",
+    "https://jobs.ashbyhq.com/api/non-user-graphql",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("a company whose name happens to be an ordinary word is still a board", () => {
+  // The reserved list has to be short, or it starts eating real companies.
+  assert.deepEqual(boardFromUrl("https://jobs.ashbyhq.com/notion"), { source: "ashby", token: "notion" });
+  assert.deepEqual(boardFromUrl("https://jobs.lever.co/discord"), { source: "lever", token: "discord" });
+  assert.deepEqual(boardFromUrl("https://job-boards.greenhouse.io/careerbuilder"), {
+    source: "greenhouse",
+    token: "careerbuilder",
+  });
+});

@@ -15,6 +15,7 @@ import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByNa
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
+import { discoverHackerNewsBoards } from "../core/hackerNews.js";
 import { catalogSweep } from "../core/catalogSweep.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { getSweep, listSweeps, startSweep } from "../core/sweepJobs.js";
@@ -730,6 +731,45 @@ export function createServer(): McpServer {
           shown.status === "running"
             ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
             : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
+      });
+    },
+  );
+
+  server.registerTool(
+    "discover_hacker_news",
+    {
+      title: "Find boards named in Hacker News comments",
+      description: [
+        "Search twenty years of \"Who is hiring?\" threads for links to ATS boards, and learn the ones that answer. Keyless, dated, about fifteen requests.",
+        "",
+        "The richest board source here by a wide margin: fifteen requests returned 1,228 comments carrying 525 distinct boards, 230 of which the shipped catalog did not have.",
+        "",
+        "It searches for the link rather than the words — \"hiring\" finds opinions about hiring, \"ashbyhq.com\" finds boards.",
+        "",
+        "People type these by hand, so about a quarter do not resolve: a platform's own blog, or a company that has since closed its board. Every candidate is read once before it is kept, and what fails is reported rather than quietly stored.",
+        "",
+        "Not a job source. The comments are months or years old; what is durable is the board, which expand_boards then reads for what is open today.",
+      ].join("\n"),
+      inputSchema: {
+        queries: z.array(z.string()).optional()
+          .describe('Domains to search for, e.g. ["ashbyhq.com"]. Omit for every ATS domain this tool knows.'),
+        per_query: z.number().int().positive().max(1000).optional()
+          .describe("Comments per query. Default 100, cap 1000 — deeper reaches further back in the archive."),
+        validate: z.boolean().optional()
+          .describe("Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever."),
+      },
+    },
+    async (args) => {
+      const result = await discoverHackerNewsBoards({
+        queries: args.queries,
+        perQuery: args.per_query,
+        validate: args.validate === false ? null : undefined,
+      });
+      return textResult({
+        ...result,
+        next_step: result.boards.length
+          ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
+          : "No board links in those comments.",
       });
     },
   );
