@@ -2,7 +2,13 @@ import { gunzipSync } from "node:zlib";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
-import { readLearned, learnedFromCatalogRows, learnedEnabled, learnedVersion } from "./learnedBoards.js";
+import {
+  readLearned,
+  learnedFromCatalogRows,
+  learnedEnabled,
+  learnedVersion,
+  resetShippedKeyCache,
+} from "./learnedBoards.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
 
 /**
@@ -725,4 +731,7 @@ export function resetCatalogCache(): void {
   cached = null;
   mergedLearnedAt = -1;
   shippedMeta = null;
+  // The learned store memoises the shipped keys it filters against, and a test
+  // that swaps the catalog file must not keep filtering against the old one.
+  resetShippedKeyCache();
 }

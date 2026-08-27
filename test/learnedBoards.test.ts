@@ -133,14 +133,52 @@ test("recording a board makes it readable by the next run", () => {
 test("recording is additive across runs, and a repeat does not duplicate", () => {
   const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
   const path = join(dir, "learned-boards.jsonl");
+  // Both tokens are absent from the shipped export, which is now the only kind
+  // of board the store keeps — `ashby:second-nature` used to stand here and is
+  // in the catalog, so it is filtered before it can be recorded.
   recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T1 });
-  recordLearnedBoards([{ source: "ashby", token: "second-nature" }], { path, now: T2 });
+  recordLearnedBoards([{ source: "ashby", token: "unshipped-board" }], { path, now: T2 });
   recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T2 });
   const read = readLearned(path);
-  assert.deepEqual(read.map((b) => b.token).sort(), ["numentica", "second-nature"]);
+  assert.deepEqual(read.map((b) => b.token).sort(), ["numentica", "unshipped-board"]);
   const numentica = read.find((b) => b.token === "numentica")!;
   assert.equal(numentica.first_seen, new Date(T1).toISOString(), "the first sighting is kept");
   assert.equal(numentica.last_seen, new Date(T2).toISOString());
+});
+
+test("a board the shipped catalog already holds is not learned again", () => {
+  // The store is the other half of the catalog: what the export lacks. A sweep
+  // reads the export, so without this it re-learned every board it read — one
+  // run left 19,991 redundant entries against 6 novel ones, and the LRU then
+  // evicted 67 of that run's 69 discoveries. The cap was spent on redundancy.
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned-boards.jsonl");
+  const shipped = (key: string) => key === "ashby:second-nature";
+
+  recordLearnedBoards(
+    [
+      { source: "ashby", token: "second-nature" },
+      { source: "zoho", token: "numentica" },
+    ],
+    { path, now: T1, shipped },
+  );
+
+  assert.deepEqual(
+    readLearned(path).map((b) => `${b.source}:${b.token}`),
+    ["zoho:numentica"],
+    "only the board the export does not have is worth remembering",
+  );
+});
+
+test("a run that learns only boards the catalog has writes no file at all", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned-boards.jsonl");
+  recordLearnedBoards([{ source: "ashby", token: "second-nature" }], {
+    path,
+    now: T1,
+    shipped: () => true,
+  });
+  assert.deepEqual(readLearned(path), [], "nothing new means nothing written");
 });
 
 test("reading a file that does not exist yields nothing rather than throwing", () => {

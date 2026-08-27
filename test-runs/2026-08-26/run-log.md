@@ -430,3 +430,100 @@ still a trap for anyone who forgets `exhaustive: true`.
 Tests updated rather than deleted: the two that asserted the old ceilings now assert the new
 contract — an explicit limit still pages, `0` reaches past the cap to the whole slice.
 **769 passing, 0 failing.**
+
+---
+
+## Server verified current, and the learned store is full for a reason nobody expected (2026-08-27)
+
+Step 1 of the handoff, run in order:
+
+- `npm test` — **769 passing, 0 failing.**
+- `catalog_boards({sources:["greenhouse"], country:"united states", industry:"computer
+  software", limit:1, include_unclassified:true})` — accepted, and **no warning naming the
+  flag**. The server is current; the schema fixes are on the wire.
+- `expand_boards` schema carries `boards`; both tools accept `limit: 0`.
+- `catalog_boards({company:"Wedgewood Pharmacy"})` → `greenhouse:wedgewoodpharmacy`. Found.
+
+Two things the handoff predicted did **not** hold, and the difference matters.
+
+**The `total` is 3,433, not ~6,975.** Same slice, same flag, no warning. The PR's figure was
+measured when the learned store held a different set, since learned rows are merged into the
+slice — so `total` moves with store state and is not a fixed pass mark. The flag is working;
+the number in the handoff is not a constant. Do not treat 3,433 as a failure signal.
+
+**The store is at the 20,000 cap, but the test suite did not fill it.** `npm test` sets
+`BJS_LEARNED_BOARDS` to a temp path — the isolation fix from FINDING 4's section holds, and a
+full run of the suite left the production file untouched (mtime unchanged). Exactly **3**
+test artifacts remain (`nolimit-fixture`, `truncation-fixture`, one `deadline-victim-*`),
+residue of a pre-fix run at 15:20Z. The handoff's "~20,000 means the test suite ran against a
+stale build" no longer diagnoses this correctly.
+
+### ⚠️ FINDING 12 — the learned store fills itself with boards the catalog already has, and evicts the ones it does not
+
+Of 19,997 real entries, **19,991 are already in the shipped catalog. 6 are novel.**
+
+`recordLearnedBoards` (`src/core/learnedBoards.ts:182`) records every sighting and never
+consults the catalog. The file's own header says the store is "the other half of the
+catalog" — the boards it never heard of — but a sweep re-learns every board it reads, and a
+sweep reads the catalog. All 19,997 were written in a single ten-minute window (15:04–15:13Z)
+at ~2,500/min, the signature of the cross-company indexes returning thousands of boards per
+request.
+
+The cost is not disk. `pruneLearned` is LRU at 20,000, so the redundant rows evict the
+valuable ones:
+
+> **67 of this run's 69 harvested novel boards are gone from the store.**
+
+They survive only in `catalog/contribution-running.json`, which is the sole reason the loss
+is recoverable — the incremental harvest the handoff insists on earned its place here.
+
+This makes Phase 5's contribution structurally unmeasurable: the store cannot hold a run's
+discoveries long enough to be read back, and the shortfall is silent. Skipping a sighting the
+catalog already holds would leave the cap for what the cap is for. Not fixed yet — flagged
+for the operator, since it is a behaviour change to a PR already under review.
+
+Store backed up before any further action; nothing wiped. A blind wipe was the handoff's
+instruction and would have destroyed the 6 novel boards along with the redundancy.
+
+### FINDING 12 fixed — the store keeps what the export lacks, and the cap is sized for that
+
+`recordLearnedBoards` now skips any sighting the **shipped** export already holds
+(`alreadyShipped`, injectable as `opts.shipped` for tests). Shipped, never merged: `loadCatalog`
+folds learned boards back in, so comparing against the merged view compares the store against
+itself and filters nothing — the same trap `contributionFrom` already documents.
+
+`LEARNED_BOARDS_MAX` raised 20,000 → **200,000**. The original bound was sized as if the store
+filled with discoveries; it fills with redundancy 3,300× faster. With the filter doing the real
+work the cap stops being the binding constraint, and 200k ≈ 30MB at the ~152 bytes a record
+measures — the file is read and parsed whole on load, so it is sized to be far past any
+deduplicated store while still parsing quickly.
+
+**A perf trap found while fixing it, worth recording.** The first version memoised the shipped
+key set against the catalog array identity. That missed on *every* call: recording a board bumps
+the learned version, which makes the next `loadCatalog` re-merge and return fresh rows, so each
+call rebuilt 126,401 keys. The suite went from 18s to no output in 10 minutes. The export is a
+file that does not change while the process runs, so the set is now built once per process, with
+`resetShippedKeyCache()` wired into `resetCatalogCache` for tests that swap the catalog file.
+
+**771 passing, 0 failing** (769 + 2), 18.5s — no regression. Both new tests confirmed to fail
+with the filter reverted.
+
+### Store and harvest cleaned
+
+| | before | after |
+|---|---|---|
+| production store | 20,000 | **66** (10,077 bytes) |
+| `contribution-running.json` | 69 | **66** |
+
+The 67 evicted boards were restored from the harvest file, then test artifacts were purged from
+**both**. Seven token shapes were traced to the test suite by grep rather than guessed at —
+`recruitee:x`, `jobdiva:www1:abc`, `ashby:quiet`, `greenhouse:acme`, `greenhouse:pd`,
+`workday:acme.wd5/acme_careers`, `ashby:deadline-victim-*`.
+
+Note that **the harvest file was contaminated too**: two of its 69 boards were test artifacts,
+harvested while the store was polluted. Anything derived from it before now inherits that.
+Store and harvest now agree exactly at 66. Both backed up before the rewrite.
+
+> **The MCP server must be restarted before the run.** It loaded `learnedBoards` from `dist` at
+> startup, so a sweep on the current server still re-learns every catalog board it reads and
+> would refill the store — undoing this within minutes.

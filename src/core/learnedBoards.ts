@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
+import { shippedCatalog } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
 
 /**
@@ -46,11 +47,23 @@ export interface BoardSighting {
 }
 
 /**
- * How many boards to keep. Twenty thousand records is roughly a megabyte, and
- * a bound is the difference between a memory and a crawl log that grows until
- * someone notices.
+ * How many boards to keep.
+ *
+ * A bound is still the difference between a memory and a crawl log that grows
+ * until someone notices — but the first bound was set as if the store filled
+ * with discoveries. It does not. A sweep reads the shipped catalog, so without
+ * the guard below it re-learned every board it read: one run left 19,991
+ * entries the catalog already held against 6 it did not, and the LRU then
+ * evicted 67 of that run's 69 genuinely new boards. The cap was spent entirely
+ * on redundancy.
+ *
+ * With `alreadyShipped` filtering those out, this holds only what the export
+ * lacks, which grows at the pace of discovery rather than of reading. Two
+ * hundred thousand records is roughly thirty megabytes at the ~152 bytes a
+ * record measures, and the file is read and parsed whole on load, so this is
+ * sized to be far past any deduplicated store while still parsing quickly.
  */
-export const LEARNED_BOARDS_MAX = 20_000;
+export const LEARNED_BOARDS_MAX = 200_000;
 
 /** JSON Lines: appending one board is one line, so concurrent runs cannot corrupt each other's writes. */
 export function serializeLearned(boards: LearnedBoard[]): string {
@@ -174,6 +187,41 @@ export function readLearned(path = learnedPath()): LearnedBoard[] {
 }
 
 /**
+ * The keys the shipped export already holds, built once for the process.
+ *
+ * Deliberately reads the *shipped* rows, never the merged ones: `loadCatalog`
+ * folds learned boards back in, so comparing against those would compare the
+ * store against itself and never filter anything.
+ *
+ * Cached in a plain module-level set rather than against the catalog array,
+ * because the array identity churns in exactly the situation this is called
+ * from. Recording a board bumps the learned version, which makes the next
+ * `loadCatalog` re-merge and hand back fresh rows — so a per-array cache
+ * missed on every call and rebuilt 126,401 keys each time, turning a sweep
+ * into quadratic work. The export itself is a file that does not change while
+ * the process runs, so once is right.
+ */
+let shippedKeys: Set<string> | null = null;
+
+/** Test seam: forget the memoised key set. Called by `resetCatalogCache`. */
+export function resetShippedKeyCache(): void {
+  shippedKeys = null;
+}
+
+function alreadyShipped(key: string): boolean {
+  try {
+    if (!shippedKeys) {
+      shippedKeys = new Set(shippedCatalog().map((r) => `${r.source}:${r.token}`));
+    }
+    return shippedKeys.has(key);
+  } catch {
+    // No catalog is not a reason to forget a board. Learning everything is the
+    // old behaviour, which is safe — just wasteful.
+    return false;
+  }
+}
+
+/**
  * Remembers the boards a run reached.
  *
  * Never throws. Learning is a side benefit of a run, and a read-only install,
@@ -181,13 +229,15 @@ export function readLearned(path = learnedPath()): LearnedBoard[] {
  */
 export function recordLearnedBoards(
   sightings: BoardSighting[],
-  opts: { path?: string; now?: number; max?: number } = {},
+  opts: { path?: string; now?: number; max?: number; shipped?: (key: string) => boolean } = {},
 ): void {
   if (!sightings.length) return;
   if (!opts.path && !learnedEnabled()) return;
   const path = opts.path ?? learnedPath();
   const now = opts.now ?? Date.now();
   const max = opts.max ?? LEARNED_BOARDS_MAX;
+
+  const shipped = opts.shipped ?? alreadyShipped;
 
   try {
     const index = loadIndex(path);
@@ -197,6 +247,10 @@ export function recordLearnedBoards(
       const token = (sighting.token ?? "").trim();
       if (!token || !sighting.source) continue;
       const key = `${sighting.source}:${token}`;
+      // The export already holds this one, so remembering it buys nothing and
+      // costs an eviction. See LEARNED_BOARDS_MAX: this is what keeps the cap
+      // spent on boards the catalog lacks.
+      if (shipped(key)) continue;
       const known = index.get(key);
       if (known) {
         // Seen again. Worth knowing, not worth a disk write: the file is a
