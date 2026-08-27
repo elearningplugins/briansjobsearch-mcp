@@ -110,8 +110,43 @@ export const SERP_EXTRACTOR = String.raw`
   const results = [];
   let organicCount = 0;
 
+  /**
+   * Google no longer exposes the destination in the href. As of late 2026 an
+   * organic result links to /goto?url=<opaque>, where the payload is an
+   * encoded blob, not the URL — and the ping attribute carries the same blob. Every
+   * result therefore normalises to "internal" and is dropped, and a working SERP
+   * is reported as "no organic-result DOM could be identified".
+   *
+   * The destination does survive in the result's <cite>, as a display URL:
+   *   "https://job-boards.greenhouse.io › wedgewoodpharmacy › jobs"
+   * Breadcrumb separators for slashes, and a trailing ellipsis where it was
+   * truncated. That is lossy, so it is a fallback and never preferred — but
+   * host plus leading path is exactly what board discovery needs, so a lossy
+   * URL here is worth far more than no result at all.
+   */
+  function citeUrl(anchor) {
+    const box = containerFor(anchor);
+    const cite = box && box.querySelector("cite");
+    let text = clean(cite && cite.innerText);
+    if (!text) return null;
+    // A truncated segment cannot be reconstructed; keep what is certain.
+    const truncated = /[…]|\.\.\./.test(text);
+    text = text.replace(/[…]|\.\.\./g, "");
+    const parts = text.split("›").map(p => p.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    let base = parts[0];
+    if (!/^https?:\/\//i.test(base)) base = "https://" + base;
+    let url;
+    try { url = new URL(base); } catch { return null; }
+    // Drop the last segment when the cite was elided: it is a prefix, not a path.
+    const segs = parts.slice(1);
+    if (truncated && segs.length) segs.pop();
+    url.pathname = "/" + segs.map(encodeURIComponent).join("/");
+    return url.href.replace(/\/$/, "");
+  }
+
   const add = anchor => {
-    const url = normalizeHref(anchor.href);
+    const url = normalizeHref(anchor.href) || citeUrl(anchor);
     if (!url) return;
     organicCount++;
     if (seen.has(url)) return;
