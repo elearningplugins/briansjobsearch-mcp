@@ -1,4 +1,5 @@
 import { log } from "../log.js";
+import { currentDeadline } from "./deadline.js";
 
 export const USER_AGENT =
   process.env.BJS_USER_AGENT ??
@@ -15,6 +16,9 @@ export interface FetchOptions {
   /**
    * A caller's deadline. Aborts the request in flight, and — the part that
    * matters — stops the retries and the backoff waits behind it.
+   *
+   * Defaults to the ambient deadline (see deadline.ts) when one is in force,
+   * so a whole sweep can be bounded without every reader passing this along.
    *
    * A budget that only decides whether to *start* a request still pays for one
    * that has already begun: 15s of timeout plus two backoff waits and two more
@@ -91,9 +95,21 @@ export function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { name?: string }).name === "AbortError";
 }
 
-/** Fetch with a timeout and polite backoff. Never throws on a non-2xx status. */
+/**
+ * Fetch with a timeout and polite backoff. Never throws on a non-2xx status.
+ *
+ * A deadline reaches the request, its retries and the waits between them. It
+ * does not reach a body the caller reads itself: the forwarding has to end when
+ * this returns, since nothing here can know when the caller has finished with
+ * the response, and leaving a listener per request on a signal that outlives
+ * them all is a leak that grows with the run. Callers who need the body under
+ * the clock too should use httpText, which reads it here rather than after.
+ */
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
-  const { timeoutMs = 15_000, retries = 2, signal, ...rest } = options;
+  // An explicit signal wins; otherwise a request inherits whatever deadline the
+  // work around it is running under. See deadline.ts for why the sweep's
+  // budget cannot be passed by hand.
+  const { timeoutMs = 15_000, retries = 2, signal = currentDeadline(), ...rest } = options;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -151,7 +167,7 @@ export async function httpText(
   url: string,
   options: FetchOptions = {},
 ): Promise<{ ok: boolean; status: number; text: string }> {
-  const { retries = 2, signal, ...rest } = options;
+  const { retries = 2, signal = currentDeadline(), ...rest } = options;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {

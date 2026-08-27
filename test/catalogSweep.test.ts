@@ -377,3 +377,60 @@ test("a budget stops a sweep before the next page, not after it", async () => {
   // One page fits in the budget; the second would end at 18s, so it is not started.
   assert.equal(seen.length, CATALOG_SWEEP_PAGE);
 });
+
+// ---------------------------------------------------------------------------
+// The budget's hard half (#12)
+// ---------------------------------------------------------------------------
+
+test("a budgeted sweep aborts reads inside a page, not just the next page", async (t) => {
+  // The page check decides whether to *start* fifty boards. It cannot help with
+  // one of those fifty that has stopped answering: that board runs to its own
+  // timeout, past the deadline, however carefully the page was chosen.
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  let calls = 0;
+  globalThis.fetch = (async (_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      calls++;
+      init.signal?.addEventListener("abort", () => reject((init.signal as AbortSignal).reason), { once: true });
+    })) as unknown as typeof fetch;
+
+  const started = Date.now();
+  // Real expandBoards, so the deadline has to travel the whole way to a reader.
+  const result = await catalogSweep({ roles: ["QA Engineer"], budget_ms: 200, limit: 5 }, boards(3));
+  const elapsed = Date.now() - started;
+
+  assert.ok(elapsed < 5_000, `took ${elapsed}ms, against three boards at a 15s timeout each`);
+  assert.ok(calls > 0, "the reads were started");
+  assert.deepEqual(result.jobs, []);
+});
+
+test("a board the deadline cut off is not reported as unreadable", async (t) => {
+  // "Could not be read" means the token is wrong or the board is not public.
+  // Saying it about a board we simply ran out of time for sends the caller
+  // hunting a broken board that is not broken.
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  globalThis.fetch = (async (_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject((init.signal as AbortSignal).reason), { once: true });
+    })) as unknown as typeof fetch;
+
+  const result = await catalogSweep({ roles: ["QA Engineer"], budget_ms: 200, limit: 5 }, boards(3));
+  const text = result.warnings.join(" ");
+  assert.equal(/could not be read — the token may be wrong/.test(text), false, text);
+  assert.match(text, /not read before the time budget ran out/);
+});
+
+test("an exhaustive sweep keeps no clock, because that is what the mode is for", async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  let aborted = false;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    init.signal?.addEventListener("abort", () => { aborted = true; }, { once: true });
+    return { ok: true, status: 200, text: async () => JSON.stringify({ jobs: [] }) } as Response;
+  }) as unknown as typeof fetch;
+
+  await catalogSweep({ roles: ["QA Engineer"], exhaustive: true, budget_ms: 1 }, boards(2));
+  assert.equal(aborted, false, "deep_sweep exists precisely to ignore a clock");
+});

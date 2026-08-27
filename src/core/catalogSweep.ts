@@ -3,6 +3,7 @@ import { expandBoards } from "./expandBoards.js";
 import { widenRoles, roleFamily } from "./roleSynonyms.js";
 import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
 import { log } from "../log.js";
+import { withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
 import { boardFromUrl } from "./expandBoards.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -258,7 +259,18 @@ export async function catalogSweep(
   };
 
   const workers = Math.max(1, Math.min(input.concurrency ?? 1, 16));
-  await Promise.all(Array.from({ length: workers }, () => worker()));
+  // The budget's hard half. The page check above decides whether to *start* a
+  // page; this ends the reads inside one that is already running, which is the
+  // only thing that bounds a board that has stopped answering — a page is fifty
+  // boards, and one of them hanging costs its whole timeout past the deadline
+  // however carefully the page was chosen. An exhaustive sweep keeps no clock
+  // at all: that mode exists precisely to ignore one.
+  //
+  // Ambient rather than passed, because expandBoards reaches the network
+  // through forty-odd per-platform readers. See deadline.ts.
+  await withDeadline(input.exhaustive ? undefined : budget, () =>
+    Promise.all(Array.from({ length: workers }, () => worker())),
+  );
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
   if (!pagesRead) {

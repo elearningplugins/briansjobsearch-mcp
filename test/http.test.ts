@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError } from "../src/core/http.js";
+import { httpFetch, httpText, isAbortError, mapLimit } from "../src/core/http.js";
+import { currentDeadline, withDeadline } from "../src/core/deadline.js";
 
 /**
  * A caller's deadline has to reach the request itself, not only the decision to
@@ -139,4 +140,71 @@ test("isAbortError knows a deadline from a network failure", () => {
   assert.equal(isAbortError(new TypeError("terminated")), false);
   assert.equal(isAbortError(null), false);
   assert.equal(isAbortError("AbortError"), false);
+});
+
+// ---------------------------------------------------------------------------
+// The ambient deadline (#12)
+// ---------------------------------------------------------------------------
+
+test("a request inside a deadline scope inherits it without being told", async (t) => {
+  t.after(restore);
+  // What lets a sweep be bounded without thirty per-platform readers each
+  // learning about budgets. See deadline.ts.
+  let calls = 0;
+  globalThis.fetch = hangingFetch(() => calls++);
+  const started = Date.now();
+  await assert.rejects(
+    () => withDeadline(60, () => httpFetch("https://example.test/a", { timeoutMs: 20_000 })),
+    isAbortError,
+  );
+  assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started}ms of a 20s timeout`);
+  assert.equal(calls, 1);
+});
+
+test("the deadline follows an await chain and concurrent work alike", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = hangingFetch(() => calls++);
+  const deep = async () => {
+    await Promise.resolve();
+    return mapLimit([1, 2, 3], 3, () => httpFetch("https://example.test/a", { timeoutMs: 20_000 }));
+  };
+  const started = Date.now();
+  await assert.rejects(() => withDeadline(60, deep), isAbortError);
+  assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started}ms`);
+  assert.equal(calls, 3, "every branch of the concurrency was under the same clock");
+});
+
+test("an explicit signal wins over the ambient one, which is a floor not an override", async (t) => {
+  t.after(restore);
+  globalThis.fetch = okFetch(() => {});
+  const mine = new AbortController();
+  // The ambient deadline would abort at 20ms; the explicit signal never does.
+  const result = await withDeadline(20, async () => {
+    await new Promise((r) => setTimeout(r, 60));
+    return httpText("https://example.test/a", { signal: mine.signal });
+  });
+  assert.equal(result.ok, true);
+});
+
+test("no deadline in scope leaves requests exactly as they were", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = okFetch(() => calls++);
+  const result = await withDeadline(undefined, () => httpText("https://example.test/a"));
+  assert.equal(result.ok, true);
+  assert.equal(calls, 1);
+  assert.equal(currentDeadline(), undefined, "and the scope leaves nothing behind");
+});
+
+test("the scope does not leak to work started outside it", async (t) => {
+  t.after(restore);
+  globalThis.fetch = okFetch(() => {});
+  await withDeadline(10, async () => {
+    await new Promise((r) => setTimeout(r, 40));
+  });
+  // The deadline has expired; a request made after the scope must not see it.
+  const after = await httpText("https://example.test/a");
+  assert.equal(after.ok, true);
+  assert.equal(currentDeadline(), undefined);
 });

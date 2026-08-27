@@ -696,7 +696,9 @@ bench:order` over ten seeded trials put a run at 178 jobs with a first result at
 2.2s, against 126 and 4.0s for the catalog alone. `use_catalog: false` turns
 both legs off and reproduces a search-only run. Both legs run on a clock, since
 they run inside the caller's deadline: `catalog_budget_ms` (default 12000) and
-`vendor_budget_ms` (default 8000). Each reports whether it finished —
+`vendor_budget_ms` (default 8000). Each budget bounds two things — whether the
+next request is started, and a request already in flight, which is the only
+thing that bounds an endpoint that has stopped answering. Each reports whether it finished —
 `meta.catalog.exhausted` and `meta.vendor.exhausted` — because "we read a
 sample" and "there are no jobs" are very different statements.
 
