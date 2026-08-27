@@ -37,8 +37,8 @@ export interface FindJobsInput {
    */
   expand_boards?: boolean;
   /**
-   * Read boards from the shipped catalog as well as from search hits. Default
-   * true.
+   * Read the shipped catalog and the cross-company platform indexes as well as
+   * the boards search hits reveal. Default true.
    *
    * Search reveals a board only when that board has an indexed posting matching
    * the query, which a posting published today never does. The catalog names
@@ -69,6 +69,13 @@ export interface FindJobsMeta {
    * "50 of 2,477 catalogued boards" rather than implying the platform was
    * searched.
    */
+  /** The cross-company platform indexes leg, when it ran. */
+  vendor?: {
+    queries: number;
+    platforms: string[];
+    elapsed_ms: number;
+    jobs_found: number;
+  };
   catalog?: {
     boards_read: number;
     slice_total: number;

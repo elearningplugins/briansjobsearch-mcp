@@ -11,7 +11,7 @@ import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards } from "./expandBoards.js";
 import { catalogSweep } from "./catalogSweep.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { vendorSearch } from "./vendorSearch.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
@@ -43,6 +43,8 @@ export interface FindJobsDeps {
   skipLiveness?: boolean;
   /** Stand in for the catalog sweep. Only for tests. */
   sweep?: typeof catalogSweep;
+  /** Stand in for the cross-company vendor index. Only for tests. */
+  vendorSearch?: typeof vendorSearch;
 }
 
 export function looksLikeJobPosting(url: string): boolean {
@@ -208,6 +210,60 @@ async function runPipeline(
   if (failedSources.size) {
     warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
   }
+  // --- cross-company indexes ------------------------------------------------
+  // SmartRecruiters and Workable are the only two platforms that run a public
+  // index across every company on them, so one request each answers for all of
+  // them, with the platform's own timestamps. Measured in #12 (npm run
+  // bench:order, ten trials): running this before the catalog took a run from
+  // 126 jobs to 178 and the first job from 4.0s to 2.2s, and every trial found
+  // something instead of nine in ten. deep_sweep has done this from the start;
+  // find_jobs is the route for hosts with no search of their own, so it is the
+  // one that least deserves to be missing it.
+  //
+  // Skipped only when the caller has narrowed to platforms these two are not
+  // among; an index that cannot answer for the platforms asked about is two
+  // wasted requests and, worse, results from a platform nobody asked for.
+  // Skipped too under use_catalog: false, which is documented as reproducing a
+  // search-only run — an index read is not search, however cheap it is.
+  const vendorPlatforms = ["smartrecruiters", "workable"];
+  const vendorAsked =
+    input.use_catalog !== false &&
+    (!input.sources?.length || sources.some((s) => vendorPlatforms.includes(s.slug)));
+  let vendorJobs: Job[] = [];
+  let vendorMetaOut: FindJobsResult["meta"]["vendor"];
+  if (vendorAsked) {
+    try {
+      const vendor = await (deps.vendorSearch ?? vendorSearch)({
+        roles,
+        freshness_hours: freshnessHours,
+        exclude: input.exclude,
+        remote: input.remote,
+        // Widened, as vendor_search's own default is. Measured against a live
+        // index while writing this: roles: ["QA Engineer"] unwidened returned
+        // 0 jobs in 2.3s, because the index keyword-searches descriptions and
+        // the titles it comes back with say "Quality Assurance Engineer". The
+        // same call widened returned 45 in 6.3s. Bounded by MAX_VENDOR_QUERIES
+        // either way, so the cost of widening is seconds, not unboundedness.
+        widen_roles: true,
+        limit: Math.max(limit * 2, 50),
+      });
+      // The index answers for both platforms at once, so a caller who named
+      // only one of them still has to be given only that one.
+      vendorJobs = input.sources?.length
+        ? vendor.jobs.filter((job) => sources.some((s) => s.slug === job.source))
+        : vendor.jobs;
+      warnings.push(...vendor.warnings);
+      vendorMetaOut = { ...vendor.meta, jobs_found: vendorJobs.length };
+      log.info("vendor index complete", { queries: vendor.meta.queries, found: vendorJobs.length });
+    } catch (error) {
+      // Two of the platforms going quiet should cost this run those two
+      // platforms, not the run.
+      warnings.push(
+        `The cross-company platform indexes (SmartRecruiters, Workable) failed, so this run did not see them: ${String(error)}`,
+      );
+    }
+  }
+
   // --- catalog sweep --------------------------------------------------------
   // The half of the run that does not depend on ranking at all. Search reveals
   // a board only when that board has an indexed posting matching the query,
@@ -240,7 +296,7 @@ async function runPipeline(
     }
   }
 
-  if (!rawHits.length && !catalogJobs.length) {
+  if (!rawHits.length && !catalogJobs.length && !vendorJobs.length) {
     return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
   }
 
@@ -320,7 +376,7 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...catalogJobs]).filter((job) => !excluded(job, input.exclude ?? []));
+  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs]).filter((job) => !excluded(job, input.exclude ?? []));
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {
@@ -356,6 +412,7 @@ async function runPipeline(
         after_liveness: liveness.live.length,
         returned: jobs.length,
       },
+      vendor: vendorMetaOut,
       catalog: catalogMetaOut,
       elapsed_ms: Date.now() - started,
     },

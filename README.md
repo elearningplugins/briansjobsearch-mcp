@@ -684,9 +684,17 @@ have this problem, because it passes the engine's own recency filter.
 
 ### `find_jobs`
 
-Runs the whole pipeline: fan out one targeted search per ATS,
-enrich each hit from the platform's own API where one exists, dedupe, filter by
-freshness, then verify every apply link still resolves.
+Runs the whole pipeline: fan out one targeted search per ATS, read the two
+cross-company platform indexes (SmartRecruiters and Workable, one request each
+for every company on them), sweep the shipped catalog's boards, enrich each hit
+from the platform's own API where one exists, dedupe, filter by freshness, then
+verify every apply link still resolves.
+
+The index and catalog legs are what make this work without a search engine
+answering. Reading the indexes first is measured, not assumed: `npm run
+bench:order` over ten seeded trials put a run at 178 jobs with a first result at
+2.2s, against 126 and 4.0s for the catalog alone. `use_catalog: false` turns
+both legs off and reproduces a search-only run.
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
