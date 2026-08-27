@@ -11,6 +11,14 @@ import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { expandBoards } from "../core/expandBoards.js";
+import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import { scanSite } from "../core/siteScan.js";
+import { expandCareerPage } from "../core/careerPage.js";
+import { discoverBlueskyBoards } from "../core/bluesky.js";
+import { discoverHackerNewsBoards } from "../core/hackerNews.js";
+import { catalogSweep } from "../core/catalogSweep.js";
+import { vendorSearch } from "../core/vendorSearch.js";
+import { getSweep, listSweeps, startSweep } from "../core/sweepJobs.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -38,6 +46,14 @@ const findJobsShape = {
     .describe("Terms or company names to filter out of the results."),
   limit: z.number().int().positive().max(MAX_LIMIT).optional()
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
+  use_catalog: z.boolean().optional()
+    .describe("Also read boards from the shipped catalog, not only the ones search revealed. Default true. This is the half of the run that does not depend on search ranking, so it is what finds a board nobody has linked to. Set false to reproduce a search-only run."),
+  catalog_budget_ms: z.number().int().positive().max(120_000).optional()
+    .describe("How long the catalog sweep may spend. Default 12000. It pages 50 boards at a time and stops at whichever comes first: enough jobs, this budget, or the end of the slice — and always reports which."),
+  catalog_country: z.string().optional()
+    .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
+  catalog_industry: z.string().optional()
+    .describe('Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.'),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
@@ -70,6 +86,66 @@ const EXPAND_BOARDS_DESCRIPTION = [
   "Results from time-stamped ATS APIs carry freshness_confidence \"high\"; day-resolution boards (including Zoho's Date_Opened) are \"medium\". Nothing is stored between calls; board names are rediscovered from the URLs each time.",
 ].join("\n");
 
+const CATALOG_BOARDS_DESCRIPTION = [
+  "Get a page of ATS board tokens to expand, without needing a search engine to reveal them first.",
+  "",
+  "There is no global \"search Ashby for QA\" API. Ashby, Greenhouse, Lever, Zoho Recruit and the rest publish one board per company and nothing else, so a role can only reach an ATS once something has revealed which boards exist. Search was that something — and search ranks on accumulated links, so a board nobody has linked to is invisible and so is every posting on it.",
+  "",
+  "This tool is the board list. Filter by platform, country and industry; pass `boards` straight to expand_boards with your roles. Catalog first, search second: search is now the way to reach employers the catalog does not know, rather than the only way in.",
+  "",
+  "It takes no job title, deliberately. Titles are matched against postings that have actually been fetched, inside expand_boards, where widening a role costs nothing because the whole board is already in memory. A title here would only filter company names.",
+  "",
+  "The catalog is a partial list of employers and always will be. It never claims completeness: every response carries `total` for the slice and a warning naming the page it actually covered. Say \"the catalog knows 608 Ashby software boards in the US and I read the first 50\" — never \"there are no QA jobs\".",
+  "",
+  "It holds boards, never postings: no titles, no dates, no salaries. Every posting and every timestamp still comes from a live ATS fetch, so a stale row costs one wasted request, not a wrong answer.",
+  "",
+  "Page with `offset` until you have enough jobs or run out of budget — a single page is not a search. Second Nature's board sits at index 472 of the Ashby US software slice, so a cap-50 first page misses it and ten pages find it. A slice above 1000 boards with no `industry` filter serves one page and stops there unless you pass `allow_unfiltered`.",
+].join("\n");
+
+const SCAN_SITE_DESCRIPTION = [
+  "Find out which ATS a company uses by reading the company's own website, and get the board token expand_boards needs.",
+  "",
+  "Nobody publishes an index of board tokens — but company domains are everywhere. A company's own site almost always links to wherever it takes applications, so one or two requests turn a domain into a board. Use this whenever you have a company's website and want its jobs: it is faster than searching for the company and far more certain, because the company states its own ATS rather than a search engine ranking a page about it.",
+  "",
+  "It reaches boards nothing else can name. Guessing a token from a company name only works when the token *is* the name; it will never find a BambooHR board at `gvi`, a Paylocity UUID, or a Workday `tenant.wdN/site`. A careers link states all three outright.",
+  "",
+  "Reads the markup first, and only falls back to the site's own scripts when the markup gave nothing away — a single-page app renders its careers link from JavaScript, so the board can be a string inside a bundle and nowhere else. Bounded to a few pages and a few scripts: this is a lookup, not a crawl, and it never leaves the company's own domain.",
+  "",
+  "What it finds is remembered, so the next run needs no scan at all. Pass the boards straight to expand_boards for the postings.",
+].join("\n");
+
+const CAREER_PAGE_DESCRIPTION = [
+  "Read a company's own careers page, for the employers that have no ATS board at all.",
+  "",
+  "Everything else here reaches jobs through an applicant tracking system, which leaves out every employer that publishes openings on its own site — and that is not a small remainder. Use this when scan_site finds no board, or when a user points at a company careers URL directly.",
+  "",
+  "Most such pages are readable anyway, because Google Jobs requires schema.org JobPosting markup to list a role. So the employer publishes the title, the company, the location and `datePosted` in the page itself. That date is the employer's own statement of when the job went up — the same standard an ATS API meets, and why these come back with high confidence where a search engine's crawl date never could.",
+  "",
+  "A listing page usually states nothing itself; the markup lives on each posting's own page. Pass follow: true and a bounded number of its links are read. That is a lookup costing a dozen requests, not a crawl.",
+  "",
+  "It cannot see a page that renders its jobs in JavaScript, which many do. No postings returned is a fact about the page, never evidence that the company is not hiring — say it that way.",
+].join("\n");
+
+const VENDOR_SEARCH_DESCRIPTION = [
+  "Search every company on the ATS platforms that publish a cross-company index — one request, no search engine, and the platform's own timestamps.",
+  "",
+  "The rule everywhere else here is that no global search exists: a platform publishes one board per company, so a role reaches it only once a board token is known. SmartRecruiters and Workable are the exceptions. Both run a public, keyless index across every company on them, so this answers \"who is hiring for this, anywhere on these platforms, and when did they post it\" in about two seconds. A live query returned a posting 21 minutes old.",
+  "",
+  "Run it first, always. It is the cheapest thing here by a wide margin, and SmartRecruiters names each company's board token, so every search also teaches the catalog boards it can read directly ever after — one Dynamics search learned 62.",
+  "",
+  "It covers those two platforms and no others. Everything else needs catalog_boards, scan_site, or a search.",
+].join("\n");
+
+const DEEP_SWEEP_DESCRIPTION = [
+  "Start a sweep of the whole catalog and watch it as it runs. For when the question is \"find this job wherever it is\" rather than \"what went up today\".",
+  "",
+  "126,000 boards is the better part of an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Call sweep_results with that id every few seconds and print what is new: results arrive throughout, not in a lump at the end.",
+  "",
+  "It begins with the two cross-company indexes, which cover thousands of boards in one request each, and then reads the catalog board by board.",
+  "",
+  "Tell the user what it is doing and roughly how long it will take, then show each job as it arrives. Always report coverage — `boards_read` of `slice_total` — because a sweep still running is a sample, and a sample is not evidence that nothing else exists.",
+].join("\n");
+
 const VERIFY_JOBS_DESCRIPTION = [
   "Turn a list of candidate job-posting URLs into verified job records: real titles and companies, authoritative posted dates, deduplicated, and confirmed still open.",
   "",
@@ -86,6 +162,8 @@ const FIND_JOBS_DESCRIPTION = [
   "If you have a web search tool of your own, prefer plan_search + verify_jobs — that pair delegates the searching to you and is markedly more reliable. Use find_jobs only when you cannot search the web yourself.",
   "",
   "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
+  "",
+  "Reads the board catalog as well as searching, which is what makes this route usable when search is rate-limited or returns nothing: the catalog names board tokens outright, so a run whose searches came back empty can still return jobs. It is bounded by a clock (catalog_budget_ms, default 12s) and reports what it read — `meta.catalog` says how many of how many boards, and whether the slice was exhausted. Never restate that slice as the number of jobs that exist.",
   "",
   "Runs the whole methodology itself, board expansion included: every Greenhouse, Lever and Ashby hit is read back as a whole board with authoritative timestamps, which is what makes postings published today reachable at all. Search ranking alone cannot see them. Pass expand_boards: false only to reproduce a search-only result.",
   "",
@@ -186,6 +264,8 @@ const SERVER_INSTRUCTIONS = [
   "The intended flow, when you have a web search tool of your own, is four steps and every one of them earns its place:",
   "",
   "  plan_search -> (run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
+  "",
+  "**Start with catalog_boards, and run search alongside it rather than before it.** There is no global \"search Ashby for QA\" API — every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list: filter it by platform, country and industry, pass `boards` to expand_boards, and page with `offset`. Search is now how you reach the employers the catalog does not know, not the only way in. The catalog is partial and says so in every response; never report its slice size as the number of jobs that exist.",
   "",
   "**expand_boards is not optional.** Pass it every URL your searches returned, stale ones included. Search engines rank on accumulated links, so a job posted today is effectively invisible to them — but the company that posted it ranks fine, and expand_boards turns that pointer into the company's whole board with authoritative timestamps. Skip it and you will silently miss every posting published today, which is exactly the job this tool exists to find, and the run will still look like it succeeded. A stale search hit is a pointer to a board, not a dead end.",
   "",
@@ -415,6 +495,311 @@ export function createServer(): McpServer {
         // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
       }),
+  );
+
+  server.registerTool(
+    "catalog_boards",
+    {
+      title: "List ATS boards to expand, without search",
+      description: CATALOG_BOARDS_DESCRIPTION,
+      inputSchema: {
+        sources: z.array(z.string()).optional()
+          .describe('ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.'),
+        country: z.string().optional()
+          .describe('Country as the dataset spells it, lowercased, e.g. "united states". Omit for every country.'),
+        industry: z.string().optional()
+          .describe('Industry as the dataset spells it, e.g. "computer software", "hospital & health care". Omit for every industry — but a slice above 1000 boards then serves one page only, unless allow_unfiltered is set. The `industries` list in the response names the real values.'),
+        limit: z.number().int().positive().max(CATALOG_LIMIT_MAX).optional()
+          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX}. Fifty is about what expand_boards reads comfortably inside one call.`),
+        offset: z.number().int().nonnegative().optional()
+          .describe("Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat."),
+        allow_unfiltered: z.boolean().optional()
+          .describe("Page through a large slice that has no industry filter. Off by default: a whole platform is thousands of boards, and paging it 50 at a time is a crawl."),
+        company: z.string().optional()
+          .describe('Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.'),
+      },
+    },
+    async (args) => {
+      if (args.company) {
+        const rows = lookupByName(args.company).filter(
+          (row) => !args.sources?.length || args.sources.map((s) => s.toLowerCase()).includes(row.source),
+        );
+        return textResult({
+          boards: rows.map(({ source, token }) => ({ source, token })),
+          catalog_exported: catalogMeta().generated_at,
+          rows: rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
+          total: rows.length,
+          warnings: rows.length
+            ? rows.length > 1
+              ? [`"${args.company}" names ${rows.length} boards. They are different companies unless you know otherwise — pick by platform, or expand both and read the postings.`]
+              : []
+            : [
+                `The catalog does not know "${args.company}". It is a partial list. Pass the name to expand_boards \`companies\` instead, which probes the platforms directly, or find the company with a search.`,
+              ],
+          next_step:
+            "Pass `boards` to expand_boards with your roles and freshness_hours.",
+        });
+      }
+
+      const page = catalogBoards(args);
+      return textResult({
+        ...page,
+        // Stated so a caller can weigh a missing employer against the export's
+        // age rather than concluding nobody is hiring.
+        catalog_exported: catalogMeta().generated_at,
+        rows: page.rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
+        industries: args.industry ? undefined : catalogIndustries(undefined, { sources: args.sources, country: args.country }).slice(0, 20),
+        catalog: page.total === 0 ? countCatalog() : undefined,
+        next_step:
+          `Pass \`boards\` to expand_boards with your roles and freshness_hours. ` +
+          (page.next_offset === null
+            ? "This is the last page of the slice."
+            : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
+      });
+    },
+  );
+
+  server.registerTool(
+    "scan_site",
+    {
+      title: "Find a company's ATS from its website",
+      description: SCAN_SITE_DESCRIPTION,
+      inputSchema: {
+        sites: z.array(z.string()).min(1).max(20)
+          .describe('Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.'),
+      },
+    },
+    async ({ sites }) => {
+      const results = await Promise.all(sites.map((site) => scanSite(site)));
+      const boards = results.flatMap((r) => r.boards);
+      return textResult({
+        sites: results.map((r) => ({ site: r.site, boards: r.boards, ...r.meta })),
+        boards,
+        warnings: results.flatMap((r) => r.warnings),
+        next_step: boards.length
+          ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
+          : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "expand_career_page",
+    {
+      title: "Read an employer's own careers page",
+      description: CAREER_PAGE_DESCRIPTION,
+      inputSchema: {
+        urls: z.array(z.string()).min(1).max(10)
+          .describe("Careers page or job posting URLs, e.g. [\"https://careers.deliveryhero.com/jobs\"]."),
+        roles: z.array(z.string()).optional()
+          .describe("Keep only postings whose title matches one of these. Omit for everything the page states."),
+        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+          .describe("Only return postings published within this window. Default 24."),
+        follow: z.boolean().optional()
+          .describe("When the page states no postings itself, read a bounded number of the postings it links to. Default true — a listing page rarely carries the markup, each posting's own page does."),
+        include_undated: z.boolean().optional()
+          .describe("Also return postings the page gave no date for. They come back with posted_at: null and low confidence. Default true here, because a page that omits a date says nothing about whether the job is new."),
+        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+      },
+    },
+    async (args) => {
+      const results = await Promise.all(
+        args.urls.map((url) =>
+          expandCareerPage(url, {
+            roles: args.roles,
+            freshness_hours: args.freshness_hours,
+            follow: args.follow ?? true,
+            include_undated: args.include_undated ?? true,
+            limit: args.limit,
+          }),
+        ),
+      );
+      const jobs = results.flatMap((r) => r.jobs);
+      return textResult({
+        jobs,
+        warnings: results.flatMap((r) => r.warnings),
+        meta: results.map((r) => r.meta),
+        next_step: jobs.length
+          ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
+          : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "vendor_search",
+    {
+      title: "Search whole ATS platforms at once",
+      description: VENDOR_SEARCH_DESCRIPTION,
+      inputSchema: {
+        roles: z.array(z.string()).min(1)
+          .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
+        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+          .describe("Only return postings published within this window. Default 24."),
+        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
+        exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
+        widen_roles: z.boolean().optional()
+          .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
+        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+      },
+    },
+    async (args) => {
+      const result = await vendorSearch(args);
+      return textResult({
+        ...result,
+        next_step:
+          "These are live postings with the platform's own timestamps. The `boards` are now known to the catalog, so expand_boards can read them directly from here on.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "deep_sweep",
+    {
+      title: "Sweep every catalogued board (long-running)",
+      description: DEEP_SWEEP_DESCRIPTION,
+      inputSchema: {
+        roles: z.array(z.string()).min(1).describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
+        sources: z.array(z.string()).optional().describe("Limit to these platforms. Omit for every platform in the catalog."),
+        country: z.string().optional().describe('Dataset country, e.g. "united states".'),
+        industry: z.string().optional().describe('Dataset industry, e.g. "computer software".'),
+        freshness_hours: z.number().int().positive().max(24 * 365 * 3).optional()
+          .describe("Only return postings published within this window. Default 24. Widen it when hunting a specific title rather than today's postings."),
+        exhaustive: z.boolean().optional()
+          .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
+        concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
+        widen_roles: z.boolean().optional().describe("Also match adjacent titles — \"QA\" then also matching \"SDET\" and \"Software Engineer in Test\". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched."),
+      },
+    },
+    async (args) => {
+      const input = { ...args, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+      const handle = startSweep(input, async ({ onJob, onProgress }) => {
+        // The cross-company indexes first: thousands of boards for two
+        // requests, and the results start arriving immediately.
+        try {
+          const vendor = await vendorSearch({
+            roles: input.roles,
+            freshness_hours: input.freshness_hours,
+            // A sweep does not widen unless asked. vendor_search widens by
+            // default because each title is one cheap request; here the same
+            // default would quietly change what the whole sweep matches.
+            widen_roles: input.widen_roles ?? false,
+            limit: 200,
+          });
+          for (const job of vendor.jobs) onJob(job);
+        } catch (error) {
+          log.debug("vendor leg of sweep failed", { error: String(error) });
+        }
+
+        const result = await catalogSweep(input, undefined, { onJob, onProgress });
+        return { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
+      });
+
+      return textResult({
+        sweep_id: handle.id,
+        status: handle.status,
+        next_step:
+          `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
+          "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "sweep_results",
+    {
+      title: "Read what a sweep has found so far",
+      description:
+        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample.",
+      inputSchema: {
+        sweep_id: z.string().optional().describe("The id deep_sweep returned. Omit for the most recent sweep."),
+        since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
+      },
+    },
+    async ({ sweep_id, since }) => {
+      const view = sweep_id ? getSweep(sweep_id, { since }) : (listSweeps()[0] ?? null);
+      if (!view) {
+        return textResult({
+          error: sweep_id ? `No sweep with id "${sweep_id}" in this session.` : "No sweep has been started in this session.",
+          next_step: "Start one with deep_sweep.",
+        });
+      }
+      const shown = sweep_id ? view : getSweep(view.id, { since })!;
+      return textResult({
+        ...shown,
+        next_step:
+          shown.status === "running"
+            ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
+            : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
+      });
+    },
+  );
+
+  server.registerTool(
+    "discover_hacker_news",
+    {
+      title: "Find boards named in Hacker News comments",
+      description: [
+        "Search twenty years of \"Who is hiring?\" threads for links to ATS boards, and learn the ones that answer. Keyless, dated, about fifteen requests.",
+        "",
+        "The richest board source here by a wide margin: fifteen requests returned 1,228 comments carrying 525 distinct boards, 230 of which the shipped catalog did not have.",
+        "",
+        "It searches for the link rather than the words — \"hiring\" finds opinions about hiring, \"ashbyhq.com\" finds boards.",
+        "",
+        "People type these by hand, so about a quarter do not resolve: a platform's own blog, or a company that has since closed its board. Every candidate is read once before it is kept, and what fails is reported rather than quietly stored.",
+        "",
+        "Not a job source. The comments are months or years old; what is durable is the board, which expand_boards then reads for what is open today.",
+      ].join("\n"),
+      inputSchema: {
+        queries: z.array(z.string()).optional()
+          .describe('Domains to search for, e.g. ["ashbyhq.com"]. Omit for every ATS domain this tool knows.'),
+        per_query: z.number().int().positive().max(1000).optional()
+          .describe("Comments per query. Default 100, cap 1000 — deeper reaches further back in the archive."),
+        validate: z.boolean().optional()
+          .describe("Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever."),
+      },
+    },
+    async (args) => {
+      const result = await discoverHackerNewsBoards({
+        queries: args.queries,
+        perQuery: args.per_query,
+        validate: args.validate === false ? null : undefined,
+      });
+      return textResult({
+        ...result,
+        next_step: result.boards.length
+          ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
+          : "No board links in those comments.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "discover_bluesky",
+    {
+      title: "Find boards people are posting about on Bluesky",
+      description: [
+        "Read Bluesky's curated jobs feeds for links to ATS boards, and learn the boards they name. Keyless, no account, about twenty requests.",
+        "",
+        "Not a job source: the posts are commentary, and reading a posting out of one would mean trusting a stranger's summary over the ATS. What it gives is pointers — someone announcing a role links to the board it lives on, and the board is the durable half.",
+        "",
+        "Yield, measured: five feeds, 1,560 posts, 26 distinct boards, seven of which the shipped catalog did not have — GSK, Bristol Myers Squibb and Wellcome among them. Run it when you want boards the catalog lacks; the postings themselves still come from expand_boards.",
+      ].join("\n"),
+      inputSchema: {
+        feeds: z.array(z.string()).optional()
+          .describe("Feed URIs (at://…/app.bsky.feed.generator/…). Omit for the curated set. Find more with app.bsky.unspecced.getPopularFeedGenerators?query=jobs, which needs no account either."),
+        max_pages: z.number().int().positive().max(20).optional().describe("Pages read per feed, 100 posts each. Default 5."),
+      },
+    },
+    async (args) => {
+      const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
+      return textResult({
+        ...result,
+        next_step: result.boards.length
+          ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
+          : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
+      });
+    },
   );
 
   server.registerTool(

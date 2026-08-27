@@ -10,11 +10,21 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards } from "./expandBoards.js";
+import { catalogSweep } from "./catalogSweep.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
 export const MAX_LIMIT = 50;
+/**
+ * Challenges tolerated before a search that has produced nothing is abandoned.
+ *
+ * Measured in #7: a scraped provider blocked every one of fifteen queries, and
+ * the pacer's five cool-offs turned that into a twenty-eight minute run that
+ * returned five irrelevant jobs. Two is enough to tell a blocked provider from
+ * one bad query.
+ */
+const FAIL_FAST_CHALLENGES = 2;
 const DEFAULT_LIMIT = 25;
 /**
  * Enrichment and liveness both fetch pages, so the candidate pool is capped.
@@ -31,6 +41,8 @@ export interface FindJobsDeps {
   now?: number;
   /** Skip the network liveness pass. Only for tests. */
   skipLiveness?: boolean;
+  /** Stand in for the catalog sweep. Only for tests. */
+  sweep?: typeof catalogSweep;
 }
 
 export function looksLikeJobPosting(url: string): boolean {
@@ -133,6 +145,8 @@ async function runPipeline(
   // --- discovery -----------------------------------------------------------
   const queries = buildQueries({ ...input, roles, sources: sources.map((s) => s.slug) });
   let rateLimited = 0;
+  // Nothing found yet means nothing to lose by stopping.
+  let producedSomething = false;
   const failedSources = new Set<string>();
 
   const searchConcurrency = provider.concurrency ?? 4;
@@ -144,10 +158,20 @@ async function runPipeline(
     if (abandoned) return [] as RawHit[];
     try {
       await pacer.wait();
-      return await provider.search(query);
+      const hits = await provider.search(query);
+      if (hits.length) producedSomething = true;
+      return hits;
     } catch (error) {
       if (error instanceof RateLimitedError) {
         rateLimited++;
+        // A provider that has blocked the first few queries and produced
+        // nothing has made up its mind. Waiting out five cool-offs to prove it
+        // costs twenty-five minutes and returns the same nothing, long after
+        // the host that asked has given up. Stop now and say why.
+        if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
+          abandoned = true;
+          return [] as RawHit[];
+        }
         if (!(await pacer.challenged())) abandoned = true;
       } else {
         log.warn("search failed", { source: query.source, error: String(error) });
@@ -159,9 +183,11 @@ async function runPipeline(
 
   if (abandoned) {
     warnings.push(
-      `Stopped searching after ${pacer.challengeCount} challenges from ${provider.name}. ` +
-        `Results are partial. Wait for the engine to cool off, raise BJS_SEARCH_INTERVAL_MS, ` +
-        `or use a different backend.`,
+      `Stopped searching: ${provider.name} rate-limited or challenged the first ${rateLimited} ` +
+        `quer${rateLimited === 1 ? "y" : "ies"} and returned nothing. This is what a scraped search engine does to a ` +
+        `sweep, and waiting it out takes tens of minutes for the same result. ` +
+        `Set BRAVE_API_KEY (free tier, and the provider this tool prefers) or SERPER_API_KEY to search reliably; ` +
+        `until then the catalog and the cross-company platform indexes are the routes that do not depend on a search engine.`,
     );
   }
 
@@ -173,17 +199,48 @@ async function runPipeline(
     .filter((hit) => looksLikeJobPosting(hit.url) && matchesTargetSource(hit.url, hit.source));
   log.info("discovery complete", { queries: queries.length, hits: rawHits.length });
 
-  if (rateLimited > 0) {
+  if (rateLimited > 0 && !abandoned) {
     warnings.push(
       `The ${provider.name} search provider rate-limited or challenged ${rateLimited} of ${queries.length} queries; ` +
-        `coverage for this run is incomplete.` +
-        (provider.name === "duckduckgo" ? " Set SERPER_API_KEY for a more reliable provider." : ""),
+        `coverage for this run is incomplete. Set BRAVE_API_KEY or SERPER_API_KEY for a provider that will answer.`,
     );
   }
   if (failedSources.size) {
     warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
   }
-  if (!rawHits.length) {
+  // --- catalog sweep --------------------------------------------------------
+  // The half of the run that does not depend on ranking at all. Search reveals
+  // a board only when that board has an indexed posting matching the query,
+  // which a posting published today never has — so a board nobody has linked to
+  // is invisible, and so is everything on it. The catalog names tokens outright.
+  //
+  // Bounded by a clock, because this runs inside a host's request deadline and
+  // an overrun returns nothing at all.
+  let catalogJobs: Job[] = [];
+  let catalogMetaOut: FindJobsResult["meta"]["catalog"];
+  if (input.use_catalog !== false && input.expand_boards !== false) {
+    try {
+      const swept = await (deps.sweep ?? catalogSweep)({
+        roles,
+        sources: input.sources,
+        country: input.catalog_country,
+        industry: input.catalog_industry,
+        freshness_hours: freshnessHours,
+        exclude: input.exclude,
+        remote: input.remote,
+        limit,
+        budget_ms: input.catalog_budget_ms,
+      });
+      catalogJobs = swept.jobs;
+      warnings.push(...swept.warnings);
+      catalogMetaOut = { ...swept.meta, jobs_found: swept.jobs.length };
+    } catch (error) {
+      // Search already produced results; a failed sweep degrades the run.
+      warnings.push(`The catalog sweep failed, so this run saw only what search revealed: ${String(error)}`);
+    }
+  }
+
+  if (!rawHits.length && !catalogJobs.length) {
     return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
   }
 
@@ -228,14 +285,17 @@ async function runPipeline(
   // still returns jobs and still looks successful, which is exactly what makes
   // the omission so easy to miss.
   let boardJobs: Job[] = [];
-  if (input.expand_boards !== false) {
+  const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])];
+  if (input.expand_boards !== false && expandableUrls.length) {
     try {
       const expanded = await expandBoards({
-        urls: [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])],
+        urls: expandableUrls,
         freshness_hours: freshnessHours,
-        // Widened here because the board is already fetched: matching more
-        // titles against postings in memory costs nothing and only finds more.
-        roles: widenRoles(roles),
+        // Raw, not widened: expand_boards widens for itself, and widening an
+        // already-widened list is not idempotent. A second pass carries "QA
+        // Engineer" all the way to "Software Engineer", and the run fills with
+        // postings nobody asked for.
+        roles,
         exclude: input.exclude,
         remote: input.remote,
         limit: Math.max(limit * 2, 50),
@@ -260,7 +320,7 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs]).filter((job) => !excluded(job, input.exclude ?? []));
+  const deduped = dedupe([...openJobs, ...boardJobs, ...catalogJobs]).filter((job) => !excluded(job, input.exclude ?? []));
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {
@@ -296,6 +356,7 @@ async function runPipeline(
         after_liveness: liveness.live.length,
         returned: jobs.length,
       },
+      catalog: catalogMetaOut,
       elapsed_ms: Date.now() - started,
     },
   };

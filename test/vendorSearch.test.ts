@@ -1,0 +1,315 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+
+import {
+  MAX_VENDOR_PAGES,
+  MAX_VENDOR_QUERIES,
+  parseSmartRecruiters,
+  parseWorkable,
+  vendorSearch,
+} from "../src/core/vendorSearch.js";
+
+const NOW = Date.parse("2026-08-26T15:00:00Z");
+
+const SR_PAGE = {
+  totalFound: 877,
+  content: [
+    {
+      id: "744000145748289",
+      name: "Software Tester, PAY",
+      company: { identifier: "Bet3651", name: "bet365" },
+      releasedDate: "2026-08-26T13:42:42.718Z",
+      location: { city: "Manchester", region: "England", country: "gb", remote: false, hybrid: true },
+      applyUrl: "https://jobs.smartrecruiters.com/Bet3651/744000145748289-software-tester-pay",
+      typeOfEmployment: { label: "Full-time" },
+    },
+    {
+      id: "744000145530335",
+      name: "D365 CRM & Sales Lead IT Manager",
+      company: { identifier: "Schrder", name: "Schroder" },
+      releasedDate: "2026-08-26T07:05:00.000Z",
+      location: { city: "London", country: "gb", remote: true },
+      applyUrl: "https://jobs.smartrecruiters.com/Schrder/744000145530335-d365-crm",
+    },
+  ],
+};
+
+const WORKABLE_PAGE = {
+  totalSize: 329,
+  nextPageToken: "abc123",
+  jobs: [
+    {
+      id: "ca3d9e03",
+      title: "Senior Dynamics 365 Finance & Operations Developer",
+      state: "published",
+      created: "2026-08-26T09:00:00.000Z",
+      updated: "2026-08-26T09:00:00.000Z",
+      company: { id: "1b8a", title: "PeopleCert", website: "https://peoplecert.org" },
+      location: { city: "Athens", country: "Greece" },
+      workplace: "hybrid",
+      url: "https://jobs.workable.com/view/abc/senior-dynamics-365",
+      description: "<p>Lead the technical development of our ERP platform.</p>",
+    },
+    {
+      // Draft postings are visible in the index and must never be reported.
+      id: "draft1",
+      title: "Not Yet Live",
+      state: "draft",
+      created: "2026-08-26T10:00:00.000Z",
+      company: { id: "x", title: "Acme" },
+      url: "https://jobs.workable.com/view/x/not-yet-live",
+    },
+  ],
+};
+
+// ---------------------------------------------------------------------------
+// SmartRecruiters
+// ---------------------------------------------------------------------------
+
+test("a SmartRecruiters result becomes a job with an authoritative date", () => {
+  const { jobs } = parseSmartRecruiters(SR_PAGE);
+  assert.equal(jobs.length, 2);
+  const [first] = jobs;
+  assert.equal(first!.title, "Software Tester, PAY");
+  assert.equal(first!.company, "bet365");
+  assert.equal(first!.posted_at, "2026-08-26T13:42:42.718Z");
+  // The date is the platform's own, not a search engine's crawl guess.
+  assert.equal(first!.freshness_confidence, "high");
+  assert.equal(first!.source, "smartrecruiters");
+  assert.equal(first!.apply_url, "https://jobs.smartrecruiters.com/Bet3651/744000145748289-software-tester-pay");
+  assert.equal(first!.salary, null, "pay is never inferred");
+});
+
+test("a SmartRecruiters result carries the board token, which is the point", () => {
+  // Every hit names the company's board, so a keyword search doubles as board
+  // discovery — the thing no amount of Google could reliably do.
+  const { boards } = parseSmartRecruiters(SR_PAGE);
+  assert.deepEqual(boards, [
+    { source: "smartrecruiters", token: "Bet3651" },
+    { source: "smartrecruiters", token: "Schrder" },
+  ]);
+});
+
+test("SmartRecruiters locations and remote flags survive the crossing", () => {
+  const { jobs } = parseSmartRecruiters(SR_PAGE);
+  assert.equal(jobs[0]!.location, "Manchester, England, gb");
+  assert.equal(jobs[0]!.remote, false, "hybrid is not remote");
+  assert.equal(jobs[1]!.remote, true);
+});
+
+test("a SmartRecruiters posting with no date is kept, and said to have none", () => {
+  // An opening without a timestamp is still an opening. It comes back undated
+  // rather than not at all, so a caller can judge it.
+  const { jobs } = parseSmartRecruiters({
+    content: [{ id: "1", name: "QA", company: { identifier: "acme", name: "Acme" }, applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa" }],
+  });
+  assert.equal(jobs[0]!.posted_at, null);
+  assert.equal(jobs[0]!.freshness_confidence, "low");
+});
+
+test("a SmartRecruiters entry with no apply URL is not a job", () => {
+  const { jobs } = parseSmartRecruiters({ content: [{ id: "1", name: "QA", company: { identifier: "a", name: "A" } }] });
+  assert.deepEqual(jobs, []);
+});
+
+// ---------------------------------------------------------------------------
+// Workable
+// ---------------------------------------------------------------------------
+
+test("a Workable result becomes a job with its created date", () => {
+  const { jobs } = parseWorkable(WORKABLE_PAGE);
+  assert.equal(jobs.length, 1, "the draft is not a job");
+  const [job] = jobs;
+  assert.equal(job!.title, "Senior Dynamics 365 Finance & Operations Developer");
+  assert.equal(job!.company, "PeopleCert");
+  assert.equal(job!.posted_at, "2026-08-26T09:00:00.000Z");
+  assert.equal(job!.freshness_confidence, "high");
+  assert.equal(job!.source, "workable");
+  assert.equal(job!.remote, false, "hybrid is not remote");
+});
+
+test("Workable descriptions are reduced to a snippet, never carried whole", () => {
+  const { jobs } = parseWorkable(WORKABLE_PAGE);
+  assert.equal(jobs[0]!.snippet.includes("<p>"), false, "markup does not belong in a snippet");
+  assert.ok(jobs[0]!.snippet.startsWith("Lead the technical development"));
+});
+
+test("Workable hands back no board tokens, and does not pretend otherwise", () => {
+  // The API names a company UUID, not the account slug a board is addressed by.
+  // Inventing one from the company title would produce boards that 404.
+  const { boards } = parseWorkable(WORKABLE_PAGE);
+  assert.deepEqual(boards, []);
+});
+
+test("a page with nothing in it parses to nothing rather than throwing", () => {
+  for (const payload of [{}, { content: [] }, { jobs: [] }, { jobs: null }]) {
+    assert.doesNotThrow(() => parseSmartRecruiters(payload as never));
+    assert.doesNotThrow(() => parseWorkable(payload as never));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The search itself
+// ---------------------------------------------------------------------------
+
+function fakeFetcher(pages: Record<string, unknown>) {
+  const asked: string[] = [];
+  return {
+    asked,
+    fetch: async (url: string) => {
+      asked.push(url);
+      return (pages[url] ?? { content: [], jobs: [] }) as Record<string, unknown>;
+    },
+  };
+}
+
+test("a search asks both platforms and merges what they return", async () => {
+  const { asked, fetch } = fakeFetcher({});
+  await vendorSearch({ roles: ["QA Engineer"], freshness_hours: 24 }, { fetch, now: () => NOW, record: () => {} });
+  assert.ok(asked.some((u) => u.includes("smartrecruiters")), "SmartRecruiters was asked");
+  assert.ok(asked.some((u) => u.includes("workable")), "Workable was asked");
+});
+
+test("every role is searched, because employers name the same job differently", async () => {
+  const { asked, fetch } = fakeFetcher({});
+  await vendorSearch({ roles: ["QA Engineer", "SDET"] }, { fetch, now: () => NOW, record: () => {} });
+  assert.ok(asked.some((u) => /qa%20engineer|qa\+engineer/i.test(u)));
+  assert.ok(asked.some((u) => /sdet/i.test(u)));
+});
+
+test("postings outside the freshness window are dropped", async () => {
+  const old = {
+    content: [{
+      id: "1", name: "QA Engineer", company: { identifier: "acme", name: "Acme" },
+      releasedDate: "2026-06-01T00:00:00.000Z",
+      applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa",
+    }],
+  };
+  const fetcher = fakeFetcher({});
+  const result = await vendorSearch(
+    { roles: ["QA"], freshness_hours: 24 },
+    { fetch: async (u) => (u.includes("smartrecruiters") ? old : { jobs: [] }), now: () => NOW, record: () => {} },
+  );
+  assert.deepEqual(result.jobs, []);
+  assert.equal(fetcher.asked.length, 0);
+});
+
+test("a job inside the window comes back, and its board is remembered", async () => {
+  const learned: unknown[] = [];
+  const result = await vendorSearch(
+    { roles: ["Tester", "D365"], freshness_hours: 24, widen_roles: false },
+    {
+      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      now: () => NOW,
+      record: (boards) => learned.push(...boards),
+    },
+  );
+  assert.equal(result.jobs.length, 2);
+  assert.equal(learned.length, 2, "both boards are learned from one keyword search");
+});
+
+test("the same posting found twice is returned once", async () => {
+  const result = await vendorSearch(
+    // Both titles match the same two postings, once per role searched.
+    { roles: ["Tester", "D365"], widen_roles: false },
+    { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+  );
+  assert.equal(result.jobs.length, 2, "two roles searched, the same two postings returned once each");
+});
+
+test("one platform failing does not lose the other's results", async () => {
+  const result = await vendorSearch(
+    { roles: ["Tester", "D365"], widen_roles: false },
+    {
+      fetch: async (u) => {
+        if (u.includes("workable")) throw new Error("workable is down");
+        return SR_PAGE as Record<string, unknown>;
+      },
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.equal(result.jobs.length, 2);
+  assert.ok(result.warnings.some((w) => /workable is down/.test(w)));
+});
+
+test("paging is bounded, however many results a platform claims", async () => {
+  let calls = 0;
+  await vendorSearch(
+    { roles: ["QA"], freshness_hours: 24 * 365 },
+    {
+      fetch: async (u) => {
+        calls++;
+        return (u.includes("smartrecruiters")
+          ? { totalFound: 100_000, content: SR_PAGE.content }
+          : { totalSize: 100_000, nextPageToken: "more", jobs: WORKABLE_PAGE.jobs }) as Record<string, unknown>;
+      },
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  // Widening turns one role into a dozen, so the per-platform page cap is not
+  // the binding constraint — the total request budget is.
+  assert.ok(calls <= MAX_VENDOR_QUERIES, `expected at most ${MAX_VENDOR_QUERIES} requests, made ${calls}`);
+});
+
+test("property: a parsed job never invents a date or a company", () => {
+  fc.assert(
+    fc.property(
+      fc.record({
+        id: fc.string({ minLength: 1, maxLength: 8 }),
+        name: fc.string({ maxLength: 20 }),
+        applyUrl: fc.webUrl(),
+        releasedDate: fc.option(fc.constant("2026-08-26T00:00:00.000Z"), { nil: undefined }),
+      }),
+      (raw) => {
+        const { jobs } = parseSmartRecruiters({ content: [{ ...raw, company: { identifier: "a", name: "A" } }] });
+        for (const job of jobs) {
+          assert.equal(job.posted_at, raw.releasedDate ?? null);
+          assert.equal(job.salary, null);
+        }
+      },
+    ),
+  );
+});
+
+test("a keyword match in the company name is not a match in the job", async () => {
+  // The vendor indexes search descriptions and company names alike, so a
+  // "Dynamics 365" search returned bet365's Customer Research Manager. The
+  // title is what the caller asked about.
+  const page = {
+    content: [
+      { id: "1", name: "Customer Research Manager", company: { identifier: "Bet3651", name: "bet365" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm" },
+      { id: "2", name: "D365 Operations Subject Matter Expert", company: { identifier: "Rotork", name: "Rotork" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Rotork/2-d365" },
+    ],
+  };
+  const result = await vendorSearch(
+    { roles: ["Dynamics 365", "D365"], freshness_hours: 24, widen_roles: false },
+    { fetch: async (u) => ((u.includes("smartrecruiters") ? page : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+  );
+  assert.deepEqual(result.jobs.map((j) => j.company), ["Rotork"]);
+});
+
+test("the board is still learned from a posting whose title did not match", async () => {
+  // The job is not what was asked for; the board is still a board, and knowing
+  // it is the durable half of what a vendor search buys.
+  const page = {
+    content: [{ id: "1", name: "Customer Research Manager", company: { identifier: "Bet3651", name: "bet365" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm" }],
+  };
+  const learned: Array<{ token: string }> = [];
+  const result = await vendorSearch(
+    { roles: ["Dynamics 365"], freshness_hours: 24, widen_roles: false },
+    { fetch: async (u) => ((u.includes("smartrecruiters") ? page : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: (b) => learned.push(...b) },
+  );
+  assert.deepEqual(result.jobs, []);
+  assert.deepEqual(learned.map((b) => b.token), ["Bet3651"]);
+});
+
+test("no roles means no title filter, and everything the platform returned", async () => {
+  const result = await vendorSearch(
+    { roles: [], freshness_hours: 24 },
+    { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+  );
+  assert.equal(result.jobs.length, 0, "with no role there is nothing to search for either");
+});

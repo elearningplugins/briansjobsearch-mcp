@@ -105,3 +105,36 @@ test("asking for ages is distinguished from constraining by date", () => {
   assert.match(guidance, /Never try to \*constrain\* the search by date/);
   assert.match(guidance, /different from asking it to report ages/);
 });
+
+// ---------------------------------------------------------------------------
+// Catalog-first guidance (#8)
+// ---------------------------------------------------------------------------
+
+test("the plan proposes a catalog slice to run alongside the searches", () => {
+  const plan = buildSearchPlan({ roles: ["QA Engineer"] });
+  assert.equal(plan.catalog.tool, "catalog_boards");
+  assert.equal(plan.catalog.filter.limit, 50);
+  assert.equal(plan.catalog.filter.offset, 0);
+  // The platforms the catalog actually holds, in the order they are worth
+  // reading: the timestamped three first, then Zoho.
+  assert.deepEqual(plan.catalog.filter.sources, ["ashby", "greenhouse", "lever", "zoho"]);
+  assert.match(plan.catalog.why, /no global/i);
+  assert.match(plan.catalog.then, /expand_boards/);
+});
+
+test("the proposed slice narrows to the sources the caller asked for", () => {
+  const plan = buildSearchPlan({ roles: ["QA Engineer"], sources: ["ashby", "indeed"] });
+  assert.deepEqual(plan.catalog.filter.sources, ["ashby"], "indeed is not a board the catalog holds");
+});
+
+test("a caller asking only for sources the catalog cannot serve gets no slice", () => {
+  const plan = buildSearchPlan({ roles: ["QA Engineer"], sources: ["indeed"] });
+  assert.equal(plan.catalog.filter.sources.length, 0);
+  assert.match(plan.catalog.why, /search/i);
+});
+
+test("the plan says the catalog is partial, wherever a caller reads it", () => {
+  const plan = buildSearchPlan({ roles: ["QA Engineer"] });
+  const text = [plan.catalog.why, plan.catalog.then, ...plan.guidance].join(" ");
+  assert.match(text, /partial|does not know|incomplete/i);
+});

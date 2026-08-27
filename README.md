@@ -103,11 +103,18 @@ stale hit, or tell whether a posting has been filled — so `expand_boards` and
 ### The full delegated pipeline
 
 ```
-plan_search -> board_discovery sweeps -> precise searches -> expand_boards -> verify_jobs -> render_report
+catalog_boards ─┐
+                ├─> expand_boards -> verify_jobs -> render_report
+plan_search -> board_discovery sweeps -> precise searches ─┘
 ```
 
-`find_jobs` performs all of this internally — it expands boards on its own, so a
-direct run is not the degraded one. The delegated route exists because your own
+`find_jobs` performs all of this internally — it expands boards on its own and
+sweeps the catalog alongside its searches, so a direct run is not the degraded
+one. The sweep is what makes that route survive a search provider being
+rate-limited into silence: a run whose searches come back empty can still return
+jobs, because the catalog names board tokens without being asked. It is bounded
+by a clock (`catalog_budget_ms`, 12s by default) and reports what it read in
+`meta.catalog` — how many of how many boards, and whether the slice ran out. The delegated route exists because your own
 web search beats a scraper, not because it does more.
 
 `plan_search` returns two lists of queries, and they answer different questions.
@@ -126,10 +133,68 @@ Sauce Labs' *Playwright Specialist Sales Engineer*. Measured on one run, two
 bare sweeps surfaced **eight Greenhouse boards that five precise QA queries
 missed**, carrying jobs the precise queries never saw.
 
-There is no way to enumerate boards directly — Greenhouse serves a per-board API
-but publishes no index of boards, and BJS deliberately stores no company list
-(`expandBoards` rediscovers tokens from URLs on every run). Broad sweeps are the
-cheapest available substitute for an index.
+There is no way to enumerate boards from the platforms themselves — Greenhouse
+serves a per-board API but publishes no index of boards, and neither do Lever or
+Ashby. Two things stand in for the index that does not exist. Broad sweeps are
+one. `catalog_boards` is the other.
+
+### `catalog_boards`: the board list, without a search engine
+
+```
+catalog_boards({ sources: ["ashby"], country: "united states",
+                 industry: "computer software", limit: 50, offset: 0 })
+  -> expand_boards({ boards, roles: ["QA Engineer", ...], freshness_hours: 24 })
+  -> page with next_offset until you have enough, or run out of budget
+```
+
+91,431 board tokens across 20 platforms, shipped with the package as a 2.4 MB
+gzipped file — no network, no credentials, no Hugging Face at request time. It
+takes **no job title**: titles are matched against postings that have actually
+been fetched, inside `expand_boards`, where widening a role costs nothing
+because the board is already in memory.
+
+It stores **boards, never postings** — no titles, no dates, no salaries. Every
+posting and every timestamp still comes from a live ATS fetch, so a row that has
+gone stale costs one wasted request, not a wrong answer. And it never claims to
+be complete: every response carries the slice size and the page it covered,
+because a partial list reported as a total is how "no QA jobs" gets said about a
+platform holding hundreds.
+
+Catalog first, search second. Search is now how you reach the employers the
+catalog does not know — and there are many — rather than the only way in. See
+[ATS-COVERAGE.md](ATS-COVERAGE.md#the-board-catalog) for what it holds and what
+it deliberately does not.
+
+### Reaching a board without a search engine
+
+The catalog is one of five routes, and none of them involves ranking. In cost
+order:
+
+| Tool | What it costs | What it gives |
+| --- | --- | --- |
+| `vendor_search` | one request per title | every company on SmartRecruiters and Workable — the two platforms that publish a cross-company index — with their own timestamps, and their board tokens |
+| `catalog_boards` | none | 126,000 board tokens, filtered by platform, country and industry |
+| `scan_site` | one or two requests | a company domain → its ATS board, read from the company's own site |
+| `discover_bluesky` | ~20 requests | boards named in Bluesky's curated jobs feeds — 7 the catalog lacked, on one run |
+| `expand_career_page` | one request, or a dozen | employers with no ATS at all, from their own schema.org markup |
+
+Whatever any of them reaches is remembered, so a board found once is one request
+away for ever after — see [learned boards](ATS-COVERAGE.md#learned-boards).
+
+### Long searches
+
+`deep_sweep` reads the whole catalog, which is the better part of an hour and
+therefore cannot be a single tool call. It starts a sweep and returns an id;
+`sweep_results` hands back what is new since a cursor, so an assistant shows
+each job as it arrives rather than nothing for an hour and then everything.
+`bjs sweep --roles "…" --all` does the same in a terminal.
+
+A second search in the same session is nearly free, because a board is read
+whole: the boards a sweep fetched are kept for thirty minutes, so asking about
+a different role filters what is already in memory. Measured over one slice of
+608 boards: 7.8s for the first role, 0.3s, 0.2s and 0.2s for the next three.
+`expand_boards` never uses that cache — it answers "what went up today" and
+fetches live.
 
 **`expand_boards` is the step it is tempting to skip, and the one that costs the
 most to skip.** Search engines rank on accumulated links, so a job posted today
@@ -386,11 +451,12 @@ checked against a live board; none of it is inferred from a dataset.
 
 <!-- platform-table:start -->
 
-_Generated by `npm run docs:platforms` from `src/core/platformFacts.ts`. **27 platforms** whose whole board can be read: 18 in one or two requests, 9 at one request per posting (capped, so a large board cannot run away). None need a key. Every row was checked against a live board._
+_Generated by `npm run docs:platforms` from `src/core/platformFacts.ts`. **28 platforms** whose whole board can be read: 19 in one or two requests, 9 at one request per posting (capped, so a large board cannot run away). None need a key. Every row was checked against a live board._
 
 | Platform | slug | own search | how the board is read | requests | date field | precision | pay | remote |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **ADP** | `adp` | yes | public career-centre API | per board | `postDate` | to the minute | `payGradeRange` | — |
+| **Apple** | `apple` | yes | Apple's own careers API: a CSRF token and its cookies, then a paged search | per board | `postDateInGMT` | to the minute | — | `homeOffice` |
 | **ApplicantPro** | `applicantpro` | yes | page for the site id, then its feed | per board | `startDateRef` | to the day | `minSalary/maxSalary/payTypeFrame` | `workplaceType` |
 | **Ashby** | `ashby` | yes | public board API | per board | `publishedAt` | to the minute | `compensation` | `workplaceType, isRemote` |
 | **BambooHR** | `bamboohr` | yes | listing, then a detail call per job | per posting | `datePosted (detail)` | to the day | `compensation` | — |
@@ -423,6 +489,7 @@ _Generated by `npm run docs:platforms` from `src/core/platformFacts.ts`. **27 pl
 | Platform | endpoint |
 | --- | --- |
 | ADP | `workforcenow.adp.com/.../staffing/v1/job-requisitions` |
+| Apple | `jobs.apple.com/api/v1/search (POST, newest first)` |
 | ApplicantPro | `<token>.applicantpro.com/core/jobs/<siteId>?getParams=…` |
 | Ashby | `api.ashbyhq.com/posting-api/job-board/<token>` |
 | BambooHR | `<token>.bamboohr.com/careers/list + /careers/<id>/detail` |
@@ -452,6 +519,7 @@ _Generated by `npm run docs:platforms` from `src/core/platformFacts.ts`. **27 pl
 
 **Things that would be guessed wrong**
 
+- **Apple** — One employer, not a platform, and the only route to roughly six thousand roles: Apple publishes no schema.org markup even on a job page, and its listing renders entirely from JavaScript. The token comes back as a header on the request that sets the session cookie, and the search needs both.
 - **ApplicantPro** — An isolved product, sharing its field names. Omitting `getParams` returns a PHP error, not a 400.
 - **BambooHR** — The listing dates nothing; the detail endpoint dates everything. `isRemote` is null on every posting seen and is not read.
 - **JazzHR** — The public dataset records 0% of 145,000 postings as dated; every posting page states one.

@@ -1,7 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { expandBoards, boardFromUrl, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 
@@ -1023,4 +1023,222 @@ test("a day-resolution Zoho date one day ahead of UTC is kept, not read as a bro
   assert.equal(job!.freshness_confidence, "medium");
   // Reported, though, as no later than now — "posted in 12 hours" helps nobody.
   assert.equal(job!.posted_at, new Date(pinned).toISOString());
+});
+
+// ---------------------------------------------------------------------------
+// Board-root URLs. A search hit at a board's front page is a perfectly good
+// pointer to the company — on the platforms that put the company in the
+// hostname, the URL needs no path at all to name the board. Requiring a path
+// segment threw those away.
+// ---------------------------------------------------------------------------
+
+test("a board root names its board on every platform that lives in the hostname", () => {
+  const roots: Array<[string, { source: string; token: string }]> = [
+    ["https://adbro.breezy.hr/", { source: "breezy", token: "adbro" }],
+    ["https://acme.recruitee.com/", { source: "recruitee", token: "acme" }],
+    ["https://acme.teamtailor.com", { source: "teamtailor", token: "acme" }],
+    ["https://acme.bamboohr.com/", { source: "bamboohr", token: "acme" }],
+    ["https://acme.zohorecruit.com/", { source: "zoho", token: "acme" }],
+    ["https://acme.pinpointhq.com/", { source: "pinpoint", token: "acme" }],
+    ["https://acme.applicantpro.com/", { source: "applicantpro", token: "acme" }],
+    ["https://acme.hire.trakstar.com/", { source: "trakstar", token: "acme" }],
+    ["https://acme.recruiterbox.com/", { source: "trakstar", token: "acme" }],
+    ["https://acme.workable.com/", { source: "workable", token: "acme" }],
+    ["https://acme.applytojob.com/", { source: "jazzhr", token: "acme" }],
+    ["https://acme.isolvedhire.com/", { source: "isolved", token: "acme" }],
+    ["https://acme.jobs.personio.de/", { source: "personio", token: "acme" }],
+    ["https://acme.fa.oraclecloud.com/", { source: "oracle", token: "acme.fa.oraclecloud.com:CX_1" }],
+  ];
+  for (const [url, expected] of roots) {
+    assert.deepEqual(boardFromUrl(url), expected, url);
+  }
+});
+
+test("a platform's own front page is not a board", () => {
+  // The reason the path guard was there. Without the leading dot these hosts
+  // read as boards named after the vendor: `breezy.hr` would become the board
+  // "breezy.hr", and every one of its marketing pages a posting.
+  for (const url of [
+    "https://breezy.hr/",
+    "https://www.breezy.hr/pricing",
+    "https://recruitee.com/",
+    "https://www.teamtailor.com/",
+    "https://bamboohr.com/",
+    "https://www.bamboohr.com/features",
+    "https://zohorecruit.com/",
+    "https://applytojob.com/",
+    "https://isolvedhire.com/",
+    "https://jobs.personio.de/",
+    "https://oraclecloud.com/",
+    "https://pinpointhq.com/",
+    "https://applicantpro.com/",
+    "https://recruiterbox.com/",
+    "https://workable.com/",
+    "https://apply.workable.com/",
+    "https://app.breezy.hr/",
+    "https://support.recruitee.com/",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("a path-token platform still needs its path", () => {
+  // Greenhouse, Lever, Ashby, SmartRecruiters and Rippling put the company in
+  // the path, so their bare hosts name nothing.
+  for (const url of [
+    "https://boards.greenhouse.io/",
+    "https://job-boards.greenhouse.io/",
+    "https://jobs.lever.co/",
+    "https://jobs.ashbyhq.com/",
+    "https://ashbyhq.com/",
+    "https://jobs.smartrecruiters.com/",
+    "https://ats.rippling.com/",
+    "https://join.com/",
+    "https://jobs.jobvite.com/",
+    "https://jobs.gohire.io/",
+    "https://careers.jobscore.com/",
+    "https://acme.wd1.myworkdayjobs.com/",
+    "https://recruiting2.ultipro.com/",
+    "https://recruiting.paylocity.com/",
+    "https://workforcenow.adp.com/",
+    "https://j12345.jobdiva.com/",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("board roots and posting URLs read back as the same board", () => {
+  // The point of the fix: a stale front-page hit and a deep posting link are
+  // the same pointer, and expand_boards should not care which one it got.
+  const pairs: Array<[string, string]> = [
+    ["https://adbro.breezy.hr/", "https://adbro.breezy.hr/p/abc123-role"],
+    ["https://acme.zohorecruit.com/", "https://acme.zohorecruit.com/jobs/Careers"],
+    ["https://acme.bamboohr.com/", "https://acme.bamboohr.com/careers/42"],
+    ["https://acme.recruitee.com/", "https://acme.recruitee.com/o/engineer"],
+  ];
+  for (const [root, posting] of pairs) {
+    assert.deepEqual(boardFromUrl(root), boardFromUrl(posting), root);
+  }
+});
+
+
+test("Workable's own aggregate job board is not a company board", () => {
+  // jobs.workable.com/view/<code>/... is Workable's cross-company listing. Read
+  // as a subdomain token it becomes the board "jobs", which expands to nothing
+  // and reports an unreachable board — found by a live run, where a real search
+  // hit turned into `token: "jobs"`.
+  assert.equal(boardFromUrl("https://jobs.workable.com/view/abc123/remote-developer-at-acme"), null);
+  assert.equal(boardFromUrl("https://jobs.workable.com/"), null);
+  // The company's own host and the apply host still resolve.
+  assert.deepEqual(boardFromUrl("https://acme.workable.com/"), { source: "workable", token: "acme" });
+  assert.deepEqual(boardFromUrl("https://apply.workable.com/acme/j/123"), { source: "workable", token: "acme" });
+});
+
+// ---------------------------------------------------------------------------
+// Zoho's regional data centres
+// ---------------------------------------------------------------------------
+
+test("a Zoho board on a regional data centre is a board", () => {
+  // Zoho runs zohorecruit.in, .eu and .com.au alongside .com, and 1,605 of the
+  // 4,250 catalogued Zoho boards live on one of them. Matching only .com made
+  // 38% of them unreachable while their URLs sat in the catalog unused.
+  assert.deepEqual(boardFromUrl("https://facctum.zohorecruit.in/jobs/Careers"), { source: "zoho", token: "facctum:in" });
+  assert.deepEqual(boardFromUrl("https://iconic-heads.zohorecruit.eu/jobs/Careers"), { source: "zoho", token: "iconic-heads:eu" });
+  assert.deepEqual(boardFromUrl("https://acme.zohorecruit.com.au/jobs/Careers"), { source: "zoho", token: "acme:com.au" });
+});
+
+test("a .com Zoho board keeps its bare token, so nothing already stored changes", () => {
+  assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/jobs/Careers"), { source: "zoho", token: "numentica" });
+  assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/"), { source: "zoho", token: "numentica" });
+});
+
+test("a Zoho region that does not exist is not invented", () => {
+  assert.equal(boardFromUrl("https://acme.zohorecruit.xyz/jobs/Careers"), null);
+  assert.equal(boardFromUrl("https://zohorecruit.in/"), null, "the vendor's own regional host names no company");
+});
+
+test("a regional token rebuilds the host it came from", () => {
+  for (const url of [
+    "https://facctum.zohorecruit.in/jobs/Careers",
+    "https://iconic-heads.zohorecruit.eu/jobs/Careers",
+    "https://acme.zohorecruit.com.au/jobs/Careers",
+    "https://numentica.zohorecruit.com/jobs/Careers",
+  ]) {
+    const ref = boardFromUrl(url)!;
+    assert.equal(zohoHost(ref.token), new URL(url).hostname, url);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Second homes: platforms that serve boards from more than one domain
+// ---------------------------------------------------------------------------
+
+test("Personio serves boards from .com as well as .de", () => {
+  // 2,082 catalogued Personio boards publish a jobs.personio.com URL, and
+  // matching only .de left every one of them unaddressable.
+  assert.deepEqual(boardFromUrl("https://additiv.jobs.personio.com"), { source: "personio", token: "additiv" });
+  assert.deepEqual(boardFromUrl("https://additiv.jobs.personio.de/"), { source: "personio", token: "additiv" });
+  assert.equal(boardFromUrl("https://jobs.personio.com/"), null, "the vendor's own host names no company");
+});
+
+test("UKG's newer host serves the same UltiPro boards", () => {
+  // 587 boards publish rec.pro.ukg.net URLs after UKG's rebrand.
+  assert.deepEqual(
+    boardFromUrl("https://additionfin.rec.pro.ukg.net/ADD1500ADDF/JobBoard/6bd3d301-045d-403b-a42f-c23b64fa8249"),
+    { source: "ultipro", token: "ADD1500ADDF/6bd3d301-045d-403b-a42f-c23b64fa8249" },
+  );
+});
+
+test("ADP's myjobs host is an ADP board", () => {
+  // 555 boards publish myjobs.adp.com URLs, where the account is a path
+  // segment rather than the cid query parameter workforcenow uses.
+  assert.deepEqual(boardFromUrl("https://myjobs.adp.com/academybankcareers"), {
+    source: "adp",
+    token: "academybankcareers",
+  });
+  assert.deepEqual(boardFromUrl("https://myjobs.adp.com/academybankcareers/jobs/123"), {
+    source: "adp",
+    token: "academybankcareers",
+  });
+  assert.equal(boardFromUrl("https://myjobs.adp.com/"), null);
+});
+
+test("a Workday site may itself be called jobs", () => {
+  // The site segment is found by skipping anything starting with "job", which
+  // silently skipped 44 boards whose site is literally named "jobs".
+  assert.deepEqual(boardFromUrl("https://aims.wd1.myworkdayjobs.com/jobs"), {
+    source: "workday",
+    token: "aims.wd1/jobs",
+  });
+  assert.deepEqual(boardFromUrl("https://aims.wd1.myworkdayjobs.com/en-US/jobs/job/Remote/Engineer_R1"), {
+    source: "workday",
+    token: "aims.wd1/jobs",
+  });
+});
+
+test("a platform's own pages are not company boards", () => {
+  // These turn up wherever links are read from text: Hacker News comments
+  // yielded jobs.ashbyhq.com/blog and /careers, which are Ashby writing about
+  // itself. A board named "blog" answers nothing and costs a request on every
+  // sweep for ever.
+  for (const url of [
+    "https://jobs.ashbyhq.com/blog",
+    "https://jobs.ashbyhq.com/careers",
+    "https://job-boards.greenhouse.io/privacy",
+    "https://jobs.lever.co/login",
+    "https://jobs.smartrecruiters.com/search",
+    "https://jobs.ashbyhq.com/api/non-user-graphql",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("a company whose name happens to be an ordinary word is still a board", () => {
+  // The reserved list has to be short, or it starts eating real companies.
+  assert.deepEqual(boardFromUrl("https://jobs.ashbyhq.com/notion"), { source: "ashby", token: "notion" });
+  assert.deepEqual(boardFromUrl("https://jobs.lever.co/discord"), { source: "lever", token: "discord" });
+  assert.deepEqual(boardFromUrl("https://job-boards.greenhouse.io/careerbuilder"), {
+    source: "greenhouse",
+    token: "careerbuilder",
+  });
 });

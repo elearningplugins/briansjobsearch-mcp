@@ -1,0 +1,187 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { createServer } from "../src/mcp/index.js";
+
+/**
+ * The server layer had no tests at all: every suite here called the core
+ * functions directly, so tool registration, the zod schemas and the shapes that
+ * actually cross the wire were unproven. A tool that throws on registration, or
+ * whose schema rejects its own documented example, fails identically to a tool
+ * that does not exist — and only a host would ever have found out.
+ *
+ * These run the real server over an in-memory transport. No network: every tool
+ * exercised here reads the shipped catalog or nothing at all.
+ */
+async function connect() {
+  const server = createServer();
+  const client = new Client({ name: "test", version: "0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  return { client, close: () => Promise.all([client.close(), server.close()]) };
+}
+
+/** Every tool answers with one JSON text block; parse it the way a host would. */
+async function callJson(client: Client, name: string, args: Record<string, unknown>) {
+  const result = (await client.callTool({ name, arguments: args })) as {
+    isError?: boolean;
+    content: Array<{ type: string; text: string }>;
+  };
+  assert.notEqual(result.isError, true, `${name} returned an error: ${result.content?.[0]?.text}`);
+  assert.equal(result.content[0]?.type, "text");
+  return JSON.parse(result.content[0]!.text);
+}
+
+test("the server registers every tool it documents, catalog_boards included", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name).sort();
+    assert.deepEqual(names, [
+      "catalog_boards",
+      "deep_sweep",
+      "discover_bluesky",
+      "discover_hacker_news",
+      "discover_wellfound",
+      "expand_boards",
+      "expand_career_page",
+      "find_jobs",
+      "list_sources",
+      "plan_search",
+      "refine_search",
+      "render_report",
+      "scan_site",
+      "sweep_results",
+      "vendor_search",
+      "verify_jobs",
+    ]);
+  } finally {
+    await close();
+  }
+});
+
+test("catalog_boards takes no title parameter, however a caller phrases it", async () => {
+  // The contract that keeps role matching where the postings are. If a title
+  // ever becomes accepted here it will silently filter company names instead.
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "catalog_boards")?.inputSchema as {
+      properties: Record<string, unknown>;
+    };
+    const properties = Object.keys(schema.properties).sort();
+    assert.deepEqual(properties, ["allow_unfiltered", "company", "country", "industry", "limit", "offset", "sources"]);
+  } finally {
+    await close();
+  }
+});
+
+test("catalog_boards returns boards expand_boards can take, and says how big the slice is", async () => {
+  const { client, close } = await connect();
+  try {
+    const page = await callJson(client, "catalog_boards", {
+      sources: ["ashby"],
+      country: "united states",
+      industry: "computer software",
+      limit: 5,
+      offset: 450,
+    });
+    assert.equal(page.boards.length, 5);
+    assert.ok(page.total > 500, `expected a slice of several hundred, got ${page.total}`);
+    assert.equal(page.next_offset, 455);
+    assert.equal(page.complete, false);
+    for (const board of page.boards) {
+      assert.equal(board.source, "ashby");
+      assert.equal(typeof board.token, "string");
+      assert.deepEqual(Object.keys(board).sort(), ["source", "token"], "boards must be BoardRefs and nothing else");
+    }
+    assert.ok(page.warnings.some((w: string) => w.includes(String(page.total))));
+    assert.match(page.next_step, /expand_boards/);
+  } finally {
+    await close();
+  }
+});
+
+test("catalog_boards refuses to page a whole platform without the opt-in", async () => {
+  const { client, close } = await connect();
+  try {
+    const guarded = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 5 });
+    assert.equal(guarded.next_offset, null);
+    assert.ok(guarded.warnings.some((w: string) => /industry/i.test(w)));
+
+    const opted = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 5, allow_unfiltered: true });
+    assert.equal(opted.next_offset, 5);
+  } finally {
+    await close();
+  }
+});
+
+test("catalog_boards looks a company up by name and hands back a career URL", async () => {
+  const { client, close } = await connect();
+  try {
+    const hit = await callJson(client, "catalog_boards", { company: "Embrace Software Inc.", sources: ["zoho"] });
+    assert.deepEqual(hit.boards, [{ source: "zoho", token: "embracesoftwareinc" }]);
+    assert.equal(hit.rows[0].career_url, "https://embracesoftwareinc.zohorecruit.com/jobs/Careers");
+
+    // A miss is answered with the way in that still works, not an error.
+    const miss = await callJson(client, "catalog_boards", { company: "No Such Company Ltd" });
+    assert.deepEqual(miss.boards, []);
+    assert.ok(miss.warnings.some((w: string) => /expand_boards/.test(w)));
+  } finally {
+    await close();
+  }
+});
+
+test("the limit a caller can ask for is capped at the schema, before any work happens", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({
+      name: "catalog_boards",
+      arguments: { sources: ["ashby"], limit: 100000 },
+    })) as { isError?: boolean };
+    assert.equal(result.isError, true, "a limit beyond the cap must be rejected, not silently clamped");
+  } finally {
+    await close();
+  }
+});
+
+test("a deep sweep does not widen titles behind the caller's back", async () => {
+  // vendor_search widens by default because each widened title is one cheap
+  // request. A sweep is the opposite: widening multiplies what counts as a
+  // match across a hundred thousand boards, so it stays off unless asked for.
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "deep_sweep")!.inputSchema as { properties: Record<string, { description?: string }> };
+    assert.match(schema.properties.widen_roles!.description ?? "", /default false/i);
+  } finally {
+    await close();
+  }
+});
+
+test("the server's instructions tell a host to reach for the catalog first", async () => {
+  const { client, close } = await connect();
+  try {
+    const instructions = client.getInstructions() ?? "";
+    assert.match(instructions, /catalog_boards/);
+    assert.match(instructions, /partial/i);
+  } finally {
+    await close();
+  }
+});
+
+test("plan_search and list_sources still answer over the wire", async () => {
+  // Cheap end-to-end proof that the tools around the new one still register and
+  // serialise — neither touches the network.
+  const { client, close } = await connect();
+  try {
+    const plan = await callJson(client, "plan_search", { roles: ["QA Engineer"] });
+    assert.ok(Array.isArray(plan.searches) && plan.searches.length > 0);
+    const sources = await callJson(client, "list_sources", {});
+    assert.ok(Array.isArray(sources.sources) && sources.sources.length > 0);
+  } finally {
+    await close();
+  }
+});

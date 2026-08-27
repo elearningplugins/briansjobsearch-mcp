@@ -14,6 +14,7 @@
   "main": "dist/src/core/findJobs.js",
   "files": [
     "dist",
+    "data/catalog",
     "README.md",
     "METHODOLOGY.md"
   ],
@@ -23,11 +24,15 @@
     "start": "node dist/src/mcp/index.js",
     "cli": "node dist/src/cli/index.js",
     "test": "npm run build && node --test dist/test/*.test.js",
+    "test:catalog": "npm run build && node --test dist/test/catalog.test.js",
+    "catalog:export": "npm run build && node dist/scripts/catalogExport.js",
     "test:zoho": "npm run build && node --test dist/test/zoho.test.js",
     "test:mutation": "stryker run",
     "test:mutation:file": "node scripts/mutation.mjs",
     "validate": "npm run build && node dist/scripts/validate.js",
     "bench": "npm run build && node dist/scripts/bench.js",
+    "bench:order": "npm run build && node dist/scripts/benchOrder.js",
+    "bench:missed": "npm run build && node dist/scripts/benchMissedJobs.js",
     "bench:efficiency": "npm run build && node scripts/bench-efficiency-suite.mjs --test all --quick",
     "check:ats": "npm run build && node dist/scripts/checkAts.js",
     "docs:platforms": "npm run build && node dist/scripts/platformTable.js",

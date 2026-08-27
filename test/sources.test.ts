@@ -62,3 +62,22 @@ test("googleTimeParam: 0 hours means no recency filter, not the past hour", asyn
   assert.equal(googleTimeParam(1), "&tbs=qdr:h");
   assert.equal(googleTimeParam(24), "&tbs=qdr:d");
 });
+
+test("Zoho's regional data centres are part of the Zoho source, not other sources", () => {
+  // .in and .eu hold 1,561 of the catalogued Zoho boards between them. A
+  // source that lists only .com cannot target them in a search, and cannot
+  // recognise one of their postings as a Zoho posting either.
+  const zoho = getSource("zoho");
+  assert.ok(zoho);
+  assert.deepEqual(zoho.domains, ["zohorecruit.com", "zohorecruit.in", "zohorecruit.eu", "zohorecruit.com.au"]);
+  assert.equal(
+    zoho.siteClause,
+    "(site:zohorecruit.com OR site:zohorecruit.in OR site:zohorecruit.eu OR site:zohorecruit.com.au)",
+  );
+});
+
+test("a posting on a regional Zoho host resolves to the zoho source", () => {
+  assert.equal(sourceForUrl("https://facctum.zohorecruit.in/jobs/Careers"), "zoho");
+  assert.equal(sourceForUrl("https://iconic-heads.zohorecruit.eu/jobs/Careers"), "zoho");
+  assert.equal(sourceForUrl("https://acme.zohorecruit.com.au/jobs/Careers"), "zoho");
+});

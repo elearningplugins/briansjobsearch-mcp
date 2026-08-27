@@ -34,6 +34,19 @@ export interface PlannedSearch {
   board_discovery?: boolean;
 }
 
+/**
+ * The catalog slice to read alongside the searches.
+ *
+ * Stated in the payload for the same reason expand_boards is: guidance read at
+ * the top of a session gets crowded out, and this decision is made here.
+ */
+export interface PlannedCatalog {
+  tool: "catalog_boards";
+  filter: { sources: string[]; limit: number; offset: number };
+  why: string;
+  then: string;
+}
+
 export interface SearchPlan {
   /** The precise, quoted-title searches: one per role x source. */
   searches: PlannedSearch[];
@@ -46,6 +59,8 @@ export interface SearchPlan {
    * expand_boards reads everything that board posted today.
    */
   board_discovery: PlannedSearch[];
+  /** The catalog slice to read in parallel with the searches. */
+  catalog: PlannedCatalog;
   /**
    * The step that comes after running these searches, stated in the payload
    * rather than only in the tool description.
@@ -205,6 +220,33 @@ function discoverySweeps(input: FindJobsInput, freshnessHours: number): PlannedS
   );
 }
 
+/**
+ * The platforms the shipped catalog holds *and* expand_boards can read, in the
+ * order they are worth reading: the three that publish a real publish timestamp
+ * first, then Zoho, whose Date_Opened is day resolution but still authoritative.
+ *
+ * A constant rather than a count of the catalog itself, so building a plan
+ * costs no file read — the catalog is two megabytes and this tool does not
+ * otherwise touch it.
+ */
+const CATALOGUED_SOURCES = ["ashby", "greenhouse", "lever", "zoho"] as const;
+
+function plannedCatalog(input: FindJobsInput): PlannedCatalog {
+  const asked = input.sources?.length ? new Set(input.sources.map((s) => s.toLowerCase())) : null;
+  const sources = CATALOGUED_SOURCES.filter((s) => !asked || asked.has(s));
+
+  return {
+    tool: "catalog_boards",
+    filter: { sources: [...sources], limit: 50, offset: 0 },
+    why: sources.length
+      ? "There is no global \"search Ashby for QA\" API: every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list, so run this slice in parallel with the searches rather than after them. It is a partial list of employers — search is how you reach the ones it does not know."
+      : "None of the sources you asked for are in the board catalog, so search is the only way to reveal their boards. The catalog holds " +
+        `${CATALOGUED_SOURCES.join(", ")} among others; ask for one of those to use it.`,
+    then:
+      "Pass the returned `boards` straight to expand_boards with your roles and freshness_hours, then page with `next_offset` until you have enough jobs or run out of budget. Add `industry` and `country` to narrow a slice that is too broad — a whole platform is thousands of boards. Never report a slice as the number of jobs that exist; the response says how big it was and which page you read.",
+  };
+}
+
 export function buildSearchPlan(input: FindJobsInput): SearchPlan {
   const freshnessHours = input.freshness_hours ?? 24;
   const sources = new Map(resolveSources(input.sources).map((s) => [s.slug, s]));
@@ -239,6 +281,7 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
   return {
     searches,
     board_discovery: discoverySweeps(input, freshnessHours),
+    catalog: plannedCatalog(input),
     next_step: {
       tool: "expand_boards",
       first: "Run the `board_discovery` sweeps before the precise `searches`. They are broad on purpose and exist to reveal which companies are hiring on expandable ATS platforms (Greenhouse, Lever, Ashby, Zoho Recruit, and the rest marked structured); a stale or off-title hit is still a board, and that is all expand_boards needs.",
@@ -264,6 +307,7 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
     },
     guidance: [
       "Run everything in `board_discovery` first and treat them differently from the rest: they are deliberately broad, and their job is to reveal which *companies* are hiring on Greenhouse, Lever, Ashby and the other expandable platforms — not to return good jobs. Judge them by how many distinct boards they surface. Never discard one of their hits for looking stale or off-title; a stale hit is still a board, and expand_boards will read everything that board posted today.",
+      "Run the `catalog` slice alongside these searches, not after them: it names board tokens outright, where search only reveals the ones that happen to rank. It is a partial list of employers and says so, which is why the searches still matter.",
       "After running these searches, pass every URL you collected to expand_boards — stale results included. That step is not optional: it is what finds jobs posted today, which no search engine can rank yet. Then verify_jobs, then render_report.",
       "Zoho Recruit is expandable the same way Greenhouse, Lever and Ashby are: any `*.zohorecruit.com` hit (including a stale or closed requisition) is a pointer to the employer Careers portal. Pass it to expand_boards — do not stop at the single posting Google ranked, and do not rely on title-only `site:zohorecruit.com` for same-day roles. Prefer `site:{subdomain}.zohorecruit.com` once you have a portal pointer; use industry-copy sweeps on `site:zohorecruit.com` when the employer is still unknown.",
       `Run these searches with your own web search tool, highest priority first, one per ATS platform, targeting the last ${freshnessHours} hours.`,

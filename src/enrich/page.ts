@@ -30,7 +30,9 @@ export function closedMarker(text: string): string | null {
   return CLOSED_MARKERS.find((marker) => haystack.includes(marker)) ?? null;
 }
 
-interface JsonLdJobPosting {
+export interface JsonLdJobPosting {
+  /** Where the posting itself lives, when the page states it. */
+  url?: string;
   "@type"?: string | string[];
   title?: string;
   datePosted?: string;
@@ -57,6 +59,30 @@ function collectNodes(value: unknown, out: JsonLdJobPosting[]): void {
   const types = Array.isArray(type) ? type : [type];
   if (types.includes("JobPosting")) out.push(node as JsonLdJobPosting);
   if (node["@graph"]) collectNodes(node["@graph"], out);
+  // A careers *listing* page usually wraps its postings in an ItemList, which
+  // a reader written for a single job page never had to look inside.
+  if (node.itemListElement) collectNodes(node.itemListElement, out);
+  if (node.item) collectNodes(node.item, out);
+}
+
+/**
+ * Every schema.org JobPosting on a page.
+ *
+ * A job page carries one; a careers listing page carries the whole board. The
+ * employer publishes these because Google Jobs requires them, which is why a
+ * `datePosted` here is the employer's own statement rather than a crawl date —
+ * the same bar an ATS API has to clear.
+ */
+export function parseJobPostingsJsonLd(html: string): JsonLdJobPosting[] {
+  const found: JsonLdJobPosting[] = [];
+  for (const block of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      collectNodes(JSON.parse(block[1]!.trim()), found);
+    } catch {
+      // A malformed block is common, and costs only itself.
+    }
+  }
+  return found;
 }
 
 /** Pulls the schema.org JobPosting block Google requires of most ATS pages. */

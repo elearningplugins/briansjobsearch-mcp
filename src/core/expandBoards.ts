@@ -7,6 +7,9 @@ import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import { fetchApple } from "./apple.js";
+import { recordLearnedBoards } from "./learnedBoards.js";
+import { cachedPostings, cachedUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
@@ -46,6 +49,51 @@ async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]
   }
 }
 
+/**
+ * Zoho's data centres. `.com` is the default and stays unqualified in a token,
+ * so every board token already in use keeps working unchanged.
+ *
+ * Ordered longest-first: `.com.au` has to be tested before `.com`, or an
+ * Australian board reads as a `.com` one named "acme.zohorecruit".
+ */
+export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
+
+/**
+ * First path segments that are a platform talking about itself.
+ *
+ * Reading links out of prose finds these constantly — Hacker News comments
+ * yielded jobs.ashbyhq.com/blog and /careers, which are Ashby writing about
+ * itself, and a board named "blog" answers nothing while costing a request on
+ * every sweep for ever. Kept deliberately short: "notion", "discord" and
+ * "careerbuilder" are all real boards, and a longer list starts eating them.
+ */
+const RESERVED_PATHS = new Set([
+  "blog", "careers", "career", "about", "pricing", "privacy", "terms", "legal",
+  "login", "signin", "signup", "search", "help", "support", "docs", "api",
+  "embed", "static", "assets", "images", "favicon.ico", "robots.txt", "sitemap.xml",
+]);
+
+/**
+ * The host a Zoho token names.
+ *
+ * Three shapes, and a dot is what tells them apart: "acme" is a .com board,
+ * "acme:in" is the Indian data centre, and "careers.facctum.com" is a career
+ * site Zoho serves on the company's own domain — a whole host, used as it is.
+ */
+export function zohoHost(token: string): string {
+  const [sub, region] = splitZohoToken(token);
+  if (sub.includes(".")) return sub;
+  return `${sub}.zohorecruit.${region}`;
+}
+
+/** Splits "acme:in" into its subdomain and region, defaulting to .com. */
+export function splitZohoToken(token: string): [string, string] {
+  const at = token.lastIndexOf(":");
+  if (at < 0) return [token, "com"];
+  const region = token.slice(at + 1);
+  return (ZOHO_REGIONS as readonly string[]).includes(region) ? [token.slice(0, at), region] : [token, "com"];
+}
+
 /** join.com serves five jobs a page; cap the paging so one board cannot run away. */
 const MAX_JOIN_PAGES = 20;
 
@@ -71,7 +119,7 @@ const MAX_DAY_RESOLUTION_SKEW_MS = 15 * 3_600_000;
  */
 const MAX_ZOHO_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho";
+export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho" | "apple";
 
 export interface BoardRef {
   source: BoardSource;
@@ -126,6 +174,16 @@ export interface ExpandBoardsInput {
    * survivors. Default true.
    */
   include_salary?: boolean;
+  /**
+   * How stale a board's postings may be before it is fetched again.
+   *
+   * Zero — the default — means never reuse. This tool answers "what went up
+   * today", and a board read ten minutes ago could have gained the very posting
+   * the caller is looking for. A sweep passes something larger on purpose,
+   * because reading a hundred thousand boards is already a snapshot taken over
+   * an hour and a half.
+   */
+  max_age_ms?: number;
 }
 
 export interface ExpandBoardsResult {
@@ -139,6 +197,8 @@ export interface ExpandBoardsResult {
      * rather than wondering why an unasked-for title came back.
      */
     roles_matched?: string[];
+    /** Boards answered from memory rather than fetched again. */
+    boards_cached?: number;
     boards_expanded: number;
     postings_seen: number;
     fresh: number;
@@ -163,20 +223,33 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
   const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
-  const token = segments[0];
-  if (!token) return null;
+  // Only meaningful where the company *is* the first path segment. Elsewhere
+  // — BambooHR's /careers, JobScore's /careers/<token> — the path is the
+  // platform's own routing and says nothing about the company.
+  const token = segments[0] && RESERVED_PATHS.has(segments[0].toLowerCase()) ? undefined : segments[0];
+
+  // No path is required. On the platforms that put the company in the hostname,
+  // the board's own front page names the board as well as any posting link
+  // does — and a search hit at a board root is exactly as good a pointer to a
+  // company as a stale posting is. Demanding a path segment discarded them.
+  // Each path-token platform below guards `token` for itself instead.
 
   if (host.endsWith("greenhouse.io")) {
     // Embedded boards put the token in the query string instead.
-    if (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") {
+    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io")) {
       return { source: "greenhouse", token };
     }
     return null;
   }
-  if (host.endsWith("lever.co")) return { source: "lever", token };
-  if (host.endsWith("ashbyhq.com")) return { source: "ashby", token };
-  if (host === "jobs.smartrecruiters.com") return { source: "smartrecruiters", token };
-  if (host === "ats.rippling.com") return { source: "rippling", token };
+  if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
+  if (host.endsWith("ashbyhq.com")) return token ? { source: "ashby", token } : null;
+  if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
+  if (host === "ats.rippling.com") return token ? { source: "rippling", token } : null;
+  // ADP serves boards from two hosts: workforcenow keys the account on a cid
+  // query parameter, myjobs puts it in the path.
+  if (host === "myjobs.adp.com") {
+    return token ? { source: "adp", token } : null;
+  }
   if (host === "workforcenow.adp.com") {
     const cid = parsed.searchParams.get("cid");
     return cid ? { source: "adp", token: cid } : null;
@@ -184,28 +257,31 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host === "join.com" && segments[0] === "companies" && segments[1]) {
     return { source: "join", token: segments[1] };
   }
-  if (host.endsWith("jobs.personio.de")) {
-    return { source: "personio", token: host.replace(/\.jobs\.personio\.de$/, "") };
+  // Personio publishes from .de and .com alike; 2,082 catalogued boards use
+  // the .com host, and matching only .de left every one unaddressable.
+  if (/\.jobs\.personio\.(de|com)$/.test(host)) {
+    return { source: "personio", token: host.replace(/\.jobs\.personio\.(de|com)$/, "") };
   }
   if (host === "jobs.jobvite.com" && segments[0]) return { source: "jobvite", token: segments[0] };
   // Oracle HCM: the host names the tenant and one tenant may run several career
   // sites, so both belong in the token.
-  if (host.endsWith("oraclecloud.com")) {
+  if (host.endsWith(".oraclecloud.com")) {
     const siteIndex = segments.findIndex((s2) => s2.toLowerCase() === "sites");
     const site = siteIndex >= 0 ? segments[siteIndex + 1] : undefined;
     return { source: "oracle", token: `${host}:${site ?? "CX_1"}` };
   }
-  if (host.endsWith("applytojob.com")) {
+  if (host.endsWith(".applytojob.com")) {
     return { source: "jazzhr", token: host.replace(/\.applytojob\.com$/, "") };
   }
   if (host === "jobs.gohire.io" && segments[0]) return { source: "gohire", token: segments[0] };
   if (host === "careers.jobscore.com" && segments[0] === "careers" && segments[1]) {
     return { source: "jobscore", token: segments[1] };
   }
-  if (host.endsWith("isolvedhire.com")) {
+  if (host.endsWith(".isolvedhire.com")) {
     return { source: "isolved", token: host.replace(/\.isolvedhire\.com$/, "") };
   }
-  if (host.endsWith("ultipro.com")) {
+  // UKG kept the UltiPro board shape when it rebranded the host.
+  if (host.endsWith("ultipro.com") || host.endsWith(".rec.pro.ukg.net")) {
     // /<tenant>/JobBoard/<uuid>
     const boardIndex = segments.findIndex((s2) => s2.toLowerCase() === "jobboard");
     return boardIndex > 0 && segments[boardIndex + 1]
@@ -220,7 +296,10 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("myworkdayjobs.com")) {
     // .../en-US/<site>/job/... — the tenant lives in the hostname.
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
-    const site = segments.find((s2) => s2 !== "en-US" && !s2.startsWith("job"));
+    // The site is the first segment that is neither a locale nor the literal
+    // "job" path that precedes a posting. Skipping anything *starting* with
+    // "job" also skipped 44 boards whose site is itself named "jobs".
+    const site = segments.find((s2) => !/^[a-z]{2}-[A-Z]{2}$/.test(s2) && s2 !== "job" && s2 !== "en-US");
     return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
   }
   // JobDiva hosts every client portal on its own numbered hosts, and keys the
@@ -240,7 +319,9 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   if (host.endsWith(".workable.com")) {
     const sub = host.slice(0, -".workable.com".length);
-    return sub && sub !== "apply" && sub !== "www" ? { source: "workable", token: sub } : null;
+    // jobs.workable.com is Workable's own cross-company listing, not a board:
+    // read as a token it becomes the company "jobs", which expands to nothing.
+    return sub && sub !== "apply" && sub !== "www" && sub !== "jobs" ? { source: "workable", token: sub } : null;
   }
   if (host.endsWith(".teamtailor.com")) {
     const sub = host.slice(0, -".teamtailor.com".length);
@@ -275,13 +356,28 @@ export function boardFromUrl(url: string): BoardRef | null {
     const sub = host.slice(0, -".bamboohr.com".length);
     return sub ? { source: "bamboohr", token: sub } : null;
   }
-  // Zoho Recruit: <token>.zohorecruit.com/jobs/Careers or /jobs/careers/<id>/...
-  if (host.endsWith(".zohorecruit.com")) {
-    const sub = host.slice(0, -".zohorecruit.com".length);
-    return sub && sub !== "www" ? { source: "zoho", token: sub } : null;
+  // Apple runs its own careers platform for itself alone, so the token is
+  // decorative — there is exactly one Apple board.
+  if (host === "jobs.apple.com") {
+    return segments.includes("details") ? { source: "apple", token: "apple" } : null;
   }
-  // Breezy puts the company in the subdomain, not the path.
-  if (host.endsWith("breezy.hr")) {
+  // Zoho Recruit: <token>.zohorecruit.<region>/jobs/Careers, or /jobs/careers/<id>/...
+  //
+  // Zoho runs regional data centres, and a company's board lives on exactly
+  // one of them — .in and .eu together hold more than a third of the boards
+  // this tool knows about, and matching only .com made every one unreachable
+  // while their URLs sat in the catalog going unused. The region therefore
+  // belongs in the token, the way Workday's site and Oracle's do.
+  for (const region of ZOHO_REGIONS) {
+    const suffix = `.zohorecruit.${region}`;
+    if (!host.endsWith(suffix)) continue;
+    const sub = host.slice(0, -suffix.length);
+    if (!sub || sub === "www") return null;
+    return { source: "zoho", token: region === "com" ? sub : `${sub}:${region}` };
+  }
+  // Breezy puts the company in the subdomain, not the path. The leading dot
+  // matters here as it does for BambooHR: breezy.hr itself is the vendor.
+  if (host.endsWith(".breezy.hr")) {
     const sub = host.replace(/\.breezy\.hr$/, "");
     return sub && sub !== "app" ? { source: "breezy", token: sub } : null;
   }
@@ -1605,7 +1701,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
  * are attached later, only for role matches (see `attachZohoDates`).
  */
 async function fetchZoho(token: string): Promise<RawPosting[] | null> {
-  const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+  const url = `https://${zohoHost(token)}/jobs/Careers`;
   const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
   if (!page.ok) return null;
   // A catch-all or marketing response without the Careers embed is not a board.
@@ -1620,7 +1716,7 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
         company,
         location: [job.City, job.Country].filter(Boolean).join(", "),
         posted_at: null,
-        apply_url: `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/careers/${id}/${zohoTitleSlug(title)}`,
+        apply_url: `https://${zohoHost(token)}/jobs/careers/${id}/${zohoTitleSlug(title)}`,
         snippet: "",
         remote: Boolean(job.Remote_Job),
         dayResolutionOnly: true,
@@ -1641,7 +1737,15 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
   });
 }
 
-const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | null>> = {
+/**
+ * A fetcher may take the roles the caller asked for.
+ *
+ * Almost none need them: a board is read whole and titles are matched in
+ * memory afterwards, which is what makes widening free. Apple is the exception
+ * — six thousand roles behind a paged API — where handing the terms to its own
+ * search is the difference between finding a title and never reaching it.
+ */
+const FETCHERS: Record<BoardSource, (token: string, roles?: string[]) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -1669,6 +1773,9 @@ const FETCHERS: Record<BoardSource, (token: string) => Promise<RawPosting[] | nu
   workable: fetchWorkable,
   jobdiva: fetchJobDiva,
   zoho: fetchZoho,
+  // One employer rather than a platform, and the only way to see six thousand
+  // openings that publish no markup of any kind.
+  apple: (_token, roles) => fetchApple(undefined, roles),
 };
 
 /**
@@ -1759,21 +1866,42 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     );
   }
 
+  const asked = (input.roles ?? []).filter((r) => r.trim());
+  // Widening is free here: the postings are already in memory, so matching more
+  // titles against them costs nothing and only ever finds more. Computed before
+  // the fetch because a fetcher may take the roles — see FETCHERS.
+  const roles = input.widen_roles === false ? asked : widenRoles(asked);
+
+  const maxAge = input.max_age_ms ?? 0;
+  let servedFromCache = 0;
+
   const perBoard = await mapLimit(boards, 4, async (board) => {
+    const cacheKey = `${board.source}:${board.token}`;
+    const remembered = cachedPostings<RawPosting[]>(cacheKey, maxAge);
+    if (remembered) {
+      servedFromCache++;
+      return { board, postings: remembered, reachable: true };
+    }
+    // A board that just refused to answer will refuse again, at full timeout.
+    if (maxAge > 0 && cachedUnreachable(cacheKey)) {
+      servedFromCache++;
+      return { board, postings: [] as RawPosting[], reachable: false };
+    }
     try {
-      const postings = await FETCHERS[board.source](board.token);
+      const postings = await FETCHERS[board.source](board.token, roles);
+      // A board that answered is worth keeping. One that could not be read is
+      // not: the next caller deserves a real attempt rather than the failure.
+      if (postings !== null) rememberPostings(cacheKey, postings);
+      else rememberUnreachable(cacheKey);
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
       log.debug("board fetch failed", { ...board, error: String(error) });
+      rememberUnreachable(cacheKey);
       return { board, postings: [] as RawPosting[], reachable: false };
     }
   });
 
-  const asked = (input.roles ?? []).filter((r) => r.trim());
-  // Widening is free here: the postings are already in memory, so matching more
-  // titles against them costs nothing and only ever finds more.
-  const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
 
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
@@ -1864,6 +1992,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     boardStats.push({ ...board, postings: postings.length, fresh, reachable });
   }
 
+  // A board that answered is a board worth remembering: the shipped catalog is
+  // a snapshot and will never hear about a company it did not have on export
+  // day, but a board reached once is one request away forever after. Boards
+  // only — nothing about the postings just read.
+  recordLearnedBoards(
+    boardStats
+      .filter((b) => b.reachable)
+      .map((b) => ({ source: b.source, token: b.token, name: companyFromToken(b.token) })),
+  );
+
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.
   const unreachable = boardStats.filter((b) => !b.reachable);
@@ -1914,6 +2052,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     meta: {
       boards: boardStats,
       ...(roles.length ? { roles_matched: roles } : {}),
+      boards_cached: servedFromCache || undefined,
       boards_expanded: boards.length,
       postings_seen: seen,
       fresh: unique.length,

@@ -3,6 +3,9 @@ import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
 import { isZohoCareersPortal, parseZohoJobsList, zohoPublishedJobs } from "./zoho.js";
+import { lookupByName, loadCatalog } from "./catalog.js";
+import { recordLearnedBoards } from "./learnedBoards.js";
+import type { CatalogRow } from "./catalog.js";
 
 /**
  * Finds the board a named company posts on, by trying the token it would have.
@@ -108,6 +111,44 @@ const PROBE_INTERVAL_MS = 300;
  * find a board for that company" and "that company has no open roles" are
  * different answers, and only the second is about the company.
  */
+/**
+ * The boards to probe for a company, best guess first.
+ *
+ * The catalog goes first because it is the one entry that is not a guess: it
+ * names the platform and the token outright, so the probe that confirms it is
+ * usually the only request made, instead of a token guess crossed with every
+ * platform. It only ever *reorders* — every blind candidate is still tried
+ * behind it, because the catalog is a partial list and a miss must cost
+ * nothing but the old behaviour.
+ *
+ * A catalogued board on a platform with no name probe is left out: it could not
+ * be confirmed, and resolving a name to an unconfirmed board would hand back a
+ * company that may not be the right one.
+ */
+export function probeCandidates(
+  company: string,
+  sources: ProbeableSource[],
+  catalog: CatalogRow[] = loadCatalog(),
+): Array<{ source: ProbeableSource; token: string }> {
+  const probeable = new Set<string>(sources);
+  const out: Array<{ source: ProbeableSource; token: string }> = [];
+  const seen = new Set<string>();
+  const push = (source: ProbeableSource, token: string) => {
+    const key = `${source}:${token}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ source, token });
+  };
+
+  for (const row of lookupByName(company, catalog)) {
+    if (probeable.has(row.source)) push(row.source as ProbeableSource, row.token);
+  }
+  for (const token of tokenCandidates(company)) {
+    for (const source of sources) push(source, token);
+  }
+  return out;
+}
+
 export async function resolveBoards(
   companies: string[],
   sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "bamboohr", "zoho"],
@@ -118,8 +159,8 @@ export async function resolveBoards(
 
   for (const company of companies.map((c) => c.trim()).filter(Boolean)) {
     let found = false;
-    outer: for (const token of tokenCandidates(company)) {
-      for (const source of sources) {
+    outer: {
+      for (const { source, token } of probeCandidates(company, sources)) {
         attempts++;
         if (attempts > 1) await sleep(PROBE_INTERVAL_MS);
         try {
@@ -164,6 +205,9 @@ export async function resolveBoards(
     }
     if (!found) unresolved.push(company);
   }
+
+  // A name resolved the hard way is exactly the board the catalog did not have.
+  recordLearnedBoards(boards.map(({ source, token, company }) => ({ source, token, name: company })));
 
   return { boards, unresolved, attempts };
 }

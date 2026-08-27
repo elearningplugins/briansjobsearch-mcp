@@ -56,7 +56,21 @@ export const SOURCES: SourceDef[] = [
   // Expandable via the public Careers portal (`input#jobs`); dates need a detail
   // fetch (`Date_Opened`). A stale *.zohorecruit.com hit is a pointer to the
   // whole board, the same way Greenhouse/Lever/Ashby hits are.
-  { slug: "zoho", label: "Zoho Recruit", domains: ["zohorecruit.com"], siteClause: "site:zohorecruit.com", structured: true },
+  // Apple runs its own careers platform, for itself alone. It is one employer
+  // among platforms, and it earns a place because roughly six thousand roles
+  // are otherwise unreachable: no markup on the page, and a listing rendered
+  // entirely from JavaScript.
+  { slug: "apple", label: "Apple", domains: ["jobs.apple.com"], siteClause: "site:jobs.apple.com", structured: true },
+  // Zoho runs regional data centres and a board lives on exactly one of them,
+  // so .com alone reaches barely three-fifths of them: of the boards this tool
+  // has catalogued, 1,084 are on .in and 477 on .eu.
+  {
+    slug: "zoho",
+    label: "Zoho Recruit",
+    domains: ["zohorecruit.com", "zohorecruit.in", "zohorecruit.eu", "zohorecruit.com.au"],
+    siteClause: "(site:zohorecruit.com OR site:zohorecruit.in OR site:zohorecruit.eu OR site:zohorecruit.com.au)",
+    structured: true,
+  },
   { slug: "keka", label: "Keka", domains: ["keka.com"], siteClause: "site:keka.com" },
   { slug: "homerun", label: "Homerun", domains: ["homerun.co"], siteClause: "site:homerun.co" },
   { slug: "gem", label: "Gem", domains: ["gem.com"], siteClause: "site:gem.com" },
