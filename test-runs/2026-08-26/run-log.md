@@ -527,3 +527,49 @@ Store and harvest now agree exactly at 66. Both backed up before the rewrite.
 > **The MCP server must be restarted before the run.** It loaded `learnedBoards` from `dist` at
 > startup, so a sweep on the current server still re-learns every catalog board it reads and
 > would refill the store — undoing this within minutes.
+
+---
+
+## FINDING 13 — the coverage gate's denominator moved when PR #20 landed, and nobody noticed
+
+**2026-08-27.** `HANDOFF.md` and `coverage-check.mjs` were written against a catalog that
+offered **15,524** boards. It now offers **126,467**.
+
+Nothing broke. The `include_unclassified` fix is exactly what grew it — the +1,322% in the PR's
+own table is the same number, seen from the other end. But `coverage-check.mjs` fails a role
+unless `boards_read >= offered`, so the gate silently began demanding a full read of 126,467
+boards per role.
+
+Measured, not estimated — 200-board batches, `mapLimit(boards, 4)` at `expandBoards.ts:1921`:
+
+| | per role | four roles |
+|---|---|---|
+| 165 ms/board | **~5.8 h** | **~23 h** |
+
+A gate that cannot be met is not a gate; it is a permanent red light, and the next agent will
+either grind for 23 hours or quietly lower the bar — which is FINDING 11 all over again.
+
+### The census was the wrong instrument
+
+Restated against what the run is actually for — showing this MCP finds jobs a search engine
+cannot — a full read is the wrong shape of evidence. It answers a question about one afternoon
+of one catalog, costs 23 hours, and cannot be repeated often enough to show a trend.
+
+A **random sample with a confidence interval** answers the question about the population, is
+cheap enough to re-run weekly, and states its own error bar. `benchmark.mjs` does that: a
+seeded, reproducible draw from the whole catalog, measuring the three things being claimed —
+share of postings younger than search can rank, share carrying the ATS's own timestamp, and
+postings per reachable board (which sizes a full crawl if this ever feeds a database).
+
+The census gate stays for the reconciliation work, where completeness genuinely is the claim.
+It is no longer the thing standing between the run and a reportable number.
+
+### Also corrected
+
+`catalog-leg.mjs` predated the PR and contradicted the handoff three ways: it filtered on
+`country` and `industry` (the bug the PR opens with, reintroduced by the caller), passed
+`limit: 200` to `expandBoards` (the ceiling the PR removed), and defaulted to greenhouse only.
+Now unfiltered, `limit: 0`, all platforms, `CHUNK` 25 -> 200 on the measurement above.
+
+The SWE search leg was re-run with `limit: 0`: **284 unique jobs, 151 boards, zero truncation
+warnings.** `HANDOFF.md`'s `expect 769 passing` is now 771.

@@ -8,15 +8,17 @@ const { shippedCatalog } = require('../../dist/src/core/catalog.js');
 
 const role = process.argv[2];
 const roles = JSON.parse(process.argv[3]);
-const sources = JSON.parse(process.argv[4] || '["greenhouse"]');
-const maxBoards = Number(process.argv[5] || 1000);
+const sources = JSON.parse(process.argv[4] || '[]');
+// 0 = every board the slice offers, which is what the coverage gate requires.
+const maxBoards = Number(process.argv[5] || 0) || Infinity;
 
-// catalogBoards caps a page at 200 regardless of what is asked for, so a
-// single call reads the first 200 boards alphabetically and stops. Page it.
+// No country or industry filter: filtering on either drops every unclassified
+// board, which is the bug PR #20 opens with, reintroduced by the caller. The
+// denominator coverage-check.mjs measures against is the unfiltered catalog.
 const boards = [];
 let offset = 0, sliceTotal = 0;
 while (boards.length < maxBoards) {
-  const page = catalogBoards({ sources, country: 'united states', industry: 'computer software', include_unclassified: true, limit: 200, offset });
+  const page = catalogBoards({ ...(sources.length ? { sources } : {}), include_unclassified: true, limit: 200, offset });
   const rows = page.boards || page.rows || [];
   sliceTotal = page.total;
   if (!rows.length) break;
@@ -28,11 +30,13 @@ const slice = { total: sliceTotal };
 console.error(`catalog slice: ${boards.length} boards of ${sliceTotal} total`);
 
 const jobs = [], touched = [];
-const CHUNK = 25;
+// Measured: 50 boards/call costs 473ms per board, 200 costs 165ms. The per-call
+// overhead amortises, so the batch size is worth 3x on a full-catalog read.
+const CHUNK = 200;
 for (let i = 0; i < boards.length; i += CHUNK) {
   const batch = boards.slice(i, i + CHUNK);
   try {
-    const r = await expandBoards({ boards: batch, roles, freshness_hours: 744, limit: 200, include_salary: false });
+    const r = await expandBoards({ boards: batch, roles, freshness_hours: 744, limit: 0, include_salary: false });
     jobs.push(...(r.jobs || []));
     touched.push(...((r.meta && r.meta.boards) || []));
     if (r.meta?.fresh > (r.jobs || []).length) console.error(`  !! batch ${i / CHUNK + 1} truncated: ${r.meta.fresh} fresh, ${r.jobs.length} returned`);

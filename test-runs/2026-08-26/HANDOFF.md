@@ -22,7 +22,7 @@ Everything in PR #20 is a schema or limit change, and **schemas register at MCP 
 stale server strips every argument below and reinstates every ceiling.
 
 ```
-npm test                      # expect 769 passing
+npm test                      # expect 771 passing
 ```
 
 Then over the live MCP:
