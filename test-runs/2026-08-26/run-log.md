@@ -79,3 +79,100 @@ measurable; contaminated copy preserved for forensics.
 
 **RUN BLOCKED:** the schema fix needs an MCP server restart to reach the run.
 Resume via `HANDOFF.md`.
+
+## Phase 0 re-verification — restart confirmed unnecessary again (2026-08-27)
+
+Step 1 of `HANDOFF.md` run in a fresh session. All three gates pass:
+
+- `npm test`: **763 passed, 0 failed**.
+- Live MCP `catalog_boards({sources:[greenhouse,lever,ashby,zoho], country:"united states",
+  industry:"computer software", limit:1, include_unclassified:true})` → **total 6,975**, and
+  **no warning naming `include_unclassified`**. The running server already carries the schema
+  fix, so the blocking restart was not needed.
+- `readLearned().length` → **0**. The store is still clean; the run's contribution is measurable.
+
+## Phase 1 — Software Engineer ▶ IN PROGRESS
+
+- `plan_search` regenerated post-fix (SWE + 3 adjacent titles, US, 744h): **204 precise +
+  153 board-discovery** queries. Saved verbatim to `mcp/plan-swe-raw.json`.
+- Scoped as agreed to **one board-discovery query per authoritative-timestamp platform —
+  28 queries** (`mcp/plan-swe-searches.json`), run with own WebSearch using `query` +
+  `allowed_domains`, never Chrome and never a `qdr:` filter.
+- Yield: **186 unique URLs across 26 platforms** → `mcp/urls-swe.txt`.
+- `expand_boards` replay of all 186 (`harvest.mjs`, 25-URL chunks): **152 distinct boards,
+  9,691 postings read, 411 unique in-window jobs** → `mcp/swe.json` + `mcp/swe.csv`.
+  355 high confidence / 56 medium. 115 carry a stated salary; none inferred.
+- Incremental contribution harvest after the role, per the Phase 0 plan amendment:
+  learned **144** boards, of which **29** are not in the shipped catalog →
+  `catalog/contribution-running.json`.
+- Catalog leg: slice greenhouse/lever/ashby/smartrecruiters/workable/recruitee + US +
+  computer software + `include_unclassified` = **15,524 boards**, page 1 of 200 saved to
+  `catalog/slice-page0.json`.
+
+### ⚠️ FINDING 3 — `expand_boards` could not accept `boards`, so the catalog leg was unreachable over MCP
+
+Exactly FINDING 2's defect, one seam over, and it breaks the flow this whole tool exists for.
+
+`catalog_boards` returns `boards: [{source, token}]` and its own `next_step` says *"Pass
+`boards` to expand_boards"*. The server instructions say it twice more. But
+`src/mcp/index.ts` never declared `boards` in the `expand_boards` Zod schema, so the key was
+stripped on the way in and the caller — having followed the instruction exactly — got back:
+
+> "No board could be identified from those URLs."
+
+The core accepted it all along (`ExpandBoardsInput.boards`, expandBoards.ts:138) and the
+handler passes `args` straight through (index.ts:391), so **only the schema was missing**.
+Verified both ways: over MCP the key is dropped; calling the core directly with the same five
+catalog rows expands 5 boards / 140 postings / 10 jobs.
+
+Impact is larger than FINDING 2's. `catalog_boards` is the half of the run that does not
+depend on search ranking — the answer to "a board nobody linked to is invisible". Over MCP
+that half could not be reached at all, and the failure is silent and reads as "the catalog
+found nothing".
+
+**Fixed in this branch:** `boards` declared on the schema, its `source` validated against a
+new exported `BOARD_SOURCES` const so the core's dispatch list and the wire schema cannot
+drift apart. Test `expand_boards accepts the boards array catalog_boards tells callers to
+pass` asserts the property exists *and* that it accepts the exact shape `catalog_boards`
+emits — confirmed to fail with the schema line removed. **764 passing, 0 failing.**
+
+Same deployment caveat as before: the running server keeps the old schema until it restarts.
+The Phase 1 catalog leg therefore runs against the core directly, and is logged as such.
+
+### ⚠️ FINDING 4 — `limit` truncates the MCP set silently, at the 200 cap
+
+The first expansion chunk found **660 fresh postings and returned 200** — the documented
+maximum — with nothing in `warnings` to say 460 were dropped. `meta.fresh` vs `meta.returned`
+does record it, but a caller reading `jobs` alone cannot tell a complete answer from a
+truncated one.
+
+For this run it is a live hazard: a truncated MCP set inflates the Phase 4 Google-only
+bucket, which is the number the whole run is built to measure. Mitigated by chunking the
+replay so no single call approaches the cap, and the Greenhouse/Lever/Ashby URLs are being
+re-expanded 2 at a time to recover what the first pass dropped. Worth a warning in
+`expand_boards` itself; filed for RESULTS.md rather than fixed here.
+
+### ⚠️ FINDING 5 — `jobs.workable.com/view/...` URLs identify no board
+
+Five Workable posting URLs went into `expand_boards`; **zero Workable boards** came back in
+`meta.boards`, and no warning named them. Workable is in `BOARD_SOURCES` and the catalog
+holds Workable boards, so this is the aggregator-style `/view/<id>` URL form failing to
+resolve to an employer subdomain, not an unsupported platform. Search returns that form
+routinely, so the loss is not marginal. Cause not yet confirmed — logged as an
+expansion-bug candidate for Phase 4 triage, not asserted as one.
+
+### Boards reported unreachable (correct behaviour, recorded for Phase 4)
+
+8 of 152: lever:sprucesystems, breezy:wyatt-technology, ultipro:ALP1013APAO/…,
+ultipro:TEG1001TEGR/…, personio:archlet, personio:evorait-us, applicantpro:dailyjobs,
+adp:ecsfederal. All surfaced in `warnings` rather than dropped silently.
+
+### Truncation recovered
+
+Re-expanding the 30 Greenhouse/Lever/Ashby URLs 2 at a time recovered **123 jobs** the
+25-URL pass had dropped at the `limit: 200` cap: Greenhouse 9 → 94, Ashby 18 → 42,
+Lever 191 → 205. **Merged SWE set: 534 unique in-window jobs** (478 high confidence,
+56 medium; 149 with a stated salary) across 152 boards — `mcp/swe.json`, `mcp/swe.csv`.
+
+That is a **30% understatement** of the MCP set from a single call hitting the cap, which is
+the measure of how much FINDING 4 would have distorted Phase 4 had it gone unnoticed.

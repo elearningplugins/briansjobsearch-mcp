@@ -10,7 +10,7 @@ import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
-import { expandBoards } from "../core/expandBoards.js";
+import { BOARD_SOURCES, expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
@@ -371,6 +371,8 @@ export function createServer(): McpServer {
       inputSchema: {
         urls: z.array(z.string()).optional()
           .describe("Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company."),
+        boards: z.array(z.object({ source: z.enum(BOARD_SOURCES), token: z.string() })).optional()
+          .describe("Board tokens to expand directly, as catalog_boards, scan_site and expand_career_page return them: [{ source, token }]. This is the catalog leg of the run — the half that does not depend on a search engine having ranked the board. Pass the `boards` array through unchanged."),
         companies: z.array(z.string()).optional()
           .describe('Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()

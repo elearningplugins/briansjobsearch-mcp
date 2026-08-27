@@ -242,3 +242,37 @@ test("catalog_boards accepts include_unclassified, the flag its own warning name
     await close();
   }
 });
+
+/**
+ * catalog_boards exists to hand its `boards` array to expand_boards — its own
+ * `next_step` says so, and so do the server instructions. But expand_boards
+ * never declared `boards` in its schema, so the key was stripped on the way in
+ * and the catalog leg of the documented flow was unreachable over MCP: the
+ * caller followed the instruction exactly and got "No board could be identified
+ * from those URLs". The core has accepted `boards` all along
+ * (ExpandBoardsInput.boards), and the handler passes `args` through untouched,
+ * so only the schema was missing. Same defect as include_unclassified, one seam
+ * over.
+ */
+test("expand_boards accepts the boards array catalog_boards tells callers to pass", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "expand_boards")!.inputSchema as {
+      properties: Record<string, { type?: string; items?: { properties?: Record<string, unknown> } }>;
+    };
+    assert.ok(
+      "boards" in schema.properties,
+      "catalog_boards' next_step tells callers to pass `boards` to expand_boards, so it must be accepted",
+    );
+
+    // And it must accept the exact shape catalog_boards emits, not some other one.
+    const page = await callJson(client, "catalog_boards", { sources: ["greenhouse"], limit: 1 });
+    const item = schema.properties.boards?.items?.properties ?? {};
+    for (const key of Object.keys(page.boards[0])) {
+      assert.ok(key in item, `catalog_boards emits \`${key}\`, which expand_boards' boards schema must accept`);
+    }
+  } finally {
+    await close();
+  }
+});

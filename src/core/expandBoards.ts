@@ -119,7 +119,20 @@ const MAX_DAY_RESOLUTION_SKEW_MS = 15 * 3_600_000;
  */
 const MAX_ZOHO_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho" | "apple";
+/**
+ * The platforms whose whole board can be read back with a publish timestamp.
+ * Exported as a value, not only a type, so the MCP schema can validate a
+ * `source` against the same list the expander dispatches on — one definition,
+ * so a new platform cannot be reachable in the core and rejected at the wire.
+ */
+export const BOARD_SOURCES = [
+  "greenhouse", "lever", "ashby", "smartrecruiters", "breezy", "workday", "rippling", "paylocity",
+  "join", "ultipro", "personio", "jobvite", "adp", "oracle", "jazzhr", "isolved", "jobscore",
+  "gohire", "bamboohr", "applicantpro", "trakstar", "pinpoint", "teamtailor", "recruitee",
+  "workable", "jobdiva", "zoho", "apple",
+] as const;
+
+export type BoardSource = (typeof BOARD_SOURCES)[number];
 
 export interface BoardRef {
   source: BoardSource;
