@@ -573,3 +573,53 @@ Now unfiltered, `limit: 0`, all platforms, `CHUNK` 25 -> 200 on the measurement 
 
 The SWE search leg was re-run with `limit: 0`: **284 unique jobs, 151 boards, zero truncation
 warnings.** `HANDOFF.md`'s `expect 769 passing` is now 771.
+
+---
+
+## FINDING 14 — the Chrome leg had been returning zero results from working SERPs
+
+**2026-08-27.** Found by trying to run the head-to-head. Every Google query through
+`ChromeProvider` returned no hits and logged *"google loaded but no organic-result DOM could be
+identified"* — including `software engineer jobs`. The whole Chrome leg was dead.
+
+The selectors were fine; eight organic results matched. Google changed the **link**: a result now
+points at `/goto?url=<opaque encoded blob>` rather than `/url?q=<destination>`, and `ping`
+carries the same blob. `normalizeHref` resolved neither, classified every result as an internal
+Google link, and dropped it. The page parsed; the URLs were discarded at the last step.
+
+Fixed with a `<cite>` fallback — the destination still appears there as a display URL. Lossy, so
+never preferred, but host plus leading path is what board discovery needs. A truncated final
+segment is dropped rather than reconstructed.
+
+**Every existing `serpExtractor` test passed throughout**, because they assert on the extractor's
+source text rather than running it. The three new tests execute it against a post-2026 Google DOM
+and were confirmed to fail with the fix reverted. **774 passing.**
+
+## FINDING 15 — Google routes to the copy, not the source, and worse when the posting is new
+
+The head-to-head, 40 paced queries in the operator's Chrome, no time filter: can Google produce
+the posting the MCP already found? Fresh (<24h) against a control arm (>=14d) that exists to
+catch a broken method.
+
+| | n | board + token | board host | copies only | nothing |
+|---|---|---|---|---|---|
+| fresh (<24h) | 20 | 5 | **10** | 8 | 2 |
+| control (>=14d) | 20 | 9 | **18** | 2 | 0 |
+
+**Google returned the employer's own board for 18 of 20 two-week-old postings but only 10 of 20
+day-old ones — Fisher exact p = 0.014.** The control arm behaving correctly is what licenses that
+reading: the query form works, so a fresh miss is a real miss.
+
+The stricter measure — board host *and* matching board token — is 5/20 against 9/20, **p = 0.32,
+not significant**. It is also the noisier measure, since the token has to survive a lossy cite.
+Reported because it is the number that would be quoted, and it does not yet carry the claim.
+
+Aggregators dominated every query: indeed, linkedin and ziprecruiter at 15 appearances each,
+bebee 12, against 4 for the ATS hosts. Eight fresh postings came back as **copies only** — Google
+held a LinkedIn or ZipRecruiter copy of a posting whose source board it did not return — against
+two in the control (p = 0.065).
+
+**Caveats, both real.** The sample is drawn from the unfiltered catalog and is therefore
+**global, not US-scoped** as PLAN.md specifies — Vattenfall, EVORIEL, Linklaters. And n=20 per
+arm settles the host-level question and nothing finer; the strict measure would need a few
+hundred queries, which is hours of paced Chrome.
