@@ -196,36 +196,49 @@ export const SOURCES: SourceDef[] = [
 
 /** Sources searched when the caller does not name a subset. Aggregators opt in. */
 /**
- * Aggregator boards hosted *inside* a supported ATS, as `source:token`.
+ * Boards inside a supported ATS whose postings are not distinct job openings,
+ * as `source:token` with the reason each one is here.
  *
- * `aggregator` on SourceDef excludes a whole platform, which cannot express
- * this case: Lever is a first-party ATS and must stay, but one board on it
- * belongs to a company that re-posts other employers' jobs. Reading it returns
- * listings that are copies, attributed to the aggregator rather than to whoever
- * is actually hiring — the exact thing this tool exists to bypass.
+ * `aggregator` on SourceDef cannot express this: it excludes a whole platform,
+ * and Lever is a first-party ATS that must stay. Nor can a search clause —
+ * `-jobgether` has been on Lever's query since the beginning, but negative
+ * operators are commonly ignored by search engines (plan_search says so
+ * itself), and these postings never pass through a search engine anyway.
+ * expand_boards reads the board directly, where no query clause applies. The
+ * guard has to live here.
  *
- * Excluding it in the search clause is not enough and never was. `-jobgether`
- * has been on Lever's query since the beginning, but negative operators are
- * commonly ignored by search engines (plan_search says so itself), and the
- * postings do not arrive through search anyway: expand_boards reads the board
- * directly, where no query clause applies. The guard has to live here.
+ * Two different failures land in the same place, so each entry states which:
  *
- * Measured on the 2026-08-26 validation run: jobgether's Lever board carries
- * 4,513 postings, all located "US", and supplied 37% of one role's results and
- * 29% of another's — and only that much because the per-call cap stopped it.
- * It also crowds real employers out from under that cap.
+ *   re-posted   the board belongs to a company that lists other employers'
+ *               jobs, so a posting is a copy attributed to the wrong company
+ *   duplicated  the board multiplies a handful of real openings across a long
+ *               list of cities, so a posting is the same job counted again
  *
- * Keep this list short and evidenced. A board belongs here only when it
- * re-posts other companies' jobs; a staffing agency hiring for its own clients
+ * Keep this short and evidenced — measurements are in
+ * test-runs/2026-08-26/run-log.md. A staffing agency hiring for its own clients
  * is a real employer and stays.
  */
-export const AGGREGATOR_BOARDS = new Set<string>([
-  "lever:jobgether",
+export const EXCLUDED_BOARDS = new Map<string, string>([
+  [
+    "lever:jobgether",
+    "re-posted: an aggregator listing other employers' jobs — 4,513 postings, all located \"US\", " +
+      "supplying 37% of one role search and 29% of another",
+  ],
+  [
+    "lever:bluelightconsulting",
+    "duplicated: 715 postings that are two roles repeated once per Latin American city " +
+      "(Managua, León, Granada, Comayagua, Santa Cruz…), so the board is ~350x the same openings",
+  ],
 ]);
 
-/** Whether a board re-posts other employers' jobs and should not be expanded. */
-export function isAggregatorBoard(source: string, token: string): boolean {
-  return AGGREGATOR_BOARDS.has(`${source}:${token.toLowerCase()}`);
+/** Why this board is not expanded, or null if it is a normal employer board. */
+export function excludedBoardReason(source: string, token: string): string | null {
+  return EXCLUDED_BOARDS.get(`${source}:${token.toLowerCase()}`) ?? null;
+}
+
+/** Whether this board's postings are not distinct openings and must not be expanded. */
+export function isExcludedBoard(source: string, token: string): boolean {
+  return excludedBoardReason(source, token) !== null;
 }
 
 export const DEFAULT_SOURCES = SOURCES.filter((s) => !s.aggregator).map((s) => s.slug);

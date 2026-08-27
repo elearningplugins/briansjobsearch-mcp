@@ -1,5 +1,5 @@
 import { dedupe } from "./dedupe.js";
-import { isAggregatorBoard } from "./sources.js";
+import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, isAbortError, mapLimit } from "./http.js";
 import { jobId } from "./normalize.js";
@@ -1865,24 +1865,23 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     const ref = boardFromUrl(url);
     if (ref) byKey.set(`${ref.source}:${ref.token}`, ref);
   }
-  // Aggregator boards are dropped here, not in the search clause: their
-  // postings arrive through direct board reads, where no query operator
-  // applies. Named and reported rather than silently skipped, so a caller who
-  // asked for one by name learns why it is missing.
+  // Dropped here, not in the search clause: these postings arrive through
+  // direct board reads, where no query operator applies. Named with the reason
+  // rather than silently skipped, so a caller who asked for one by name learns
+  // why it is missing.
   const excluded: string[] = [];
   for (const key of [...byKey.keys()]) {
     const ref = byKey.get(key)!;
-    if (isAggregatorBoard(ref.source, ref.token)) {
+    const reason = excludedBoardReason(ref.source, ref.token);
+    if (reason) {
       byKey.delete(key);
-      excluded.push(key);
+      excluded.push(`${key} (${reason})`);
     }
   }
   if (excluded.length) {
     warnings.push(
-      `Skipped ${excluded.length} aggregator board(s): ${excluded.join(", ")}. ` +
-        "They re-post other employers' jobs, so their listings are copies attributed " +
-        "to the aggregator rather than to whoever is hiring. Expand the hiring " +
-        "company's own board instead.",
+      `Skipped ${excluded.length} board(s) whose postings are not distinct openings: ` +
+        `${excluded.join("; ")}. Expand the hiring company's own board instead.`,
     );
   }
 

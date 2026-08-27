@@ -250,3 +250,41 @@ Both role sets regenerated with the filter on: **SWE 534 → 334, QA 697 → 497
 A dev consultancy at that volume looks aggregator-shaped, but it may genuinely be staffing for
 its own clients — which the rule above says stays. **Not excluded.** Needs a look at whether
 the postings name Bluelight or a client as the employer before anything is decided.
+
+### Bluelight Consulting excluded — but not as an aggregator
+
+Operator asked for it to be excluded like jobgether. Looking at the postings first changed
+the reason, and the mechanism with it.
+
+Bluelight is **not** re-posting other employers' jobs. Its 715 postings are **two roles
+repeated once per Latin American city** — "Senior Python/Flask+React Fullstack Engineer" and
+"Senior Software Engineer (Python/Flask+React)", identical text, in Managua, León, Granada,
+Comayagua, Santa Cruz, and on and on. Roughly 350 copies of the same two openings.
+
+So the list now carries a reason per board, and the two entries are different failures:
+
+- `lever:jobgether` — **re-posted**: a copy attributed to the wrong company
+- `lever:bluelightconsulting` — **duplicated**: the same job counted again
+
+`AGGREGATOR_BOARDS`/`isAggregatorBoard` renamed to `EXCLUDED_BOARDS` /
+`excludedBoardReason` / `isExcludedBoard`, and the skip warning now quotes the reason.
+Calling this one an aggregator would have been wrong in the code and wrong in the warning.
+
+**QA 497 → 297. SWE unchanged at 334.** Report re-rendered.
+
+### ⚠️ FINDING 7 — city-permutation duplicates survive dedupe, and reached a search they do not match
+
+Bluelight exposes two more problems, neither fixed:
+
+1. **`dedupe` does not collapse a posting repeated across cities.** Same title, same company,
+   same body, different location — 200 rows that are ~2 jobs. Nothing in the result hints at
+   it. Any employer using this pattern silently dominates a result set, and Bluelight is
+   certainly not the only one.
+2. **These postings are neither US nor QA, yet they filled a US QA search.** Every location is
+   Latin America, and the titles are fullstack engineering. They arrived because
+   `expand_boards` widens roles automatically — QA widened out to "Software Engineer" and
+   friends — and applies no location filter at all. Role widening is deliberate and valuable;
+   widening a *QA* search into general engineering across another continent is not.
+
+Both are result-quality bugs of the same shape as FINDING 6 and larger in scope: excluding
+named boards treats the symptom one company at a time. Logged for RESULTS.md.

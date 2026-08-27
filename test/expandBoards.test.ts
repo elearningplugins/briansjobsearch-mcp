@@ -5,7 +5,7 @@ import { withDeadline } from "../src/core/deadline.js";
 import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
-import { isAggregatorBoard } from "../src/core/sources.js";
+import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -1299,7 +1299,7 @@ test("a board the deadline cut off is retried later, not blacklisted for the ses
  * employers' jobs, walked straight in and supplied about a third of two
  * separate role searches in the 2026-08-26 validation run.
  */
-test("expand_boards skips aggregator boards, and says which", async () => {
+test("expand_boards skips boards whose postings are not distinct openings, and says which", async () => {
   const result = await expandBoards({
     urls: ["https://jobs.lever.co/jobgether/98ba6e6a-e1d3-4ded-9ce5-e5779e7f6270"],
     roles: ["Software Engineer"],
@@ -1313,15 +1313,21 @@ test("expand_boards skips aggregator boards, and says which", async () => {
     "the aggregator board must not be expanded at all",
   );
   assert.ok(
-    result.warnings.some((w) => w.includes("aggregator") && w.includes("lever:jobgether")),
-    `the skip must be named, not silent — got ${JSON.stringify(result.warnings)}`,
+    result.warnings.some((w) => w.includes("lever:jobgether") && w.includes("re-posted")),
+    `the skip must be named with its reason, not silent — got ${JSON.stringify(result.warnings)}`,
   );
 });
 
 /** Case in the token must not be a way around the list. */
-test("aggregator exclusion is not defeated by token casing", () => {
-  assert.equal(isAggregatorBoard("lever", "JobGether"), true);
-  assert.equal(isAggregatorBoard("lever", "jobgether"), true);
+test("board exclusion is not defeated by token casing, and states a reason", () => {
+  assert.equal(isExcludedBoard("lever", "JobGether"), true);
+  assert.equal(isExcludedBoard("lever", "jobgether"), true);
   // A real employer on the same platform is untouched.
-  assert.equal(isAggregatorBoard("lever", "corbalt"), false);
+  assert.equal(isExcludedBoard("lever", "corbalt"), false);
+
+  // The two exclusions are here for different reasons, and each must say which:
+  // one re-posts other employers' jobs, the other multiplies two openings
+  // across a list of cities. Collapsing them would lose why either is listed.
+  assert.match(excludedBoardReason("lever", "jobgether")!, /^re-posted:/);
+  assert.match(excludedBoardReason("lever", "bluelightconsulting")!, /^duplicated:/);
 });
