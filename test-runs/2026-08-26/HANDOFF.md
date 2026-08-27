@@ -32,9 +32,14 @@ catalog_boards({ sources:["greenhouse"], country:"united states",
                  industry:"computer software", limit:1, include_unclassified:true })
 ```
 
-**Pass:** `total` ≈ 6,975, and **no** warning naming `include_unclassified`.
-**Fail:** `total` ≈ 1,631 and the warning still tells you to pass the flag → the server is
-stale. Stop and ask the operator to restart Claude Code. Do not work around it.
+**Pass:** the call is accepted and there is **no** warning naming `include_unclassified`.
+**Fail:** the warning still tells you to pass the flag → the server is stale. Stop and ask the
+operator to restart Claude Code. Do not work around it.
+
+**Ignore the `total`.** An earlier version of this file gave ≈6,975 as the pass mark; it is not
+one. Learned boards are merged into the slice, so `total` moves with the state of the learned
+store — the same call returned 3,433 on 2026-08-27 with everything working. The absence of the
+warning is the check. A number is not.
 
 Also confirm the newer fixes reached the wire — all four are useless until they do:
 
@@ -71,8 +76,8 @@ Per role, and **both** legs are required:
 4. **`node coverage-check.mjs <role>`.** Green or it is not done.
 
 Harvest `learnedContribution` **incrementally**, after every role and every hourly Chrome
-phase, into `catalog/contribution-running.json`. `pruneLearned` is LRU at 20,000, so a later
-sweep can evict boards learned earlier in the same run and the loss is not recoverable.
+phase, into `catalog/contribution-running.json`. Still do this: the harvest file is what made
+FINDING 12 recoverable, and `pruneLearned` is still an LRU, now at 200,000.
 
 ## State on disk
 
@@ -93,8 +98,17 @@ Verify the learned store before starting:
 node -e "const {readLearned}=require('./dist/src/core/learnedBoards.js'); console.log(readLearned().length)"
 ```
 
-A few hundred is this run's own learning. **~20,000 means the old test suite ran against a
-stale build** — rebuild and re-wipe, or Phase 5's contribution is unmeasurable.
+**Expect a double-digit number.** It was 66 boards / 10KB on 2026-08-27, and it agrees exactly
+with `catalog/contribution-running.json`. The store now holds only boards the shipped export
+does **not** have, so it grows at the pace of discovery — a few per sweep, not thousands.
+
+**A large number now means the fix is not loaded, not that the store is dirty.** If it is in the
+thousands, the MCP server or your `dist` predates FINDING 12: rebuild, restart, and re-check
+before running anything, because a sweep on a stale build refills the store within minutes.
+
+> **Do not wipe the store.** An earlier version of this file said to. Doing so now destroys the
+> only copy of the run's novel boards. If it does need cleaning, filter it — keep what the
+> shipped catalog lacks — and reconcile against the harvest file. Back it up first either way.
 
 ## Traps that have already caught someone
 
@@ -119,6 +133,9 @@ stale build** — rebuild and re-wipe, or Phase 5's contribution is unmeasurable
 - **City-permutation duplicates defeat dedupe.** Same title, same company, same body, different
   city. Excluding named boards treats the symptom one company at a time.
 - **`deep_sweep`'s 12s default** is a trap for anyone who forgets `exhaustive: true`.
+
+Fixed since this file was written, so **not** open any more: FINDING 12, the learned store
+filling with boards the catalog already held and evicting the ones it did not. See the run log.
 
 ## Definition of done
 
