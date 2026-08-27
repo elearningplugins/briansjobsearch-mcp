@@ -172,6 +172,7 @@ export interface ExpandBoardsInput {
   widen_roles?: boolean;
   exclude?: string[];
   remote?: boolean;
+  /** Maximum jobs to return. Default 50; **0 means no limit**. */
   limit?: number;
   /**
    * Also return postings the board gave no date for, rather than dropping them.
@@ -1853,7 +1854,13 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     }
   }
   const freshnessHours = input.freshness_hours ?? 24;
-  const limit = Math.max(1, input.limit ?? 50);
+  // 0 means no limit, and no limit is the point: this tool exists to find every
+  // relevant posting, however long that takes. A ceiling here is not a safety
+  // rail, it is a silent wrong answer — a board with more matches than the cap
+  // simply loses the remainder, and for the whole 2026-08-26 validation run
+  // nothing said so.
+  const askedLimit = input.limit ?? 50;
+  const limit = askedLimit <= 0 ? Number.POSITIVE_INFINITY : Math.max(1, askedLimit);
   const now = Date.now();
   const cutoff = now - freshnessHours * 3600_000;
 

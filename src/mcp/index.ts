@@ -188,8 +188,8 @@ const discoverWellfoundShape = {
     .describe('Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.'),
   location: z.string().optional()
     .describe('Optional location, e.g. "United States". Adds the located list alongside the remote one.'),
-  limit: z.number().int().positive().max(200).optional()
-    .describe("Maximum posting URLs to return. Default 100."),
+  limit: z.number().int().nonnegative().optional()
+    .describe("Maximum posting URLs to return. Default 100. Pass 0 for no limit."),
 };
 
 const DISCOVER_WELLFOUND_DESCRIPTION = [
@@ -381,7 +381,7 @@ export function createServer(): McpServer {
           .describe("Keep only postings whose title contains all the words of one of these terms, e.g. [\"Product Manager\"]. Omit to get everything posted in the window."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
-        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
           .describe("Also return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, but say the date is unknown rather than implying they are new. Default false."),
         include_salary: z.boolean().optional()
@@ -513,8 +513,8 @@ export function createServer(): McpServer {
           .describe('Country as the dataset spells it, lowercased, e.g. "united states". Omit for every country.'),
         industry: z.string().optional()
           .describe('Industry as the dataset spells it, e.g. "computer software", "hospital & health care". Omit for every industry — but a slice above 1000 boards then serves one page only, unless allow_unfiltered is set. The `industries` list in the response names the real values.'),
-        limit: z.number().int().positive().max(CATALOG_LIMIT_MAX).optional()
-          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX}. Fifty is about what expand_boards reads comfortably inside one call.`),
+        limit: z.number().int().nonnegative().optional()
+          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX} — or **0 for the whole slice**, which is what a run that must reach every board wants. Fifty is about what expand_boards reads comfortably inside one call.`),
         offset: z.number().int().nonnegative().optional()
           .describe("Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat."),
         allow_unfiltered: z.boolean().optional()
@@ -605,7 +605,7 @@ export function createServer(): McpServer {
           .describe("When the page states no postings itself, read a bounded number of the postings it links to. Default true — a listing page rarely carries the markup, each posting's own page does."),
         include_undated: z.boolean().optional()
           .describe("Also return postings the page gave no date for. They come back with posted_at: null and low confidence. Default true here, because a page that omits a date says nothing about whether the job is new."),
-        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
       },
     },
     async (args) => {
@@ -646,7 +646,7 @@ export function createServer(): McpServer {
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         widen_roles: z.boolean().optional()
           .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
-        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         budget_ms: z.number().int().positive().max(120_000).optional()
           .describe("Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched."),
       },

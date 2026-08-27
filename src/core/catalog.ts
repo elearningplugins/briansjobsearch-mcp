@@ -419,7 +419,12 @@ export function catalogSlice(filter: CatalogFilter, catalog: CatalogRow[] = load
 
 export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): CatalogResult {
   const warnings: string[] = [];
-  const limit = Math.min(CATALOG_LIMIT_MAX, Math.max(1, Math.trunc(filter.limit ?? CATALOG_LIMIT_DEFAULT)));
+  // 0 means the whole slice. The page cap is a convenience for a caller who
+  // wants one screenful, never a ceiling on what can be read: a run that must
+  // reach every board needs the whole list, and paging 126,000 boards 200 at a
+  // time is a way to lose count, not a safety feature.
+  const asked = Math.trunc(filter.limit ?? CATALOG_LIMIT_DEFAULT);
+  const limit = asked <= 0 ? Number.POSITIVE_INFINITY : Math.min(CATALOG_LIMIT_MAX, Math.max(1, asked));
   const offset = Math.max(0, Math.trunc(filter.offset ?? 0));
 
   const sources = (filter.sources ?? []).map(norm).filter(Boolean);

@@ -395,3 +395,38 @@ Wedgewood's board is unclassified.
 
 Sweep `435a70a7`. First 9 seconds: **200 postings** from the two cross-company indexes
 (SmartRecruiters 112, Workable 88) before the catalog phase has read a single board.
+
+## Limits removed (2026-08-27)
+
+Operator's ruling: **no limits.** The tool exists to find every relevant posting, however long
+that takes; caching makes the follow-up searches cheap. A cap is not a safety rail here, it is
+a silent wrong answer.
+
+Audited every cap in the codebase. Four mattered:
+
+| Cap | Was | Now |
+|---|---|---|
+| `expand_boards` `limit` | max 200, **no offset** — a hard ceiling | `0` = no limit; schema cap removed |
+| `catalog_boards` `limit` | max 200 (pageable) | `0` = the whole slice |
+| sweep's per-page expansion | `max(wanted*2, 50)` — **applied even when exhaustive** | no limit when exhaustive |
+| `discover_wellfound` `limit` | max 200 | `0` = no limit |
+
+### ⚠️ FINDING 11 — the deep sweep capped itself, beneath expand_boards' cap
+
+`catalogSweep` passed `limit: Math.max(wanted * 2, CATALOG_SWEEP_PAGE)` to `expandBoards` on
+every page — **including when `exhaustive: true`**. With `limit` unset, `wanted` defaults to
+25, so each page of 50 boards returned at most 50 jobs and dropped the rest without a word.
+An exhaustive sweep, explicitly asked for everything, was quietly discarding whatever a page
+found past 50. Sweep `435a70a7` was running under this.
+
+Two ceilings stacked: the sweep's own, and `expand_boards`' 200 beneath it. Neither said
+anything. This is why "200" kept appearing in every report.
+
+Also confirmed *not* a problem, on inspection: `CATALOG_SWEEP_BUDGET_MS` (12s) and the
+`wanted` stop are both skipped under `exhaustive`, and `UNFILTERED_SLICE_MAX` (1000) is
+exempted by the sweep setting `allow_unfiltered: true` for itself. The 12-second default is
+still a trap for anyone who forgets `exhaustive: true`.
+
+Tests updated rather than deleted: the two that asserted the old ceilings now assert the new
+contract — an explicit limit still pages, `0` reaches past the cap to the whole slice.
+**769 passing, 0 failing.**

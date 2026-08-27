@@ -142,7 +142,11 @@ export async function catalogSweep(
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
         remote: input.remote,
-        limit: Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
+        // An exhaustive sweep takes no limit at all. It used to pass
+        // max(wanted * 2, 50), so a sweep asked for everything still capped
+        // each page of fifty boards at fifty jobs and dropped the rest without
+        // a word — the sweep's own ceiling, invisible beneath expand_boards'.
+        limit: input.exhaustive ? 0 : Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
         // Pay costs one request per surviving job, and a sweep's currency is
         // requests. The postings it finds still go through the caller's own
         // enrichment, which reads the page anyway.

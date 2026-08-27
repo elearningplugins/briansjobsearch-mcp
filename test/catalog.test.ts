@@ -343,17 +343,26 @@ test("the default page is 50 boards", () => {
   assert.equal(out.limit, 50);
 });
 
-test("limit is clamped to the hard maximum, and to at least one", () => {
+/**
+ * The page cap is a convenience for a caller who wants one screenful, never a
+ * ceiling on what can be read. A run that must reach every board asks for the
+ * whole slice with `limit: 0`; paging 126,000 boards two hundred at a time is a
+ * way to lose count, not a safety feature.
+ */
+test("limit pages by default and lifts entirely at 0", () => {
   assert.equal(CATALOG_LIMIT_MAX, 200);
   const over = catalogBoards({ limit: 5000, industry: "computer software" }, bigSlice(600));
-  assert.equal(over.boards.length, 200);
+  assert.equal(over.boards.length, 200, "an explicit oversized limit still pages at the cap");
   assert.equal(over.limit, 200);
 
-  const under = catalogBoards({ limit: 0, industry: "computer software" }, bigSlice(600));
-  assert.equal(under.boards.length, 1);
-  assert.equal(under.limit, 1);
+  const everything = catalogBoards({ limit: 0, industry: "computer software" }, bigSlice(600));
+  assert.equal(everything.boards.length, everything.total, "limit 0 must serve the whole slice");
+  assert.ok(everything.boards.length > CATALOG_LIMIT_MAX, "and reach past the page cap");
+  assert.equal(everything.complete, true, "a whole slice is complete");
+  assert.equal(everything.next_offset, null, "and has nothing left to page to");
+
   const negative = catalogBoards({ limit: -7, industry: "computer software" }, bigSlice(600));
-  assert.equal(negative.boards.length, 1);
+  assert.equal(negative.boards.length, negative.total, "negative reads the same as 0: no limit");
 });
 
 test("exactly `limit` rows is a complete slice; one more is not", () => {

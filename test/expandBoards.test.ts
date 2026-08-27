@@ -1368,3 +1368,39 @@ test("expand_boards says so when it returns fewer jobs than matched", async () =
     `truncation must be stated with the real match count — got ${JSON.stringify(result.warnings)}`,
   );
 });
+
+/**
+ * The point of this tool is every relevant posting, however long that takes.
+ * A cap is not a safety rail — it is a silent wrong answer, and 200 was a hard
+ * ceiling with no offset to page past, so a board with more matches simply lost
+ * the remainder. `limit: 0` means no limit.
+ */
+test("limit 0 returns everything the boards matched", async () => {
+  const board = { source: "greenhouse" as const, token: "nolimit-fixture" };
+  const postings = Array.from({ length: 250 }, (_, i) => ({
+    title: `QA Engineer ${i}`,
+    company: "No Limit Fixture",
+    location: "Remote",
+    posted_at: new Date().toISOString(),
+    apply_url: `https://job-boards.greenhouse.io/nolimit-fixture/jobs/${i}`,
+    snippet: "",
+  }));
+  rememberPostings(`${board.source}:${board.token}`, postings);
+
+  const capped = await expandBoards({
+    boards: [board], roles: ["QA Engineer"], freshness_hours: 744,
+    limit: 200, max_age_ms: 60_000, include_salary: false,
+  });
+  assert.equal(capped.jobs.length, 200, "an explicit limit is still honoured");
+
+  const all = await expandBoards({
+    boards: [board], roles: ["QA Engineer"], freshness_hours: 744,
+    limit: 0, max_age_ms: 60_000, include_salary: false,
+  });
+  assert.equal(all.jobs.length, 250, "limit 0 must return every match, past the old 200 ceiling");
+  assert.equal(
+    all.warnings.some((w) => w.startsWith("Truncated")),
+    false,
+    "nothing was truncated, so nothing should say it was",
+  );
+});

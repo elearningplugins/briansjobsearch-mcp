@@ -143,14 +143,26 @@ test("catalog_boards looks a company up by name and hands back a career URL", as
   }
 });
 
-test("the limit a caller can ask for is capped at the schema, before any work happens", async () => {
+/**
+ * A caller asking for more than a page gets a page, not an error. The schema
+ * used to reject any limit above 200, which made "read the whole slice"
+ * unexpressible over MCP — and this tool exists to find every relevant posting,
+ * so an unreachable remainder is a wrong answer, not a protected resource.
+ * `limit: 0` asks for all of it.
+ */
+test("a caller can ask for the whole slice, and 0 means no limit", async () => {
   const { client, close } = await connect();
   try {
-    const result = (await client.callTool({
-      name: "catalog_boards",
-      arguments: { sources: ["ashby"], limit: 100000 },
-    })) as { isError?: boolean };
-    assert.equal(result.isError, true, "a limit beyond the cap must be rejected, not silently clamped");
+    const big = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 100000 });
+    assert.ok(big.boards.length > 0, "an oversized limit pages rather than erroring");
+    assert.ok(big.boards.length <= big.total);
+
+    const all = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 0 });
+    assert.equal(all.boards.length, all.total, "limit 0 must serve every board in the slice");
+    assert.ok(
+      all.boards.length > big.boards.length,
+      `no limit must reach further than a page — got ${all.boards.length} vs ${big.boards.length}`,
+    );
   } finally {
     await close();
   }
