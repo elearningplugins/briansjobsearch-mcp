@@ -50,7 +50,7 @@ function stubVendor(jobs: Job[] = [], warnings: string[] = []) {
       jobs,
       boards: [],
       warnings,
-      meta: { queries: 2, platforms: ["smartrecruiters", "workable"], elapsed_ms: 30 },
+      meta: { queries: 2, platforms: ["smartrecruiters", "workable"], elapsed_ms: 30, exhausted: true },
     };
   };
   return { calls, vendorSearch: vendorSearch as never };
@@ -266,7 +266,7 @@ test("the index runs before the catalog, so the first job does not wait on a swe
   const order: string[] = [];
   const vendorSearch = (async () => {
     order.push("vendor");
-    return { jobs: [], boards: [], warnings: [], meta: { queries: 2, platforms: [], elapsed_ms: 1 } };
+    return { jobs: [], boards: [], warnings: [], meta: { queries: 2, platforms: [], elapsed_ms: 1, exhausted: true } };
   }) as never;
   const sweep = (async () => {
     order.push("catalog");
@@ -292,6 +292,7 @@ test("the caller's window and filters reach the index rather than being applied 
     // keyword-searches descriptions and answers with "Quality Assurance
     // Engineer" titles. MAX_VENDOR_QUERIES is what bounds the cost.
     widen_roles: true,
+    budget_ms: 8_000,
     limit: 50,
   });
 });
@@ -343,6 +344,7 @@ test("the run reports what the index cost and found", async () => {
     queries: 2,
     platforms: ["smartrecruiters", "workable"],
     elapsed_ms: 30,
+    exhausted: true,
     jobs_found: 1,
   });
 });
@@ -391,4 +393,32 @@ test("a run that only the index answered does not also report finding nothing", 
   );
   assert.equal(result.jobs.length, 1);
   assert.equal(result.warnings.some((w) => /No postings matched this search/.test(w)), false);
+});
+
+test("the index leg runs on a clock, and the caller can set it", async () => {
+  // MAX_VENDOR_QUERIES bounds how many requests this makes, not how long they
+  // take: 24 requests at a 20s timeout with a retry each is minutes, and
+  // find_jobs runs inside a host's deadline.
+  const vendor = stubVendor([]);
+  const { sweep } = stubSweep([]);
+  await findJobs(
+    { roles: ["QA Engineer"], vendor_budget_ms: 3_000 },
+    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+  );
+  assert.equal((vendor.calls[0] as { budget_ms: number }).budget_ms, 3_000);
+});
+
+test("an index leg cut short by its budget says so rather than looking complete", async () => {
+  const vendor = stubVendor([vendorJob("bolt")], ["Stopped after 8012ms of a 8000ms budget, with 4 of 9 title(s) unsearched."]);
+  const cut = async (input: unknown) => {
+    const result = await (vendor.vendorSearch as (i: unknown) => Promise<{ meta: { exhausted: boolean } }>)(input);
+    return { ...result, meta: { ...result.meta, exhausted: false } };
+  };
+  const { sweep } = stubSweep([]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    { provider: emptyProvider, skipLiveness: true, vendorSearch: cut as never, sweep },
+  );
+  assert.equal(result.meta.vendor?.exhausted, false);
+  assert.ok(result.warnings.some((w) => /4 of 9 title\(s\) unsearched/.test(w)));
 });

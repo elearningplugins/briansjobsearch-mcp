@@ -694,7 +694,11 @@ The index and catalog legs are what make this work without a search engine
 answering. Reading the indexes first is measured, not assumed: `npm run
 bench:order` over ten seeded trials put a run at 178 jobs with a first result at
 2.2s, against 126 and 4.0s for the catalog alone. `use_catalog: false` turns
-both legs off and reproduces a search-only run.
+both legs off and reproduces a search-only run. Both legs run on a clock, since
+they run inside the caller's deadline: `catalog_budget_ms` (default 12000) and
+`vendor_budget_ms` (default 8000). Each reports whether it finished —
+`meta.catalog.exhausted` and `meta.vendor.exhausted` — because "we read a
+sample" and "there are no jobs" are very different statements.
 
 | Parameter | Default | Notes |
 | --- | --- | --- |

@@ -50,6 +50,8 @@ const findJobsShape = {
     .describe("Also read the shipped catalog's boards and the cross-company platform indexes (SmartRecruiters, Workable), not only the boards search revealed. Default true. This is the half of the run that does not depend on search ranking, so it is what finds a board nobody has linked to. Set false to reproduce a search-only run."),
   catalog_budget_ms: z.number().int().positive().max(120_000).optional()
     .describe("How long the catalog sweep may spend. Default 12000. It pages 50 boards at a time and stops at whichever comes first: enough jobs, this budget, or the end of the slice — and always reports which."),
+  vendor_budget_ms: z.number().int().positive().max(120_000).optional()
+    .describe("How long the cross-company index leg (SmartRecruiters, Workable) may spend. Default 8000. It stops before a request that would overrun and reports `meta.vendor.exhausted: false` when titles went unsearched."),
   catalog_country: z.string().optional()
     .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
   catalog_industry: z.string().optional()
@@ -641,6 +643,8 @@ export function createServer(): McpServer {
         widen_roles: z.boolean().optional()
           .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
         limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        budget_ms: z.number().int().positive().max(120_000).optional()
+          .describe("Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched."),
       },
     },
     async (args) => {

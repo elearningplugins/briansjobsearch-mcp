@@ -313,3 +313,93 @@ test("no roles means no title filter, and everything the platform returned", asy
   );
   assert.equal(result.jobs.length, 0, "with no role there is nothing to search for either");
 });
+
+// ---------------------------------------------------------------------------
+// The clock bound (#12)
+// ---------------------------------------------------------------------------
+
+/** A clock that only moves when a request is made, so the test is not timing-dependent. */
+function fakeClock(perRequestMs: number) {
+  let t = NOW;
+  return {
+    now: () => t,
+    fetch: async (url: string) => {
+      t += perRequestMs;
+      return (url.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>;
+    },
+  };
+}
+
+test("no budget means no clock bound, only the request cap", async () => {
+  // vendor_search is the whole of what its caller asked for, and deep_sweep is
+  // explicitly long-running. Neither should acquire a deadline by default.
+  const clock = fakeClock(5_000);
+  const result = await vendorSearch(
+    { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24 },
+    { fetch: clock.fetch, now: clock.now, record: () => {} },
+  );
+  assert.equal(result.meta.queries, MAX_VENDOR_PAGES + 1, "three SmartRecruiters pages and one Workable page");
+  assert.equal(result.meta.exhausted, true);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("a budget stops before the request that would overrun it", async () => {
+  // Checking the clock only afterwards means always overrunning by one, and one
+  // request here can be a 20s timeout plus a retry.
+  const clock = fakeClock(5_000);
+  const result = await vendorSearch(
+    { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
+    { fetch: clock.fetch, now: clock.now, record: () => {} },
+  );
+  assert.equal(result.meta.queries, 1, "one 5s request fits in 8s; a second would not");
+  assert.equal(clock.now() - NOW, 5_000, "and the budget was never actually overrun");
+});
+
+test("a budget that cut the search short is reported, not swallowed", async () => {
+  const clock = fakeClock(5_000);
+  const result = await vendorSearch(
+    { roles: ["Nothing Matches This", "Nor This", "Nor This Either"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
+    { fetch: clock.fetch, now: clock.now, record: () => {} },
+  );
+  assert.equal(result.meta.exhausted, false);
+  assert.ok(
+    result.warnings.some((w) => /3 of 3 title\(s\) unsearched/.test(w)),
+    `warnings were ${JSON.stringify(result.warnings)}`,
+  );
+  assert.ok(result.warnings.some((w) => /sample of the platform indexes/.test(w)));
+});
+
+test("a budget large enough to finish leaves the run exhausted and unwarned", async () => {
+  const clock = fakeClock(10);
+  const result = await vendorSearch(
+    { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
+    { fetch: clock.fetch, now: clock.now, record: () => {} },
+  );
+  assert.equal(result.meta.exhausted, true);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("the request cap also leaves the run unexhausted, not just the clock", async () => {
+  const roles = Array.from({ length: 8 }, (_, i) => `Nothing Matches This ${i}`);
+  const result = await vendorSearch(
+    { roles, widen_roles: false, freshness_hours: 24 },
+    { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+  );
+  assert.equal(result.meta.queries, MAX_VENDOR_QUERIES);
+  assert.equal(result.meta.exhausted, false);
+  assert.ok(result.warnings.some((w) => /Stopped after 24 requests/.test(w)));
+});
+
+test("a budget bounds the work even when the platforms are the slow part", async () => {
+  // The failure this exists for: two endpoints gone slow, 24 requests at a 20s
+  // timeout with a retry each, inside a host's request deadline.
+  const clock = fakeClock(40_000);
+  const started = clock.now();
+  const result = await vendorSearch(
+    { roles: Array.from({ length: 8 }, (_, i) => `Nothing Matches This ${i}`), widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
+    { fetch: clock.fetch, now: clock.now, record: () => {} },
+  );
+  assert.equal(result.meta.queries, 1, "one request is unavoidable; the other 23 are not");
+  assert.equal(clock.now() - started, 40_000);
+  assert.equal(result.meta.exhausted, false);
+});

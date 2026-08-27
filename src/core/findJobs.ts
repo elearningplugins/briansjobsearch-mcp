@@ -11,7 +11,7 @@ import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards } from "./expandBoards.js";
 import { catalogSweep } from "./catalogSweep.js";
-import { vendorSearch } from "./vendorSearch.js";
+import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 
@@ -245,6 +245,10 @@ async function runPipeline(
         // same call widened returned 45 in 6.3s. Bounded by MAX_VENDOR_QUERIES
         // either way, so the cost of widening is seconds, not unboundedness.
         widen_roles: true,
+        // On a clock, for the same reason the sweep is: the request cap bounds
+        // how many requests this makes, not how long they take, and a leg that
+        // overruns the host's deadline returns nothing at all.
+        budget_ms: input.vendor_budget_ms ?? VENDOR_BUDGET_MS,
         limit: Math.max(limit * 2, 50),
       });
       // The index answers for both platforms at once, so a caller who named

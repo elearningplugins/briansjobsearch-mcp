@@ -48,6 +48,14 @@ export interface FindJobsInput {
   use_catalog?: boolean;
   /** How long the catalog sweep may spend, in milliseconds. Default 12000. */
   catalog_budget_ms?: number;
+  /**
+   * How long the cross-company index leg may spend, in milliseconds. Default
+   * 8000 (VENDOR_BUDGET_MS).
+   *
+   * The request cap bounds how many requests it makes, not how long they take,
+   * and this leg runs inside the caller's deadline like the sweep does.
+   */
+  vendor_budget_ms?: number;
   /** Dataset country to narrow the catalog slice to, e.g. "united states". */
   catalog_country?: string;
   /** Dataset industry to narrow the catalog slice to, e.g. "computer software". */
@@ -74,6 +82,8 @@ export interface FindJobsMeta {
     queries: number;
     platforms: string[];
     elapsed_ms: number;
+    /** False when the budget or the request cap left titles unsearched. */
+    exhausted: boolean;
     jobs_found: number;
   };
   catalog?: {
