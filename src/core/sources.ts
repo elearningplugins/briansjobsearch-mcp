@@ -195,6 +195,39 @@ export const SOURCES: SourceDef[] = [
 ];
 
 /** Sources searched when the caller does not name a subset. Aggregators opt in. */
+/**
+ * Aggregator boards hosted *inside* a supported ATS, as `source:token`.
+ *
+ * `aggregator` on SourceDef excludes a whole platform, which cannot express
+ * this case: Lever is a first-party ATS and must stay, but one board on it
+ * belongs to a company that re-posts other employers' jobs. Reading it returns
+ * listings that are copies, attributed to the aggregator rather than to whoever
+ * is actually hiring — the exact thing this tool exists to bypass.
+ *
+ * Excluding it in the search clause is not enough and never was. `-jobgether`
+ * has been on Lever's query since the beginning, but negative operators are
+ * commonly ignored by search engines (plan_search says so itself), and the
+ * postings do not arrive through search anyway: expand_boards reads the board
+ * directly, where no query clause applies. The guard has to live here.
+ *
+ * Measured on the 2026-08-26 validation run: jobgether's Lever board carries
+ * 4,513 postings, all located "US", and supplied 37% of one role's results and
+ * 29% of another's — and only that much because the per-call cap stopped it.
+ * It also crowds real employers out from under that cap.
+ *
+ * Keep this list short and evidenced. A board belongs here only when it
+ * re-posts other companies' jobs; a staffing agency hiring for its own clients
+ * is a real employer and stays.
+ */
+export const AGGREGATOR_BOARDS = new Set<string>([
+  "lever:jobgether",
+]);
+
+/** Whether a board re-posts other employers' jobs and should not be expanded. */
+export function isAggregatorBoard(source: string, token: string): boolean {
+  return AGGREGATOR_BOARDS.has(`${source}:${token.toLowerCase()}`);
+}
+
 export const DEFAULT_SOURCES = SOURCES.filter((s) => !s.aggregator).map((s) => s.slug);
 
 const BY_SLUG = new Map(SOURCES.map((s) => [s.slug, s]));

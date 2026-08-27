@@ -176,3 +176,77 @@ Lever 191 → 205. **Merged SWE set: 534 unique in-window jobs** (478 high confi
 
 That is a **30% understatement** of the MCP set from a single call hitting the cap, which is
 the measure of how much FINDING 4 would have distorted Phase 4 had it gone unnoticed.
+
+## Phase 1 — QA ▶ COMPLETE (search + expansion legs)
+
+- 28 board-discovery searches ("qa remote United States"), **185 URLs** → `mcp/urls-qa.txt`.
+- Expansion: **167 boards, 697 unique in-window jobs** (643 high confidence, 54 medium;
+  147 with a stated salary) → `mcp/qa.json`, `mcp/qa.csv`.
+- Learned **277** boards this run; **66** are not in the shipped catalog (up from 29 after SWE).
+
+### FINDING 4 upgraded — the 200 cap is a hard ceiling, not a batching artefact
+
+Smaller batches do not fix it. Re-reading the truncated boards **one company at a time**
+still returned exactly 200 from two single boards: `lever:jobgether` (4,513 postings on the
+board) and `lever:bluelightconsulting` (715). `limit` is capped at 200 by the schema and
+`expand_boards` has no `offset`, so **a single board with more than 200 matching in-window
+postings cannot be read in full through this tool at all.** There is no caller-side workaround.
+
+What would fix it, in order of preference:
+1. **An `offset`/cursor on `expand_boards`**, so a large board can be paged the way
+   `catalog_boards` already is. This is the real fix and matches an existing pattern.
+2. **A warning when `returned < fresh`** — cheap, and turns a silent undercount into a
+   visible one. Worth doing regardless of (1).
+3. Splitting a call per role term, which changes which 200 come back but never yields more
+   than 200 per board. A workaround, not a fix.
+
+### ⚠️ FINDING 6 — an aggregator board dominates both role sets, and the code already knows it should not
+
+`lever:jobgether` is the largest board on Lever at **4,513 postings**, all located "US", and
+Jobgether is an aggregator: its listings are re-postings of other employers' jobs, which is
+precisely what this tool exists to bypass. It alone supplied **200 of 534 SWE jobs (37%)** and
+**200 of 697 QA jobs (29%)** — and only 200 because that is the ceiling; the true share is
+larger.
+
+The codebase already treats it as noise: `sources.ts:26` adds `extraTerms: ["-jobgether"]` to
+the **Lever search clause**. But that exclusion lives in the query string, and
+`plan_search`'s own guidance says negative operators "are commonly ignored" by search engines.
+More to the point, `expand_boards` applies no aggregator filter whatsoever — and expansion,
+not search, is where these 4,513 postings enter. The guard is in the one layer that cannot
+enforce it.
+
+`sources.ts` also has an `aggregator: true` flag (nvoids, builtin, glassdoor) that
+`DEFAULT_SOURCES` filters out. That mechanism exists; it just does not reach board-level
+aggregators sitting inside a supported ATS.
+
+Consequence for this run: both role sets are inflated by a single non-employer board, and it
+crowds out real employers under the 200 cap — the two findings compound. **Reported both
+ways from here on: with and without Jobgether (SWE 534 → 334, QA 697 → 497).**
+
+### FINDING 6 fixed — aggregator boards excluded at the board-read layer
+
+`AGGREGATOR_BOARDS` in `sources.ts` lists aggregator boards as `source:token`, and
+`expandBoards` drops them before any fetch, naming each in `warnings` rather than skipping
+silently. The list is deliberately short and evidenced; the comment states the rule — a board
+belongs there only when it re-posts other companies' jobs, and a staffing agency hiring for
+its own clients stays.
+
+The existing `aggregator` flag on `SourceDef` could not express this: it excludes a whole
+platform, and Lever must stay. The `-jobgether` search clause could not enforce it either,
+because these postings never pass through a search engine.
+
+Two tests, both confirmed to fail with the list emptied: the board is not expanded and the
+skip is named; and casing cannot defeat the match. **766 passing, 0 failing.**
+
+Both role sets regenerated with the filter on: **SWE 534 → 334, QA 697 → 497.**
+
+### QA report
+
+`mcp/qa.html` (the site's own report format) and `mcp/qa.csv`, 497 postings.
+
+### ⚠️ Watch item — `lever:bluelightconsulting`
+
+715 postings on the board, capped at 200 in the QA set, now the largest single employer in it.
+A dev consultancy at that volume looks aggregator-shaped, but it may genuinely be staffing for
+its own clients — which the rule above says stays. **Not excluded.** Needs a look at whether
+the postings name Bluelight or a client as the employer before anything is decided.
