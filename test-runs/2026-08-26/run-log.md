@@ -288,3 +288,64 @@ Bluelight exposes two more problems, neither fixed:
 
 Both are result-quality bugs of the same shape as FINDING 6 and larger in scope: excluding
 named boards treats the symptom one company at a time. Logged for RESULTS.md.
+
+## Quality check — two known-good QA postings, both missed (2026-08-27)
+
+Operator named two postings and asked whether the run found them. **Neither was in the QA
+set.** Both are real, both were posted 2026-08-26, and both are reachable in about a second:
+
+| Posting | Board | Posted |
+|---|---|---|
+| Quality Assurance Software Engineer – Salesforce | `greenhouse:wedgewoodpharmacy` | 13:26 |
+| Lead AEM QA Automation Engineer | `greenhouse:nortal` | 18:00 |
+| Senior AEM QA Automation Engineer | `greenhouse:nortal` | 17:37 |
+
+### Cause: the catalog leg was never run — a process failure, not a tool defect
+
+Both boards are in the shipped catalog. Phase 1 has two legs and the plan is explicit that
+both are required: search (step 2) and the catalog (steps 3–4). **Only the search leg was
+run, for both roles.** Neither company ranks for "qa remote United States", so search never
+pointed at them, and the leg that does not depend on search ranking was skipped.
+
+This is exactly the failure the tool's own instructions warn about: "Skip it and you will
+silently miss every posting published today… and the run will still look like it succeeded."
+The run did look like it succeeded.
+
+**Correction in progress.** A first catalog pass over 200 Greenhouse boards returned
+**219 jobs, 206 of them not in the search-only QA set — a 69% increase from 200 boards out
+of 3,429.** It did not contain Wedgewood or Nortal, because `catalogBoards` caps a page at
+200 and the slice is alphabetical, so the pass read only A-names. Paging added; the full
+Greenhouse slice is running now. Both role sets must be regenerated with the catalog leg
+before Phase 4 can mean anything.
+
+### ⚠️ FINDING 8 — `catalog_boards` silently caps a page at 200 (same shape as FINDING 4)
+
+Asking for `limit: 1000` returns 200 with no error. The response does carry
+`"Catalog slice 1-200 of 3429"`, which is more than `expand_boards` offers, but the cap is
+applied without complaint about the argument that was actually passed. A caller who trusts
+`limit` reads 6% of the slice and believes it read all of it. Two tools now silently return
+less than asked for.
+
+### ⚠️ FINDING 9 (confirms FINDING 7) — role widening turns a QA search into a general one
+
+The catalog pass, given ten QA-specific role terms, returned "Staff Backend Software
+Engineer", "Sr. Software Engineer, Identity Management & Authentication", "Software Engineer,
+Client Experience Frameworks". `widenRoles` expands QA out into general software engineering,
+so a QA search returns backend and identity roles. Widening is deliberate and valuable —
+"SDET" should reach "Software Development Engineer in Test" — but it currently crosses from
+adjacent titles into a different discipline, and there is no way to turn it off from
+`catalog_boards`. `expand_boards` has `widen_roles: false`; it is not exposed on the MCP
+schema either.
+
+### FINDING 10 — `catalog_boards` denies holding a board it holds
+
+`lookupByName("Wedgewood Pharmacy")` returned `[]`, and `catalog_boards({company:
+"Wedgewood Pharmacy"})` answered *"The catalog does not know \"Wedgewood Pharmacy\""* —
+about `greenhouse:wedgewoodpharmacy`, which it holds. Rows imported from a board list carry
+the token as their name, so a real name never matches word-for-word.
+
+**Fixed:** `lookupByName` now also compares a spaceless form, which is the shape a token
+takes. Test uses this exact company. 767 passing.
+
+Note `expand_boards({companies:["Wedgewood Pharmacy"]})` **did** work — it probes platforms
+directly rather than consulting the catalog index. The defect was in the index path only.

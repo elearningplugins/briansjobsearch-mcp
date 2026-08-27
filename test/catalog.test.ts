@@ -1031,3 +1031,30 @@ test("the shipped catalog is readable apart from what this run has learned", () 
     resetLearnedCache();
   }
 });
+
+/**
+ * Rows imported from a board list rather than the company dataset carry the
+ * token as their name, so Wedgewood Pharmacy's Greenhouse board is stored as
+ * "wedgewoodpharmacy". Matching word-for-word, the company's real name never
+ * matches its own row — and catalog_boards answers "The catalog does not know
+ * \"Wedgewood Pharmacy\"" about a board it is holding, which is a false
+ * negative in the tool's own words. Found during the 2026-08-26 validation run,
+ * checking a QA posting the run had missed.
+ */
+test("a company whose catalog row is named by its token is still found by its real name", () => {
+  const catalog: CatalogRow[] = [
+    { source: "greenhouse", token: "wedgewoodpharmacy", name: "wedgewoodpharmacy", industry: "", country: "" },
+    { source: "greenhouse", token: "acme", name: "Acme, Inc.", industry: "", country: "" },
+  ];
+
+  assert.deepEqual(
+    lookupByName("Wedgewood Pharmacy", catalog).map((r) => r.token),
+    ["wedgewoodpharmacy"],
+  );
+  // Spacing and case in the query must not matter either.
+  assert.equal(lookupByName("wedgewood pharmacy", catalog).length, 1);
+  assert.equal(lookupByName("WedgewoodPharmacy", catalog).length, 1);
+  // Properly named rows keep working, and a wrong name still misses.
+  assert.equal(lookupByName("Acme", catalog).length, 1);
+  assert.equal(lookupByName("Wedgewood Golf", catalog).length, 0);
+});

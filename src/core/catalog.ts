@@ -510,10 +510,20 @@ export function lookupByName(
 ): CatalogRow[] {
   const wanted = normalizeCompanyName(name);
   if (!wanted) return [];
+  // About a third of the catalog was imported from a board list rather than the
+  // company dataset, and those rows carry the token as their name — Wedgewood
+  // Pharmacy's Greenhouse board is stored as "wedgewoodpharmacy". Comparing
+  // word-for-word, the real name never matches its own row, and the tool
+  // reports "the catalog does not know Wedgewood Pharmacy" about a board it is
+  // holding. So a spaceless form is compared too, which is exactly the shape a
+  // board token takes.
+  const squashed = wanted.replace(/[\s-]/g, "");
   const source = norm(opts.source);
-  return catalog.filter(
-    (row) => normalizeCompanyName(row.name) === wanted && (!source || row.source === source),
-  );
+  return catalog.filter((row) => {
+    if (source && row.source !== source) return false;
+    const rowName = normalizeCompanyName(row.name);
+    return rowName === wanted || rowName.replace(/[\s-]/g, "") === squashed;
+  });
 }
 
 /** Industries present in a slice, largest first — so a caller can pick a real one. */
