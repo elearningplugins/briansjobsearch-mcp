@@ -193,6 +193,11 @@ export interface ExpandBoardsInput {
    */
   widen_roles?: boolean;
   exclude?: string[];
+  /**
+   * `true` keeps only remote postings, `false` keeps only on-site ones, and
+   * omitting it keeps both. A platform's own remote flag is trusted where it
+   * gives one; otherwise the location and title are read for the word.
+   */
   remote?: boolean;
   /** Maximum jobs to return. Default 50; **0 means no limit**. */
   limit?: number;
@@ -444,6 +449,11 @@ interface RawPosting {
   posted_at: string | null;
   apply_url: string;
   snippet: string;
+  /**
+   * `true` keeps only remote postings, `false` keeps only on-site ones, and
+   * omitting it keeps both. A platform's own remote flag is trusted where it
+   * gives one; otherwise the location and title are read for the word.
+   */
   remote?: boolean;
   /** Pay text, where the platform states it outright. */
   salary?: string | null;
@@ -2211,7 +2221,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       const remote = posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`);
+      // `remote` reads both ways. It used to only exclude: `true` was the
+      // default and did nothing, so a caller who wanted remote work had no way
+      // to say so and had to filter the results themselves.
       if (input.remote === false && remote) continue;
+      if (input.remote === true && !remote) continue;
 
       jobs.push({
         id: jobId(posting.apply_url),

@@ -1744,3 +1744,35 @@ test("only Workable's search host is read that way", () => {
   assert.equal(workableSearchCompany("https://jobs.example.com/view/x/qa-at-acme"), null);
   assert.equal(workableSearchCompany("not a url"), null);
 });
+
+test("remote reads both ways: true keeps only remote, false keeps only on-site", async () => {
+  // `remote: true` used to be the default and did nothing at all, so a caller
+  // who wanted remote work had no way to ask and had to filter results
+  // themselves — which the MCP schema did not say.
+  const original = globalThis.fetch;
+  const now = new Date().toISOString();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    jobs: [
+      { title: "QA Engineer", publishedAt: now, isListed: true, isRemote: true,
+        location: "Remote - US", jobUrl: "https://jobs.ashbyhq.com/acme/1" },
+      { title: "QA Engineer", publishedAt: now, isListed: true, isRemote: false,
+        location: "Boston, MA", jobUrl: "https://jobs.ashbyhq.com/acme/2" },
+    ],
+  }), { status: 200 })) as typeof fetch;
+
+  try {
+    const board = { source: "ashby" as const, token: "acme" };
+    const opts = { boards: [board], freshness_hours: 24, include_salary: false };
+
+    const remoteOnly = await expandBoards({ ...opts, remote: true });
+    assert.deepEqual(remoteOnly.jobs.map((j) => j.location), ["Remote - US"]);
+
+    const onsiteOnly = await expandBoards({ ...opts, remote: false });
+    assert.deepEqual(onsiteOnly.jobs.map((j) => j.location), ["Boston, MA"]);
+
+    const both = await expandBoards(opts);
+    assert.equal(both.jobs.length, 2, "omitting it keeps both");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
