@@ -34,7 +34,9 @@ for (const j of m.jobs) {
 }
 const loose = (t, list) => list.some((x) => x === t || (x.length > 8 && t.length > 8 && (x.includes(t) || t.includes(x))));
 
-const gRows = [...new Map(g.pages.flatMap((p) => p.rows ?? []).map((r) => [r.url, r])).values()];
+// URL + title: a truncated cite gives many postings the same URL, and keying
+// on URL alone merges distinct jobs and undercounts Google.
+const gRows = [...new Map(g.pages.flatMap((p) => p.rows ?? []).map((r) => [`${r.url}|${r.title}`, r])).values()];
 const matched = [], unmatched = [];
 for (const r of gRows) {
   const k = r.board ? `${r.board.source}:${r.board.token}`.toLowerCase() : '';

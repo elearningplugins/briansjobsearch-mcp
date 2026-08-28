@@ -1,0 +1,856 @@
+{
+  "role": "Software Engineer",
+  "platform": "greenhouse",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "greenhouse",
+      "start": 0,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Software Engineer II, Delivery -",
+          "url": "https://job-boards.greenhouse.io/upstart/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "upstart"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, MediaWiki Content Platform Team",
+          "url": "https://job-boards.greenhouse.io/wikimedia/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "wikimedia"
+          }
+        },
+        {
+          "title": "[2027] Software Engineer, Early Career",
+          "url": "https://job-boards.greenhouse.io/roblox/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "roblox"
+          }
+        },
+        {
+          "title": "Software Engineer, Professional Services R&D",
+          "url": "https://job-boards.greenhouse.io/okta/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "okta"
+          }
+        },
+        {
+          "title": "Job Application for Senior Software Engineer at Federato",
+          "url": "https://job-boards.greenhouse.io/federato/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "federato"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Community Support ...",
+          "url": "https://job-boards.greenhouse.io/Positions",
+          "board": {
+            "source": "greenhouse",
+            "token": "Positions"
+          }
+        },
+        {
+          "title": "Full Stack Software Engineer",
+          "url": "https://job-boards.greenhouse.io/betterhelpcom/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "betterhelpcom"
+          }
+        },
+        {
+          "title": "Staff Software Engineer - Test Systems & Tooling",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Software Engineer - Cloud Native Protection",
+          "url": "https://job-boards.greenhouse.io/rubrik/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "rubrik"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 10,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Software Engineer (New Grad)",
+          "url": "https://job-boards.greenhouse.io/generalmatter/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "generalmatter"
+          }
+        },
+        {
+          "title": "Software Engineer - AI & Automation at Trace3",
+          "url": "https://job-boards.greenhouse.io/trace3/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "trace3"
+          }
+        },
+        {
+          "title": "Software Engineer, Customer Solutions",
+          "url": "http://job-boards.greenhouse.io/muonspace/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "muonspace"
+          }
+        },
+        {
+          "title": "Software Engineer, Trust - Careers at Airbnb",
+          "url": "https://job-boards.greenhouse.io/Positions",
+          "board": {
+            "source": "greenhouse",
+            "token": "Positions"
+          }
+        },
+        {
+          "title": "Job Application for Software Engineer, CX at NICE",
+          "url": "https://job-boards.eu.greenhouse.io/nice/jobs",
+          "board": null
+        },
+        {
+          "title": "Job Application for Software Engineer — Test at Snorkel AI",
+          "url": "https://job-boards.greenhouse.io/snorkelai/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "snorkelai"
+          }
+        },
+        {
+          "title": "Staff Software Engineer, Voice AI Platform",
+          "url": "https://job-boards.greenhouse.io/toast/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "toast"
+          }
+        },
+        {
+          "title": "Software Engineer II, Frontend Agentic AI",
+          "url": "https://job-boards.greenhouse.io/okta/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "okta"
+          }
+        },
+        {
+          "title": "Graduate Software Engineer",
+          "url": "https://job-boards.greenhouse.io/optiverus/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "optiverus"
+          }
+        },
+        {
+          "title": "Senior Software Engineer",
+          "url": "https://job-boards.greenhouse.io/cssmerge/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "cssmerge"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 20,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Job Application for Software Engineer - Triton at Graphcore",
+          "url": "https://job-boards.greenhouse.io/graphcore/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "graphcore"
+          }
+        },
+        {
+          "title": "Software Engineer, Intern",
+          "url": "https://job-boards.greenhouse.io/stripe/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "stripe"
+          }
+        },
+        {
+          "title": "Principal Software Engineer – Developer Platform (Auth0)",
+          "url": "https://job-boards.greenhouse.io/okta/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "okta"
+          }
+        },
+        {
+          "title": "Software Engineer, Site Reliability -",
+          "url": "https://job-boards.greenhouse.io/upstart/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "upstart"
+          }
+        },
+        {
+          "title": "Software Engineer I, QA (New Grad)",
+          "url": "https://job-boards.greenhouse.io/trueanomalyinc/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "trueanomalyinc"
+          }
+        },
+        {
+          "title": "Job Application for Senior Software Engineer at Ping Identity",
+          "url": "https://job-boards.greenhouse.io/pingidentity/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pingidentity"
+          }
+        },
+        {
+          "title": "Job Application for Software Engineer II at Omada Health",
+          "url": "https://job-boards.greenhouse.io/omadahealth/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "omadahealth"
+          }
+        },
+        {
+          "title": "Software Engineer II, Embedded",
+          "url": "https://job-boards.greenhouse.io/echodynecorp/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "echodynecorp"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Front End / Full Stack",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Staff Software Engineer, Service Tools",
+          "url": "https://job-boards.greenhouse.io/Positions",
+          "board": {
+            "source": "greenhouse",
+            "token": "Positions"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 30,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Staff Software Engineer, Startup Products",
+          "url": "https://job-boards.greenhouse.io/stripe/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "stripe"
+          }
+        },
+        {
+          "title": "Staff Software Engineer, Service Tools",
+          "url": "https://job-boards.greenhouse.io/Positions",
+          "board": {
+            "source": "greenhouse",
+            "token": "Positions"
+          }
+        },
+        {
+          "title": "Python Software Engineer",
+          "url": "https://job-boards.greenhouse.io/jumptrading/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jumptrading"
+          }
+        },
+        {
+          "title": "Job Application for Software Engineer ...",
+          "url": "https://job-boards.greenhouse.io/spacex/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "spacex"
+          }
+        },
+        {
+          "title": "Staff Software Engineer, Storage Services",
+          "url": "https://job-boards.greenhouse.io/pinterest/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pinterest"
+          }
+        },
+        {
+          "title": "Software Engineer I (New York, NY - US)",
+          "url": "https://job-boards.greenhouse.io/energysolutions/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "energysolutions"
+          }
+        },
+        {
+          "title": "Open Role — Staff Software Engineer, Data Engineering",
+          "url": "https://job-boards.greenhouse.io/ripple/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "ripple"
+          }
+        },
+        {
+          "title": "Software Engineer, Data Quality",
+          "url": "https://job-boards.greenhouse.io/archera/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "archera"
+          }
+        },
+        {
+          "title": "Software Engineer I, Perception (New Grad)",
+          "url": "http://job-boards.greenhouse.io/trueanomalyinc/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "trueanomalyinc"
+          }
+        },
+        {
+          "title": "Software Engineer II, Segment Optimization",
+          "url": "https://job-boards.greenhouse.io/attentive/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "attentive"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 40,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Software Engineer, Payments - Careers at Airbnb",
+          "url": "https://job-boards.greenhouse.io/Positions",
+          "board": {
+            "source": "greenhouse",
+            "token": "Positions"
+          }
+        },
+        {
+          "title": "Staff Software Engineer, Developer Platform",
+          "url": "https://job-boards.greenhouse.io/chainguard/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "chainguard"
+          }
+        },
+        {
+          "title": "Senior Software Engineer - Core UX Studio",
+          "url": "https://job-boards.greenhouse.io/roblox/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "roblox"
+          }
+        },
+        {
+          "title": "Job Application for Software Engineer 1 at Tebra",
+          "url": "https://job-boards.greenhouse.io/tebra/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "tebra"
+          }
+        },
+        {
+          "title": "Quicksilver - Distributed Key Value at Cloudflare",
+          "url": "https://job-boards.greenhouse.io/cloudflare/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "cloudflare"
+          }
+        },
+        {
+          "title": "Job Application for Senior Software Engineer at Prolific",
+          "url": "http://job-boards.eu.greenhouse.io/prolific/jobs",
+          "board": null
+        },
+        {
+          "title": "Graduate Software Engineer",
+          "url": "https://job-boards.greenhouse.io/optiverus/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "optiverus"
+          }
+        },
+        {
+          "title": "Staff+ Software Engineer, Platform Portability",
+          "url": "https://job-boards.greenhouse.io/anthropic/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "anthropic"
+          }
+        },
+        {
+          "title": "Software Engineer Intern (Winter 2027)",
+          "url": "https://job-boards.greenhouse.io/figma/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "figma"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Takeoff",
+          "url": "https://job-boards.greenhouse.io/pilothq/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pilothq"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 50,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Senior Software Engineer, Takeoff",
+          "url": "https://job-boards.greenhouse.io/pilothq/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pilothq"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Core UI",
+          "url": "https://job-boards.greenhouse.io/roblox/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "roblox"
+          }
+        },
+        {
+          "title": "Senior Software Engineer (Typescript), AI Clients: Duo CLI",
+          "url": "https://job-boards.greenhouse.io/gitlab/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gitlab"
+          }
+        },
+        {
+          "title": "Sr. Staff Software Engineer, Pinterest Assistant",
+          "url": "https://job-boards.greenhouse.io/pinterest/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pinterest"
+          }
+        },
+        {
+          "title": "Software Engineer Internship (2027 Start)",
+          "url": "https://job-boards.greenhouse.io/optiverus/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "optiverus"
+          }
+        },
+        {
+          "title": "Staff Software Engineer, Financial Crimes",
+          "url": "https://job-boards.greenhouse.io/stripe/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "stripe"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Cloud Growth",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Software Engineer - Data Center",
+          "url": "https://job-boards.greenhouse.io/xai/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "xai"
+          }
+        },
+        {
+          "title": "Software Engineer - Product at Snorkel AI",
+          "url": "https://job-boards.greenhouse.io/snorkelai/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "snorkelai"
+          }
+        },
+        {
+          "title": "Staff Software Engineer",
+          "url": "https://job-boards.greenhouse.io/okta/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "okta"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 60,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Job Application for Software Engineer Intern at Garda ...",
+          "url": "https://job-boards.greenhouse.io/gardacp/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gardacp"
+          }
+        },
+        {
+          "title": "Lead Software Engineer, Payment Platform",
+          "url": "https://job-boards.greenhouse.io/roku/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "roku"
+          }
+        },
+        {
+          "title": "Software Engineer I - New Grad, SF - San Francisco - SF9",
+          "url": "https://job-boards.greenhouse.io/samsara/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "samsara"
+          }
+        },
+        {
+          "title": "Software Engineer - Application Platform at Figma",
+          "url": "https://job-boards.greenhouse.io/figma/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "figma"
+          }
+        },
+        {
+          "title": "Software Engineer I (Orange, CA - US)",
+          "url": "https://job-boards.greenhouse.io/energysolutions/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "energysolutions"
+          }
+        },
+        {
+          "title": "Open Role — Senior Software Engineer, Data Engineering",
+          "url": "https://job-boards.greenhouse.io/ripple/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "ripple"
+          }
+        },
+        {
+          "title": "Job Application for Associate Software Engineer at Metron",
+          "url": "https://job-boards.greenhouse.io/metron/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "metron"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Backend (Applied AI)",
+          "url": "https://job-boards.greenhouse.io/smarterdx/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "smarterdx"
+          }
+        },
+        {
+          "title": "Job Application for Software Engineer - Recent Grad at Kikoff",
+          "url": "https://job-boards.greenhouse.io/kikoff/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "kikoff"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 70,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Senior Software Engineer - EMS at Kimbal",
+          "url": "https://job-boards.eu.greenhouse.io/kimbal/jobs",
+          "board": null
+        },
+        {
+          "title": "Software Engineer III - Developer Portal at ID.me",
+          "url": "https://job-boards.greenhouse.io/idme/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "idme"
+          }
+        },
+        {
+          "title": "Embedded Software Engineer I",
+          "url": "https://job-boards.greenhouse.io/alarmcom/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "alarmcom"
+          }
+        },
+        {
+          "title": "Job Application for Software Engineer III at Horace Mann",
+          "url": "http://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Senior Software Engineer in Pune, India ...",
+          "url": "https://job-boards.greenhouse.io/Careers/Jobs/Id",
+          "board": null
+        },
+        {
+          "title": "Job Application for Software Engineer - Recent Grad at Kikoff",
+          "url": "https://job-boards.greenhouse.io/kikoff/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "kikoff"
+          }
+        },
+        {
+          "title": "Software Engineer, Platform Engineering",
+          "url": "https://job-boards.greenhouse.io/helsing/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "helsing"
+          }
+        },
+        {
+          "title": "Senior Controls Software Engineer",
+          "url": "https://job-boards.greenhouse.io/valaratomics/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "valaratomics"
+          }
+        },
+        {
+          "title": "Senior C++ Software Engineer (Industry) - OMP",
+          "url": "https://job-boards.greenhouse.io/Careers/jobs",
+          "board": null
+        }
+      ]
+    }
+  ],
+  "results_total": 77,
+  "results_unique": 54,
+  "boards": [
+    {
+      "source": "greenhouse",
+      "token": "upstart"
+    },
+    {
+      "source": "greenhouse",
+      "token": "wikimedia"
+    },
+    {
+      "source": "greenhouse",
+      "token": "roblox"
+    },
+    {
+      "source": "greenhouse",
+      "token": "okta"
+    },
+    {
+      "source": "greenhouse",
+      "token": "federato"
+    },
+    {
+      "source": "greenhouse",
+      "token": "Positions"
+    },
+    {
+      "source": "greenhouse",
+      "token": "betterhelpcom"
+    },
+    {
+      "source": "greenhouse",
+      "token": "jobs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "rubrik"
+    },
+    {
+      "source": "greenhouse",
+      "token": "generalmatter"
+    },
+    {
+      "source": "greenhouse",
+      "token": "trace3"
+    },
+    {
+      "source": "greenhouse",
+      "token": "muonspace"
+    },
+    {
+      "source": "greenhouse",
+      "token": "snorkelai"
+    },
+    {
+      "source": "greenhouse",
+      "token": "toast"
+    },
+    {
+      "source": "greenhouse",
+      "token": "optiverus"
+    },
+    {
+      "source": "greenhouse",
+      "token": "cssmerge"
+    },
+    {
+      "source": "greenhouse",
+      "token": "graphcore"
+    },
+    {
+      "source": "greenhouse",
+      "token": "stripe"
+    },
+    {
+      "source": "greenhouse",
+      "token": "trueanomalyinc"
+    },
+    {
+      "source": "greenhouse",
+      "token": "pingidentity"
+    },
+    {
+      "source": "greenhouse",
+      "token": "omadahealth"
+    },
+    {
+      "source": "greenhouse",
+      "token": "echodynecorp"
+    },
+    {
+      "source": "greenhouse",
+      "token": "jumptrading"
+    },
+    {
+      "source": "greenhouse",
+      "token": "spacex"
+    },
+    {
+      "source": "greenhouse",
+      "token": "pinterest"
+    },
+    {
+      "source": "greenhouse",
+      "token": "energysolutions"
+    },
+    {
+      "source": "greenhouse",
+      "token": "ripple"
+    },
+    {
+      "source": "greenhouse",
+      "token": "archera"
+    },
+    {
+      "source": "greenhouse",
+      "token": "attentive"
+    },
+    {
+      "source": "greenhouse",
+      "token": "chainguard"
+    },
+    {
+      "source": "greenhouse",
+      "token": "tebra"
+    },
+    {
+      "source": "greenhouse",
+      "token": "cloudflare"
+    },
+    {
+      "source": "greenhouse",
+      "token": "anthropic"
+    },
+    {
+      "source": "greenhouse",
+      "token": "figma"
+    },
+    {
+      "source": "greenhouse",
+      "token": "pilothq"
+    },
+    {
+      "source": "greenhouse",
+      "token": "gitlab"
+    },
+    {
+      "source": "greenhouse",
+      "token": "xai"
+    },
+    {
+      "source": "greenhouse",
+      "token": "gardacp"
+    },
+    {
+      "source": "greenhouse",
+      "token": "roku"
+    },
+    {
+      "source": "greenhouse",
+      "token": "samsara"
+    },
+    {
+      "source": "greenhouse",
+      "token": "metron"
+    },
+    {
+      "source": "greenhouse",
+      "token": "smarterdx"
+    },
+    {
+      "source": "greenhouse",
+      "token": "kikoff"
+    },
+    {
+      "source": "greenhouse",
+      "token": "idme"
+    },
+    {
+      "source": "greenhouse",
+      "token": "alarmcom"
+    },
+    {
+      "source": "greenhouse",
+      "token": "helsing"
+    },
+    {
+      "source": "greenhouse",
+      "token": "valaratomics"
+    }
+  ]
+}

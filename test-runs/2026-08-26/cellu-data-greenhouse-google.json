@@ -1,0 +1,12 @@
+{
+  "role": "Data Analyst",
+  "platform": "greenhouse",
+  "window_days": 30,
+  "pages": [
+    {
+      "start": 0,
+      "blocked": true
+    }
+  ],
+  "resolved": []
+}

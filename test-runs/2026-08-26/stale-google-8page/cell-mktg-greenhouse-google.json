@@ -1,0 +1,926 @@
+{
+  "role": "Marketing Manager",
+  "platform": "greenhouse",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "greenhouse",
+      "start": 0,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Job Application for Content Marketing Manager at Coursera",
+          "url": "https://job-boards.greenhouse.io/coursera/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "coursera"
+          }
+        },
+        {
+          "title": "Sr. Industry Marketing Manager, Startups",
+          "url": "https://job-boards.greenhouse.io/databricks/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "databricks"
+          }
+        },
+        {
+          "title": "Content Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Partner Marketing Manager - Careers",
+          "url": "https://job-boards.greenhouse.io/wizinc/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "wizinc"
+          }
+        },
+        {
+          "title": "Job Application for Brand Marketing Manager at Affirm",
+          "url": "https://job-boards.greenhouse.io/affirm/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "affirm"
+          }
+        },
+        {
+          "title": "Partner Marketing Manager, Launches",
+          "url": "https://job-boards.greenhouse.io/anthropic/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "anthropic"
+          }
+        },
+        {
+          "title": "ZoomInfo Jobs: Senior Events Marketing Manager",
+          "url": "https://boards.greenhouse.io/zoominfo/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "zoominfo"
+          }
+        },
+        {
+          "title": "Field Marketing Manager, Third Party & Partner Events",
+          "url": "https://job-boards.greenhouse.io/figma/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "figma"
+          }
+        },
+        {
+          "title": "Sr. Ads Product Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/pinterest/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pinterest"
+          }
+        },
+        {
+          "title": "Job Application for Marketing Manager at Sony Music ...",
+          "url": "http://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 10,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Senior Field Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/scanner/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "scanner"
+          }
+        },
+        {
+          "title": "Job Application for Marketing Manager at OneVest",
+          "url": "https://job-boards.greenhouse.io/onevest/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "onevest"
+          }
+        },
+        {
+          "title": "Job Application for Product Marketing Manager at Smartling",
+          "url": "https://job-boards.greenhouse.io/smartling/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "smartling"
+          }
+        },
+        {
+          "title": "Marketing Manager - Enrollment & Engagement",
+          "url": "http://job-boards.greenhouse.io/solera/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "solera"
+          }
+        },
+        {
+          "title": "Performance Marketing Manager",
+          "url": "http://job-boards.greenhouse.io/fixitgroup/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fixitgroup"
+          }
+        },
+        {
+          "title": "Lifecycle Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/robinhood/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "robinhood"
+          }
+        },
+        {
+          "title": "Field Marketing Manager",
+          "url": "http://job-boards.greenhouse.io/blackforestlabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "blackforestlabs"
+          }
+        },
+        {
+          "title": "Job Application for Digital Marketing Manager at Fender",
+          "url": "https://job-boards.greenhouse.io/fender/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fender"
+          }
+        },
+        {
+          "title": "Senior Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/mongodb/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "mongodb"
+          }
+        },
+        {
+          "title": "Senior Field Marketing Manager, Enterprise",
+          "url": "https://job-boards.greenhouse.io/verkada/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "verkada"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 20,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Marketing Manager, Partnerships",
+          "url": "https://job-boards.greenhouse.io/opensesame/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "opensesame"
+          }
+        },
+        {
+          "title": "Job Application for Associate Marketing Manager at ARCO ...",
+          "url": "https://job-boards.greenhouse.io/arco/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "arco"
+          }
+        },
+        {
+          "title": "Senior Integrated Marketing Manager,Wishlist",
+          "url": "https://job-boards.greenhouse.io/babylist/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "babylist"
+          }
+        },
+        {
+          "title": "Principal Consumer Product Marketing Manager (Contractor)",
+          "url": "https://job-boards.greenhouse.io/gofundme/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gofundme"
+          }
+        },
+        {
+          "title": "Senior Brand Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/fanaticsfbg/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fanaticsfbg"
+          }
+        },
+        {
+          "title": "Job Application for Field Marketing Manager at Pallet",
+          "url": "https://job-boards.greenhouse.io/pallet/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pallet"
+          }
+        },
+        {
+          "title": "Marketing Manager II, Media Excellence",
+          "url": "https://job-boards.greenhouse.io/instacart/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "instacart"
+          }
+        },
+        {
+          "title": "Senior Product Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/conga/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "conga"
+          }
+        },
+        {
+          "title": "Job Application for Event Marketing Manager - East at Cresta",
+          "url": "https://job-boards.greenhouse.io/cresta/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "cresta"
+          }
+        },
+        {
+          "title": "Job Application for Lifecycle Marketing Manager at Chime ...",
+          "url": "https://job-boards.greenhouse.io/chime/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "chime"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 30,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Senior Product Marketing Manager - Core at Eve",
+          "url": "https://job-boards.greenhouse.io/eve/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "eve"
+          }
+        },
+        {
+          "title": "Channel Marketing Manager (Partner Growth)",
+          "url": "https://boards.greenhouse.io/bitwarden/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "bitwarden"
+          }
+        },
+        {
+          "title": "Demand Generation Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/gomotive/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gomotive"
+          }
+        },
+        {
+          "title": "Job Application for Partner Marketing Manager at Quilt",
+          "url": "https://job-boards.greenhouse.io/quilt/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "quilt"
+          }
+        },
+        {
+          "title": "Senior Product Marketing Manager, Global ...",
+          "url": "https://job-boards.greenhouse.io/planetlabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "planetlabs"
+          }
+        },
+        {
+          "title": "Technical Product Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/bloomreach/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "bloomreach"
+          }
+        },
+        {
+          "title": "Senior Digital Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/tebra/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "tebra"
+          }
+        },
+        {
+          "title": "Job Application for Growth Marketing Manager at Pallet",
+          "url": "https://job-boards.greenhouse.io/pallet/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pallet"
+          }
+        },
+        {
+          "title": "Field Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/timeproofusa/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "timeproofusa"
+          }
+        },
+        {
+          "title": "Product Marketing Manager, Competitive Intelligence",
+          "url": "https://job-boards.greenhouse.io/hightouch/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "hightouch"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 40,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Senior Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/wavemm1/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "wavemm1"
+          }
+        },
+        {
+          "title": "Regional Marketing Manager | West Coast | Remote",
+          "url": "https://job-boards.greenhouse.io/grafanalabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "grafanalabs"
+          }
+        },
+        {
+          "title": "Account Executive, Marketing Manager, Health Care",
+          "url": "https://job-boards.greenhouse.io/bayada/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "bayada"
+          }
+        },
+        {
+          "title": "Job Application for Lifecycle Marketing Manager at Hippo ...",
+          "url": "https://job-boards.greenhouse.io/hippo70/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "hippo70"
+          }
+        },
+        {
+          "title": "Job Application for Event Marketing Manager at Gusto, Inc.",
+          "url": "https://job-boards.greenhouse.io/gusto/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gusto"
+          }
+        },
+        {
+          "title": "Event Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/backblaze/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "backblaze"
+          }
+        },
+        {
+          "title": "Loyalty Marketing Manager (Brand & GTM)",
+          "url": "https://job-boards.greenhouse.io/fanaticsfbg/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fanaticsfbg"
+          }
+        },
+        {
+          "title": "Senior Content Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/censys/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "censys"
+          }
+        },
+        {
+          "title": "Product Marketing Manager, Global Public Sector",
+          "url": "https://job-boards.greenhouse.io/scaleai/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "scaleai"
+          }
+        },
+        {
+          "title": "Partnerships Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/gocardless/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gocardless"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 50,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Partnerships Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/gocardless/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "gocardless"
+          }
+        },
+        {
+          "title": "Senior Product Marketing Manager, Enterprise Segment",
+          "url": "https://job-boards.greenhouse.io/boulevard/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "boulevard"
+          }
+        },
+        {
+          "title": "Field Marketing Manager (APAC)",
+          "url": "https://job-boards.greenhouse.io/hightouch/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "hightouch"
+          }
+        },
+        {
+          "title": "Job Application for Product Marketing Manager at Payhawk",
+          "url": "http://job-boards.eu.greenhouse.io/payhawkio/jobs",
+          "board": null
+        },
+        {
+          "title": "Field Marketing Manager, APAC",
+          "url": "https://job-boards.greenhouse.io/anthropic/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "anthropic"
+          }
+        },
+        {
+          "title": "Technical Product Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/numa/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "numa"
+          }
+        },
+        {
+          "title": "Senior Marketing Manager, Digital Brand Media (US Remote)",
+          "url": "https://job-boards.greenhouse.io/fanaticsfbg/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fanaticsfbg"
+          }
+        },
+        {
+          "title": "Product Marketing Manager - Bilingual (Japanese/English)",
+          "url": "https://job-boards.greenhouse.io/pokemoncareers/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "pokemoncareers"
+          }
+        },
+        {
+          "title": "Job Application for Product Marketing Manager at AppDirect",
+          "url": "https://job-boards.greenhouse.io/appdirect/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "appdirect"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 60,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Regional Marketing Manager | Western Europe | Remote",
+          "url": "https://job-boards.greenhouse.io/grafanalabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "grafanalabs"
+          }
+        },
+        {
+          "title": "Job Application for Partner Marketing Manager at 6sense",
+          "url": "https://boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Influencer Marketing Coordinator",
+          "url": "https://job-boards.greenhouse.io/cleansimpleeats/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "cleansimpleeats"
+          }
+        },
+        {
+          "title": "Job Application for Senior Product Marketing Manager ...",
+          "url": "https://job-boards.greenhouse.io/yipitdata/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "yipitdata"
+          }
+        },
+        {
+          "title": "Job Application for Associate Marketing Manager ...",
+          "url": "https://job-boards.greenhouse.io/sothebys/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "sothebys"
+          }
+        },
+        {
+          "title": "Senior Technical Content Manager",
+          "url": "https://job-boards.greenhouse.io/censys/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "censys"
+          }
+        },
+        {
+          "title": "Job Application for Product Marketing Manager at Motivity",
+          "url": "https://job-boards.greenhouse.io/motivity/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "motivity"
+          }
+        },
+        {
+          "title": "Job Application for Marketing Manager at Verifone",
+          "url": "https://job-boards.greenhouse.io/verifone/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "verifone"
+          }
+        },
+        {
+          "title": "Job Application for Product Marketing Manager at Avandra ...",
+          "url": "https://job-boards.greenhouse.io/avandraimaging/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "avandraimaging"
+          }
+        },
+        {
+          "title": "Job Application for Marketing Manager at BlackSky",
+          "url": "https://job-boards.greenhouse.io/blacksky/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "blacksky"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 70,
+      "hits": 8,
+      "rows": [
+        {
+          "title": "Field Marketing Manager, APJ",
+          "url": "https://job-boards.eu.greenhouse.io/cymulate/jobs",
+          "board": null
+        },
+        {
+          "title": "Marketing Manager, Advisor Growth Systems",
+          "url": "http://job-boards.greenhouse.io/fartherfinance/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fartherfinance"
+          }
+        },
+        {
+          "title": "International Product & Audience Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/icapitalnetwork/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "icapitalnetwork"
+          }
+        },
+        {
+          "title": "Senior Engineer, Website & GTM Systems | Careers",
+          "url": "https://job-boards.greenhouse.io/avepoint/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "avepoint"
+          }
+        },
+        {
+          "title": "Job Application for Customer Marketing Manager at Ivalua",
+          "url": "https://job-boards.greenhouse.io/ivalua/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "ivalua"
+          }
+        },
+        {
+          "title": "Regional Field Marketing Manager",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Job Application for Marketing Executive at Financial Times",
+          "url": "https://job-boards.eu.greenhouse.io/jobs",
+          "board": null
+        },
+        {
+          "title": "Job Application for Product Marketing Manager at Upshop",
+          "url": "https://job-boards.greenhouse.io/upshop/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "upshop"
+          }
+        }
+      ]
+    }
+  ],
+  "results_total": 77,
+  "results_unique": 68,
+  "boards": [
+    {
+      "source": "greenhouse",
+      "token": "coursera"
+    },
+    {
+      "source": "greenhouse",
+      "token": "databricks"
+    },
+    {
+      "source": "greenhouse",
+      "token": "jobs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "wizinc"
+    },
+    {
+      "source": "greenhouse",
+      "token": "affirm"
+    },
+    {
+      "source": "greenhouse",
+      "token": "anthropic"
+    },
+    {
+      "source": "greenhouse",
+      "token": "zoominfo"
+    },
+    {
+      "source": "greenhouse",
+      "token": "figma"
+    },
+    {
+      "source": "greenhouse",
+      "token": "pinterest"
+    },
+    {
+      "source": "greenhouse",
+      "token": "scanner"
+    },
+    {
+      "source": "greenhouse",
+      "token": "onevest"
+    },
+    {
+      "source": "greenhouse",
+      "token": "smartling"
+    },
+    {
+      "source": "greenhouse",
+      "token": "solera"
+    },
+    {
+      "source": "greenhouse",
+      "token": "fixitgroup"
+    },
+    {
+      "source": "greenhouse",
+      "token": "robinhood"
+    },
+    {
+      "source": "greenhouse",
+      "token": "blackforestlabs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "fender"
+    },
+    {
+      "source": "greenhouse",
+      "token": "mongodb"
+    },
+    {
+      "source": "greenhouse",
+      "token": "verkada"
+    },
+    {
+      "source": "greenhouse",
+      "token": "opensesame"
+    },
+    {
+      "source": "greenhouse",
+      "token": "arco"
+    },
+    {
+      "source": "greenhouse",
+      "token": "babylist"
+    },
+    {
+      "source": "greenhouse",
+      "token": "gofundme"
+    },
+    {
+      "source": "greenhouse",
+      "token": "fanaticsfbg"
+    },
+    {
+      "source": "greenhouse",
+      "token": "pallet"
+    },
+    {
+      "source": "greenhouse",
+      "token": "instacart"
+    },
+    {
+      "source": "greenhouse",
+      "token": "conga"
+    },
+    {
+      "source": "greenhouse",
+      "token": "cresta"
+    },
+    {
+      "source": "greenhouse",
+      "token": "chime"
+    },
+    {
+      "source": "greenhouse",
+      "token": "eve"
+    },
+    {
+      "source": "greenhouse",
+      "token": "bitwarden"
+    },
+    {
+      "source": "greenhouse",
+      "token": "gomotive"
+    },
+    {
+      "source": "greenhouse",
+      "token": "quilt"
+    },
+    {
+      "source": "greenhouse",
+      "token": "planetlabs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "bloomreach"
+    },
+    {
+      "source": "greenhouse",
+      "token": "tebra"
+    },
+    {
+      "source": "greenhouse",
+      "token": "timeproofusa"
+    },
+    {
+      "source": "greenhouse",
+      "token": "hightouch"
+    },
+    {
+      "source": "greenhouse",
+      "token": "wavemm1"
+    },
+    {
+      "source": "greenhouse",
+      "token": "grafanalabs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "bayada"
+    },
+    {
+      "source": "greenhouse",
+      "token": "hippo70"
+    },
+    {
+      "source": "greenhouse",
+      "token": "gusto"
+    },
+    {
+      "source": "greenhouse",
+      "token": "backblaze"
+    },
+    {
+      "source": "greenhouse",
+      "token": "censys"
+    },
+    {
+      "source": "greenhouse",
+      "token": "scaleai"
+    },
+    {
+      "source": "greenhouse",
+      "token": "gocardless"
+    },
+    {
+      "source": "greenhouse",
+      "token": "boulevard"
+    },
+    {
+      "source": "greenhouse",
+      "token": "numa"
+    },
+    {
+      "source": "greenhouse",
+      "token": "pokemoncareers"
+    },
+    {
+      "source": "greenhouse",
+      "token": "appdirect"
+    },
+    {
+      "source": "greenhouse",
+      "token": "cleansimpleeats"
+    },
+    {
+      "source": "greenhouse",
+      "token": "yipitdata"
+    },
+    {
+      "source": "greenhouse",
+      "token": "sothebys"
+    },
+    {
+      "source": "greenhouse",
+      "token": "motivity"
+    },
+    {
+      "source": "greenhouse",
+      "token": "verifone"
+    },
+    {
+      "source": "greenhouse",
+      "token": "avandraimaging"
+    },
+    {
+      "source": "greenhouse",
+      "token": "blacksky"
+    },
+    {
+      "source": "greenhouse",
+      "token": "fartherfinance"
+    },
+    {
+      "source": "greenhouse",
+      "token": "icapitalnetwork"
+    },
+    {
+      "source": "greenhouse",
+      "token": "avepoint"
+    },
+    {
+      "source": "greenhouse",
+      "token": "ivalua"
+    },
+    {
+      "source": "greenhouse",
+      "token": "upshop"
+    }
+  ]
+}
