@@ -1903,9 +1903,37 @@ export function companyFromToken(token: string): string {
  */
 export const EMBED_PARAMS = ["gh_jid", "gh_src", "ashby_jid", "lever-origin", "lever-source"];
 
+/**
+ * The company a Workable search URL is about.
+ *
+ * jobs.workable.com is Workable's own job search, not an employer's board, and
+ * its URLs name neither the account nor anything boardFromUrl can read:
+ *
+ *   jobs.workable.com/view/bkp6qhudDKrRnfe8fr4PMa/remote-qa-engineer-in-peru-at-sur
+ *
+ * Search returns this form constantly — a whole platform's results arrived as
+ * zero identifiable boards, with no warning — and the slug is the only place
+ * the employer appears. The trailing "-at-<company>" is that name, and the
+ * resolver probes Workable, so the pair is enough.
+ */
+export function workableSearchCompany(raw: string): string | null {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.hostname.replace(/^www\./, "").toLowerCase() !== "jobs.workable.com") return null;
+  const slug = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");
+  // "...-in-<place>-at-<company>": the last "-at-" wins, because a place can
+  // contain one and the company is always last.
+  const at = slug.toLowerCase().lastIndexOf("-at-");
+  if (at < 0) return null;
+  const name = slug.slice(at + 4).replace(/[.\s]+$/, "").trim();
+  return name.length > 1 ? name : null;
+}
+
 export function embeddedBoardCompanies(urls: string[]): string[] {
   const out = new Set<string>();
   for (const raw of urls) {
+    const workable = workableSearchCompany(raw);
+    if (workable) { out.add(workable); continue; }
     let url: URL;
     try { url = new URL(raw); } catch { continue; }
     // Only when the URL is not already a board we can read directly.

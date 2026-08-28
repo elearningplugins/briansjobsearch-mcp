@@ -6,6 +6,7 @@ import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, app
   embeddedBoardCompanies,
   plainText,
   mentionsAny,
+  workableSearchCompany,
 } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
@@ -1713,4 +1714,33 @@ test("Lever and Ashby match on description text without a second request", async
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("a Workable search URL names the employer in its slug", () => {
+  // jobs.workable.com is Workable's own search, not a board, and its URLs carry
+  // neither the account nor anything boardFromUrl can read. Search returns this
+  // form constantly: a whole platform came back as zero identifiable boards.
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/bkp6q/remote-qa-engineer-in-peru-at-sur"),
+    "sur",
+  );
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/7PEj/remote-qa-engineer-(apm)-in-krak%C3%B3w-at-payabl."),
+    "payabl",
+    "a trailing stop is part of the branding, not the name",
+  );
+  // "-in-<place>-at-<company>": a place can contain "-at-", so the last one wins.
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/x/qa-engineer-in-at-at-acme"),
+    "acme",
+  );
+});
+
+test("only Workable's search host is read that way", () => {
+  // apply.workable.com/<account> is a real board and boardFromUrl handles it;
+  // reading a company out of the slug there would fight a correct answer.
+  assert.equal(workableSearchCompany("https://apply.workable.com/acme/j/123/"), null);
+  assert.equal(workableSearchCompany("https://jobs.workable.com/search"), null, "no slug, no company");
+  assert.equal(workableSearchCompany("https://jobs.example.com/view/x/qa-at-acme"), null);
+  assert.equal(workableSearchCompany("not a url"), null);
 });
