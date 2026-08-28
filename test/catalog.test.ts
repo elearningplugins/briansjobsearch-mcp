@@ -25,6 +25,7 @@ import {
   resetCatalogCache,
   shippedCatalog,
   rowFromDataset,
+  catalogSlice,
 } from "../src/core/catalog.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
@@ -1090,6 +1091,16 @@ test("include_unclassified defaults to off, and the default is what filters", ()
   const on = catalogBoards({ industry: "computer software", include_unclassified: true, limit: 0 }, rows);
   assert.deepEqual(on.boards.map((b) => b.token).sort(), ["classified", "unclassified"],
     "and the flag is what keeps it");
+
+  // catalogSlice is a second copy of this default, on the path a sweep takes.
+  // The first version of this test only covered catalogBoards, so the slice's
+  // own `?? false` survived being flipped — the same defect on the same flag,
+  // one function along.
+  assert.deepEqual(catalogSlice({ industry: "computer software" }, rows).map((b) => b.token),
+    ["classified"], "the slice defaults the same way");
+  assert.deepEqual(
+    catalogSlice({ industry: "computer software", include_unclassified: true }, rows).map((b) => b.token).sort(),
+    ["classified", "unclassified"], "and honours the flag the same way");
 });
 
 test("the unclassified count reports what was dropped, not how many were kept", () => {
@@ -1103,7 +1114,9 @@ test("the unclassified count reports what was dropped, not how many were kept", 
   const out = catalogBoards({ industry: "computer software", limit: 0 }, rows);
   const warning = out.warnings.find((w) => w.includes("include_unclassified"));
   assert.ok(warning, "dropping unclassified rows is said out loud");
-  assert.match(warning!, /\b2\b/, "and the number named is the number dropped");
+  // Anchored at the start and sign-sensitive. `/\b2\b/` was the first attempt
+  // and it matched "-2" perfectly happily, so a decrementing counter survived.
+  assert.match(warning!, /^2 board\(s\) were excluded/, "the count is 2, not -2 and not 0");
 });
 
 test("a decoded catalog must have the field order it was encoded with", () => {
