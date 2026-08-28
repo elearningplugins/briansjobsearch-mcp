@@ -554,3 +554,19 @@ test("mergeContributions rejects a whitespace token rather than shipping it", ()
     /no source/,
   );
 });
+
+test("an excluded board cannot be contributed back into the catalog", () => {
+  // A contribution file comes from whoever ran a sweep. Without this guard any
+  // user who reached ashby:careerswift.ai would hand it straight back, and the
+  // decision to keep it out would have to be made again every release.
+  const merged = mergeContributions([], [
+    { source: "ashby", token: "careerswift.ai", name: "Careerswift.ai" },
+    { source: "lever", token: "jobgether", name: "Jobgether" },
+    { source: "ashby", token: "bjs-fixture-alpha", name: "Fixture Alpha" },
+  ] as never);
+  assert.deepEqual(
+    merged.map((r) => `${r.source}:${r.token}`),
+    ["ashby:bjs-fixture-alpha"],
+    "both excluded boards are refused; the ordinary one is kept",
+  );
+});

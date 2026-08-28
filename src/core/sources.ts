@@ -207,12 +207,17 @@ export const SOURCES: SourceDef[] = [
  * expand_boards reads the board directly, where no query clause applies. The
  * guard has to live here.
  *
- * Two different failures land in the same place, so each entry states which:
+ * Three different failures land in the same place, so each entry states which:
  *
  *   re-posted   the board belongs to a company that lists other employers'
  *               jobs, so a posting is a copy attributed to the wrong company
  *   duplicated  the board multiplies a handful of real openings across a long
  *               list of cities, so a posting is the same job counted again
+ *   undifferentiated
+ *               the board carries many postings that do not describe distinct
+ *               openings at a distinct employer — a job-search product
+ *               advertising generic roles under its own name, which collects
+ *               applicants rather than filling a named job
  *
  * Keep this short and evidenced — measurements are in
  * test-runs/2026-08-26/run-log.md. A staffing agency hiring for its own clients
@@ -228,6 +233,13 @@ export const EXCLUDED_BOARDS = new Map<string, string>([
     "lever:bluelightconsulting",
     "duplicated: 715 postings that are two roles repeated once per Latin American city " +
       "(Managua, León, Granada, Comayagua, Santa Cruz…), so the board is ~350x the same openings",
+  ],
+  [
+    "ashby:careerswift.ai",
+    "undifferentiated: 79 postings, 79 distinct titles, every one attributed to Careerswift.ai " +
+      "itself and located only \"United States\", all generic back-office roles (Order Entry Clerk, " +
+      "Data Entry Specialist, Claims Processing Specialist) — a job-search product, not an employer " +
+      "with 79 open clerical posts. Operator decision, 2026-08-28",
   ],
 ]);
 
