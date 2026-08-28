@@ -6,7 +6,7 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
@@ -173,6 +173,15 @@ export interface ExpandBoardsInput {
    * is where the coverage is; other platforms match on title only and say so.
    */
   keywords?: string[];
+  /**
+   * How far widening is allowed to reach: "broad" (default, every adjacent
+   * title) or "near" (only titles that name the same job).
+   *
+   * "near" is for a caller who would rather miss a posting than sift hardware
+   * and manufacturing roles out of a software search — measured on Greenhouse,
+   * widening "QA Engineer" broadly turns 104 postings into 675.
+   */
+  role_breadth?: RoleBreadth;
   freshness_hours?: number;
   /** Keep only postings whose title matches one of these terms. */
   roles?: string[];
@@ -2071,7 +2080,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // Widening is free here: the postings are already in memory, so matching more
   // titles against them costs nothing and only ever finds more. Computed before
   // the fetch because a fetcher may take the roles — see FETCHERS.
-  const roles = input.widen_roles === false ? asked : widenRoles(asked);
+  const roles = input.widen_roles === false ? asked : widenRoles(asked, input.role_breadth ?? "broad");
 
   const maxAge = input.max_age_ms ?? 0;
   let servedFromCache = 0;
