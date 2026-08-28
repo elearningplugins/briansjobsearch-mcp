@@ -2,7 +2,7 @@
 
 An MCP server that finds **fresh, still-live job postings straight from company
 applicant tracking systems** — Greenhouse, Lever, Ashby, Workday, BambooHR,
-Teamtailor, Recruitee and 130-odd more — using the
+Teamtailor, Recruitee and fifty-odd more — using the
 [Brian's Job Search](https://briansjobsearch.com) methodology.
 
 Paste your resume into your AI assistant and say *"find jobs posted in the last
@@ -30,7 +30,7 @@ companies is a maintenance burden that turns a search tool into a data
 aggregator.
 
 One thing follows from it: **freshness cannot come from anything we store.** So
-it comes from the only place that actually knows — the ATS itself. Twenty-six
+it comes from the only place that actually knows — the ATS itself. Twenty-eight
 platforms publish an authoritative publish timestamp on their own board, and
 `expand_boards` reads it.
 
@@ -443,7 +443,7 @@ payload — it costs a single request and it reversed the answer four times.
 
 ### Which ATS platforms it can expand
 
-Twenty-six platforms can have their whole board read, so a single stale search
+Twenty-eight platforms can have their whole board read, so a single stale search
 hit reaches everything that company posted today. Eighteen of them answer in one
 or two requests. The other eight state a date only per posting, and cost a
 request each — capped, so a large board cannot run away. Every row below was
@@ -973,7 +973,7 @@ npm test
   so it needs a backend configured; without one it falls back to scraping HTML
   endpoints, which get challenged under load, and those runs return partial
   results with a warning explaining the gap rather than failing.
-- **Freshness is only as good as the timestamp.** Twenty-six platforms publish
+- **Freshness is only as good as the timestamp.** Twenty-eight platforms publish
   an authoritative one and are listed above with the field it comes from;
   eighteen of those are good to the minute, the rest to the day. Everywhere else
   it is schema.org markup on the posting page, or nothing at all — and the tool
