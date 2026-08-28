@@ -516,7 +516,15 @@ export function mentionsAny(posting: { title: string; text?: string }, terms: st
   });
 }
 
-async function fetchLever(token: string): Promise<RawPosting[] | null> {
+/**
+ * Lever hands over the whole posting in the list call, so keyword matching here
+ * costs nothing extra — the text was already being fetched and thrown away
+ * after 300 characters.
+ *
+ * `lists` carries the requirements and stack, which is exactly where a skill is
+ * named, so it is folded in rather than left out with the prose.
+ */
+async function fetchLever(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`,
     { timeoutMs: 20_000, retries: 1 },
@@ -524,7 +532,8 @@ async function fetchLever(token: string): Promise<RawPosting[] | null> {
   if (!response.ok) return null;
   const body = (await response.json()) as Array<{
     text?: string; createdAt?: number; hostedUrl?: string; applyUrl?: string;
-    descriptionPlain?: string; workplaceType?: string;
+    descriptionPlain?: string; additionalPlain?: string; workplaceType?: string;
+    lists?: Array<{ text?: string; content?: string }>;
     categories?: { location?: string };
   }>;
   if (!Array.isArray(body)) return [];
@@ -535,11 +544,19 @@ async function fetchLever(token: string): Promise<RawPosting[] | null> {
     posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? "",
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+    text: wantText
+      ? plainText([
+          posting.descriptionPlain ?? "",
+          ...(posting.lists ?? []).map((l) => `${l.text ?? ""} ${l.content ?? ""}`),
+          posting.additionalPlain ?? "",
+        ].join(" "))
+      : undefined,
     remote: /remote/i.test(`${posting.workplaceType ?? ""} ${posting.categories?.location ?? ""}`),
   }));
 }
 
-async function fetchAshby(token: string): Promise<RawPosting[] | null> {
+/** Ashby also returns descriptionPlain in the board listing — no extra call. */
+async function fetchAshby(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`,
     { timeoutMs: 20_000, retries: 1 },
@@ -561,6 +578,7 @@ async function fetchAshby(token: string): Promise<RawPosting[] | null> {
       posted_at: job.publishedAt ?? null,
       apply_url: job.jobUrl ?? job.applyUrl ?? "",
       snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+      text: wantText ? plainText(job.descriptionPlain ?? "") : undefined,
       remote: Boolean(job.isRemote),
     }));
 }

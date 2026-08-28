@@ -1664,3 +1664,53 @@ test("a role-only search does not pay for description text", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("Lever and Ashby match on description text without a second request", async () => {
+  // Both hand over the whole posting in the list call, so keyword search there
+  // costs nothing extra — Lever's text was already being fetched and discarded
+  // after 300 characters.
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls++;
+    const url = String(input);
+    const now = new Date().toISOString();
+    if (url.includes("api.lever.co")) {
+      return new Response(JSON.stringify([
+        { text: "Staff Frontend Engineer", createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/1", descriptionPlain: "Ship the web app.",
+          // The stack is named in `lists`, not in the prose, which is why it is folded in.
+          lists: [{ text: "Requirements", content: "Experience with Playwright" }] },
+        { text: "Office Manager", createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/2", descriptionPlain: "Run the office." },
+      ]), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      jobs: [
+        { title: "Software Test Engineer", publishedAt: now, isListed: true,
+          jobUrl: "https://jobs.ashbyhq.com/acme/3", descriptionPlain: "You will use Playwright daily." },
+        { title: "Recruiter", publishedAt: now, isListed: true,
+          jobUrl: "https://jobs.ashbyhq.com/acme/4", descriptionPlain: "Hire great people." },
+      ],
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const lever = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }], keywords: ["Playwright"],
+      freshness_hours: 24, include_salary: false,
+    });
+    assert.deepEqual(lever.jobs.map((j) => j.title), ["Staff Frontend Engineer"],
+      "a skill named only in Lever's `lists` is still found");
+
+    const ashby = await expandBoards({
+      boards: [{ source: "ashby", token: "acme" }], keywords: ["Playwright"],
+      freshness_hours: 24, include_salary: false,
+    });
+    assert.deepEqual(ashby.jobs.map((j) => j.title), ["Software Test Engineer"]);
+
+    assert.equal(calls, 2, "one request per board — the text came with the listing");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
