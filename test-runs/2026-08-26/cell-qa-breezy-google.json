@@ -1,0 +1,36 @@
+{
+  "role": "QA Engineer",
+  "platform": "breezy",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "breezy",
+      "start": 0,
+      "hits": 1,
+      "rows": [
+        {
+          "title": "QA Engineer",
+          "url": "https://yrefy-llc.breezy.hr/41c536c6581d-qa-engineer",
+          "board": {
+            "source": "breezy",
+            "token": "yrefy-llc"
+          }
+        }
+      ]
+    },
+    {
+      "host": "breezy",
+      "start": 10,
+      "hits": 0,
+      "rows": []
+    }
+  ],
+  "results_total": 1,
+  "results_unique": 1,
+  "boards": [
+    {
+      "source": "breezy",
+      "token": "yrefy-llc"
+    }
+  ]
+}

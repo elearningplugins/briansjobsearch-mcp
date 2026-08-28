@@ -1,0 +1,37 @@
+{
+  "qa-greenhouse": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  },
+  "qa-lever": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  },
+  "qa-ashby": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  },
+  "qa-workday": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  },
+  "qa-smartrecruiters": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  },
+  "qa-workable": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  },
+  "qa-recruitee": {
+    "google": true,
+    "mcp": true,
+    "done": true
+  }
+}

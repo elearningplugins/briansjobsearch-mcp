@@ -1,0 +1,251 @@
+{
+  "role": "QA Engineer",
+  "platform": "lever",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "lever",
+      "start": 0,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Kake Group - Senior QA Engineer (AI-Assisted Development)",
+          "url": "https://jobs.lever.co/kakegroup",
+          "board": {
+            "source": "lever",
+            "token": "kakegroup"
+          }
+        },
+        {
+          "title": "Reveal Technology - Quality Assurance Engineer",
+          "url": "https://jobs.lever.co/revealtech",
+          "board": {
+            "source": "lever",
+            "token": "revealtech"
+          }
+        },
+        {
+          "title": "Cin7 - Senior QA Engineer - Automation & AI",
+          "url": "https://jobs.lever.co/cin7",
+          "board": {
+            "source": "lever",
+            "token": "cin7"
+          }
+        },
+        {
+          "title": "QA Engineer Intern - Influur",
+          "url": "https://jobs.lever.co/influur",
+          "board": {
+            "source": "lever",
+            "token": "influur"
+          }
+        },
+        {
+          "title": "Tribe Payments - Senior Quality Assurance Engineer",
+          "url": "https://jobs.lever.co/tribe-payments",
+          "board": {
+            "source": "lever",
+            "token": "tribe-payments"
+          }
+        },
+        {
+          "title": "Quality Assurance Engineer, NDE Level III Professional",
+          "url": "https://jobs.lever.co/haywardtyler",
+          "board": {
+            "source": "lever",
+            "token": "haywardtyler"
+          }
+        },
+        {
+          "title": "Senior QA Engineer / Test Automation Engineer",
+          "url": "https://jobs.lever.co/wise-integration",
+          "board": {
+            "source": "lever",
+            "token": "wise-integration"
+          }
+        },
+        {
+          "title": "Staff SW QA Engineer (Performance & Scale) - 10421",
+          "url": "https://jobs.lever.co/extremenetworks",
+          "board": {
+            "source": "lever",
+            "token": "extremenetworks"
+          }
+        },
+        {
+          "title": "Brillio - QA Engineer (Automation, Java) - R01568211",
+          "url": "https://jobs.lever.co/brillio-2",
+          "board": {
+            "source": "lever",
+            "token": "brillio-2"
+          }
+        },
+        {
+          "title": "QA Engineer - GOLF+",
+          "url": "https://jobs.lever.co/golfscopeinc/apply",
+          "board": {
+            "source": "lever",
+            "token": "golfscopeinc"
+          }
+        }
+      ]
+    },
+    {
+      "host": "lever",
+      "start": 10,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Loadsmart - QA Engineer (Remote-Brazil)",
+          "url": "https://jobs.lever.co/loadsmart",
+          "board": {
+            "source": "lever",
+            "token": "loadsmart"
+          }
+        },
+        {
+          "title": "Kake Group - Senior QA Engineer (AI-Assisted Development)",
+          "url": "https://jobs.lever.co/kakegroup/apply",
+          "board": {
+            "source": "lever",
+            "token": "kakegroup"
+          }
+        },
+        {
+          "title": "ShopBack - Senior Software Engineer in Test (SET / SDET)",
+          "url": "https://jobs.lever.co/shopback-2",
+          "board": {
+            "source": "lever",
+            "token": "shopback-2"
+          }
+        },
+        {
+          "title": "QA Engineer (Manual) - Planner5D",
+          "url": "https://jobs.lever.co/apply",
+          "board": {
+            "source": "lever",
+            "token": "apply"
+          }
+        },
+        {
+          "title": "Brillio - Lead Quality Engineer - R01569777",
+          "url": "https://jobs.lever.co/brillio-2",
+          "board": {
+            "source": "lever",
+            "token": "brillio-2"
+          }
+        },
+        {
+          "title": "Universal Electronics Inc. - 2026-24- QA Engineer",
+          "url": "https://jobs.lever.co/uei",
+          "board": {
+            "source": "lever",
+            "token": "uei"
+          }
+        },
+        {
+          "title": "Foodstuffs North Island - Quality Assurance Engineer - Digital",
+          "url": "https://jobs.lever.co/foodstuffs/apply",
+          "board": {
+            "source": "lever",
+            "token": "foodstuffs"
+          }
+        },
+        {
+          "title": "Ajax Systems - QA Engineer (Apps)",
+          "url": "https://jobs.lever.co/ajax",
+          "board": {
+            "source": "lever",
+            "token": "ajax"
+          }
+        },
+        {
+          "title": "Zartis",
+          "url": "https://jobs.lever.co/zartis",
+          "board": {
+            "source": "lever",
+            "token": "zartis"
+          }
+        }
+      ]
+    },
+    {
+      "host": "lever",
+      "start": 20,
+      "hits": 0,
+      "rows": []
+    }
+  ],
+  "results_total": 19,
+  "results_unique": 18,
+  "boards": [
+    {
+      "source": "lever",
+      "token": "kakegroup"
+    },
+    {
+      "source": "lever",
+      "token": "revealtech"
+    },
+    {
+      "source": "lever",
+      "token": "cin7"
+    },
+    {
+      "source": "lever",
+      "token": "influur"
+    },
+    {
+      "source": "lever",
+      "token": "tribe-payments"
+    },
+    {
+      "source": "lever",
+      "token": "haywardtyler"
+    },
+    {
+      "source": "lever",
+      "token": "wise-integration"
+    },
+    {
+      "source": "lever",
+      "token": "extremenetworks"
+    },
+    {
+      "source": "lever",
+      "token": "brillio-2"
+    },
+    {
+      "source": "lever",
+      "token": "golfscopeinc"
+    },
+    {
+      "source": "lever",
+      "token": "loadsmart"
+    },
+    {
+      "source": "lever",
+      "token": "shopback-2"
+    },
+    {
+      "source": "lever",
+      "token": "apply"
+    },
+    {
+      "source": "lever",
+      "token": "uei"
+    },
+    {
+      "source": "lever",
+      "token": "foodstuffs"
+    },
+    {
+      "source": "lever",
+      "token": "ajax"
+    },
+    {
+      "source": "lever",
+      "token": "zartis"
+    }
+  ]
+}

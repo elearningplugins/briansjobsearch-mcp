@@ -1,0 +1,48 @@
+{
+  "role": "QA Engineer",
+  "platform": "recruitee",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "recruitee",
+      "start": 0,
+      "hits": 2,
+      "rows": [
+        {
+          "title": "Senior QA Engineer",
+          "url": "https://novacard.recruitee.com/senior-qa-engineer",
+          "board": {
+            "source": "recruitee",
+            "token": "novacard"
+          }
+        },
+        {
+          "title": "QA Engineer",
+          "url": "https://scholarshipowl.recruitee.com/qa-engineer-1",
+          "board": {
+            "source": "recruitee",
+            "token": "scholarshipowl"
+          }
+        }
+      ]
+    },
+    {
+      "host": "recruitee",
+      "start": 10,
+      "hits": 0,
+      "rows": []
+    }
+  ],
+  "results_total": 2,
+  "results_unique": 2,
+  "boards": [
+    {
+      "source": "recruitee",
+      "token": "novacard"
+    },
+    {
+      "source": "recruitee",
+      "token": "scholarshipowl"
+    }
+  ]
+}

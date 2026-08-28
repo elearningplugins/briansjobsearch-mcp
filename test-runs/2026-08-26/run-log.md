@@ -772,3 +772,85 @@ promoting regularly rather than as a one-off.
 **For the "source of truth" goal this is the whole roadmap:** enumeration and freshness are
 solved and measured. Discovery is the open problem, it is worth about one board in six, and
 search is currently the only instrument that addresses it.
+
+---
+
+## OPEN QUESTION — `ashby:careerswift.ai`, harvested but not yet judged
+
+**2026-08-27.** Picked up by `harvest-novel.mjs` from a matrix SERP. Kept by the
+gate (reachable, 79 postings) and left in `contribution-running.json` by the
+operator's decision, pending a look at an actual posting.
+
+Why it was queried: 79 postings, **79 distinct titles, no repeats**, every one
+attributed to "Careerswift.ai" itself, every one located only "United States",
+and the titles are generic back-office roles — Order Entry Clerk, Data Entry
+Specialist, Claims Processing Specialist, Front Desk Coordinator.
+
+It fails **neither** `EXCLUDED_BOARDS` test. It does not re-post other
+employers' jobs the way `lever:jobgether` does, and it does not multiply a few
+roles across cities the way `lever:bluelightconsulting` does. So the existing
+rule does not exclude it, correctly.
+
+The concern is a third pattern the rule does not cover: a job-search product
+posting undifferentiated roles under its own name, which looks like applicant
+lead generation rather than hiring. That cannot be established from board
+metadata, which is why it is an open question and not an exclusion.
+
+**Before the next catalog promotion**, open one posting and decide. If it is
+lead generation, `EXCLUDED_BOARDS` needs a third documented reason and the rule
+beside it needs rewriting — the list currently states that re-posting and
+duplication are the only grounds.
+
+`ashby:leovegasgroup` (77 postings) deserves the same glance for a different
+reason: a multi-brand group board, probably a legitimate employer, just large.
+
+---
+
+## FINDING 19 — a rate-limited board is reported as unreachable, and the warning blames the token
+
+**2026-08-27.** Found in the QA x Workable matrix cell. The sweep read 4,766
+Workable boards and only **594 were reachable — 12.5%**, against 94.0% for
+Greenhouse and 94.2% for Ashby. It returned 7 postings for the platform and said
+nothing was wrong.
+
+Workable was not down and the tokens were not stale. Probing four of the
+"unreachable" boards by hand returned **HTTP 429** on both the widget API and the
+board page, and it was still 429 several minutes later. **The sweep rate-limited
+itself**, then reported the result as though it were the platform's contents.
+
+The warning text makes it worse by naming two causes, neither of which applies:
+
+> "N board(s) could not be read — the token may be wrong, or the board may not
+> be public"
+
+The token is right and the board is public. We were throttled. This is the same
+failure the rest of PR #20 is about: the tool returned far less than it was
+asked for and explained it incorrectly.
+
+### Why it happens
+
+`pacer.ts` exists and is good, but it paces **search-engine** queries. ATS board
+reads go out through `mapLimit(boards, 4)` in `expandBoards.ts` with no per-host
+interval, no jitter, and no backoff on 429. Greenhouse and Ashby absorb that;
+Workable does not.
+
+### What it invalidates
+
+- **The QA x Workable cell is void.** 7 against Google's 2 measures our own
+  throttling, not the platform. It is not counted in any ratio.
+- Any cell whose reachability is well below ~94% needs the same scrutiny before
+  its ratio is quoted. Reachability is now printed per cell for that reason.
+- It also means this run was impolite to Workable — several thousand requests in
+  a few minutes — which is worth stating plainly given the project's own claim
+  that it reads public endpoints considerately.
+
+### Worth fixing in the tool, not just the harness
+
+Two things, in order of value:
+
+1. **Treat 429 as its own outcome.** Not reachable, not unreachable — throttled.
+   It should warn in its own words and never be folded into a count that reads
+   as "these boards do not exist".
+2. **Per-host backoff on the ATS side.** The politeness `pacer.ts` applies to
+   search engines has no equivalent for board reads, and a full-platform sweep
+   is exactly where one is needed.

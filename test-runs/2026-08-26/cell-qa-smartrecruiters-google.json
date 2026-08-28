@@ -1,0 +1,249 @@
+{
+  "role": "QA Engineer",
+  "platform": "smartrecruiters",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "smartrecruiters",
+      "start": 0,
+      "hits": 8,
+      "rows": [
+        {
+          "title": "Miratech Senior Automation QA Engineer (Python)",
+          "url": "https://jobs.smartrecruiters.com/Miratech1",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Miratech1"
+          }
+        },
+        {
+          "title": "Playtech QA Engineer",
+          "url": "https://jobs.smartrecruiters.com/Playtech",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Playtech"
+          }
+        },
+        {
+          "title": "Check Point Software Technologies QA Engineer",
+          "url": "https://jobs.smartrecruiters.com",
+          "board": null
+        },
+        {
+          "title": "QA Engineer (SDET) - Risk Decision Workflow (m/f/d)",
+          "url": "https://jobs.smartrecruiters.com/Bertelsmann-Jobs",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Bertelsmann-Jobs"
+          }
+        },
+        {
+          "title": "Sportradar QA Engineer",
+          "url": "https://jobs.smartrecruiters.com/Sportradar",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Sportradar"
+          }
+        },
+        {
+          "title": "Acumatica Senior QA Engineer - Automation",
+          "url": "https://jobs.smartrecruiters.com/Acumatica",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Acumatica"
+          }
+        },
+        {
+          "title": "Software QA Engineer - Atria Group LLC",
+          "url": "https://jobs.smartrecruiters.com/AtriaGroupLLC",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "AtriaGroupLLC"
+          }
+        },
+        {
+          "title": "VAM Systems Test Analyst / QA Engineer - Treasury/ Wealth",
+          "url": "https://jobs.smartrecruiters.com/VAMSystems",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "VAMSystems"
+          }
+        }
+      ]
+    },
+    {
+      "host": "smartrecruiters",
+      "start": 10,
+      "hits": 5,
+      "rows": [
+        {
+          "title": "Miratech Quality Assurance & UAT Engineer – Dialer",
+          "url": "https://jobs.smartrecruiters.com/Miratech1",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Miratech1"
+          }
+        },
+        {
+          "title": "Easy apply - Software Engineer / QA automation engineer",
+          "url": "https://jobs.smartrecruiters.com/Collabera2",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Collabera2"
+          }
+        },
+        {
+          "title": "QA Engineer - Check Point Software Technologies",
+          "url": "https://jobs.smartrecruiters.com",
+          "board": null
+        },
+        {
+          "title": "The Nielsen Company Member Technical Staff II",
+          "url": "https://jobs.smartrecruiters.com/TheNielsenCompany",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "TheNielsenCompany"
+          }
+        },
+        {
+          "title": "Bertelsmann-Jobs Software Engineer (m/f/d)",
+          "url": "https://jobs.smartrecruiters.com/Bertelsmann-Jobs",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Bertelsmann-Jobs"
+          }
+        }
+      ]
+    },
+    {
+      "host": "smartrecruiters",
+      "start": 20,
+      "hits": 7,
+      "rows": [
+        {
+          "title": "Acumatica Senior Full Stack Developer - Field Services",
+          "url": "https://jobs.smartrecruiters.com/Acumatica",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Acumatica"
+          }
+        },
+        {
+          "title": "Sterling File Gateway Developer – Migration & Integration",
+          "url": "https://jobs.smartrecruiters.com/TrekkiAB",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "TrekkiAB"
+          }
+        },
+        {
+          "title": "BETSOL Senior SDET – Performance Engineering",
+          "url": "https://jobs.smartrecruiters.com/BETSOL",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "BETSOL"
+          }
+        },
+        {
+          "title": "Bertelsmann-Jobs Product Management Lead (m/f/d)",
+          "url": "https://jobs.smartrecruiters.com/Bertelsmann-Jobs",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "Bertelsmann-Jobs"
+          }
+        },
+        {
+          "title": "The Nielsen Company Senior Manager, MTS",
+          "url": "https://jobs.smartrecruiters.com/TheNielsenCompany",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "TheNielsenCompany"
+          }
+        },
+        {
+          "title": "CD PROJEKT RED Senior Voice Designer",
+          "url": "https://jobs.smartrecruiters.com/CDPROJEKTRED",
+          "board": {
+            "source": "smartrecruiters",
+            "token": "CDPROJEKTRED"
+          }
+        },
+        {
+          "title": "Program & Project Management Lead – AI & Operational ...",
+          "url": "https://jobs.smartrecruiters.com",
+          "board": null
+        }
+      ]
+    },
+    {
+      "host": "smartrecruiters",
+      "start": 30,
+      "hits": 1,
+      "rows": [
+        {
+          "title": "Produktu Operatīvais(-ā) vadītājs(-a)/ Product Operations ...",
+          "url": "https://jobs.smartrecruiters.com",
+          "board": null
+        }
+      ]
+    },
+    {
+      "host": "smartrecruiters",
+      "start": 40,
+      "hits": 0,
+      "rows": []
+    }
+  ],
+  "results_total": 21,
+  "results_unique": 13,
+  "boards": [
+    {
+      "source": "smartrecruiters",
+      "token": "Miratech1"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Playtech"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Bertelsmann-Jobs"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Sportradar"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Acumatica"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "AtriaGroupLLC"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "VAMSystems"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Collabera2"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "TheNielsenCompany"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "TrekkiAB"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "BETSOL"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "CDPROJEKTRED"
+    }
+  ]
+}
