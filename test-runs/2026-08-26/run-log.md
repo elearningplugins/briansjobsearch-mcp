@@ -623,3 +623,54 @@ two in the control (p = 0.065).
 **global, not US-scoped** as PLAN.md specifies — Vattenfall, EVORIEL, Linklaters. And n=20 per
 arm settles the host-level question and nothing finer; the strict measure would need a few
 hundred queries, which is hours of paced Chrome.
+
+---
+
+## FINDING 16 — the inverted run: Google's ceiling is the query, not the index
+
+**2026-08-27.** The head-to-head could only say Google struggles to reach postings we already
+had. This is the other direction, and PLAN.md Phase 4's Google-only bucket: start from what
+Google surfaces, then read those same boards with the MCP.
+
+Ten site-scoped SERP queries for "Software Engineer", one per expandable platform, no date
+filter. **Google surfaced 74 board-resolvable postings across 71 distinct boards.** The MCP then
+read those same 71 boards, same role, 30-day window.
+
+| | |
+|---|---|
+| Google postings resolved to a board | 74 |
+| MCP postings on those same boards, same role, in window | **250** |
+| of those, posted within 24h | 13 |
+| Boards Google surfaced that the shipped catalog lacks | **14** |
+
+**The board-level result is the trustworthy one.** On ground Google itself chose, the MCP
+returned 250 in-window postings for the role against Google's 74 results — because a SERP serves
+about ten results per query however many the board holds, while reading the board has no such
+ceiling. Google's limit here is the query, not its index.
+
+**The 14 boards is the finding that cuts the other way**, and it is the honest answer to "is the
+MCP simply better": one board in five that Google surfaced is one the shipped catalog does not
+know. Search still reaches employers the catalog cannot, which is exactly what the server
+instructions claim and why the search leg is not optional. Those 14 are catalog contributions.
+
+### What this run cannot measure, and why the numbers are not quoted
+
+Posting-level reconciliation **does not work on lossy SERP data** and the attempt is recorded
+here so nobody repeats it. Since FINDING 14, a result yields a board and a title, and the title
+is often the page's, not the posting's: Google shows "Software Engineer" where the board carries
+"Software Engineer - Core Marketing Platforms", and shows "Palantir Technologies - Software
+Engineer, New Grad", "Senior Software Engineer - Findigs", "Software Engineer @ Candid Health".
+
+Three passes at normalising these moved the "Google has it, the board does not" bucket 64 -> 59
+-> 36 -> 15, and inspection says the residual 15 is still mostly decoration rather than genuine
+staleness. **A number that moves that far under its own scoring rule is not evidence.** The
+bucket is therefore reported as unusable, not as 15.
+
+One real bug was found underneath it: the comparison derived each posting's board from its
+apply_url, and boardFromUrl returns null for many Greenhouse posting URLs, so those postings were
+dropped, the board looked empty, and every Google result on it was scored absent. Boards are now
+expanded one at a time so provenance is known rather than re-derived.
+
+**So: no, this does not show the MCP finds more jobs than Google in general.** It shows that on a
+given board the MCP enumerates and Google samples, and that Google still knows boards the catalog
+does not.
