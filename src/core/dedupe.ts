@@ -31,6 +31,52 @@ function better(candidate: Job, incumbent: Job): boolean {
  * pass is what collapses the same posting reached through an ATS URL and
  * through the company's own careers-page mirror.
  */
+/**
+ * One opening repeated across so many places that it cannot be many openings.
+ *
+ * Location is in the dedupe key on purpose, and rightly: BrainStation ran the
+ * same title in London, Toronto and New York and they were three real jobs, so
+ * collapsing on company+title alone hid two of them. But the same rule lets a
+ * board multiply two roles across every city it recruits in —
+ * `lever:bluelightconsulting` carried 715 postings that were two roles repeated
+ * once per Latin American city — and those crowd real employers out of any
+ * capped answer.
+ *
+ * Scale is what separates them, so scale is what this asks about. Below the
+ * threshold every location survives; above it the role collapses to one row and
+ * the caller is told, which keeps the BrainStation case intact without needing
+ * to name offending boards one at a time.
+ */
+export const LOCATION_SPREAD_MAX = 10;
+
+export function collapseLocationSpread(
+  jobs: Job[],
+  max = LOCATION_SPREAD_MAX,
+): { jobs: Job[]; collapsed: number; roles: string[] } {
+  const groups = new Map<string, Job[]>();
+  for (const job of jobs) {
+    if (!job.company || !job.title) continue;
+    const key = fuzzyKey(job.company, job.title);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(job);
+  }
+
+  const drop = new Set<Job>();
+  const roles: string[] = [];
+  for (const group of groups.values()) {
+    const places = new Set(group.map((j) => j.location || "")).size;
+    if (places <= max) continue;
+    // Keep the freshest, so the surviving row is the one worth acting on.
+    const keep = [...group].sort(
+      (a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""),
+    )[0]!;
+    for (const job of group) if (job !== keep) drop.add(job);
+    roles.push(`${keep.company} — ${keep.title} (${places} locations)`);
+  }
+
+  return { jobs: jobs.filter((j) => !drop.has(j)), collapsed: drop.size, roles };
+}
+
 export function dedupe(jobs: Job[]): Job[] {
   const byUrl = new Map<string, Job>();
   for (const job of jobs) {

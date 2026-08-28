@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { log } from "../log.js";
 import { shippedCatalog } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
+import { isExcludedBoard } from "./sources.js";
 
 /**
  * Boards this tool has actually reached, remembered so it never has to find
@@ -403,6 +404,11 @@ export function mergeContributions(dataset: CatalogRow[], contributions: BoardCo
     if (!entry?.token?.trim()) throw new Error(`contributed board has no token: ${JSON.stringify(entry)}`);
     const key = `${entry.source}:${entry.token}`;
     if (known.has(key)) continue;
+    // A contribution file arrives from whoever ran a sweep, and an excluded
+    // board is excluded for everyone. Without this, any user who reached
+    // ashby:careerswift.ai would contribute it straight back into the shipped
+    // catalog, and the decision would have to be made again every release.
+    if (isExcludedBoard(entry.source, entry.token)) continue;
     known.add(key);
     added.push({
       source: entry.source as CatalogRow["source"],

@@ -386,7 +386,7 @@ export function createServer(): McpServer {
         keywords: z.array(z.string()).optional()
           .describe("Skills or technologies to match against the posting's text as well as its title, e.g. [\"Playwright\", \"Kubernetes\"]. Use this when the user names a tool rather than a job — no posting has \"Playwright\" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
-        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
+        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
           .describe("Also return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, but say the date is unknown rather than implying they are new. Default false."),
@@ -648,7 +648,7 @@ export function createServer(): McpServer {
           .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()
           .describe("Only return postings published within this window. Default 24."),
-        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
+        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         widen_roles: z.boolean().optional()
           .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),

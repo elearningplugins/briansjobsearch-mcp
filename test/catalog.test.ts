@@ -25,6 +25,7 @@ import {
   resetCatalogCache,
   shippedCatalog,
   rowFromDataset,
+  catalogSlice,
 } from "../src/core/catalog.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
@@ -1066,4 +1067,102 @@ test("a company whose catalog row is named by its token is still found by its re
   // Properly named rows keep working, and a wrong name still misses.
   assert.equal(lookupByName("Acme", catalog).length, 1);
   assert.equal(lookupByName("Wedgewood Golf", catalog).length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Mutation-driven. Stryker on catalog.ts left 83 mutants alive at 77.38%; these
+// are the survivors that guard behaviour rather than wording. The first one is
+// the flag this whole branch exists because of.
+// ---------------------------------------------------------------------------
+
+test("include_unclassified defaults to off, and the default is what filters", () => {
+  // Kills `filter.include_unclassified ?? false` -> `?? true`. Flipped, a
+  // filtered slice silently keeps every unclassified board and the flag becomes
+  // decorative — which is the opposite of the bug it was added to fix, and just
+  // as invisible.
+  const rows: CatalogRow[] = [
+    { source: "greenhouse", token: "classified", name: "A", industry: "computer software", country: "united states" },
+    { source: "greenhouse", token: "unclassified", name: "B", industry: "", country: "" },
+  ];
+  const off = catalogBoards({ industry: "computer software", limit: 0 }, rows);
+  assert.deepEqual(off.boards.map((b) => b.token), ["classified"],
+    "by default an industry filter drops what carries no industry");
+
+  const on = catalogBoards({ industry: "computer software", include_unclassified: true, limit: 0 }, rows);
+  assert.deepEqual(on.boards.map((b) => b.token).sort(), ["classified", "unclassified"],
+    "and the flag is what keeps it");
+
+  // catalogSlice is a second copy of this default, on the path a sweep takes.
+  // The first version of this test only covered catalogBoards, so the slice's
+  // own `?? false` survived being flipped — the same defect on the same flag,
+  // one function along.
+  assert.deepEqual(catalogSlice({ industry: "computer software" }, rows).map((b) => b.token),
+    ["classified"], "the slice defaults the same way");
+  assert.deepEqual(
+    catalogSlice({ industry: "computer software", include_unclassified: true }, rows).map((b) => b.token).sort(),
+    ["classified", "unclassified"], "and honours the flag the same way");
+});
+
+test("the unclassified count reports what was dropped, not how many were kept", () => {
+  // Kills the `unclassified++` update operator: a decrement or a no-op leaves
+  // the warning claiming nothing was discarded while rows went missing.
+  const rows: CatalogRow[] = [
+    { source: "greenhouse", token: "a", name: "A", industry: "computer software", country: "united states" },
+    { source: "greenhouse", token: "b", name: "B", industry: "", country: "" },
+    { source: "greenhouse", token: "c", name: "C", industry: "", country: "" },
+  ];
+  const out = catalogBoards({ industry: "computer software", limit: 0 }, rows);
+  const warning = out.warnings.find((w) => w.includes("include_unclassified"));
+  assert.ok(warning, "dropping unclassified rows is said out loud");
+  // Anchored at the start and sign-sensitive. `/\b2\b/` was the first attempt
+  // and it matched "-2" perfectly happily, so a decrementing counter survived.
+  assert.match(warning!, /^2 board\(s\) were excluded/, "the count is 2, not -2 and not 0");
+});
+
+test("a decoded catalog must have the field order it was encoded with", () => {
+  // Kills the field-order check being forced true/false. Silently accepting a
+  // different order would map tokens into names for every row in the file.
+  const good = encodeCatalog(
+    [{ source: "greenhouse", token: "t", name: "N", industry: "i", country: "c" }],
+    { version: "v1" },
+  );
+  assert.equal(decodeCatalog(good).rows[0]!.token, "t");
+
+  assert.throws(() => decodeCatalog({ ...good, fields: ["token", "source", "name", "industry", "country", "career_url"] }),
+    /field order/, "a reordered header is refused rather than misread");
+  assert.throws(() => decodeCatalog({ ...good, fields: ["source", "token"] }),
+    /field order/, "and so is a truncated one");
+});
+
+test("a Zoho token carries its region, and a bare one defaults to .com", () => {
+  // Kills `at < 0` -> `at <= 0` on both lines. A token whose colon sits at
+  // index 0 is malformed either way, but the mutant also mis-splits it and
+  // builds a URL to a host that does not exist.
+  assert.equal(careerUrl({ source: "zoho", token: "acme", name: "", industry: "", country: "" }),
+    "https://acme.zohorecruit.com/jobs/Careers", "no region means .com");
+  assert.equal(careerUrl({ source: "zoho", token: "acme:eu", name: "", industry: "", country: "" }),
+    "https://acme.zohorecruit.eu/jobs/Careers", "the part after the colon is the region");
+  assert.equal(careerUrl({ source: "zoho", token: "acme:com.au", name: "", industry: "", country: "" }),
+    "https://acme.zohorecruit.com.au/jobs/Careers", "a multi-part region survives intact");
+});
+
+test("a careers URL only overrides the slug on the same platform", () => {
+  // Kills the two conditionals in the gate. Adopting a token across platforms
+  // would repoint a company at somebody else's postings, and the slug is
+  // already known to be unreliable — an export audit found 11,687 rows whose
+  // slug reached nothing.
+  const resolve = (url: string) =>
+    url.includes("greenhouse") ? { source: "greenhouse" as const, token: "realtoken" }
+      : url.includes("lever") ? { source: "lever" as const, token: "elsewhere" } : null;
+
+  const corrected = rowFromDataset(
+    { ats: "greenhouse", slug: "wrongslug", name: "Acme", industry: "", country: "",
+      career_url: "https://job-boards.greenhouse.io/realtoken" } as never, resolve);
+  assert.equal(corrected!.token, "realtoken", "the same platform corrects the slug");
+
+  const crossed = rowFromDataset(
+    { ats: "greenhouse", slug: "keptslug", name: "Acme", industry: "", country: "",
+      career_url: "https://jobs.lever.co/elsewhere" } as never, resolve);
+  assert.equal(crossed!.token, "keptslug", "a different platform is a second board, not a correction");
+  assert.equal(crossed!.career_url, "https://jobs.lever.co/elsewhere", "and is kept as the career URL");
 });

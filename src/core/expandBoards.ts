@@ -1,4 +1,4 @@
-import { dedupe } from "./dedupe.js";
+import { dedupe, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError } from "./http.js";
@@ -193,6 +193,11 @@ export interface ExpandBoardsInput {
    */
   widen_roles?: boolean;
   exclude?: string[];
+  /**
+   * `true` keeps only remote postings, `false` keeps only on-site ones, and
+   * omitting it keeps both. A platform's own remote flag is trusted where it
+   * gives one; otherwise the location and title are read for the word.
+   */
   remote?: boolean;
   /** Maximum jobs to return. Default 50; **0 means no limit**. */
   limit?: number;
@@ -444,6 +449,11 @@ interface RawPosting {
   posted_at: string | null;
   apply_url: string;
   snippet: string;
+  /**
+   * `true` keeps only remote postings, `false` keeps only on-site ones, and
+   * omitting it keeps both. A platform's own remote flag is trusted where it
+   * gives one; otherwise the location and title are read for the word.
+   */
   remote?: boolean;
   /** Pay text, where the platform states it outright. */
   salary?: string | null;
@@ -2211,7 +2221,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       const remote = posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`);
+      // `remote` reads both ways. It used to only exclude: `true` was the
+      // default and did nothing, so a caller who wanted remote work had no way
+      // to say so and had to filter the results themselves.
       if (input.remote === false && remote) continue;
+      if (input.remote === true && !remote) continue;
 
       jobs.push({
         id: jobId(posting.apply_url),
@@ -2290,8 +2304,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(`Collapsed ${collapsed} duplicate posting(s) of the same role.`);
   }
 
-  unique.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const returned = unique.slice(0, limit);
+  // A role repeated across dozens of cities is one opening advertised widely,
+  // and left alone it crowds real employers out of any capped answer. Said
+  // out loud rather than done quietly: the rows are gone from the results.
+  const spread = collapseLocationSpread(unique);
+  if (spread.collapsed > 0) {
+    warnings.push(
+      `Collapsed ${spread.collapsed} posting(s) of ${spread.roles.length} role(s) advertised in more ` +
+        `than ${LOCATION_SPREAD_MAX} locations each, to one row apiece: ${spread.roles.slice(0, 3).join("; ")}` +
+        `${spread.roles.length > 3 ? ", …" : ""}. Ask for that company by name to see every location.`,
+    );
+  }
+
+  const kept = spread.jobs;
+  kept.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
+  const returned = kept.slice(0, limit);
 
   if (input.include_salary !== false && returned.length) {
     await attachSalaries(returned);
