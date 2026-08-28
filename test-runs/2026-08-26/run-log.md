@@ -725,3 +725,50 @@ will sit roughly 20% short of what search can see.
 Measured *after* the 76-board promotion, so this is 14 boards the freshly-updated catalog still
 lacks. The blind spot refills as fast as it is patched, which is the argument for harvesting on
 every run rather than once.
+
+---
+
+## FINDING 18 — four roles: Google's results hold ~18% of the window, and it knows ~16% of the boards
+
+**2026-08-27.** The inverted run across all four of PLAN.md's roles. 40 site-scoped SERP queries
+in total, then every board Google surfaced read directly, 30-day window.
+
+| Role | Boards Google surfaced | Catalog lacks | Postings in window | Google had | Google's share |
+|---|---|---|---|---|---|
+| Software Engineer | 71 | 14 (20%) | 281 | 31 | 11% |
+| Marketing Manager | 73 | 14 (19%) | 139 | 23 | 17% |
+| Data Analyst | 79 | 11 (14%) | 92 | 35 | 38% |
+| Product Manager | 83 | 10 (12%) | 113 | 25 | 22% |
+| **Pooled** | **306** | **49 (16.0%)** | **625** | **114** | **18.2%** |
+
+Two numbers, both with intervals, and they point in opposite directions:
+
+- **Google's results contained 18.2% of the postings in the window** (95% CI 15.4–21.5%). Reading
+  the boards returned all 625. This is not an index gap: a SERP serves about ten results per
+  query, and across the four roles 124 of Google's 321 results were real postings that simply
+  fell outside the 30-day window.
+- **16.0% of the boards Google surfaced are absent from the catalog** (95% CI 12.3–20.5%),
+  measured *after* the 76-board promotion. Search still reaches roughly one board in six that the
+  catalog cannot.
+
+### The variance is the interesting part
+
+Google's share ranges 11% to 38% across roles, and the spread is not noise — it tracks how many
+postings exist. Software Engineer had 281 postings in window and Google held 11%; Data Analyst
+had 92 and Google held 38%. **Google's ten results are close to constant, so its coverage is
+inversely proportional to how much hiring is actually happening.** It looks best exactly where it
+matters least, and worst in the highest-volume role.
+
+That is the sharpest statement of the ceiling so far: search does not fail to *find* jobs, it
+fails to *enumerate* them, and the failure grows with the size of the answer.
+
+### Board discovery does not converge
+
+The board gap is 12–20% in every role, on a catalog that had just absorbed 76 new boards.
+Discovery is not a backlog to be cleared — it is a standing rate. A catalog fed only by its own
+sweeps will sit persistently short, which is the argument for harvesting on every run and
+promoting regularly rather than as a one-off.
+
+**For the "source of truth" goal this is the whole roadmap:** enumeration and freshness are
+solved and measured. Discovery is the open problem, it is worth about one board in six, and
+search is currently the only instrument that addresses it.

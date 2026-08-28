@@ -1,0 +1,565 @@
+{
+  "summary": {
+    "role": "Data Analyst",
+    "google_boards": 79,
+    "google_postings": 83,
+    "both": 35,
+    "google_only_older_than_window": 28,
+    "google_only_not_on_board": 20,
+    "mcp_only": 57,
+    "mcp_only_within_24h": 1,
+    "boards_google_found_that_catalog_lacks": 11
+  },
+  "buckets": {
+    "both": [
+      {
+        "title": "Job Application for Data Analyst I at Garner Health",
+        "url": "https://job-boards.greenhouse.io/garnerhealth/jobs",
+        "source": "greenhouse",
+        "token": "garnerhealth"
+      },
+      {
+        "title": "Job Application for Data Analyst, MH&P at SanMar",
+        "url": "https://job-boards.greenhouse.io/sanmar/jobs",
+        "source": "greenhouse",
+        "token": "sanmar"
+      },
+      {
+        "title": "Job Application for Data Analyst at Planet",
+        "url": "https://job-boards.greenhouse.io/planetlabs/jobs",
+        "source": "greenhouse",
+        "token": "planetlabs"
+      },
+      {
+        "title": "Job Application for Senior Data Analyst at Trust & Will",
+        "url": "https://job-boards.greenhouse.io/trustwill/jobs",
+        "source": "greenhouse",
+        "token": "trustwill"
+      },
+      {
+        "title": "Staff Data Analyst (Pricing)",
+        "url": "https://boards.greenhouse.io/coupang/jobs",
+        "source": "greenhouse",
+        "token": "coupang"
+      },
+      {
+        "title": "Job Application for Data Analyst, MH&P at SanMar",
+        "url": "https://boards.greenhouse.io/sanmar/jobs",
+        "source": "greenhouse",
+        "token": "sanmar"
+      },
+      {
+        "title": "Job Application for Staff Data Analyst at SmithRx",
+        "url": "https://boards.greenhouse.io/smithrx/jobs",
+        "source": "greenhouse",
+        "token": "smithrx"
+      },
+      {
+        "title": "Job Application for Executive Data Analyst at WPP Media",
+        "url": "https://boards.greenhouse.io/wppmedia/jobs",
+        "source": "greenhouse",
+        "token": "wppmedia"
+      },
+      {
+        "title": "Job Application for Staff Data Analyst (Remote US) at Splice",
+        "url": "https://boards.greenhouse.io/splice/jobs",
+        "source": "greenhouse",
+        "token": "splice"
+      },
+      {
+        "title": "Job Application for Data Analyst at Planet",
+        "url": "https://boards.greenhouse.io/planetlabs/jobs",
+        "source": "greenhouse",
+        "token": "planetlabs"
+      },
+      {
+        "title": "Data Analyst Intern - Portcast",
+        "url": "https://jobs.lever.co/portcast",
+        "source": "lever",
+        "token": "portcast"
+      },
+      {
+        "title": "Data Analyst - Fam",
+        "url": "https://jobs.lever.co/fampay",
+        "source": "lever",
+        "token": "fampay"
+      },
+      {
+        "title": "SteerBridge - Data Analyst",
+        "url": "https://jobs.lever.co/steerbridge",
+        "source": "lever",
+        "token": "steerbridge"
+      },
+      {
+        "title": "Data Analyst - Bluesight",
+        "url": "https://jobs.lever.co/bluesight",
+        "source": "lever",
+        "token": "bluesight"
+      },
+      {
+        "title": "Binance - BAP - Data Analyst",
+        "url": "https://jobs.lever.co/binance",
+        "source": "lever",
+        "token": "binance"
+      },
+      {
+        "title": "Data Analyst @ RevenueCat",
+        "url": "https://jobs.ashbyhq.com/revenuecat",
+        "source": "ashby",
+        "token": "revenuecat"
+      },
+      {
+        "title": "Data Analyst @ Merge",
+        "url": "https://jobs.ashbyhq.com/merge",
+        "source": "ashby",
+        "token": "merge"
+      },
+      {
+        "title": "Data Analyst @ Chamber Cardio",
+        "url": "https://jobs.ashbyhq.com/chambercardio",
+        "source": "ashby",
+        "token": "chambercardio"
+      },
+      {
+        "title": "Federal Data Analyst @ Pryzm",
+        "url": "https://jobs.ashbyhq.com/pryzm",
+        "source": "ashby",
+        "token": "pryzm"
+      },
+      {
+        "title": "Data Analyst — Product Analytics @ Virta Health - Jobs",
+        "url": "https://jobs.ashbyhq.com/virtahealth",
+        "source": "ashby",
+        "token": "virtahealth"
+      },
+      {
+        "title": "Founding Data Analyst @ Counsel Health",
+        "url": "https://jobs.ashbyhq.com/counsel",
+        "source": "ashby",
+        "token": "counsel"
+      },
+      {
+        "title": "Averna Data Analyst",
+        "url": "https://jobs.smartrecruiters.com/Averna1",
+        "source": "smartrecruiters",
+        "token": "Averna1"
+      },
+      {
+        "title": "Avery Dennison Operations MIS - Data Analyst",
+        "url": "https://jobs.smartrecruiters.com/AveryDennison",
+        "source": "smartrecruiters",
+        "token": "AveryDennison"
+      },
+      {
+        "title": "Boyd Gaming Data Strategies Analyst",
+        "url": "https://jobs.smartrecruiters.com/BoydGaming",
+        "source": "smartrecruiters",
+        "token": "BoydGaming"
+      },
+      {
+        "title": "Care.com Senior Data Analyst",
+        "url": "https://jobs.smartrecruiters.com/Carecom1",
+        "source": "smartrecruiters",
+        "token": "Carecom1"
+      },
+      {
+        "title": "Data Analyst I - Logo - Myworkdayjobs.com",
+        "url": "https://redfcu.wd503.myworkdayjobs.com/RFCU/job",
+        "source": "workday",
+        "token": "redfcu.wd503/RFCU"
+      },
+      {
+        "title": "Strategy Data Analyst",
+        "url": "https://peakretirementplanninginc.recruitee.com",
+        "source": "recruitee",
+        "token": "peakretirementplanninginc"
+      },
+      {
+        "title": "Financial Product Data Analyst",
+        "url": "https://sequra.recruitee.com",
+        "source": "recruitee",
+        "token": "sequra"
+      },
+      {
+        "title": "Data Analyst at StartupBlink",
+        "url": "https://startupblink.breezy.hr",
+        "source": "breezy",
+        "token": "startupblink"
+      },
+      {
+        "title": "Data Analyst - Mid Level (F/M/X) at Ablefy",
+        "url": "https://ablefy.breezy.hr",
+        "source": "breezy",
+        "token": "ablefy"
+      },
+      {
+        "title": "Sr. Data Analyst",
+        "url": "https://zeus-fire-and-security.breezy.hr",
+        "source": "breezy",
+        "token": "zeus-fire-and-security"
+      },
+      {
+        "title": "Senior Data Analyst",
+        "url": "https://betterme.breezy.hr",
+        "source": "breezy",
+        "token": "betterme"
+      },
+      {
+        "title": "Data Analyst - WebMD Careers",
+        "url": "https://jobs.jobvite.com/webmd/job/oOvDAfwg",
+        "source": "jobvite",
+        "token": "webmd"
+      },
+      {
+        "title": "Ookla Careers - Customer Data Analyst",
+        "url": "https://jobs.jobvite.com/ookla/job/otjCAfwI",
+        "source": "jobvite",
+        "token": "ookla"
+      },
+      {
+        "title": "Data Analyst - Zones LLC. Careers",
+        "url": "https://jobs.jobvite.com/zones/job/oFqAAfwZ",
+        "source": "jobvite",
+        "token": "zones"
+      }
+    ],
+    "google_only_older": [
+      {
+        "title": "Job Application for Data Analyst at Arcana Analytics",
+        "url": "http://job-boards.greenhouse.io/arcanaanalytics/jobs",
+        "source": "greenhouse",
+        "token": "arcanaanalytics"
+      },
+      {
+        "title": "Senior Data Analyst",
+        "url": "https://job-boards.greenhouse.io/okta/jobs",
+        "source": "greenhouse",
+        "token": "okta"
+      },
+      {
+        "title": "Data Analyst, Clinical Operations",
+        "url": "http://job-boards.greenhouse.io/tuesdayhealth/jobs",
+        "source": "greenhouse",
+        "token": "tuesdayhealth"
+      },
+      {
+        "title": "Data Analyst | Careers",
+        "url": "https://job-boards.greenhouse.io/avepoint/jobs",
+        "source": "greenhouse",
+        "token": "avepoint"
+      },
+      {
+        "title": "Data Analyst - Aleph",
+        "url": "https://jobs.lever.co/aleph",
+        "source": "lever",
+        "token": "aleph"
+      },
+      {
+        "title": "Senior Data Analyst - Netomi",
+        "url": "https://jobs.lever.co/netomi",
+        "source": "lever",
+        "token": "netomi"
+      },
+      {
+        "title": "Data Analyst (Product & Customer Analytics)",
+        "url": "https://jobs.lever.co/oowlish",
+        "source": "lever",
+        "token": "oowlish"
+      },
+      {
+        "title": "Data Analyst I @ Acorns",
+        "url": "https://jobs.ashbyhq.com/acorns",
+        "source": "ashby",
+        "token": "acorns"
+      },
+      {
+        "title": "Staff Data Analyst @ Assured",
+        "url": "https://jobs.ashbyhq.com/assured",
+        "source": "ashby",
+        "token": "assured"
+      },
+      {
+        "title": "Data Analyst Intern @ Joko",
+        "url": "https://jobs.ashbyhq.com/joko",
+        "source": "ashby",
+        "token": "joko"
+      },
+      {
+        "title": "Data Analyst - Hack The Box",
+        "url": "https://apply.workable.com/hack-the-box-ltd",
+        "source": "workable",
+        "token": "hack-the-box-ltd"
+      },
+      {
+        "title": "Data Analyst - Sand Cherry Associates",
+        "url": "https://apply.workable.com/sand-cherry-associates-1",
+        "source": "workable",
+        "token": "sand-cherry-associates-1"
+      },
+      {
+        "title": "Data Analyst Researcher - AJAIA",
+        "url": "https://apply.workable.com/ajaia",
+        "source": "workable",
+        "token": "ajaia"
+      },
+      {
+        "title": "Data Analyst - Huzzle",
+        "url": "https://apply.workable.com/huzzle",
+        "source": "workable",
+        "token": "huzzle"
+      },
+      {
+        "title": "Data Analyst - Panelmatic",
+        "url": "https://apply.workable.com/panelmatic-inc",
+        "source": "workable",
+        "token": "panelmatic-inc"
+      },
+      {
+        "title": "Junior Data Analyst - Datafied",
+        "url": "https://apply.workable.com/datafied-1",
+        "source": "workable",
+        "token": "datafied-1"
+      },
+      {
+        "title": "Healthcare Data Analyst - Scalepex",
+        "url": "https://apply.workable.com/scalepex",
+        "source": "workable",
+        "token": "scalepex"
+      },
+      {
+        "title": "Senior Data Quality Analyst",
+        "url": "https://apply.workable.com/organox",
+        "source": "workable",
+        "token": "organox"
+      },
+      {
+        "title": "NawiriGroup - Data Analyst",
+        "url": "https://nawirigroup.recruitee.com/data-analyst-4",
+        "source": "recruitee",
+        "token": "nawirigroup"
+      },
+      {
+        "title": "Data Analyst",
+        "url": "https://sfors.recruitee.com/data-analyst",
+        "source": "recruitee",
+        "token": "sfors"
+      },
+      {
+        "title": "Financial Data Analyst",
+        "url": "https://sequra.recruitee.com/financial-data-analyst",
+        "source": "recruitee",
+        "token": "sequra"
+      },
+      {
+        "title": "BI Consultant & Data Analyst",
+        "url": "https://tropos.recruitee.com/bi-consultant-data-analyst",
+        "source": "recruitee",
+        "token": "tropos"
+      },
+      {
+        "title": "Data Analyst",
+        "url": "https://flyingbisons.recruitee.com/data-analyst",
+        "source": "recruitee",
+        "token": "flyingbisons"
+      },
+      {
+        "title": "Huuuge Games - Senior Data Analyst",
+        "url": "https://huuuge.recruitee.com/senior-data-analyst-1",
+        "source": "recruitee",
+        "token": "huuuge"
+      },
+      {
+        "title": "Customs Support Group - Data Analyst Officer MU",
+        "url": "https://customssupport.recruitee.com",
+        "source": "recruitee",
+        "token": "customssupport"
+      },
+      {
+        "title": "Data Analyst at Raising The Village",
+        "url": "https://raisingthevillage.breezy.hr",
+        "source": "breezy",
+        "token": "raisingthevillage"
+      },
+      {
+        "title": "Data Analyst (Tableau & Power BI)",
+        "url": "https://jway-group.breezy.hr",
+        "source": "breezy",
+        "token": "jway-group"
+      },
+      {
+        "title": "Ness Digital Engineering Careers - Lead Data Analyst",
+        "url": "https://jobs.jobvite.com/ness/job/oILyAfwl",
+        "source": "jobvite",
+        "token": "ness"
+      }
+    ],
+    "google_only_absent": [
+      {
+        "title": "Job Application for Data Analyst at Wilson Elser",
+        "url": "https://job-boards.greenhouse.io/wilsonelser/jobs",
+        "source": "greenhouse",
+        "token": "wilsonelser"
+      },
+      {
+        "title": "Job Application for Data Analyst at Katch",
+        "url": "https://job-boards.greenhouse.io/katch/jobs",
+        "source": "greenhouse",
+        "token": "katch"
+      },
+      {
+        "title": "Job Application for Business Data Analyst at Travix",
+        "url": "https://boards.greenhouse.io/travix/jobs",
+        "source": "greenhouse",
+        "token": "travix"
+      },
+      {
+        "title": "Lead Data Analyst, Manufacturing",
+        "url": "https://boards.greenhouse.io/andurilindustries/jobs",
+        "source": "greenhouse",
+        "token": "andurilindustries"
+      },
+      {
+        "title": "Reload Data Analyst",
+        "url": "https://jobs.smartrecruiters.com/Reload1",
+        "source": "smartrecruiters",
+        "token": "Reload1"
+      },
+      {
+        "title": "SGS Laboratory Data Analyst (Experience in a Minerals ...",
+        "url": "https://jobs.smartrecruiters.com/SGS",
+        "source": "smartrecruiters",
+        "token": "SGS"
+      },
+      {
+        "title": "Prosum Data Analyst",
+        "url": "https://jobs.smartrecruiters.com/104306031-data-analyst",
+        "source": "smartrecruiters",
+        "token": "104306031-data-analyst"
+      },
+      {
+        "title": "National Associates, Inc. Data Business Analyst",
+        "url": "https://jobs.smartrecruiters.com/NationalAssociatesInc",
+        "source": "smartrecruiters",
+        "token": "NationalAssociatesInc"
+      },
+      {
+        "title": "Endava Senior Data Analyst",
+        "url": "https://jobs.smartrecruiters.com/Endava",
+        "source": "smartrecruiters",
+        "token": "Endava"
+      },
+      {
+        "title": "H&M Group Data Analyst - Digital Tech",
+        "url": "https://jobs.smartrecruiters.com/HMGroup",
+        "source": "smartrecruiters",
+        "token": "HMGroup"
+      },
+      {
+        "title": "Data Analyst - eSkill",
+        "url": "https://apply.workable.com/eskill-1",
+        "source": "workable",
+        "token": "eskill-1"
+      },
+      {
+        "title": "Data Analyst - my team",
+        "url": "https://apply.workable.com/myteam",
+        "source": "workable",
+        "token": "myteam"
+      },
+      {
+        "title": "Data Analyst - Myworkdayjobs.com",
+        "url": "https://okgov.wd1.myworkdayjobs.com/okgovjobs/job",
+        "source": "workday",
+        "token": "okgov.wd1/okgovjobs"
+      },
+      {
+        "title": "Senior Data Analyst - Myworkdayjobs.com",
+        "url": "https://mymvw.wd5.myworkdayjobs.com/MVW/job",
+        "source": "workday",
+        "token": "mymvw.wd5/MVW"
+      },
+      {
+        "title": "FinOps Data Analyst & Consultant (m/w/d)",
+        "url": "https://cortexreply.recruitee.com",
+        "source": "recruitee",
+        "token": "cortexreply"
+      },
+      {
+        "title": "Data Analyst at NuView Analytics",
+        "url": "https://nuview.breezy.hr/9ceb57cd7565-data-analyst",
+        "source": "breezy",
+        "token": "nuview"
+      },
+      {
+        "title": "Data Analyst at MARKETview",
+        "url": "https://marketview-education-technology.breezy.hr",
+        "source": "breezy",
+        "token": "marketview-education-technology"
+      },
+      {
+        "title": "Data Analyst - Neustar Careers",
+        "url": "https://jobs.jobvite.com/marketshare/job",
+        "source": "jobvite",
+        "token": "marketshare"
+      },
+      {
+        "title": "WebMD Careers - Manager, Data Analytics",
+        "url": "https://jobs.jobvite.com/webmd/job",
+        "source": "jobvite",
+        "token": "webmd"
+      },
+      {
+        "title": "Data Analyst, AdTech/Omnichannel (Remote, India)",
+        "url": "https://jobs.jobvite.com/pulsepoint/job/orKWwfwn",
+        "source": "jobvite",
+        "token": "pulsepoint"
+      }
+    ]
+  },
+  "novel": [
+    {
+      "source": "greenhouse",
+      "token": "katch"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Carecom1"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "104306031-data-analyst"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "NationalAssociatesInc"
+    },
+    {
+      "source": "workable",
+      "token": "organox"
+    },
+    {
+      "source": "workday",
+      "token": "redfcu.wd503/RFCU"
+    },
+    {
+      "source": "workday",
+      "token": "mymvw.wd5/MVW"
+    },
+    {
+      "source": "recruitee",
+      "token": "sfors"
+    },
+    {
+      "source": "recruitee",
+      "token": "peakretirementplanninginc"
+    },
+    {
+      "source": "breezy",
+      "token": "jway-group"
+    },
+    {
+      "source": "jobvite",
+      "token": "marketshare"
+    }
+  ]
+}

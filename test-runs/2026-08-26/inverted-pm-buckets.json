@@ -1,0 +1,567 @@
+{
+  "summary": {
+    "role": "Product Manager",
+    "google_boards": 83,
+    "google_postings": 84,
+    "both": 25,
+    "google_only_older_than_window": 32,
+    "google_only_not_on_board": 27,
+    "mcp_only": 88,
+    "mcp_only_within_24h": 6,
+    "boards_google_found_that_catalog_lacks": 10
+  },
+  "buckets": {
+    "both": [
+      {
+        "title": "Product Manager, Business Technology",
+        "url": "https://job-boards.greenhouse.io/anthropic/jobs",
+        "source": "greenhouse",
+        "token": "anthropic"
+      },
+      {
+        "title": "Senior Product Manager - Remote - US",
+        "url": "https://job-boards.greenhouse.io/samsara/jobs",
+        "source": "greenhouse",
+        "token": "samsara"
+      },
+      {
+        "title": "Senior Product Manager II (Last Mile Product)",
+        "url": "https://boards.greenhouse.io/coupang/jobs",
+        "source": "greenhouse",
+        "token": "coupang"
+      },
+      {
+        "title": "Job Application for Sr. Product Manager at AlertMedia",
+        "url": "https://boards.greenhouse.io/alertmedia/jobs",
+        "source": "greenhouse",
+        "token": "alertmedia"
+      },
+      {
+        "title": "Senior Product Manager, IT - GTM, CPQ",
+        "url": "https://boards.greenhouse.io/rubrik/jobs",
+        "source": "greenhouse",
+        "token": "rubrik"
+      },
+      {
+        "title": "Job Application for Product Manager, Spectrum at Cloudflare",
+        "url": "https://boards.greenhouse.io/cloudflare/jobs",
+        "source": "greenhouse",
+        "token": "cloudflare"
+      },
+      {
+        "title": "Product Manager - Engineering",
+        "url": "https://boards.greenhouse.io/tripledotstudios/jobs",
+        "source": "greenhouse",
+        "token": "tripledotstudios"
+      },
+      {
+        "title": "Principal Technical Product Manager",
+        "url": "https://boards.greenhouse.io/empowerpharmacy/jobs",
+        "source": "greenhouse",
+        "token": "empowerpharmacy"
+      },
+      {
+        "title": "NBCUniversal Product Manager",
+        "url": "https://jobs.smartrecruiters.com/NBCUniversal3",
+        "source": "smartrecruiters",
+        "token": "NBCUniversal3"
+      },
+      {
+        "title": "Anton Paar Product Manager",
+        "url": "https://jobs.smartrecruiters.com/AntonPaar1",
+        "source": "smartrecruiters",
+        "token": "AntonPaar1"
+      },
+      {
+        "title": "SquareTrade Digital Product Manager",
+        "url": "https://jobs.smartrecruiters.com/SquareTrade1",
+        "source": "smartrecruiters",
+        "token": "SquareTrade1"
+      },
+      {
+        "title": "Cricut Senior Global Product Manager- Hardware",
+        "url": "https://jobs.smartrecruiters.com/Cricut",
+        "source": "smartrecruiters",
+        "token": "Cricut"
+      },
+      {
+        "title": "Senior Product Manager, Platform",
+        "url": "https://apply.workable.com/encyclopaedia-britannica",
+        "source": "workable",
+        "token": "encyclopaedia-britannica"
+      },
+      {
+        "title": "Product Manager, Edge AI Compute - OnLogic",
+        "url": "https://apply.workable.com/onlogic-inc",
+        "source": "workable",
+        "token": "onlogic-inc"
+      },
+      {
+        "title": "Sr. Product Manager, Operations & Automation",
+        "url": "https://starz.wd5.myworkdayjobs.com/Starz/job",
+        "source": "workday",
+        "token": "starz.wd5/Starz"
+      },
+      {
+        "title": "Product Manager | DER",
+        "url": "https://snapp.recruitee.com/product-manager-der",
+        "source": "recruitee",
+        "token": "snapp"
+      },
+      {
+        "title": "Senior Product Manager - Math - Careers at Great Minds",
+        "url": "https://greatminds.recruitee.com",
+        "source": "recruitee",
+        "token": "greatminds"
+      },
+      {
+        "title": "Product Manager (Project Management Skills)",
+        "url": "https://resourcefultalentgroup.recruitee.com",
+        "source": "recruitee",
+        "token": "resourcefultalentgroup"
+      },
+      {
+        "title": "Product Manager at WeBox",
+        "url": "https://webox-jobs.breezy.hr",
+        "source": "breezy",
+        "token": "webox-jobs"
+      },
+      {
+        "title": "Product Manager at Bear Robotics",
+        "url": "https://bear-robotics.breezy.hr",
+        "source": "breezy",
+        "token": "bear-robotics"
+      },
+      {
+        "title": "Product Manager – Own the Roadmap, Lead the Market",
+        "url": "https://digital-air-strike.breezy.hr",
+        "source": "breezy",
+        "token": "digital-air-strike"
+      },
+      {
+        "title": "Product Manager - Unlimited Service Group Careers",
+        "url": "https://jobs.jobvite.com/pt-holdings/job/oGGqAfw6",
+        "source": "jobvite",
+        "token": "pt-holdings"
+      },
+      {
+        "title": "ASUS USA - Product Manager - PC Components",
+        "url": "https://jobs.jobvite.com/asus/job/owZCAfwr",
+        "source": "jobvite",
+        "token": "asus"
+      },
+      {
+        "title": "Uplight Careers - Product Manager II",
+        "url": "https://jobs.jobvite.com/uplight/job",
+        "source": "jobvite",
+        "token": "uplight"
+      },
+      {
+        "title": "Egnyte Careers - Senior Product Manager, Fintech Industry",
+        "url": "https://jobs.jobvite.com/egnyte/job",
+        "source": "jobvite",
+        "token": "egnyte"
+      }
+    ],
+    "google_only_older": [
+      {
+        "title": "Product Manager, Link - Consumer",
+        "url": "https://job-boards.greenhouse.io/stripe/jobs",
+        "source": "greenhouse",
+        "token": "stripe"
+      },
+      {
+        "title": "Senior Product Manager",
+        "url": "https://job-boards.greenhouse.io/peloton/jobs",
+        "source": "greenhouse",
+        "token": "peloton"
+      },
+      {
+        "title": "Lead Product Manager, Professional Services - Playlist",
+        "url": "https://job-boards.greenhouse.io/mindbody/jobs",
+        "source": "greenhouse",
+        "token": "mindbody"
+      },
+      {
+        "title": "Job Application for Product Manager at Cleo (US)",
+        "url": "http://job-boards.greenhouse.io/cleo/jobs",
+        "source": "greenhouse",
+        "token": "cleo"
+      },
+      {
+        "title": "Technical Product Manager - Platform & Modernization",
+        "url": "https://boards.greenhouse.io/supplyhouse/jobs",
+        "source": "greenhouse",
+        "token": "supplyhouse"
+      },
+      {
+        "title": "Zūm - Senior Product Manager",
+        "url": "https://jobs.lever.co/ridezum",
+        "source": "lever",
+        "token": "ridezum"
+      },
+      {
+        "title": "Duetti - Senior Product Manager",
+        "url": "https://jobs.lever.co/duetti",
+        "source": "lever",
+        "token": "duetti"
+      },
+      {
+        "title": "Kitman Labs - Product Manager",
+        "url": "https://jobs.lever.co/kitmanlabs",
+        "source": "lever",
+        "token": "kitmanlabs"
+      },
+      {
+        "title": "Project Healthy Minds - Product Manager",
+        "url": "https://jobs.lever.co/project-healthy-minds",
+        "source": "lever",
+        "token": "project-healthy-minds"
+      },
+      {
+        "title": "Dun & Bradstreet - Product Manager GTM (R-19607)",
+        "url": "https://jobs.lever.co/dnb",
+        "source": "lever",
+        "token": "dnb"
+      },
+      {
+        "title": "Sonar - Platform Product Manager",
+        "url": "https://jobs.lever.co/sonarsource",
+        "source": "lever",
+        "token": "sonarsource"
+      },
+      {
+        "title": "Product Manager @ Pylon",
+        "url": "https://jobs.ashbyhq.com/pylon-labs",
+        "source": "ashby",
+        "token": "pylon-labs"
+      },
+      {
+        "title": "Principal Product Manager @ Headway",
+        "url": "https://jobs.ashbyhq.com/headway",
+        "source": "ashby",
+        "token": "headway"
+      },
+      {
+        "title": "Product Manager @ Mercor",
+        "url": "https://jobs.ashbyhq.com/mercor",
+        "source": "ashby",
+        "token": "mercor"
+      },
+      {
+        "title": "Product Manager, Consumer @ Imprint",
+        "url": "https://jobs.ashbyhq.com/imprint",
+        "source": "ashby",
+        "token": "imprint"
+      },
+      {
+        "title": "Product Manager @ Decagon",
+        "url": "https://jobs.ashbyhq.com/decagon",
+        "source": "ashby",
+        "token": "decagon"
+      },
+      {
+        "title": "Product Manager @ Applied Intuition",
+        "url": "https://jobs.ashbyhq.com/applied",
+        "source": "ashby",
+        "token": "applied"
+      },
+      {
+        "title": "Product Manager | Core Product @ Rogo",
+        "url": "https://jobs.ashbyhq.com/rogo",
+        "source": "ashby",
+        "token": "rogo"
+      },
+      {
+        "title": "Fortune Brands Product Manager- Moen",
+        "url": "https://jobs.smartrecruiters.com/FortuneBrands",
+        "source": "smartrecruiters",
+        "token": "FortuneBrands"
+      },
+      {
+        "title": "Product Manager IV - Jenzabar",
+        "url": "https://apply.workable.com/jenzabar1",
+        "source": "workable",
+        "token": "jenzabar1"
+      },
+      {
+        "title": "Product Manager - NoGood",
+        "url": "https://apply.workable.com/nogood",
+        "source": "workable",
+        "token": "nogood"
+      },
+      {
+        "title": "Product Manager - ForceMetrics",
+        "url": "https://apply.workable.com/forcemetrics",
+        "source": "workable",
+        "token": "forcemetrics"
+      },
+      {
+        "title": "Senior Product Manager - Roamly - The Ride Platform",
+        "url": "https://apply.workable.com/therideplatform",
+        "source": "workable",
+        "token": "therideplatform"
+      },
+      {
+        "title": "Associate Product Manager",
+        "url": "https://peripass.recruitee.com",
+        "source": "recruitee",
+        "token": "peripass"
+      },
+      {
+        "title": "Better Collective A/S - Product Manager, Partnerships",
+        "url": "https://bettercollective.recruitee.com",
+        "source": "recruitee",
+        "token": "bettercollective"
+      },
+      {
+        "title": "Product Manager",
+        "url": "https://confirmo.recruitee.com/product-manager-3",
+        "source": "recruitee",
+        "token": "confirmo"
+      },
+      {
+        "title": "Product Manager (Enterprise)",
+        "url": "https://aikidosecurity.recruitee.com",
+        "source": "recruitee",
+        "token": "aikidosecurity"
+      },
+      {
+        "title": "Senior Product Manager",
+        "url": "https://nucsai.recruitee.com/senior-product-manager",
+        "source": "recruitee",
+        "token": "nucsai"
+      },
+      {
+        "title": "Product Manager at Beli",
+        "url": "https://beli.breezy.hr/f7010041598d-product-manager",
+        "source": "breezy",
+        "token": "beli"
+      },
+      {
+        "title": "Product Manager at NationsBenefits, LLC",
+        "url": "https://nationsbenefits.breezy.hr",
+        "source": "breezy",
+        "token": "nationsbenefits"
+      },
+      {
+        "title": "Product Manager – Semiconductor Equipment",
+        "url": "https://forge-nano.breezy.hr",
+        "source": "breezy",
+        "token": "forge-nano"
+      },
+      {
+        "title": "Product Manager/Networking-Internet (PPA - 002)",
+        "url": "https://jobs.jobvite.com/sagecor/job/oSXKzfwS",
+        "source": "jobvite",
+        "token": "sagecor"
+      }
+    ],
+    "google_only_absent": [
+      {
+        "title": "Product Manager",
+        "url": "https://job-boards.greenhouse.io/fanduel%20Jobs/Product",
+        "source": "greenhouse",
+        "token": "fanduel Jobs"
+      },
+      {
+        "title": "Job Application for Product Manager at Kalshi",
+        "url": "http://job-boards.greenhouse.io/kalshi/jobs",
+        "source": "greenhouse",
+        "token": "kalshi"
+      },
+      {
+        "title": "Product Manager (All Levels)",
+        "url": "https://boards.greenhouse.io/fanduel%20Jobs/Product",
+        "source": "greenhouse",
+        "token": "fanduel Jobs"
+      },
+      {
+        "title": "Technical Product Manager",
+        "url": "https://boards.greenhouse.io/Company/Careers",
+        "source": "greenhouse",
+        "token": "Company"
+      },
+      {
+        "title": "[Wattpad] Product Manager",
+        "url": "https://jobs.lever.co/wattpad",
+        "source": "lever",
+        "token": "wattpad"
+      },
+      {
+        "title": "Wave HQ - Group Product Manager",
+        "url": "https://jobs.lever.co/waveapps",
+        "source": "lever",
+        "token": "waveapps"
+      },
+      {
+        "title": "ChargeLab Inc. - Senior Product Manager, Charging ...",
+        "url": "https://jobs.lever.co/chargelab-inc",
+        "source": "lever",
+        "token": "chargelab-inc"
+      },
+      {
+        "title": "Orders Management (Senior Care) - PointClickCare",
+        "url": "https://jobs.lever.co/pointclickcare",
+        "source": "lever",
+        "token": "pointclickcare"
+      },
+      {
+        "title": "Product Manager @ Rillet",
+        "url": "https://jobs.ashbyhq.com/rillet",
+        "source": "ashby",
+        "token": "rillet"
+      },
+      {
+        "title": "Senior Product Manager @ TOGGL",
+        "url": "https://jobs.ashbyhq.com/toggl",
+        "source": "ashby",
+        "token": "toggl"
+      },
+      {
+        "title": "Product Manager @ Atticus",
+        "url": "https://jobs.ashbyhq.com/atticus",
+        "source": "ashby",
+        "token": "atticus"
+      },
+      {
+        "title": "Workspend Product Manager",
+        "url": "https://jobs.smartrecruiters.com/Workspend",
+        "source": "smartrecruiters",
+        "token": "Workspend"
+      },
+      {
+        "title": "Fuel Industries Product Manager",
+        "url": "https://jobs.smartrecruiters.com/FuelIndustries",
+        "source": "smartrecruiters",
+        "token": "FuelIndustries"
+      },
+      {
+        "title": "Senior Product Manager, Nielsen ONE Reporting",
+        "url": "https://jobs.smartrecruiters.com/TheNielsenCompany",
+        "source": "smartrecruiters",
+        "token": "TheNielsenCompany"
+      },
+      {
+        "title": "Product Manager - Sago",
+        "url": "https://apply.workable.com/sago-group",
+        "source": "workable",
+        "token": "sago-group"
+      },
+      {
+        "title": "Product Manager - NobleAI",
+        "url": "https://apply.workable.com/noble-ai",
+        "source": "workable",
+        "token": "noble-ai"
+      },
+      {
+        "title": "Product Manager - Fabulous",
+        "url": "https://apply.workable.com/fabulousco",
+        "source": "workable",
+        "token": "fabulousco"
+      },
+      {
+        "title": "Product Manager (Pharma/Life Sciences) - AssistRx",
+        "url": "https://apply.workable.com/assist-rx",
+        "source": "workable",
+        "token": "assist-rx"
+      },
+      {
+        "title": "Product Manager - Group - Myworkdayjobs.com",
+        "url": "https://tbc.wd12.myworkdayjobs.com/LyricCareers/job",
+        "source": "workday",
+        "token": "tbc.wd12/LyricCareers"
+      },
+      {
+        "title": "Sr. Product Manager – Client360 (C360) - Myworkdayjobs.com",
+        "url": "https://ntrs.wd1.myworkdayjobs.com/northerntrust/job",
+        "source": "workday",
+        "token": "ntrs.wd1/northerntrust"
+      },
+      {
+        "title": "Product Management Division",
+        "url": "https://dataline.recruitee.com",
+        "source": "recruitee",
+        "token": "dataline"
+      },
+      {
+        "title": "Product Manager, MRI AI",
+        "url": "https://deephealth.recruitee.com",
+        "source": "recruitee",
+        "token": "deephealth"
+      },
+      {
+        "title": "Product Manager",
+        "url": "https://jarvis-ml.breezy.hr",
+        "source": "breezy",
+        "token": "jarvis-ml"
+      },
+      {
+        "title": "Product Manager - FMS and Automation",
+        "url": "https://jobs.jobvite.com/provisur/job",
+        "source": "jobvite",
+        "token": "provisur"
+      },
+      {
+        "title": "WebMD Careers - Product Manager",
+        "url": "https://jobs.jobvite.com/webmd/job",
+        "source": "jobvite",
+        "token": "webmd"
+      },
+      {
+        "title": "Liquid Robotics, a Boeing Company Careers",
+        "url": "https://jobs.jobvite.com/liquid-robotics-inc/job",
+        "source": "jobvite",
+        "token": "liquid-robotics-inc"
+      },
+      {
+        "title": "NinjaOne Careers - Product Manager - Endpoint ...",
+        "url": "https://jobs.jobvite.com/ninjaone/job/oQiDAfw5",
+        "source": "jobvite",
+        "token": "ninjaone"
+      }
+    ]
+  },
+  "novel": [
+    {
+      "source": "greenhouse",
+      "token": "fanduel Jobs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "Company"
+    },
+    {
+      "source": "ashby",
+      "token": "toggl"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Workspend"
+    },
+    {
+      "source": "workable",
+      "token": "encyclopaedia-britannica"
+    },
+    {
+      "source": "workable",
+      "token": "therideplatform"
+    },
+    {
+      "source": "workday",
+      "token": "tbc.wd12/LyricCareers"
+    },
+    {
+      "source": "jobvite",
+      "token": "pt-holdings"
+    },
+    {
+      "source": "jobvite",
+      "token": "provisur"
+    },
+    {
+      "source": "jobvite",
+      "token": "uplight"
+    }
+  ]
+}
