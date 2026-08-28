@@ -1776,3 +1776,33 @@ test("remote reads both ways: true keeps only remote, false keeps only on-site",
     globalThis.fetch = original;
   }
 });
+
+/**
+ * Role words are matched whole, not as substrings.
+ *
+ * Both cases below are real, from a 391-posting QA sweep on 2026-08-28. The old
+ * `haystack.includes(word)` let short common words match inside longer ones, and
+ * the result looks like a synonym-table problem rather than a matching one — so
+ * anyone debugging it goes to the wrong file.
+ */
+test("a role word does not match inside another word", () => {
+  // "qa" inside "Qatar" made a sales job a QA job.
+  assert.equal(titleMatches("Sales Engineer - Qatar", ["QA Engineer"]), false);
+  // "in" inside "Integration" matched "Software Engineer in Test".
+  assert.equal(
+    titleMatches("Software Test & Integration Engineer", ["Software Engineer in Test"]),
+    false,
+  );
+  assert.equal(titleMatches("Contest Coordinator", ["Test Engineer"]), false);
+  assert.equal(titleMatches("Latest Engineer", ["Test Engineer"]), false);
+});
+
+test("the real titles still match, punctuation and plurals included", () => {
+  // The boundary must not be so strict that it loses the job it is looking for.
+  assert.equal(titleMatches("QA Engineer", ["QA Engineer"]), true);
+  assert.equal(titleMatches("Senior QA Engineer, Platform", ["QA Engineer"]), true);
+  assert.equal(titleMatches("QA/QC Engineer", ["QA Engineer"]), true, "punctuation is a boundary");
+  assert.equal(titleMatches("SDET II", ["SDET"]), true);
+  assert.equal(titleMatches("Software Engineers", ["Software Engineer"]), true, "a plural still matches");
+  assert.equal(titleMatches("(Senior) Test Engineer", ["Test Engineer"]), true);
+});

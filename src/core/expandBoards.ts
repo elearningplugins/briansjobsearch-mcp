@@ -1969,15 +1969,34 @@ export function embeddedBoardCompanies(urls: string[]): string[] {
   return [...out];
 }
 
+/**
+ * Whole words, not substrings.
+ *
+ * This used to be `haystack.includes(word)`, which matched inside other words
+ * and let short, common ones through constantly:
+ *
+ *   "qa"   matched "Qatar"       -> "Sales Engineer - Qatar" was a QA role
+ *   "in"   matched "Integration" -> "Software Engineer in Test" matched
+ *                                   "Software Test & Integration Engineer"
+ *   "test" would match "contest", "latest", "protest"
+ *
+ * Both examples are real, from a 391-posting sweep on 2026-08-28. The failure is
+ * quiet and looks like a widening problem, which sends anyone debugging it to
+ * the synonym table instead of here.
+ *
+ * A trailing "s" is allowed so "Software Engineers" still matches "Software
+ * Engineer", and punctuation counts as a boundary so "QA/QC Engineer" and
+ * "SDET II" still match.
+ */
 export function titleMatches(title: string, roles: string[]): boolean {
   if (!roles.length) return true;
   const haystack = title.toLowerCase();
+  const hasWord = (word: string) => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
+  };
   return roles.some((role) =>
-    role
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((word) => haystack.includes(word)),
+    role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord),
   );
 }
 
