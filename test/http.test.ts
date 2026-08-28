@@ -90,6 +90,49 @@ test("aborting during the backoff wait cuts it short instead of sleeping it out"
   assert.equal(calls, 1);
 });
 
+/**
+ * A body read that only ever settles because the deadline cancelled it.
+ *
+ * These fixtures stand in for a stream the caller is still reading when the
+ * deadline fires, so the read promise is deliberately never resolved. The
+ * rejection then arrives from `body.cancel()`, which `underDeadline` fires and
+ * forgets — the race has already rejected through the abort path, so nothing is
+ * awaiting it.
+ *
+ * That leaves a promise whose rejection lands with no handler, and possibly
+ * after the test has returned. Node 20's runner treats that as the test still
+ * being in flight and cancels it and every test after it in the file — which is
+ * how the suite came to exit 1 on the version CI runs while passing on 24. The
+ * catch here settles it locally without changing what the code under test sees.
+ */
+/**
+ * Keeps the event loop alive while a test waits on a deadline.
+ *
+ * `withDeadline` unrefs its timer on purpose: a budget must never be the reason
+ * a process stays up. In these tests that timer is the *only* pending work — the
+ * body read never resolves by design — so the loop drains before the deadline
+ * fires. Node 20's test runner treats that as the test still being in flight and
+ * cancels it and every test after it in the file, which is how this suite came
+ * to exit 1 on the version CI runs while passing on 24.
+ *
+ * A ref'd timer for the duration is the smallest honest fix: it changes nothing
+ * about the code under test, only about whether Node keeps looking.
+ */
+async function whileLoopAlive<T>(work: () => Promise<T>): Promise<T> {
+  const keepAlive = setTimeout(() => {}, 5_000);
+  try {
+    return await work();
+  } finally {
+    clearTimeout(keepAlive);
+  }
+}
+
+function hangingRead<T>(register: (fail: (error: unknown) => void) => void): Promise<T> {
+  const promise = new Promise<T>((_resolve, reject) => register(reject));
+  promise.catch(() => {});
+  return promise;
+}
+
 test("httpText carries the deadline into the body read and its own retry loop", async (t) => {
   t.after(restore);
   // A body that trickles: the response has arrived, the read has not finished,
@@ -108,7 +151,7 @@ test("httpText carries the deadline into the body read and its own retry loop", 
           failRead(new TypeError("terminated"));
         },
       },
-      text: () => new Promise<string>((_resolve, reject) => { failRead = reject; }),
+      text: () => hangingRead<string>((fail) => { failRead = fail; }),
     } as unknown as Response;
   }) as unknown as typeof fetch;
   const controller = new AbortController();
@@ -224,19 +267,19 @@ test("a body read by an httpFetch caller is under the deadline too", async (t) =
       ok: true,
       status: 200,
       body: { cancel: async () => { cancelled = true; failRead(new TypeError("terminated")); } },
-      json: () => new Promise((_resolve, reject) => { failRead = reject; }),
-      text: () => new Promise<string>((_resolve, reject) => { failRead = reject; }),
+      json: () => hangingRead((fail) => { failRead = fail; }),
+      text: () => hangingRead<string>((fail) => { failRead = fail; }),
     } as unknown as Response;
   }) as unknown as typeof fetch;
 
   const started = Date.now();
-  await assert.rejects(
+  await whileLoopAlive(() => assert.rejects(
     () => withDeadline(60, async () => {
       const response = await httpFetch("https://example.test/board", { timeoutMs: 20_000 });
       return response.json();
     }),
     isAbortError,
-  );
+  ));
   assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started}ms`);
   assert.equal(cancelled, true);
 });
@@ -272,7 +315,7 @@ test("a cancelled stream still reports the deadline, not a broken endpoint", asy
       ok: true,
       status: 200,
       body: { cancel: async () => failRead(new TypeError("terminated")) },
-      text: () => new Promise<string>((_resolve, reject) => { failRead = reject; }),
+      text: () => hangingRead<string>((fail) => { failRead = fail; }),
     } as unknown as Response;
   }) as unknown as typeof fetch;
 
