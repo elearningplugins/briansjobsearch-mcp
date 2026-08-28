@@ -75,13 +75,17 @@ export function tokenCandidates(company: string): string[] {
  */
 export type ProbeableSource = Extract<
   BoardSource,
-  "greenhouse" | "lever" | "ashby" | "bamboohr" | "zoho"
+  "greenhouse" | "lever" | "ashby" | "bamboohr" | "workable" | "zoho"
 >;
 
 const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
   lever: (t) => `https://api.lever.co/v0/postings/${encodeURIComponent(t)}?mode=json`,
   ashby: (t) => `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(t)}`,
+  // Workable's own search pages (jobs.workable.com/view/<id>/...) never name
+  // the account, so a name probe is the only way in from one of those URLs —
+  // and search returns that form routinely.
+  workable: (t) => `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(t)}?details=true`,
   // BambooHR gives every company its own subdomain, so a name that is not a
   // board fails to resolve in DNS rather than returning 404. That is a cleaner
   // signal than most, and it matters here: BambooHR is the largest platform
@@ -151,7 +155,7 @@ export function probeCandidates(
 
 export async function resolveBoards(
   companies: string[],
-  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "bamboohr", "zoho"],
+  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "workable", "bamboohr", "zoho"],
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];

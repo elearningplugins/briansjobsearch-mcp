@@ -1,0 +1,522 @@
+{
+  "role": "QA Engineer",
+  "platform": "ashby",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "ashby",
+      "start": 0,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "QA Engineer @ Runway",
+          "url": "https://jobs.ashbyhq.com/runway-ml",
+          "board": {
+            "source": "ashby",
+            "token": "runway-ml"
+          }
+        },
+        {
+          "title": "QA Engineer @ Sereact",
+          "url": "https://jobs.ashbyhq.com/sereact",
+          "board": {
+            "source": "ashby",
+            "token": "sereact"
+          }
+        },
+        {
+          "title": "QA Engineer @ Limble",
+          "url": "https://jobs.ashbyhq.com/limble",
+          "board": {
+            "source": "ashby",
+            "token": "limble"
+          }
+        },
+        {
+          "title": "QA Engineer @ CUBE",
+          "url": "https://jobs.ashbyhq.com/CUBE",
+          "board": {
+            "source": "ashby",
+            "token": "CUBE"
+          }
+        },
+        {
+          "title": "Senior QA Engineer @ Cloaked",
+          "url": "https://jobs.ashbyhq.com/cloaked",
+          "board": {
+            "source": "ashby",
+            "token": "cloaked"
+          }
+        },
+        {
+          "title": "QA Engineer @ SPAN",
+          "url": "https://jobs.ashbyhq.com/span",
+          "board": {
+            "source": "ashby",
+            "token": "span"
+          }
+        },
+        {
+          "title": "Lead QA Engineer @ Noon",
+          "url": "https://jobs.ashbyhq.com/noon-design",
+          "board": {
+            "source": "ashby",
+            "token": "noon-design"
+          }
+        },
+        {
+          "title": "Quality Assurance Engineer @ Nectir",
+          "url": "https://jobs.ashbyhq.com/nectir",
+          "board": {
+            "source": "ashby",
+            "token": "nectir"
+          }
+        },
+        {
+          "title": "QA Engineer @ Quindar",
+          "url": "https://jobs.ashbyhq.com/quindar",
+          "board": {
+            "source": "ashby",
+            "token": "quindar"
+          }
+        },
+        {
+          "title": "Quality Assurance Engineer @ Plenful",
+          "url": "https://jobs.ashbyhq.com/plenful",
+          "board": {
+            "source": "ashby",
+            "token": "plenful"
+          }
+        }
+      ]
+    },
+    {
+      "host": "ashby",
+      "start": 10,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "AI QA Engineer / AI Test Architect @ Togal AI",
+          "url": "https://jobs.ashbyhq.com/togal-ai",
+          "board": {
+            "source": "ashby",
+            "token": "togal-ai"
+          }
+        },
+        {
+          "title": "QA Engineer (AI Systems) @ Nexxa.AI",
+          "url": "https://jobs.ashbyhq.com/nexxa",
+          "board": {
+            "source": "ashby",
+            "token": "nexxa"
+          }
+        },
+        {
+          "title": "Myriad AI - QA Engineer (CZ)",
+          "url": "https://jobs.ashbyhq.com/myriad-ai",
+          "board": {
+            "source": "ashby",
+            "token": "myriad-ai"
+          }
+        },
+        {
+          "title": "QA Engineer @ CyberCare",
+          "url": "https://jobs.ashbyhq.com/cybercare",
+          "board": {
+            "source": "ashby",
+            "token": "cybercare"
+          }
+        },
+        {
+          "title": "QA Engineer (Manual) – Junior / Middle @ Careerswift",
+          "url": "https://jobs.ashbyhq.com/careerswift.ai",
+          "board": {
+            "source": "ashby",
+            "token": "careerswift.ai"
+          }
+        },
+        {
+          "title": "Senior QA Engineer, Agent Security @ Runlayer",
+          "url": "https://jobs.ashbyhq.com/runlayer",
+          "board": {
+            "source": "ashby",
+            "token": "runlayer"
+          }
+        },
+        {
+          "title": "QA Engineer @ Gorilla",
+          "url": "https://jobs.ashbyhq.com/gorilla",
+          "board": {
+            "source": "ashby",
+            "token": "gorilla"
+          }
+        },
+        {
+          "title": "Software QA Engineer, Cashalo @ Tilt Finance",
+          "url": "https://jobs.ashbyhq.com/tilthq",
+          "board": {
+            "source": "ashby",
+            "token": "tilthq"
+          }
+        },
+        {
+          "title": "Senior QA Engineer - Core NL",
+          "url": "https://jobs.ashbyhq.com/leovegasgroup",
+          "board": {
+            "source": "ashby",
+            "token": "leovegasgroup"
+          }
+        }
+      ]
+    },
+    {
+      "host": "ashby",
+      "start": 20,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Senior Automation QA Engineer @ LucidLink",
+          "url": "https://jobs.ashbyhq.com/lucidlink",
+          "board": {
+            "source": "ashby",
+            "token": "lucidlink"
+          }
+        },
+        {
+          "title": "QA Engineer @ Sunrise Robotics Corporation",
+          "url": "https://jobs.ashbyhq.com/sunrise",
+          "board": {
+            "source": "ashby",
+            "token": "sunrise"
+          }
+        },
+        {
+          "title": "Senior QA Engineer @ Altimate.ai",
+          "url": "https://jobs.ashbyhq.com/altimate",
+          "board": {
+            "source": "ashby",
+            "token": "altimate"
+          }
+        },
+        {
+          "title": "Senior Engineer I, Software Development -Smart Switch QA",
+          "url": "https://jobs.ashbyhq.com/netgear",
+          "board": {
+            "source": "ashby",
+            "token": "netgear"
+          }
+        },
+        {
+          "title": "QA Engineer @ Luzid",
+          "url": "https://jobs.ashbyhq.com/Luzid",
+          "board": {
+            "source": "ashby",
+            "token": "Luzid"
+          }
+        },
+        {
+          "title": "QA Engineer (Mobile/Web) @ npv labs",
+          "url": "https://jobs.ashbyhq.com/npv",
+          "board": {
+            "source": "ashby",
+            "token": "npv"
+          }
+        },
+        {
+          "title": "Salesforce CPQ QA Engineer – Playwright @ Riveron",
+          "url": "https://jobs.ashbyhq.com/riveron",
+          "board": {
+            "source": "ashby",
+            "token": "riveron"
+          }
+        },
+        {
+          "title": "Mobile Manual QA Engineer @ what3words",
+          "url": "https://jobs.ashbyhq.com",
+          "board": null
+        },
+        {
+          "title": "Senior Front-End QA Engineer @ Surfshark",
+          "url": "https://jobs.ashbyhq.com/surfshark",
+          "board": {
+            "source": "ashby",
+            "token": "surfshark"
+          }
+        }
+      ]
+    },
+    {
+      "host": "ashby",
+      "start": 30,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Middle Automation QA Engineer @ B2spin",
+          "url": "https://jobs.ashbyhq.com",
+          "board": null
+        },
+        {
+          "title": "Senior Mobile QA Engineer @ iVerify",
+          "url": "https://jobs.ashbyhq.com/iVerify",
+          "board": {
+            "source": "ashby",
+            "token": "iVerify"
+          }
+        },
+        {
+          "title": "Data QA Engineer – Enterprise Data @ Truelogic",
+          "url": "https://jobs.ashbyhq.com/truelogic",
+          "board": {
+            "source": "ashby",
+            "token": "truelogic"
+          }
+        },
+        {
+          "title": "Hamsa",
+          "url": "https://jobs.ashbyhq.com/hamsa",
+          "board": {
+            "source": "ashby",
+            "token": "hamsa"
+          }
+        },
+        {
+          "title": "Member of Technical Staff, Release Engineering @ Comfy",
+          "url": "https://jobs.ashbyhq.com/comfy-org",
+          "board": {
+            "source": "ashby",
+            "token": "comfy-org"
+          }
+        },
+        {
+          "title": "Software QA Engineer @ STATSports",
+          "url": "https://jobs.ashbyhq.com/statsports-careers",
+          "board": {
+            "source": "ashby",
+            "token": "statsports-careers"
+          }
+        },
+        {
+          "title": "Senior Product Manager @ Starbridge",
+          "url": "https://jobs.ashbyhq.com/starbridge",
+          "board": {
+            "source": "ashby",
+            "token": "starbridge"
+          }
+        },
+        {
+          "title": "npv labs",
+          "url": "https://jobs.ashbyhq.com/npv",
+          "board": {
+            "source": "ashby",
+            "token": "npv"
+          }
+        },
+        {
+          "title": "Careerswift",
+          "url": "https://jobs.ashbyhq.com/careerswift",
+          "board": {
+            "source": "ashby",
+            "token": "careerswift"
+          }
+        },
+        {
+          "title": "Manufacturing Technician @ Corvus Robotics",
+          "url": "https://jobs.ashbyhq.com/corvus-robotics",
+          "board": {
+            "source": "ashby",
+            "token": "corvus-robotics"
+          }
+        }
+      ]
+    },
+    {
+      "host": "ashby",
+      "start": 40,
+      "hits": 3,
+      "rows": [
+        {
+          "title": "Data QA Engineer – Enterprise Data | Mexico @ Truelogic",
+          "url": "https://jobs.ashbyhq.com/truelogic",
+          "board": {
+            "source": "ashby",
+            "token": "truelogic"
+          }
+        },
+        {
+          "title": "Yadda",
+          "url": "https://jobs.ashbyhq.com/yadda",
+          "board": {
+            "source": "ashby",
+            "token": "yadda"
+          }
+        },
+        {
+          "title": "Smallest Jobs",
+          "url": "https://jobs.ashbyhq.com/smallest",
+          "board": {
+            "source": "ashby",
+            "token": "smallest"
+          }
+        }
+      ]
+    },
+    {
+      "host": "ashby",
+      "start": 50,
+      "hits": 0,
+      "rows": []
+    }
+  ],
+  "results_total": 41,
+  "results_unique": 38,
+  "boards": [
+    {
+      "source": "ashby",
+      "token": "runway-ml"
+    },
+    {
+      "source": "ashby",
+      "token": "sereact"
+    },
+    {
+      "source": "ashby",
+      "token": "limble"
+    },
+    {
+      "source": "ashby",
+      "token": "CUBE"
+    },
+    {
+      "source": "ashby",
+      "token": "cloaked"
+    },
+    {
+      "source": "ashby",
+      "token": "span"
+    },
+    {
+      "source": "ashby",
+      "token": "noon-design"
+    },
+    {
+      "source": "ashby",
+      "token": "nectir"
+    },
+    {
+      "source": "ashby",
+      "token": "quindar"
+    },
+    {
+      "source": "ashby",
+      "token": "plenful"
+    },
+    {
+      "source": "ashby",
+      "token": "togal-ai"
+    },
+    {
+      "source": "ashby",
+      "token": "nexxa"
+    },
+    {
+      "source": "ashby",
+      "token": "myriad-ai"
+    },
+    {
+      "source": "ashby",
+      "token": "cybercare"
+    },
+    {
+      "source": "ashby",
+      "token": "careerswift.ai"
+    },
+    {
+      "source": "ashby",
+      "token": "runlayer"
+    },
+    {
+      "source": "ashby",
+      "token": "gorilla"
+    },
+    {
+      "source": "ashby",
+      "token": "tilthq"
+    },
+    {
+      "source": "ashby",
+      "token": "leovegasgroup"
+    },
+    {
+      "source": "ashby",
+      "token": "lucidlink"
+    },
+    {
+      "source": "ashby",
+      "token": "sunrise"
+    },
+    {
+      "source": "ashby",
+      "token": "altimate"
+    },
+    {
+      "source": "ashby",
+      "token": "netgear"
+    },
+    {
+      "source": "ashby",
+      "token": "Luzid"
+    },
+    {
+      "source": "ashby",
+      "token": "npv"
+    },
+    {
+      "source": "ashby",
+      "token": "riveron"
+    },
+    {
+      "source": "ashby",
+      "token": "surfshark"
+    },
+    {
+      "source": "ashby",
+      "token": "iVerify"
+    },
+    {
+      "source": "ashby",
+      "token": "truelogic"
+    },
+    {
+      "source": "ashby",
+      "token": "hamsa"
+    },
+    {
+      "source": "ashby",
+      "token": "comfy-org"
+    },
+    {
+      "source": "ashby",
+      "token": "statsports-careers"
+    },
+    {
+      "source": "ashby",
+      "token": "starbridge"
+    },
+    {
+      "source": "ashby",
+      "token": "careerswift"
+    },
+    {
+      "source": "ashby",
+      "token": "corvus-robotics"
+    },
+    {
+      "source": "ashby",
+      "token": "yadda"
+    },
+    {
+      "source": "ashby",
+      "token": "smallest"
+    }
+  ]
+}

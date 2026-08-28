@@ -674,3 +674,183 @@ expanded one at a time so provenance is known rather than re-derived.
 **So: no, this does not show the MCP finds more jobs than Google in general.** It shows that on a
 given board the MCP enumerates and Google samples, and that Google still knows boards the catalog
 does not.
+
+---
+
+## FINDING 17 — "Marketing Manager", 30 days: Google's results held 17% of what was there
+
+**2026-08-27.** The inverted run repeated for a second role, to see whether FINDING 16 was a
+property of engineering roles or of search. It was not engineering.
+
+Ten site-scoped SERP queries for "Marketing Manager", then the same boards read directly,
+30-day window.
+
+| On the 73 boards Google itself surfaced | |
+|---|---|
+| Marketing postings on those boards, posted in the last 30 days | **139** |
+| — of those, present in Google's results | **23 (16.5%)** |
+| — of those, posted within 24h | 4 |
+| Google results total | 77 |
+| — matched, in window | 23 |
+| — real postings, but older than 30 days | 36 |
+| — unmatched | 18 |
+| Boards Google surfaced that the catalog lacks | **14 of 73 (19%)** |
+
+**The headline: of the marketing jobs posted in the last 30 days on boards Google itself chose,
+Google's own results contained 17%.** Reading the boards returned all 139. The gap is not index
+coverage — it is that a SERP serves about ten results per query, and nearly half of what it did
+serve (36 of 77) was outside the window entirely.
+
+### The 18 unmatched, checked one by one
+
+Same discipline as FINDING 16, because that bucket was almost all artifact last time:
+
+| | n |
+|---|---|
+| Board genuinely has no marketing role — Google's index is stale | 8 |
+| Matcher artifact — the board **does** carry marketing roles | 9 |
+| Dead token from a truncated cite (measurement failure) | 1 |
+| **Live posting on the board the direct read missed** | **0** |
+
+Twice now, across two roles and 159 Google results, **not one verified case** of a live posting
+Google surfaced that reading the board could not produce.
+
+### The number that keeps holding in the other direction
+
+**14 of 73 boards, 19%** — against 14 of 71, 20% for Software Engineer. Two roles, two
+independent draws, essentially the same figure. Search's contribution is boards, consistently
+about one in five, and it is stable enough to plan around: any catalog built only from itself
+will sit roughly 20% short of what search can see.
+
+Measured *after* the 76-board promotion, so this is 14 boards the freshly-updated catalog still
+lacks. The blind spot refills as fast as it is patched, which is the argument for harvesting on
+every run rather than once.
+
+---
+
+## FINDING 18 — four roles: Google's results hold ~18% of the window, and it knows ~16% of the boards
+
+**2026-08-27.** The inverted run across all four of PLAN.md's roles. 40 site-scoped SERP queries
+in total, then every board Google surfaced read directly, 30-day window.
+
+| Role | Boards Google surfaced | Catalog lacks | Postings in window | Google had | Google's share |
+|---|---|---|---|---|---|
+| Software Engineer | 71 | 14 (20%) | 281 | 31 | 11% |
+| Marketing Manager | 73 | 14 (19%) | 139 | 23 | 17% |
+| Data Analyst | 79 | 11 (14%) | 92 | 35 | 38% |
+| Product Manager | 83 | 10 (12%) | 113 | 25 | 22% |
+| **Pooled** | **306** | **49 (16.0%)** | **625** | **114** | **18.2%** |
+
+Two numbers, both with intervals, and they point in opposite directions:
+
+- **Google's results contained 18.2% of the postings in the window** (95% CI 15.4–21.5%). Reading
+  the boards returned all 625. This is not an index gap: a SERP serves about ten results per
+  query, and across the four roles 124 of Google's 321 results were real postings that simply
+  fell outside the 30-day window.
+- **16.0% of the boards Google surfaced are absent from the catalog** (95% CI 12.3–20.5%),
+  measured *after* the 76-board promotion. Search still reaches roughly one board in six that the
+  catalog cannot.
+
+### The variance is the interesting part
+
+Google's share ranges 11% to 38% across roles, and the spread is not noise — it tracks how many
+postings exist. Software Engineer had 281 postings in window and Google held 11%; Data Analyst
+had 92 and Google held 38%. **Google's ten results are close to constant, so its coverage is
+inversely proportional to how much hiring is actually happening.** It looks best exactly where it
+matters least, and worst in the highest-volume role.
+
+That is the sharpest statement of the ceiling so far: search does not fail to *find* jobs, it
+fails to *enumerate* them, and the failure grows with the size of the answer.
+
+### Board discovery does not converge
+
+The board gap is 12–20% in every role, on a catalog that had just absorbed 76 new boards.
+Discovery is not a backlog to be cleared — it is a standing rate. A catalog fed only by its own
+sweeps will sit persistently short, which is the argument for harvesting on every run and
+promoting regularly rather than as a one-off.
+
+**For the "source of truth" goal this is the whole roadmap:** enumeration and freshness are
+solved and measured. Discovery is the open problem, it is worth about one board in six, and
+search is currently the only instrument that addresses it.
+
+---
+
+## OPEN QUESTION — `ashby:careerswift.ai`, harvested but not yet judged
+
+**2026-08-27.** Picked up by `harvest-novel.mjs` from a matrix SERP. Kept by the
+gate (reachable, 79 postings) and left in `contribution-running.json` by the
+operator's decision, pending a look at an actual posting.
+
+Why it was queried: 79 postings, **79 distinct titles, no repeats**, every one
+attributed to "Careerswift.ai" itself, every one located only "United States",
+and the titles are generic back-office roles — Order Entry Clerk, Data Entry
+Specialist, Claims Processing Specialist, Front Desk Coordinator.
+
+It fails **neither** `EXCLUDED_BOARDS` test. It does not re-post other
+employers' jobs the way `lever:jobgether` does, and it does not multiply a few
+roles across cities the way `lever:bluelightconsulting` does. So the existing
+rule does not exclude it, correctly.
+
+The concern is a third pattern the rule does not cover: a job-search product
+posting undifferentiated roles under its own name, which looks like applicant
+lead generation rather than hiring. That cannot be established from board
+metadata, which is why it is an open question and not an exclusion.
+
+**Before the next catalog promotion**, open one posting and decide. If it is
+lead generation, `EXCLUDED_BOARDS` needs a third documented reason and the rule
+beside it needs rewriting — the list currently states that re-posting and
+duplication are the only grounds.
+
+`ashby:leovegasgroup` (77 postings) deserves the same glance for a different
+reason: a multi-brand group board, probably a legitimate employer, just large.
+
+---
+
+## FINDING 19 — a rate-limited board is reported as unreachable, and the warning blames the token
+
+**2026-08-27.** Found in the QA x Workable matrix cell. The sweep read 4,766
+Workable boards and only **594 were reachable — 12.5%**, against 94.0% for
+Greenhouse and 94.2% for Ashby. It returned 7 postings for the platform and said
+nothing was wrong.
+
+Workable was not down and the tokens were not stale. Probing four of the
+"unreachable" boards by hand returned **HTTP 429** on both the widget API and the
+board page, and it was still 429 several minutes later. **The sweep rate-limited
+itself**, then reported the result as though it were the platform's contents.
+
+The warning text makes it worse by naming two causes, neither of which applies:
+
+> "N board(s) could not be read — the token may be wrong, or the board may not
+> be public"
+
+The token is right and the board is public. We were throttled. This is the same
+failure the rest of PR #20 is about: the tool returned far less than it was
+asked for and explained it incorrectly.
+
+### Why it happens
+
+`pacer.ts` exists and is good, but it paces **search-engine** queries. ATS board
+reads go out through `mapLimit(boards, 4)` in `expandBoards.ts` with no per-host
+interval, no jitter, and no backoff on 429. Greenhouse and Ashby absorb that;
+Workable does not.
+
+### What it invalidates
+
+- **The QA x Workable cell is void.** 7 against Google's 2 measures our own
+  throttling, not the platform. It is not counted in any ratio.
+- Any cell whose reachability is well below ~94% needs the same scrutiny before
+  its ratio is quoted. Reachability is now printed per cell for that reason.
+- It also means this run was impolite to Workable — several thousand requests in
+  a few minutes — which is worth stating plainly given the project's own claim
+  that it reads public endpoints considerately.
+
+### Worth fixing in the tool, not just the harness
+
+Two things, in order of value:
+
+1. **Treat 429 as its own outcome.** Not reachable, not unreachable — throttled.
+   It should warn in its own words and never be folded into a count that reads
+   as "these boards do not exist".
+2. **Per-host backoff on the ATS side.** The politeness `pacer.ts` applies to
+   search engines has no equivalent for board reads, and a full-platform sweep
+   is exactly where one is needed.

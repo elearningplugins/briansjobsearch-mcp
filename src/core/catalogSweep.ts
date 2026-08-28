@@ -291,12 +291,15 @@ export async function catalogSweep(
     // than about this run, and the opposite of true.
     warnings.push(
       `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
-        "Nothing here is evidence about those boards — raise budget_ms, or narrow the slice.",
+        "Nothing here is evidence about those boards — pass exhaustive: true to read the whole " +
+        "slice with no clock, or raise budget_ms, or narrow the slice.",
     );
   } else if (!exhausted) {
     warnings.push(
       `Read ${boardsRead} of ${total} catalogued board(s) before the budget ran out. ` +
-        "The rest were not looked at — this is a sample of the catalog, not a search of it.",
+        "The rest were not looked at — this is a sample of the catalog, not a search of it. " +
+        "Pass exhaustive: true to read all of them; the default clock is 12s, which is two or " +
+        "three pages.",
     );
   }
 

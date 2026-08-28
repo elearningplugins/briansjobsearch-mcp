@@ -34,6 +34,22 @@ interface SynonymGroup {
    * a Product Designer. Both were widening into engineering and product design.
    */
   excludes?: string[];
+  /**
+   * Titles that are adjacent but not the same job, kept apart from the rest.
+   *
+   * The quality group is the clear case. "Quality Assurance Engineer" is the
+   * same job as "QA Engineer" and belongs in `titles`. "Test Engineer" is not:
+   * because a title matches when all its words appear, it also matches
+   * "Mechanical Test Engineer", "HiL Test Engineer" and "Senior HIL Test &
+   * Validation Engineer" — hardware roles reached through a software search.
+   *
+   * Measured 2026-08-27 on Greenhouse over 30 days: literal "QA Engineer"
+   * returned 104 postings and the widened set returned 675, with a visible
+   * share of the difference being manufacturing and hardware test.
+   *
+   * So breadth becomes the caller's choice rather than a property of the table.
+   */
+  broad?: string[];
 }
 
 const GROUPS: SynonymGroup[] = [
@@ -43,16 +59,17 @@ const GROUPS: SynonymGroup[] = [
       "QA Engineer",
       "QA Analyst",
       "QA Automation Engineer",
-      "Quality Engineer",
       "Quality Assurance Engineer",
-      "Test Engineer",
       "Test Automation Engineer",
       "Software Engineer in Test",
       "Software Development Engineer in Test",
       "SDET",
-      "Automation Engineer",
-      "Release Engineer",
     ],
+    // Each of these is two common words, so each reaches well outside software:
+    // "Test Engineer" into mechanical and hardware validation, "Quality
+    // Engineer" into manufacturing QA, "Automation Engineer" into industrial
+    // automation, "Release Engineer" into build and infrastructure.
+    broad: ["Quality Engineer", "Test Engineer", "Automation Engineer", "Release Engineer"],
   },
   {
     triggers: ["product manager", "product owner", "product lead", "pm"],
@@ -452,7 +469,17 @@ function matchesTrigger(base: string, trigger: string): boolean {
  * for. Returns an empty array when nothing is recognised — an unknown role is
  * not an error, it just gets no help.
  */
-export function adjacentRoles(roles: string[]): string[] {
+/**
+ * How far a widened set is allowed to reach.
+ *
+ * "broad" is the default and the old behaviour: every adjacent title, including
+ * the generic ones that cross into other disciplines. "near" keeps only the
+ * titles that name the same job, for a caller that would rather miss a posting
+ * than sort hardware roles out of a software search.
+ */
+export type RoleBreadth = "near" | "broad";
+
+export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
   const bases = roles.map(baseTitle).filter(Boolean);
   if (!bases.length) return [];
 
@@ -467,13 +494,17 @@ export function adjacentRoles(roles: string[]): string[] {
     // for it. Twenty of the ninety-two titles these groups can emit were
     // orphaned that way. Membership is matched exactly, so this adds the
     // round trip without broadening what a trigger already covers.
-    const owned = new Set(group.titles.map(baseTitle));
+    // Broad titles count as owned even when they will not be *emitted* at this
+    // breadth: asking for "Release Engineer" must still reach its own group, or
+    // a title the table can emit widens to nothing when asked back.
+    const owned = new Set([...group.titles, ...(group.broad ?? [])].map(baseTitle));
     const fires = bases.some(
       (base) => owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger)),
     );
     if (!fires) continue;
     if (group.excludes?.some((phrase) => bases.some((base) => base.includes(phrase)))) continue;
-    for (const title of group.titles) {
+    const titles = breadth === "near" ? group.titles : [...group.titles, ...(group.broad ?? [])];
+    for (const title of titles) {
       if (!asked.has(baseTitle(title))) out.add(title);
     }
   }
@@ -501,10 +532,10 @@ export function roleFamily(role: string): string | null {
   return null;
 }
 
-export function widenRoles(roles: string[]): string[] {
+export function widenRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const role of [...roles, ...adjacentRoles(roles)]) {
+  for (const role of [...roles, ...adjacentRoles(roles, breadth)]) {
     const key = baseTitle(role);
     if (!key || seen.has(key)) continue;
     seen.add(key);

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { titleMatches } from "../src/core/expandBoards.js";
 
 import { adjacentRoles, baseTitle, widenRoles, roleFamily } from "../src/core/roleSynonyms.js";
 
@@ -143,4 +144,41 @@ test("a role in no group has no family, and is not forced into one", () => {
 
 test("seniority does not change which family a role is in", () => {
   assert.equal(roleFamily("Staff QA Engineer"), roleFamily("Junior QA Engineer"));
+});
+
+/**
+ * Widening was one decision for two different questions. "Quality Assurance
+ * Engineer" is the same job as "QA Engineer"; "Mechanical Test Engineer" is a
+ * hardware role reached only because a title matches when all its words appear.
+ * Measured on Greenhouse over 30 days: literal 104 postings, broad 675, and a
+ * visible share of the difference was manufacturing and hardware test.
+ */
+test("near widening keeps the same job and drops the generic two-word titles", () => {
+  const near = widenRoles(["QA Engineer"], "near");
+  assert.ok(near.includes("Quality Assurance Engineer"), "the same job, spelled out");
+  assert.ok(near.includes("SDET"));
+  assert.ok(near.includes("Software Engineer in Test"));
+  for (const generic of ["Test Engineer", "Quality Engineer", "Automation Engineer", "Release Engineer"]) {
+    assert.ok(!near.includes(generic), `${generic} reaches outside software and is broad-only`);
+  }
+});
+
+test("broad widening is the default and still reaches the generic titles", () => {
+  const broad = widenRoles(["QA Engineer"], "broad");
+  assert.deepEqual(widenRoles(["QA Engineer"]), broad, "the default is unchanged");
+  for (const generic of ["Test Engineer", "Quality Engineer", "Automation Engineer"]) {
+    assert.ok(broad.includes(generic));
+  }
+  assert.ok(broad.length > widenRoles(["QA Engineer"], "near").length);
+});
+
+test("the breadth choice is what decides whether a hardware role matches", () => {
+  const near = widenRoles(["QA Engineer"], "near");
+  const broad = widenRoles(["QA Engineer"], "broad");
+  for (const hardware of ["Mechanical Test Engineer", "HiL Test Engineer - Automotive", "Design Quality Engineer"]) {
+    assert.equal(titleMatches(hardware, near), false, `${hardware} is not a QA software role`);
+    assert.equal(titleMatches(hardware, broad), true, "but broad still finds it, deliberately");
+  }
+  // The near set must not have become so narrow that it misses the real thing.
+  assert.equal(titleMatches("Senior Quality Assurance Engineer", near), true);
 });

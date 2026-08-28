@@ -1,0 +1,101 @@
+{
+  "source": "workable",
+  "role": "QA Engineer",
+  "widen": false,
+  "boards_read": 4766,
+  "boards_reachable": 594,
+  "jobs": [
+    {
+      "id": "db48150eedcb8584",
+      "title": "Automation QA Engineer (Lead)",
+      "company": "AlgaeCal",
+      "location": "Calgary, Alberta, Canada",
+      "remote": false,
+      "posted_at": "2026-08-13T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/A0E4FBA213",
+      "snippet": "Bug Squisher Wanted: You’re an expert at making sure websites, storefronts, and backend systems work smoothly before they go live. But you don’t just catch bugs. You build the systems that catch bugs before anyone else ever sees them. You can spot flaky tests from a mile away. Your test architecture",
+      "salary": null
+    },
+    {
+      "id": "0a4383bb9b0e2258",
+      "title": "Junior QA Engineer",
+      "company": "Ace IT Careers",
+      "location": "Chicago, Illinois, United States",
+      "remote": true,
+      "posted_at": "2026-08-07T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/34DD49EB1A",
+      "snippet": "Ace IT Careers is seeking candidates interested in Junior QA Automation Engineer opportunities with our employer and staffing network. We are particularly interested in candidates who understand Manual Testing and want to develop or demonstrate practical skills in Selenium, Java, API Testing, SQL, a",
+      "salary": null
+    },
+    {
+      "id": "a45705440bf9036a",
+      "title": "Senior QA Engineer with Automation",
+      "company": "Alex Staff Agency",
+      "location": "Portugal",
+      "remote": true,
+      "posted_at": "2026-08-04T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/A8780B89AD",
+      "snippet": "About the company A well-established US education-technology company with a global presence, providing digital learning content and platforms to a large user base for over two decades. Distributed, international team working on products used by millions of active users worldwide. About the role Seni",
+      "salary": "$4,500"
+    },
+    {
+      "id": "1f9e4016169b5ea7",
+      "title": "Senior QA Engineer with Automation",
+      "company": "Alex Staff Agency",
+      "location": "Hungary",
+      "remote": true,
+      "posted_at": "2026-08-04T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/5CABF7368A",
+      "snippet": "About the company A well-established US education-technology company with a global presence, providing digital learning content and platforms to a large user base for over two decades. Distributed, international team working on products used by millions of active users worldwide. About the role Seni",
+      "salary": "$4,500"
+    },
+    {
+      "id": "8b9cc202f0ba5081",
+      "title": "Senior QA Engineer with Automation",
+      "company": "Alex Staff Agency",
+      "location": "Belgium",
+      "remote": true,
+      "posted_at": "2026-08-04T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/FBF6521028",
+      "snippet": "About the company A well-established US education-technology company with a global presence, providing digital learning content and platforms to a large user base for over two decades. Distributed, international team working on products used by millions of active users worldwide. About the role Seni",
+      "salary": "$4,500"
+    },
+    {
+      "id": "5d36a3a80694bae4",
+      "title": "Senior QA Engineer with Automation",
+      "company": "Alex Staff Agency",
+      "location": "Moldova",
+      "remote": true,
+      "posted_at": "2026-08-04T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/5E85284225",
+      "snippet": "About the company A well-established US education-technology company with a global presence, providing digital learning content and platforms to a large user base for over two decades. Distributed, international team working on products used by millions of active users worldwide. About the role Seni",
+      "salary": "$4,500"
+    },
+    {
+      "id": "cbca48b655441fdd",
+      "title": "Senior QA Engineer",
+      "company": "BlackStone eIT",
+      "location": "Dubai, Dubai, United Arab Emirates",
+      "remote": false,
+      "posted_at": "2026-07-30T00:00:00.000Z",
+      "freshness_confidence": "medium",
+      "source": "workable",
+      "apply_url": "https://apply.workable.com/j/73CF9A9019",
+      "snippet": "We are seeking a detail-oriented QA Tester with relevant software testing experience to join our team on-site. The ideal candidate will be bilingual in Arabic and English and will support testing activities, User Acceptance Testing coordination, defect management, and test documentation to ensure hi",
+      "salary": null
+    }
+  ],
+  "within_24h": 0
+}

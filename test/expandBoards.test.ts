@@ -2,7 +2,12 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { withDeadline } from "../src/core/deadline.js";
 
-import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities,
+  embeddedBoardCompanies,
+  plainText,
+  mentionsAny,
+  workableSearchCompany,
+} from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 import { rememberPostings } from "../src/core/boardCache.js";
@@ -1403,4 +1408,339 @@ test("limit 0 returns everything the boards matched", async () => {
     false,
     "nothing was truncated, so nothing should say it was",
   );
+});
+
+/**
+ * FINDING 19. A full-platform sweep tripped Workable's rate limit, and every
+ * throttled board came back as "could not be read — the token may be wrong, or
+ * the board may not be public". Both explanations were false: the tokens were
+ * right, the boards were public, and the run had asked too fast. It then
+ * reported 12.5% of the platform as though that were the platform.
+ *
+ * Three separate things have to hold, and the third is the one that bites on a
+ * long sweep: a throttled board must not be *remembered* as unreachable, or one
+ * burst of 429s blacklists a working platform for the rest of the session.
+ */
+test("a rate-limited board is reported as throttled, not as a bad token", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/limited")) return new Response("slow down", { status: 429 });
+    if (url.includes("/gone")) return new Response("no", { status: 404 });
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await expandBoards({
+      boards: [
+        { source: "ashby", token: "limited" },
+        { source: "ashby", token: "gone" },
+      ],
+      freshness_hours: 24,
+      include_salary: false,
+    });
+
+    const throttled = result.warnings.find((w) => w.includes("rate-limited"));
+    const unreadable = result.warnings.find((w) => w.includes("could not be read"));
+
+    assert.ok(throttled, "a 429 is called out in its own words");
+    assert.match(throttled!, /ashby/, "the warning names the platform, since a throttle is per-host");
+    assert.match(throttled!, /asked too fast/, "the warning says the fault is ours");
+
+    // The 404 board is still reported the old way; only the 429 moved.
+    assert.ok(unreadable?.includes("gone"), "a genuinely dead board is still named unreadable");
+    assert.ok(
+      !unreadable?.includes("limited"),
+      "a throttled board must not be blamed on a wrong token or a private board",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a throttled board is not remembered as unreachable for the rest of the session", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    // Throttled on the first sweep, healthy on the second.
+    return calls <= 3
+      ? new Response("slow down", { status: 429 })
+      : new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const board = { source: "ashby" as const, token: "recovers" };
+    // max_age_ms is what makes the unreachable memory apply at all; without it
+    // the second call re-fetches regardless and the test proves nothing.
+    const opts = { boards: [board], freshness_hours: 24, include_salary: false, max_age_ms: 60_000 };
+    await expandBoards(opts);
+    const second = await expandBoards(opts);
+    assert.equal(
+      second.meta.boards[0]?.reachable,
+      true,
+      "the board answers on the retry — a 429 must not poison the unreachable cache",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+/**
+ * Most ATS customers embed their board in their own careers site rather than
+ * linking out to it, so the URL search returns belongs to the company, not the
+ * platform: avepoint.com/careers/job-detail?gh_jid=6250265. boardFromUrl reads
+ * nothing from that host, so the board behind it — 301 postings in AvePoint's
+ * case — was unreachable through expand_boards entirely.
+ *
+ * The embed parameter names the platform and the host names the company, which
+ * is enough to hand to the resolver that already probes tokens.
+ */
+test("a careers URL that embeds a board yields the company behind it", () => {
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://www.avepoint.com/careers/job-detail?gh_jid=6250265"]),
+    ["avepoint"],
+    "the registrable label is the company, and www is not part of it",
+  );
+});
+
+test("a careers subdomain names the company one label along", () => {
+  // careers.roblox.com must give "roblox", never "careers" — which would be
+  // probed as a token for every such employer and resolve to nothing.
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://careers.roblox.com/jobs/8072244?gh_jid=8072244"]),
+    ["roblox"],
+  );
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://jobs.example-co.com/x?ashby_jid=abc"]),
+    ["example-co"],
+  );
+});
+
+test("a URL that already addresses a board is left to boardFromUrl", () => {
+  // Otherwise a Greenhouse URL would be resolved twice, once correctly and once
+  // as a guess at the hostname.
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://job-boards.greenhouse.io/federato/jobs/5400069008?gh_jid=1"]),
+    [],
+  );
+});
+
+test("a URL with no embed parameter is not guessed at", () => {
+  // The parameter is the whole signal. Without it this would turn every link a
+  // search returned into a token probe.
+  assert.deepEqual(embeddedBoardCompanies(["https://www.avepoint.com/careers/"]), []);
+  assert.deepEqual(embeddedBoardCompanies(["https://example.com/about"]), []);
+  assert.deepEqual(embeddedBoardCompanies(["not a url at all"]), [], "and a bad URL is skipped, not thrown");
+});
+
+test("each embedded company is offered once, however many postings pointed at it", () => {
+  // A search commonly returns several postings from the same careers site.
+  assert.deepEqual(
+    embeddedBoardCompanies([
+      "https://www.avepoint.com/careers/job-detail?gh_jid=1",
+      "https://www.avepoint.com/careers/job-detail?gh_jid=2",
+      "https://avepoint.com/careers/job-detail?gh_jid=3",
+    ]),
+    ["avepoint"],
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Searching by skill rather than by job title.
+//
+// A skill is not a title. Someone searching "playwright" wants the QA
+// automation role and the frontend engineer role that uses it, and neither has
+// the word in its title — so matching a skill against titles alone finds
+// nothing at all. Measured before this existed: roles:["Playwright"] over a
+// real board returned 0.
+// ---------------------------------------------------------------------------
+
+test("plainText unwraps the escaped HTML a board description arrives as", () => {
+  assert.equal(
+    plainText("&lt;p&gt;We use &lt;b&gt;Playwright&lt;/b&gt;&nbsp;daily&lt;/p&gt;"),
+    "We use Playwright daily",
+  );
+  assert.equal(plainText("<div>a</div><div>b</div>"), "a b", "tags become spaces, never nothing");
+  assert.equal(plainText(""), "");
+});
+
+test("a skill in the description matches even when the title says nothing", () => {
+  const job = { title: "Senior Frontend Engineer", text: "You will write tests in Playwright." };
+  assert.equal(mentionsAny(job, ["Playwright"]), true);
+  assert.equal(titleMatches(job.title, ["Playwright"]), false, "which is why titles alone cannot do this");
+});
+
+test("a skill in the title alone still matches, with no description at all", () => {
+  assert.equal(mentionsAny({ title: "Playwright Automation Engineer" }, ["playwright"]), true);
+});
+
+test("keyword matching respects word boundaries", () => {
+  const job = { title: "Engineer", text: "A reactive, ongoing, scalable platform." };
+  assert.equal(mentionsAny(job, ["react"]), false, '"reactive" is not React');
+  assert.equal(mentionsAny(job, ["go"]), false, '"ongoing" is not Go');
+  assert.equal(mentionsAny({ title: "x", text: "We use React 19." }, ["react"]), true);
+});
+
+test("punctuated technology names survive the boundary rule", () => {
+  // The naive \b would split c++ and c# at the punctuation and match any "c".
+  const job = { title: "x", text: "Stack: C++, C#, Node.js and .NET." };
+  assert.equal(mentionsAny(job, ["c++"]), true);
+  assert.equal(mentionsAny(job, ["c#"]), true);
+  assert.equal(mentionsAny(job, ["node.js"]), true);
+  assert.equal(mentionsAny({ title: "x", text: "We write in Cobol" }, ["c++"]), false);
+});
+
+test("a multi-word skill is matched as a phrase, not as loose words", () => {
+  assert.equal(mentionsAny({ title: "x", text: "Owns test automation end to end." }, ["test automation"]), true);
+  assert.equal(
+    mentionsAny({ title: "x", text: "Automation of the test lab" }, ["test automation"]),
+    false,
+    "the words in the wrong order are a different thing",
+  );
+});
+
+test("no terms matches nothing, rather than everything", () => {
+  // The empty-filter case must not become a wildcard: expandBoards asks this
+  // question per posting, and a true here would return every job on the board.
+  assert.equal(mentionsAny({ title: "Engineer", text: "anything" }, []), false);
+  assert.equal(mentionsAny({ title: "Engineer", text: "anything" }, ["  "]), false);
+});
+
+test("roles and keywords are a union: either one is enough to keep a posting", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    // content=true is what the keyword path must ask for.
+    assert.match(url, /content=true/, "description text is requested when keywords are given");
+    return new Response(JSON.stringify({
+      jobs: [
+        { title: "QA Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+          first_published: new Date().toISOString(), content: "Manual testing only." },
+        { title: "Staff Frontend Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/2",
+          first_published: new Date().toISOString(), content: "&lt;p&gt;You will use Playwright.&lt;/p&gt;" },
+        { title: "Office Manager", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/3",
+          first_published: new Date().toISOString(), content: "No engineering here." },
+      ],
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      keywords: ["Playwright"],
+      widen_roles: false,
+      freshness_hours: 24,
+      include_salary: false,
+    });
+    const titles = r.jobs.map((j) => j.title).sort();
+    assert.deepEqual(
+      titles,
+      ["QA Engineer", "Staff Frontend Engineer"],
+      "the role match and the skill match are both kept, and the unrelated posting is not",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a role-only search does not pay for description text", async () => {
+  const original = globalThis.fetch;
+  let askedForContent = false;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("content=true")) askedForContent = true;
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      freshness_hours: 24,
+      include_salary: false,
+    });
+    assert.equal(askedForContent, false, "content=true turns a 40KB board response into 2MB");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Lever and Ashby match on description text without a second request", async () => {
+  // Both hand over the whole posting in the list call, so keyword search there
+  // costs nothing extra — Lever's text was already being fetched and discarded
+  // after 300 characters.
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls++;
+    const url = String(input);
+    const now = new Date().toISOString();
+    if (url.includes("api.lever.co")) {
+      return new Response(JSON.stringify([
+        { text: "Staff Frontend Engineer", createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/1", descriptionPlain: "Ship the web app.",
+          // The stack is named in `lists`, not in the prose, which is why it is folded in.
+          lists: [{ text: "Requirements", content: "Experience with Playwright" }] },
+        { text: "Office Manager", createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/2", descriptionPlain: "Run the office." },
+      ]), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      jobs: [
+        { title: "Software Test Engineer", publishedAt: now, isListed: true,
+          jobUrl: "https://jobs.ashbyhq.com/acme/3", descriptionPlain: "You will use Playwright daily." },
+        { title: "Recruiter", publishedAt: now, isListed: true,
+          jobUrl: "https://jobs.ashbyhq.com/acme/4", descriptionPlain: "Hire great people." },
+      ],
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const lever = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }], keywords: ["Playwright"],
+      freshness_hours: 24, include_salary: false,
+    });
+    assert.deepEqual(lever.jobs.map((j) => j.title), ["Staff Frontend Engineer"],
+      "a skill named only in Lever's `lists` is still found");
+
+    const ashby = await expandBoards({
+      boards: [{ source: "ashby", token: "acme" }], keywords: ["Playwright"],
+      freshness_hours: 24, include_salary: false,
+    });
+    assert.deepEqual(ashby.jobs.map((j) => j.title), ["Software Test Engineer"]);
+
+    assert.equal(calls, 2, "one request per board — the text came with the listing");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a Workable search URL names the employer in its slug", () => {
+  // jobs.workable.com is Workable's own search, not a board, and its URLs carry
+  // neither the account nor anything boardFromUrl can read. Search returns this
+  // form constantly: a whole platform came back as zero identifiable boards.
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/bkp6q/remote-qa-engineer-in-peru-at-sur"),
+    "sur",
+  );
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/7PEj/remote-qa-engineer-(apm)-in-krak%C3%B3w-at-payabl."),
+    "payabl",
+    "a trailing stop is part of the branding, not the name",
+  );
+  // "-in-<place>-at-<company>": a place can contain "-at-", so the last one wins.
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/x/qa-engineer-in-at-at-acme"),
+    "acme",
+  );
+});
+
+test("only Workable's search host is read that way", () => {
+  // apply.workable.com/<account> is a real board and boardFromUrl handles it;
+  // reading a company out of the slug there would fight a correct answer.
+  assert.equal(workableSearchCompany("https://apply.workable.com/acme/j/123/"), null);
+  assert.equal(workableSearchCompany("https://jobs.workable.com/search"), null, "no slug, no company");
+  assert.equal(workableSearchCompany("https://jobs.example.com/view/x/qa-at-acme"), null);
+  assert.equal(workableSearchCompany("not a url"), null);
 });

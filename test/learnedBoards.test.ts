@@ -9,7 +9,9 @@ import {
   LEARNED_BOARDS_MAX,
   contributionReport,
   learnedContribution,
+  learnedEnabled,
   learnedFromCatalogRows,
+  learnedPath,
   mergeContributions,
   mergeLearned,
   parseLearned,
@@ -411,4 +413,153 @@ test("a report says where the boards came from and what it is not claiming", () 
 
 test("nothing to contribute produces no report rather than an empty one", () => {
   assert.equal(contributionReport([], { catalogVersion: "v1", found: 0, total: 100 }), null);
+});
+
+// ---------------------------------------------------------------------------
+// Mutation-driven. Stryker on this file left 131 mutants alive; the ones below
+// are the survivors that guard behaviour rather than wording — the cap
+// boundaries, the off switch, the record guard, and the LRU's ordering key.
+// Each test names the mutant it exists to kill.
+// ---------------------------------------------------------------------------
+
+test("the cap keeps exactly max, and prunes only past it", () => {
+  // Kills `boards.length <= max` -> `<`, and the branch being forced false.
+  const at = Array.from({ length: 5 }, (_, i) => board(`t${i}`, T1 + i * 1000));
+  // Order, not length: under `<` the cap still returns five boards, but it has
+  // sorted them. Returning the input untouched is the actual contract.
+  assert.deepEqual(
+    pruneLearned(at, 5).map((b) => b.token),
+    ["t0", "t1", "t2", "t3", "t4"],
+    "exactly at the cap, the input comes back untouched and unsorted",
+  );
+  const over = Array.from({ length: 6 }, (_, i) => board(`t${i}`, T1 + i * 1000));
+  assert.equal(pruneLearned(over, 5).length, 5, "one past the cap, one is dropped");
+  assert.equal(
+    pruneLearned(over, 5).some((b) => b.token === "t0"),
+    false,
+    "and the one dropped is the stalest",
+  );
+});
+
+test("a board with no last_seen is the first to be pruned, not the last", () => {
+  // Kills `b.last_seen || "0"` -> `&&`. Under that mutant the fallback becomes
+  // the empty string, Date.parse gives NaN, and the ordering silently collapses.
+  const undatedBoard = { ...board("undated"), last_seen: "" };
+  const kept = pruneLearned([undatedBoard, board("recent", T2), board("older", T1)], 2);
+  assert.deepEqual(
+    kept.map((b) => b.token),
+    ["recent", "older"],
+    "the dated boards survive in recency order and the undated one goes",
+  );
+});
+
+test("BJS_LEARNED_BOARDS=off disables recording and is not treated as a path", () => {
+  // Kills `configured !== "off"` -> forced true (which would use "off" as a
+  // filename) and `learnedEnabled` -> forced true.
+  const original = process.env.BJS_LEARNED_BOARDS;
+  try {
+    process.env.BJS_LEARNED_BOARDS = "off";
+    assert.equal(learnedEnabled(), false, "off means off");
+    assert.equal(learnedPath().endsWith("/off"), false, "\"off\" is a switch, never a path");
+    assert.match(learnedPath(), /learned-boards\.jsonl$/);
+
+    process.env.BJS_LEARNED_BOARDS = join(tmpdir(), "somewhere.jsonl");
+    assert.equal(learnedEnabled(), true, "any other value enables it");
+    assert.match(learnedPath(), /somewhere\.jsonl$/);
+  } finally {
+    if (original === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = original;
+  }
+});
+
+test("an explicit path records even when the off switch is set", () => {
+  // Kills `!opts.path && !learnedEnabled()` -> `||`. Under that mutant an
+  // explicit path is ignored whenever the env switch is off, which would make
+  // the test suite's own isolation silently record nothing.
+  const original = process.env.BJS_LEARNED_BOARDS;
+  const dir = mkdtempSync(join(tmpdir(), "bjs-off-"));
+  const path = join(dir, "learned.jsonl");
+  try {
+    process.env.BJS_LEARNED_BOARDS = "off";
+    recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha", name: "Alpha" }], {
+      path,
+      now: T1,
+      shipped: () => false,
+    });
+    assert.equal(readLearned(path).length, 1, "the caller's path wins over the env switch");
+  } finally {
+    if (original === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = original;
+  }
+});
+
+test("a sighting missing either half of its identity is skipped", () => {
+  // Kills `!token || !sighting.source` -> `&&`, which would record a board with
+  // no source — unaddressable, and poison in a contribution file.
+  const dir = mkdtempSync(join(tmpdir(), "bjs-half-"));
+  const path = join(dir, "learned.jsonl");
+  recordLearnedBoards(
+    [
+      { source: "zoho", token: "   " } as never,
+      { source: "", token: "bjs-fixture-beta" } as never,
+      { source: "zoho", token: "bjs-fixture-alpha" },
+    ],
+    { path, now: T1, shipped: () => false },
+  );
+  assert.deepEqual(
+    readLearned(path).map((b) => `${b.source}:${b.token}`),
+    ["zoho:bjs-fixture-alpha"],
+    "only the sighting with both a source and a real token is kept",
+  );
+});
+
+test("the file is compacted past the cap, not at it", () => {
+  // Kills `index.size > max` -> `>=`.
+  const dir = mkdtempSync(join(tmpdir(), "bjs-cap-"));
+  const path = join(dir, "learned.jsonl");
+  const three = [0, 1, 2].map((i) => ({ source: "zoho" as const, token: `cap${i}` }));
+  recordLearnedBoards(three, { path, now: T1, max: 3, shipped: () => false });
+  assert.equal(readLearned(path).length, 3, "exactly at the cap, everything is kept");
+
+  recordLearnedBoards([{ source: "zoho", token: "cap3" }], { path, now: T2, max: 3, shipped: () => false });
+  assert.equal(readLearned(path).length, 3, "past the cap the store stays bounded");
+  assert.equal(
+    readLearned(path).some((b) => b.token === "cap3"),
+    true,
+    "and the newest sighting is the one that survives",
+  );
+});
+
+test("a blank token already in the store is dropped on merge, not carried forward", () => {
+  // Kills the trim in mergeLearned's guard over *existing*. The blank-token
+  // test above it only exercises the incoming side, which is a different line.
+  const stored = { ...board("   ") };
+  assert.deepEqual(mergeLearned([stored], [], T2), [], "a bad row already on disk is not preserved");
+  assert.deepEqual(
+    mergeLearned([stored, board("bjs-fixture-alpha")], [], T2).map((b) => b.token),
+    ["bjs-fixture-alpha"],
+    "and it does not take a good row down with it",
+  );
+});
+
+test("a contribution never includes a board with a blank token", () => {
+  // Kills the `b.token.trim()` method call in learnedContribution's filter.
+  const contribution = learnedContribution(
+    [{ ...board("   ") }, board("bjs-fixture-alpha")],
+    [] as CatalogRow[],
+  );
+  assert.deepEqual(contribution.map((c) => c.token), ["bjs-fixture-alpha"]);
+});
+
+test("mergeContributions rejects a whitespace token rather than shipping it", () => {
+  // Kills the optional chaining and the trim in the guard.
+  assert.throws(
+    () => mergeContributions([], [{ source: "zoho", token: "   " } as never]),
+    /no token/,
+    "a blank token is refused by name",
+  );
+  assert.throws(
+    () => mergeContributions([], [{ token: "orphan" } as never]),
+    /no source/,
+  );
 });

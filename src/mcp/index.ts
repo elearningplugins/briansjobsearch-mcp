@@ -379,6 +379,12 @@ export function createServer(): McpServer {
           .describe("Only return postings published within this window. Default 24."),
         roles: z.array(z.string()).optional()
           .describe("Keep only postings whose title contains all the words of one of these terms, e.g. [\"Product Manager\"]. Omit to get everything posted in the window."),
+        widen_roles: z.boolean().optional()
+          .describe("Also match adjacent titles — \"QA Engineer\" then also matching \"Quality Assurance Engineer\", \"SDET\" and \"Test Engineer\". Default true. Widening is broad rather than precise: asking for QA also returns hardware and manufacturing test roles, so it finds far more and asks you to discard some. Set false for the literal phrase only."),
+        role_breadth: z.enum(["near", "broad"]).optional()
+          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not. Measured on Greenhouse over 30 days: literal 104 postings, near widening, broad 675."),
+        keywords: z.array(z.string()).optional()
+          .describe("Skills or technologies to match against the posting's text as well as its title, e.g. [\"Playwright\", \"Kubernetes\"]. Use this when the user names a tool rather than a job — no posting has \"Playwright\" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
