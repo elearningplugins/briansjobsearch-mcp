@@ -288,3 +288,39 @@ test("expand_boards accepts the boards array catalog_boards tells callers to pas
     await close();
   }
 });
+
+/**
+ * The filters a caller can apply must exist on every tool that returns jobs.
+ *
+ * This branch keeps rediscovering the same defect from a new angle: a capability
+ * lands in the core, reaches one tool's schema, and the others quietly cannot
+ * express it. `include_unclassified` and `boards` were the original bugs.
+ * `keywords` and `role_breadth` repeated it a day later, and `remote` was on
+ * find_jobs and expand_boards but not deep_sweep — so a sweep for remote work
+ * had nowhere to put the word.
+ *
+ * Asserting the union rather than each field means the next filter added to one
+ * tool fails here until it is added to the rest.
+ */
+test("every job-returning tool can express the same filters", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const props = (name: string) =>
+      Object.keys((tools.find((t) => t.name === name)?.inputSchema as { properties?: object })?.properties ?? {});
+
+    for (const tool of ["find_jobs", "deep_sweep", "expand_boards"]) {
+      const keys = props(tool);
+      for (const filter of ["roles", "freshness_hours", "remote", "role_breadth"]) {
+        assert.ok(keys.includes(filter), `${tool} cannot express ${filter}`);
+      }
+    }
+
+    // widen_roles decides how much a role means, so anything taking roles needs it.
+    for (const tool of ["deep_sweep", "expand_boards", "vendor_search"]) {
+      assert.ok(props(tool).includes("widen_roles"), `${tool} cannot turn widening off`);
+    }
+  } finally {
+    await close();
+  }
+});

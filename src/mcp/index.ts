@@ -34,6 +34,8 @@ const findJobsShape = {
     .describe('Optional skills or domain terms to add to every query, e.g. ["fintech", "B2B SaaS"]. Keep to two or three; each one narrows results.'),
   location: z.string().optional()
     .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
+  role_breadth: z.enum(["near", "broad"]).optional()
+    .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
   remote: z.boolean().optional()
     .describe("Set false to exclude remote-focused results. Defaults to including them."),
   freshness_hours: z.number().int().positive().max(24 * 365).optional()
@@ -683,6 +685,10 @@ export function createServer(): McpServer {
           .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
         concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
         widen_roles: z.boolean().optional().describe("Also match adjacent titles — \"QA\" then also matching \"SDET\" and \"Software Engineer in Test\". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched."),
+        role_breadth: z.enum(["near", "broad"]).optional()
+          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
+        remote: z.boolean().optional()
+          .describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform own remote flag where there is one, and otherwise reads the location and title for the word."),
       },
     },
     async (args) => {
