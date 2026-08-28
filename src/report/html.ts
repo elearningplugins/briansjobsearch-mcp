@@ -1,6 +1,7 @@
 import type { Job } from "../core/types.js";
 import { SITE_CSS } from "./siteCss.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
+import { locationLabel } from "../core/location.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
@@ -240,7 +241,7 @@ function jobRow(job: Job, now: number): string {
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
-          <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(job.location || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
+          <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
           ${snippet}
           <div class="tag-row">${remote}${confidence}</div>
         </div>
