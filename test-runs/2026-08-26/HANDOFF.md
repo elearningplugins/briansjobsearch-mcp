@@ -132,7 +132,11 @@ before running anything, because a sweep on a stale build refills the store with
   Engineer". `widen_roles: false` exists in the core, is not on the MCP schema.
 - **City-permutation duplicates defeat dedupe.** Same title, same company, same body, different
   city. Excluding named boards treats the symptom one company at a time.
-- **`deep_sweep`'s 12s default** is a trap for anyone who forgets `exhaustive: true`.
+- ~~**`deep_sweep`'s 12s default**~~ — checked 2026-08-28 and this was never true of
+  `deep_sweep`, which defaults `exhaustive: true` in its own handler. The 12s clock applies to
+  `find_jobs`' catalog leg, where it is deliberate: that tool answers under a request deadline.
+  The real defect was the warning, which told a truncated caller to raise `budget_ms` or narrow
+  the slice and never named the flag that actually lifts the clock. Fixed.
 
 Fixed since this file was written, so **not** open any more: FINDING 12, the learned store
 filling with boards the catalog already held and evicting the ones it did not. See the run log.
