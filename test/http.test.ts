@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError, mapLimit } from "../src/core/http.js";
+import { httpFetch, httpText, isAbortError, mapLimit,
+  resetHostCooloff,
+  hostCooloffState,
+} from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
 
 /**
@@ -293,4 +296,83 @@ test("a read that fails on its own account past the deadline is still a deadline
   const pending = response.text().catch((error: unknown) => error);
   controller.abort();
   assert.equal(isAbortError(await pending), true);
+});
+
+/**
+ * FINDING 19, second half. Reporting a 429 honestly was the first half; not
+ * causing it is this one. `pacer.ts` does this for search engines and nothing
+ * did it for ATS board reads, which went out through mapLimit with no per-host
+ * interval at all — which is how a Workable sweep came back 12.5% reachable.
+ */
+test("a host that says 429 is given time before the next request to it", async () => {
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  process.env.BJS_HOST_COOLOFF_MS = "120";
+  resetHostCooloff();
+  globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as typeof fetch;
+  try {
+    await httpFetch("https://throttled.example/api", { retries: 0 }).catch(() => {});
+    const state = hostCooloffState("throttled.example");
+    assert.ok(state, "the host is remembered as throttled");
+    assert.ok(state!.until > Date.now(), "and is not to be called again yet");
+
+    const started = Date.now();
+    await httpFetch("https://throttled.example/api", { retries: 0 }).catch(() => {});
+    // Half the interval: enough to prove it waited, loose enough that a busy
+    // machine timing out at 119ms instead of 120 does not fail the suite.
+    assert.ok(Date.now() - started >= 60, `the next request to that host waited (${Date.now() - started}ms)`);
+  } finally {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  }
+});
+
+test("being throttled by one host does not slow down another", async () => {
+  // A throttle is per host. Standing down globally would punish Greenhouse for
+  // Workable's limits, and a sweep touches many platforms at once.
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  resetHostCooloff();
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    String(input).includes("busy.example")
+      ? new Response("slow down", { status: 429 })
+      : new Response("ok", { status: 200 })) as typeof fetch;
+  try {
+    await httpFetch("https://busy.example/a", { retries: 0 }).catch(() => {});
+    const started = Date.now();
+    const r = await httpFetch("https://calm.example/a", { retries: 0 });
+    assert.equal(r.status, 200);
+    assert.ok(Date.now() - started < 500, "the unrelated host was not made to wait");
+  } finally {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  }
+});
+
+test("a successful response clears the host's cool-off", async () => {
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  // Small: the second call waits this out before succeeding, and the assertion
+  // is about the state afterwards rather than about the wait.
+  process.env.BJS_HOST_COOLOFF_MS = "80";
+  resetHostCooloff();
+  let first = true;
+  globalThis.fetch = (async () => {
+    if (first) { first = false; return new Response("slow", { status: 429 }); }
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  try {
+    await httpFetch("https://recovers.example/a", { retries: 0 }).catch(() => {});
+    assert.ok(hostCooloffState("recovers.example"), "throttled once");
+    await httpFetch("https://recovers.example/a", { retries: 0 });
+    assert.equal(hostCooloffState("recovers.example"), undefined,
+      "a host that answered is no longer being stood back from");
+  } finally {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  }
 });

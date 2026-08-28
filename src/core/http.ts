@@ -136,6 +136,59 @@ export function isAbortError(error: unknown): boolean {
  * body — `json()` and `text()` on the response come back under the same clock,
  * so a caller that reads its own body needs to do nothing to be bounded.
  */
+/**
+ * How long a host that has just said 429 is left alone.
+ *
+ * `pacer.ts` does this for search engines, carefully, and nothing did it for
+ * ATS board reads — they went out through mapLimit with no per-host interval at
+ * all. A full-platform sweep is exactly where that matters: reading Workable's
+ * 4,766 boards tripped its limit and came back 12.5% reachable, against 94-100%
+ * for platforms that tolerate the same pace. Reporting that honestly was the
+ * first half of the fix (FINDING 19); not causing it is this half.
+ *
+ * Per host, because a throttle is per host: being slowed by Workable is no
+ * reason to slow down against Greenhouse.
+ */
+// Read per call, not at import: a suite that stubs 429s must be able to turn
+// this off, and reading it once at load meant every such test paid the wait.
+const cooloffBaseMs = () => Number(process.env.BJS_HOST_COOLOFF_MS ?? 1_500);
+const cooloffMaxMs = () => Number(process.env.BJS_HOST_COOLOFF_MAX_MS ?? 60_000);
+const hostCooloff = new Map<string, { until: number; strikes: number }>();
+
+/** Test seam, and a way for a long-lived process to forget an old sulk. */
+export function resetHostCooloff(): void {
+  hostCooloff.clear();
+}
+
+export function hostCooloffState(host: string): { until: number; strikes: number } | undefined {
+  return hostCooloff.get(host);
+}
+
+function hostOf(url: string): string {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return url; }
+}
+
+/** Each consecutive 429 doubles the wait; the first success clears it. */
+export function noteHostThrottled(url: string, now = Date.now()): void {
+  const host = hostOf(url);
+  const strikes = (hostCooloff.get(host)?.strikes ?? 0) + 1;
+  const base = cooloffBaseMs();
+  if (base <= 0) { hostCooloff.set(host, { until: 0, strikes }); return; }
+  const wait = Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
+  hostCooloff.set(host, { until: now + wait, strikes });
+}
+
+export function noteHostOk(url: string): void {
+  hostCooloff.delete(hostOf(url));
+}
+
+async function waitForHost(url: string, signal?: AbortSignal): Promise<void> {
+  const state = hostCooloff.get(hostOf(url));
+  if (!state) return;
+  const remaining = state.until - Date.now();
+  if (remaining > 0) await sleep(remaining, signal);
+}
+
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
   // An explicit signal wins; otherwise a request inherits whatever deadline the
   // work around it is running under. See deadline.ts for why the sweep's
@@ -146,6 +199,9 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw signal.reason;
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
+    // A host that just asked us to slow down is given that time before the
+    // next request to it, whichever caller makes it.
+    await waitForHost(url, signal);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     // The request gets whichever deadline comes first: our own timeout, or the
@@ -163,6 +219,8 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
       log.debug("fetch", { url, status: response.status, ms: Date.now() - started });
       // The body is read after we return, so it carries the deadline itself.
       guardBody(response, signal);
+      if (response.status === 429) noteHostThrottled(url);
+      else if (response.ok) noteHostOk(url);
       if (response.status === 429 || response.status >= 500) {
         if (attempt < retries) continue;
         if (response.status === 429) throw new RateLimitedError(url);
@@ -206,6 +264,9 @@ export async function httpText(
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw signal.reason;
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
+    // A host that just asked us to slow down is given that time before the
+    // next request to it, whichever caller makes it.
+    await waitForHost(url, signal);
     try {
       // The inner call does not retry: this loop owns that, so a body failure
       // and a request failure cost the same number of attempts.
