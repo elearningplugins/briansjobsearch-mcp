@@ -1,7 +1,7 @@
 import { dedupe } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
-import { httpFetch, httpText, isAbortError, mapLimit } from "./http.js";
+import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
@@ -1917,6 +1917,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   let servedFromCache = 0;
   /** Boards the caller's deadline cut off — untested, not unreachable. */
   const unread = new Set<string>();
+  /**
+   * Boards the platform throttled us on — ours, not theirs.
+   *
+   * A 429 says the board is fine and we asked too fast. Reporting it as
+   * unreachable blames the token or the company's privacy settings for our own
+   * request rate, and a sweep that trips a limit then reports a fraction of the
+   * platform as though that were its contents. Measured on 2026-08-27: a
+   * full-platform Workable sweep came back 12.5% reachable and Recruitee 37.6%,
+   * against 94-100% for platforms that tolerate the same pace.
+   */
+  const throttled = new Set<string>();
 
   const perBoard = await mapLimit(boards, 4, async (board) => {
     const cacheKey = `${board.source}:${board.token}`;
@@ -1945,6 +1956,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // of time — and it must not be reported as one either.
       if (isAbortError(error)) {
         unread.add(`${board.source}:${board.token}`);
+        return { board, postings: [] as RawPosting[], reachable: false };
+      }
+      // Same reasoning as the deadline case, and the same danger: a throttled
+      // board must not be remembered as unreachable. That memory is sticky for
+      // the session, so one burst of 429s would blacklist a large slice of a
+      // working platform for every later call in the same run.
+      if (error instanceof RateLimitedError) {
+        throttled.add(`${board.source}:${board.token}`);
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       log.debug("board fetch failed", { ...board, error: String(error) });
@@ -2056,7 +2075,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.
-  const unreachable = boardStats.filter((b) => !b.reachable && !unread.has(`${b.source}:${b.token}`));
+  const unreachable = boardStats.filter(
+    (b) => !b.reachable && !unread.has(`${b.source}:${b.token}`) && !throttled.has(`${b.source}:${b.token}`),
+  );
   if (unreachable.length) {
     warnings.push(
       `${unreachable.length} board(s) could not be read — the token may be wrong, or the board may not be public: ${unreachable.map((b) => b.token).join(", ")}.`,
@@ -2069,6 +2090,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(
       `${unread.size} board(s) were not read before the time budget ran out. That is a gap in this run, not a ` +
         "problem with those boards — raise the budget, or narrow the slice, to reach them.",
+    );
+  }
+  // Also ours. Naming the platform matters more than naming the boards: a
+  // throttle is per-host, so the fix is to slow down or split the sweep, not to
+  // go looking at individual tokens.
+  if (throttled.size) {
+    const platforms = [...new Set([...throttled].map((k) => k.split(":")[0]))].sort();
+    warnings.push(
+      `${throttled.size} board(s) were rate-limited (HTTP 429) by ${platforms.join(", ")} and could not be read. ` +
+        "Those boards are fine — this run asked too fast. Their postings are missing from these results; " +
+        "sweep that platform in smaller batches, or retry after a pause, before treating this as its full contents.",
     );
   }
   const empties = boardStats.filter((b) => b.reachable && b.postings === 0);

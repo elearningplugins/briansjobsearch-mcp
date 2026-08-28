@@ -1404,3 +1404,79 @@ test("limit 0 returns everything the boards matched", async () => {
     "nothing was truncated, so nothing should say it was",
   );
 });
+
+/**
+ * FINDING 19. A full-platform sweep tripped Workable's rate limit, and every
+ * throttled board came back as "could not be read — the token may be wrong, or
+ * the board may not be public". Both explanations were false: the tokens were
+ * right, the boards were public, and the run had asked too fast. It then
+ * reported 12.5% of the platform as though that were the platform.
+ *
+ * Three separate things have to hold, and the third is the one that bites on a
+ * long sweep: a throttled board must not be *remembered* as unreachable, or one
+ * burst of 429s blacklists a working platform for the rest of the session.
+ */
+test("a rate-limited board is reported as throttled, not as a bad token", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/limited")) return new Response("slow down", { status: 429 });
+    if (url.includes("/gone")) return new Response("no", { status: 404 });
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await expandBoards({
+      boards: [
+        { source: "ashby", token: "limited" },
+        { source: "ashby", token: "gone" },
+      ],
+      freshness_hours: 24,
+      include_salary: false,
+    });
+
+    const throttled = result.warnings.find((w) => w.includes("rate-limited"));
+    const unreadable = result.warnings.find((w) => w.includes("could not be read"));
+
+    assert.ok(throttled, "a 429 is called out in its own words");
+    assert.match(throttled!, /ashby/, "the warning names the platform, since a throttle is per-host");
+    assert.match(throttled!, /asked too fast/, "the warning says the fault is ours");
+
+    // The 404 board is still reported the old way; only the 429 moved.
+    assert.ok(unreadable?.includes("gone"), "a genuinely dead board is still named unreadable");
+    assert.ok(
+      !unreadable?.includes("limited"),
+      "a throttled board must not be blamed on a wrong token or a private board",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a throttled board is not remembered as unreachable for the rest of the session", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    // Throttled on the first sweep, healthy on the second.
+    return calls <= 3
+      ? new Response("slow down", { status: 429 })
+      : new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const board = { source: "ashby" as const, token: "recovers" };
+    // max_age_ms is what makes the unreachable memory apply at all; without it
+    // the second call re-fetches regardless and the test proves nothing.
+    const opts = { boards: [board], freshness_hours: 24, include_salary: false, max_age_ms: 60_000 };
+    await expandBoards(opts);
+    const second = await expandBoards(opts);
+    assert.equal(
+      second.meta.boards[0]?.reachable,
+      true,
+      "the board answers on the retry — a 429 must not poison the unreachable cache",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
