@@ -1,4 +1,4 @@
-import { dedupe } from "./dedupe.js";
+import { dedupe, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError } from "./http.js";
@@ -2290,8 +2290,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(`Collapsed ${collapsed} duplicate posting(s) of the same role.`);
   }
 
-  unique.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const returned = unique.slice(0, limit);
+  // A role repeated across dozens of cities is one opening advertised widely,
+  // and left alone it crowds real employers out of any capped answer. Said
+  // out loud rather than done quietly: the rows are gone from the results.
+  const spread = collapseLocationSpread(unique);
+  if (spread.collapsed > 0) {
+    warnings.push(
+      `Collapsed ${spread.collapsed} posting(s) of ${spread.roles.length} role(s) advertised in more ` +
+        `than ${LOCATION_SPREAD_MAX} locations each, to one row apiece: ${spread.roles.slice(0, 3).join("; ")}` +
+        `${spread.roles.length > 3 ? ", …" : ""}. Ask for that company by name to see every location.`,
+    );
+  }
+
+  const kept = spread.jobs;
+  kept.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
+  const returned = kept.slice(0, limit);
 
   if (input.include_salary !== false && returned.length) {
     await attachSalaries(returned);

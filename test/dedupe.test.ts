@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dedupe } from "../src/core/dedupe.js";
+import { dedupe, collapseLocationSpread } from "../src/core/dedupe.js";
 import { normalizeUrl, fuzzyKey, jobId } from "../src/core/normalize.js";
 import type { Job } from "../src/core/types.js";
 
@@ -153,4 +153,62 @@ test("SDET is deliberately not folded into Software Engineer in Test", () => {
 
 test("different companies never merge on title alone", () => {
   assert.notEqual(fuzzyKey("Novara", "QA Automation Engineer"), fuzzyKey("ParetoHealth", "QA Automation Engineer"));
+});
+
+/**
+ * A role repeated across dozens of cities is one opening advertised widely.
+ * `lever:bluelightconsulting` carried 715 postings that were two roles once per
+ * Latin American city, and under a cap they crowd real employers out.
+ *
+ * The hard part is not collapsing them: it is not collapsing BrainStation,
+ * which ran the same title in London, Toronto and New York and meant three
+ * jobs. Scale is the only honest signal, so scale is what is asked about.
+ */
+const at = (company: string, title: string, location: string, posted = "2026-08-20T00:00:00Z"): Job =>
+  ({ id: `${company}-${title}-${location}`, title, company, location, remote: false,
+     posted_at: posted, freshness_confidence: "high", source: "lever",
+     apply_url: `https://jobs.lever.co/x/${encodeURIComponent(location)}`, snippet: "", salary: null }) as Job;
+
+test("a handful of cities is several real jobs and is left alone", () => {
+  const jobs = ["London", "Toronto", "New York"].map((c) => at("BrainStation", "Business Development Representative", c));
+  const out = collapseLocationSpread(jobs);
+  assert.equal(out.collapsed, 0);
+  assert.equal(out.jobs.length, 3, "all three survive — a reader in New York must still see theirs");
+});
+
+test("a role in dozens of cities collapses to one row, and says so", () => {
+  const cities = Array.from({ length: 40 }, (_, i) => `City ${i}`);
+  const jobs = cities.map((c) => at("Bluelight", "Software Engineer", c));
+  const out = collapseLocationSpread(jobs);
+  assert.equal(out.jobs.length, 1);
+  assert.equal(out.collapsed, 39);
+  assert.match(out.roles[0]!, /Bluelight/);
+  assert.match(out.roles[0]!, /40 locations/, "the count is named, so the caller can judge it");
+});
+
+test("the row kept is the freshest of the group", () => {
+  const jobs = [
+    at("Bluelight", "QA Engineer", "Managua", "2026-08-01T00:00:00Z"),
+    at("Bluelight", "QA Engineer", "León", "2026-08-25T00:00:00Z"),
+    ...Array.from({ length: 20 }, (_, i) => at("Bluelight", "QA Engineer", `City ${i}`, "2026-08-10T00:00:00Z")),
+  ];
+  const out = collapseLocationSpread(jobs);
+  assert.equal(out.jobs.length, 1);
+  assert.equal(out.jobs[0]!.location, "León", "the surviving row is the one worth acting on");
+});
+
+test("only the spread role is collapsed, not the board around it", () => {
+  const spread = Array.from({ length: 30 }, (_, i) => at("Bluelight", "Software Engineer", `City ${i}`));
+  const real = [at("Bluelight", "Head of Engineering", "Managua"), at("Someone Else", "QA Engineer", "Remote")];
+  const out = collapseLocationSpread([...spread, ...real]);
+  assert.equal(out.jobs.length, 3, "one collapsed row plus the two genuine postings");
+  assert.ok(out.jobs.some((j) => j.title === "Head of Engineering"));
+  assert.ok(out.jobs.some((j) => j.company === "Someone Else"));
+});
+
+test("the threshold boundary collapses above it and not at it", () => {
+  const atMax = Array.from({ length: 10 }, (_, i) => at("Acme", "Engineer", `City ${i}`));
+  assert.equal(collapseLocationSpread(atMax, 10).collapsed, 0, "exactly at the limit is left alone");
+  const over = Array.from({ length: 11 }, (_, i) => at("Acme", "Engineer", `City ${i}`));
+  assert.equal(collapseLocationSpread(over, 10).collapsed, 10, "one past it collapses");
 });
