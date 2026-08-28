@@ -26,6 +26,7 @@
     "test": "npm run build && BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" node --test dist/test/*.test.js",
     "test:catalog": "npm run build && BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" node --test dist/test/catalog.test.js",
     "catalog:export": "npm run build && node dist/scripts/catalogExport.js",
+    "catalog:promote": "npm run build && node dist/scripts/catalogPromote.js",
     "test:zoho": "npm run build && BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" node --test dist/test/zoho.test.js",
     "test:mutation": "stryker run",
     "test:mutation:file": "node scripts/mutation.mjs",
