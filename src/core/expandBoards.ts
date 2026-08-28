@@ -160,6 +160,19 @@ export interface ExpandBoardsInput {
    * Naming the company resolves the token directly.
    */
   companies?: string[];
+  /**
+   * Skills or technologies to match against the posting's text as well as its
+   * title — "playwright", "kubernetes", "section 508".
+   *
+   * Union with `roles`, not intersection: a posting is kept when it matches
+   * either. Searching a skill is a different question from searching a title,
+   * and the honest answer to "who is using Playwright" spans QA automation and
+   * frontend engineering alike.
+   *
+   * Only Greenhouse serves description text in its board listing today, so this
+   * is where the coverage is; other platforms match on title only and say so.
+   */
+  keywords?: string[];
   freshness_hours?: number;
   /** Keep only postings whose title matches one of these terms. */
   roles?: string[];
@@ -427,18 +440,31 @@ interface RawPosting {
   salary?: string | null;
   /** True when the platform dates postings by day, not by timestamp. */
   dayResolutionOnly?: boolean;
+  /**
+   * The posting's own text, when the board hands it over in the listing.
+   *
+   * Only populated when a caller asks for keyword matching, because it is the
+   * difference between a 40 KB board response and a 2 MB one.
+   */
+  text?: string;
 }
 
-/** Greenhouse publishes `first_published` right in the board listing. */
-async function fetchGreenhouse(token: string): Promise<RawPosting[] | null> {
+/**
+ * Greenhouse publishes `first_published` right in the board listing.
+ *
+ * `?content=true` returns every posting's full description in that same one
+ * request — no extra round trip, just a larger body — which is what makes
+ * searching by skill rather than by job title affordable.
+ */
+async function fetchGreenhouse(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
-    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs`,
-    { timeoutMs: 20_000, retries: 1 },
+    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs${wantText ? "?content=true" : ""}`,
+    { timeoutMs: wantText ? 30_000 : 20_000, retries: 1 },
   );
   if (!response.ok) return null;
   const body = (await response.json()) as {
     jobs?: Array<{
-      title?: string; company_name?: string; absolute_url?: string;
+      title?: string; company_name?: string; absolute_url?: string; content?: string;
       location?: { name?: string }; first_published?: string; updated_at?: string;
     }>;
   };
@@ -449,7 +475,45 @@ async function fetchGreenhouse(token: string): Promise<RawPosting[] | null> {
     posted_at: job.first_published ?? job.updated_at ?? null,
     apply_url: job.absolute_url ?? "",
     snippet: "",
+    text: wantText ? plainText(job.content ?? "") : undefined,
   }));
+}
+
+/** Board descriptions arrive as escaped HTML; keyword matching wants words. */
+export function plainText(html: string): string {
+  return html
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ").replace(/&#\d+;/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Does a posting mention any of these terms, in its title or its description?
+ *
+ * Deliberately separate from `titleMatches`. A skill is not a job title: someone
+ * searching "playwright" wants the QA automation role *and* the frontend staff
+ * engineer role that uses it, and neither has the word in its title. Matching a
+ * skill against titles alone finds nothing at all.
+ *
+ * Word boundaries, so "react" does not match "reactive" and "go" does not match
+ * "going" — the failure mode that makes keyword search useless on prose.
+ */
+export function mentionsAny(posting: { title: string; text?: string }, terms: string[]): boolean {
+  if (!terms.length) return false;
+  const hay = `${posting.title} ${posting.text ?? ""}`.toLowerCase();
+  return terms.some((term) => {
+    const t = term.trim().toLowerCase();
+    if (!t) return false;
+    // A multi-word skill ("test automation") is matched as a phrase.
+    const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // `+` and `#` count as word characters so "c" does not match "c++" and the
+    // reverse works too. A full stop deliberately does not: it ends sentences
+    // far more often than it appears inside a name, and treating it as one made
+    // "Playwright." at the end of a line fail to match.
+    return new RegExp(`(^|[^a-z0-9+#])${escaped}(?![a-z0-9+#])`, "i").test(hay);
+  });
 }
 
 async function fetchLever(token: string): Promise<RawPosting[] | null> {
@@ -1760,7 +1824,7 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
  * — six thousand roles behind a paged API — where handing the terms to its own
  * search is the difference between finding a title and never reaching it.
  */
-const FETCHERS: Record<BoardSource, (token: string, roles?: string[]) => Promise<RawPosting[] | null>> = {
+const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -1900,6 +1964,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       );
     }
   }
+  const keywords = (input.keywords ?? []).map((k) => k.trim()).filter(Boolean);
+  // Description text is only worth its payload when something will read it.
+  const wantText = keywords.length > 0;
   const freshnessHours = input.freshness_hours ?? 24;
   // 0 means no limit, and no limit is the point: this tool exists to find every
   // relevant posting, however long that takes. A ceiling here is not a safety
@@ -1989,7 +2056,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const postings = await FETCHERS[board.source](board.token, roles);
+      const postings = await FETCHERS[board.source](board.token, roles, wantText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) rememberPostings(cacheKey, postings);
@@ -2080,7 +2147,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         fresh++;
       }
 
-      if (!titleMatches(posting.title, roles)) continue;
+      // Roles match titles; keywords match the text as well. Either is enough.
+      if (roles.length || keywords.length) {
+        const byRole = roles.length > 0 && titleMatches(posting.title, roles);
+        const byKeyword = keywords.length > 0 && mentionsAny(posting, keywords);
+        if (!byRole && !byKeyword) continue;
+      }
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       const remote = posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`);

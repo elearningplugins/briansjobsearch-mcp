@@ -4,6 +4,8 @@ import { withDeadline } from "../src/core/deadline.js";
 
 import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities,
   embeddedBoardCompanies,
+  plainText,
+  mentionsAny,
 } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
@@ -1541,4 +1543,124 @@ test("each embedded company is offered once, however many postings pointed at it
     ]),
     ["avepoint"],
   );
+});
+
+// ---------------------------------------------------------------------------
+// Searching by skill rather than by job title.
+//
+// A skill is not a title. Someone searching "playwright" wants the QA
+// automation role and the frontend engineer role that uses it, and neither has
+// the word in its title — so matching a skill against titles alone finds
+// nothing at all. Measured before this existed: roles:["Playwright"] over a
+// real board returned 0.
+// ---------------------------------------------------------------------------
+
+test("plainText unwraps the escaped HTML a board description arrives as", () => {
+  assert.equal(
+    plainText("&lt;p&gt;We use &lt;b&gt;Playwright&lt;/b&gt;&nbsp;daily&lt;/p&gt;"),
+    "We use Playwright daily",
+  );
+  assert.equal(plainText("<div>a</div><div>b</div>"), "a b", "tags become spaces, never nothing");
+  assert.equal(plainText(""), "");
+});
+
+test("a skill in the description matches even when the title says nothing", () => {
+  const job = { title: "Senior Frontend Engineer", text: "You will write tests in Playwright." };
+  assert.equal(mentionsAny(job, ["Playwright"]), true);
+  assert.equal(titleMatches(job.title, ["Playwright"]), false, "which is why titles alone cannot do this");
+});
+
+test("a skill in the title alone still matches, with no description at all", () => {
+  assert.equal(mentionsAny({ title: "Playwright Automation Engineer" }, ["playwright"]), true);
+});
+
+test("keyword matching respects word boundaries", () => {
+  const job = { title: "Engineer", text: "A reactive, ongoing, scalable platform." };
+  assert.equal(mentionsAny(job, ["react"]), false, '"reactive" is not React');
+  assert.equal(mentionsAny(job, ["go"]), false, '"ongoing" is not Go');
+  assert.equal(mentionsAny({ title: "x", text: "We use React 19." }, ["react"]), true);
+});
+
+test("punctuated technology names survive the boundary rule", () => {
+  // The naive \b would split c++ and c# at the punctuation and match any "c".
+  const job = { title: "x", text: "Stack: C++, C#, Node.js and .NET." };
+  assert.equal(mentionsAny(job, ["c++"]), true);
+  assert.equal(mentionsAny(job, ["c#"]), true);
+  assert.equal(mentionsAny(job, ["node.js"]), true);
+  assert.equal(mentionsAny({ title: "x", text: "We write in Cobol" }, ["c++"]), false);
+});
+
+test("a multi-word skill is matched as a phrase, not as loose words", () => {
+  assert.equal(mentionsAny({ title: "x", text: "Owns test automation end to end." }, ["test automation"]), true);
+  assert.equal(
+    mentionsAny({ title: "x", text: "Automation of the test lab" }, ["test automation"]),
+    false,
+    "the words in the wrong order are a different thing",
+  );
+});
+
+test("no terms matches nothing, rather than everything", () => {
+  // The empty-filter case must not become a wildcard: expandBoards asks this
+  // question per posting, and a true here would return every job on the board.
+  assert.equal(mentionsAny({ title: "Engineer", text: "anything" }, []), false);
+  assert.equal(mentionsAny({ title: "Engineer", text: "anything" }, ["  "]), false);
+});
+
+test("roles and keywords are a union: either one is enough to keep a posting", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    // content=true is what the keyword path must ask for.
+    assert.match(url, /content=true/, "description text is requested when keywords are given");
+    return new Response(JSON.stringify({
+      jobs: [
+        { title: "QA Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+          first_published: new Date().toISOString(), content: "Manual testing only." },
+        { title: "Staff Frontend Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/2",
+          first_published: new Date().toISOString(), content: "&lt;p&gt;You will use Playwright.&lt;/p&gt;" },
+        { title: "Office Manager", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/3",
+          first_published: new Date().toISOString(), content: "No engineering here." },
+      ],
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      keywords: ["Playwright"],
+      widen_roles: false,
+      freshness_hours: 24,
+      include_salary: false,
+    });
+    const titles = r.jobs.map((j) => j.title).sort();
+    assert.deepEqual(
+      titles,
+      ["QA Engineer", "Staff Frontend Engineer"],
+      "the role match and the skill match are both kept, and the unrelated posting is not",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a role-only search does not pay for description text", async () => {
+  const original = globalThis.fetch;
+  let askedForContent = false;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("content=true")) askedForContent = true;
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      freshness_hours: 24,
+      include_salary: false,
+    });
+    assert.equal(askedForContent, false, "content=true turns a 40KB board response into 2MB");
+  } finally {
+    globalThis.fetch = original;
+  }
 });
