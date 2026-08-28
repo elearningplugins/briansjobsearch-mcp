@@ -1809,6 +1809,37 @@ export function companyFromToken(token: string): string {
 }
 
 /** Loose title match: every word of some role term appears in the title. */
+/**
+ * Company names implied by URLs that embed an ATS board on their own site.
+ *
+ * The query parameter is the tell, and each platform has its own:
+ * `gh_jid` for Greenhouse, `lever-*` for Lever, `ashby_jid` for Ashby. Their
+ * presence says a board exists behind this host even though the host is not the
+ * platform's. The registrable label is the company's best-known name and is
+ * what a board token is usually built from, so it goes to `resolveBoards`,
+ * which probes candidates rather than trusting the guess.
+ */
+export const EMBED_PARAMS = ["gh_jid", "gh_src", "ashby_jid", "lever-origin", "lever-source"];
+
+export function embeddedBoardCompanies(urls: string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of urls) {
+    let url: URL;
+    try { url = new URL(raw); } catch { continue; }
+    // Only when the URL is not already a board we can read directly.
+    if (boardFromUrl(raw)) continue;
+    if (!EMBED_PARAMS.some((p) => url.searchParams.has(p))) continue;
+    const host = url.hostname.replace(/^www\./, "").toLowerCase();
+    const label = host.split(".")[0];
+    // "careers.acme.com" and "jobs.acme.com" name the company one label along.
+    const name = ["careers", "jobs", "job", "apply", "boards", "work"].includes(label)
+      ? host.split(".")[1]
+      : label;
+    if (name && name.length > 1) out.add(name);
+  }
+  return [...out];
+}
+
 export function titleMatches(title: string, roles: string[]): boolean {
   if (!roles.length) return true;
   const haystack = title.toLowerCase();
@@ -1840,14 +1871,30 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // Named companies become boards before anything else, so they expand exactly
   // as a board found through search would.
   let named: BoardRef[] = [];
-  if (input.companies?.length) {
-    const resolved = await resolveBoards(input.companies);
+  // Most ATS customers embed their board in their own careers site rather than
+  // linking out to it, so the URL search returns is theirs, not the platform's:
+  //   avepoint.com/careers/job-detail?gh_jid=6250265
+  // boardFromUrl reads nothing from that host, so every such employer was
+  // unreachable through board expansion — 15 of the 24 postings Google found
+  // and this tool missed, in one Greenhouse cell, were a single company of this
+  // shape whose board holds 301 postings.
+  //
+  // The embed parameter names the platform, and the host names the company, so
+  // the pair is enough to go through the resolver that already probes tokens.
+  const embedded = embeddedBoardCompanies(input.urls ?? []);
+  const toResolve = [...(input.companies ?? []), ...embedded];
+  if (toResolve.length) {
+    const resolved = await resolveBoards(toResolve);
     named = resolved.boards.map(({ source, token }) => ({ source, token }));
-    if (resolved.unresolved.length) {
+    // An embedded-board guess that does not resolve is not worth reporting: the
+    // caller never named that company, and the URL it came from is still
+    // covered by whatever else the search returned.
+    const unresolved = resolved.unresolved.filter((c) => !embedded.includes(c));
+    if (unresolved.length) {
       // "No board found" and "no open roles" are different answers, and only
       // the second is about the company.
       warnings.push(
-        `No expandable board found for: ${resolved.unresolved.join(", ")}. ` +
+        `No expandable board found for: ${unresolved.join(", ")}. ` +
           "Tried Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit. " +
           "They may use another ATS, or post under a different name.",
       );

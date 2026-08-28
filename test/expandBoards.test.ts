@@ -2,7 +2,9 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { withDeadline } from "../src/core/deadline.js";
 
-import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities,
+  embeddedBoardCompanies,
+} from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 import { rememberPostings } from "../src/core/boardCache.js";
@@ -1479,4 +1481,64 @@ test("a throttled board is not remembered as unreachable for the rest of the ses
   } finally {
     globalThis.fetch = original;
   }
+});
+
+/**
+ * Most ATS customers embed their board in their own careers site rather than
+ * linking out to it, so the URL search returns belongs to the company, not the
+ * platform: avepoint.com/careers/job-detail?gh_jid=6250265. boardFromUrl reads
+ * nothing from that host, so the board behind it — 301 postings in AvePoint's
+ * case — was unreachable through expand_boards entirely.
+ *
+ * The embed parameter names the platform and the host names the company, which
+ * is enough to hand to the resolver that already probes tokens.
+ */
+test("a careers URL that embeds a board yields the company behind it", () => {
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://www.avepoint.com/careers/job-detail?gh_jid=6250265"]),
+    ["avepoint"],
+    "the registrable label is the company, and www is not part of it",
+  );
+});
+
+test("a careers subdomain names the company one label along", () => {
+  // careers.roblox.com must give "roblox", never "careers" — which would be
+  // probed as a token for every such employer and resolve to nothing.
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://careers.roblox.com/jobs/8072244?gh_jid=8072244"]),
+    ["roblox"],
+  );
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://jobs.example-co.com/x?ashby_jid=abc"]),
+    ["example-co"],
+  );
+});
+
+test("a URL that already addresses a board is left to boardFromUrl", () => {
+  // Otherwise a Greenhouse URL would be resolved twice, once correctly and once
+  // as a guess at the hostname.
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://job-boards.greenhouse.io/federato/jobs/5400069008?gh_jid=1"]),
+    [],
+  );
+});
+
+test("a URL with no embed parameter is not guessed at", () => {
+  // The parameter is the whole signal. Without it this would turn every link a
+  // search returned into a token probe.
+  assert.deepEqual(embeddedBoardCompanies(["https://www.avepoint.com/careers/"]), []);
+  assert.deepEqual(embeddedBoardCompanies(["https://example.com/about"]), []);
+  assert.deepEqual(embeddedBoardCompanies(["not a url at all"]), [], "and a bad URL is skipped, not thrown");
+});
+
+test("each embedded company is offered once, however many postings pointed at it", () => {
+  // A search commonly returns several postings from the same careers site.
+  assert.deepEqual(
+    embeddedBoardCompanies([
+      "https://www.avepoint.com/careers/job-detail?gh_jid=1",
+      "https://www.avepoint.com/careers/job-detail?gh_jid=2",
+      "https://avepoint.com/careers/job-detail?gh_jid=3",
+    ]),
+    ["avepoint"],
+  );
 });
