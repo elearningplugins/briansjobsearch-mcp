@@ -1,0 +1,541 @@
+{
+  "summary": {
+    "role": "Marketing Manager",
+    "google_boards": 73,
+    "google_postings": 77,
+    "both": 23,
+    "google_only_older_than_window": 36,
+    "google_only_not_on_board": 18,
+    "mcp_only": 116,
+    "mcp_only_within_24h": 4,
+    "boards_google_found_that_catalog_lacks": 14
+  },
+  "buckets": {
+    "both": [
+      {
+        "title": "Sr. Industry Marketing Manager, Startups",
+        "url": "https://job-boards.greenhouse.io/databricks/jobs",
+        "source": "greenhouse",
+        "token": "databricks"
+      },
+      {
+        "title": "ZoomInfo Jobs: Senior Events Marketing Manager",
+        "url": "https://boards.greenhouse.io/zoominfo/jobs",
+        "source": "greenhouse",
+        "token": "zoominfo"
+      },
+      {
+        "title": "Field Marketing Manager (North Central)",
+        "url": "https://boards.greenhouse.io/datadog/jobs",
+        "source": "greenhouse",
+        "token": "datadog"
+      },
+      {
+        "title": "Marketing Manager, Channel/Partners",
+        "url": "https://boards.greenhouse.io/doitintl/jobs",
+        "source": "greenhouse",
+        "token": "doitintl"
+      },
+      {
+        "title": "Job Application for Lifecycle Marketing Manager at Chime ...",
+        "url": "https://boards.greenhouse.io/chime/jobs",
+        "source": "greenhouse",
+        "token": "chime"
+      },
+      {
+        "title": "Marketing Manager - Enrollment & Engagement",
+        "url": "https://boards.greenhouse.io/solera/jobs",
+        "source": "greenhouse",
+        "token": "solera"
+      },
+      {
+        "title": "Picus - Field Marketing Manager",
+        "url": "https://jobs.lever.co/picus",
+        "source": "lever",
+        "token": "picus"
+      },
+      {
+        "title": "Partner Marketing Manager, AWS @ OpenAI",
+        "url": "https://jobs.ashbyhq.com/openai",
+        "source": "ashby",
+        "token": "openai"
+      },
+      {
+        "title": "Senior/Product Marketing Manager @ Replit",
+        "url": "https://jobs.ashbyhq.com/replit",
+        "source": "ashby",
+        "token": "replit"
+      },
+      {
+        "title": "WildBrain Marketing Manager",
+        "url": "https://jobs.smartrecruiters.com/WildBrain",
+        "source": "smartrecruiters",
+        "token": "WildBrain"
+      },
+      {
+        "title": "Informa Group Plc. Marketing Manager",
+        "url": "https://jobs.smartrecruiters.com/InformaGroupPlc",
+        "source": "smartrecruiters",
+        "token": "InformaGroupPlc"
+      },
+      {
+        "title": "Marketing Manager - Alpine & Protective, North America",
+        "url": "https://jobs.smartrecruiters.com/Salomon",
+        "source": "smartrecruiters",
+        "token": "Salomon"
+      },
+      {
+        "title": "iPullRank - Marketing Manager, Content Promotion",
+        "url": "https://apply.workable.com/ipullrank",
+        "source": "workable",
+        "token": "ipullrank"
+      },
+      {
+        "title": "Senior Marketing Manager - Pavago",
+        "url": "https://apply.workable.com/pavago",
+        "source": "workable",
+        "token": "pavago"
+      },
+      {
+        "title": "Marketing Manager - TestAssure - Brydon Portfolio Company",
+        "url": "https://apply.workable.com/the-brydon-group",
+        "source": "workable",
+        "token": "the-brydon-group"
+      },
+      {
+        "title": "Marketing Manager - Myworkdayjobs.com",
+        "url": "https://umusic.wd5.myworkdayjobs.com/UMGAW/job",
+        "source": "workday",
+        "token": "umusic.wd5/UMGAW"
+      },
+      {
+        "title": "Marketing Manager",
+        "url": "https://ascentia.recruitee.com/marketing-manager",
+        "source": "recruitee",
+        "token": "ascentia"
+      },
+      {
+        "title": "Performance Marketing Manager",
+        "url": "https://fullcreative.recruitee.com",
+        "source": "recruitee",
+        "token": "fullcreative"
+      },
+      {
+        "title": "Local Marketing Manager",
+        "url": "https://location3-media.breezy.hr",
+        "source": "breezy",
+        "token": "location3-media"
+      },
+      {
+        "title": "Marketing Manager",
+        "url": "https://smart-city-locating.breezy.hr/apply",
+        "source": "breezy",
+        "token": "smart-city-locating"
+      },
+      {
+        "title": "Marketing Manager at Surge Staffing",
+        "url": "https://surge.breezy.hr",
+        "source": "breezy",
+        "token": "surge"
+      },
+      {
+        "title": "Content Marketing Manager",
+        "url": "https://deep-end-talent-strategies.breezy.hr",
+        "source": "breezy",
+        "token": "deep-end-talent-strategies"
+      },
+      {
+        "title": "Retail Marketing Manager - ASUS USA",
+        "url": "https://jobs.jobvite.com/asus/job",
+        "source": "jobvite",
+        "token": "asus"
+      }
+    ],
+    "google_only_older": [
+      {
+        "title": "Enterprise Paid Digital Marketing Manager",
+        "url": "https://job-boards.greenhouse.io/stripe/jobs",
+        "source": "greenhouse",
+        "token": "stripe"
+      },
+      {
+        "title": "Customer Marketing Manager",
+        "url": "https://job-boards.greenhouse.io/datadog/jobs",
+        "source": "greenhouse",
+        "token": "datadog"
+      },
+      {
+        "title": "Open Role — Content Marketing Manager",
+        "url": "https://job-boards.greenhouse.io/ripple/jobs",
+        "source": "greenhouse",
+        "token": "ripple"
+      },
+      {
+        "title": "Lifecycle Marketing Manager -",
+        "url": "https://job-boards.greenhouse.io/upstart/jobs",
+        "source": "greenhouse",
+        "token": "upstart"
+      },
+      {
+        "title": "Senior Marketing Manager, U.S. Public Sector",
+        "url": "https://job-boards.greenhouse.io/mongodb/jobs",
+        "source": "greenhouse",
+        "token": "mongodb"
+      },
+      {
+        "title": "Senior Product Marketing Manager | Wiz Careers",
+        "url": "https://job-boards.greenhouse.io/wizinc/jobs",
+        "source": "greenhouse",
+        "token": "wizinc"
+      },
+      {
+        "title": "Senior Marketing Manager, Brand & Content",
+        "url": "http://job-boards.greenhouse.io/opensesame/jobs",
+        "source": "greenhouse",
+        "token": "opensesame"
+      },
+      {
+        "title": "Product Marketing Manager",
+        "url": "https://boards.greenhouse.io/neosecurityinc/jobs",
+        "source": "greenhouse",
+        "token": "neosecurityinc"
+      },
+      {
+        "title": "Senior Marketing Manager - Emburse",
+        "url": "https://jobs.lever.co/emburse",
+        "source": "lever",
+        "token": "emburse"
+      },
+      {
+        "title": "[WEBTOON] Marketing Manager",
+        "url": "https://jobs.lever.co/wattpad",
+        "source": "lever",
+        "token": "wattpad"
+      },
+      {
+        "title": "Field Marketing Manager - Istari Digital",
+        "url": "https://jobs.lever.co/istaridigital.ai",
+        "source": "lever",
+        "token": "istaridigital.ai"
+      },
+      {
+        "title": "Customer Marketing Manager - Ethena",
+        "url": "https://jobs.lever.co/ethena",
+        "source": "lever",
+        "token": "ethena"
+      },
+      {
+        "title": "Product Marketing Manager - Included Health",
+        "url": "https://jobs.lever.co/includedhealth",
+        "source": "lever",
+        "token": "includedhealth"
+      },
+      {
+        "title": "Marketing Manager @ Sound Ventures",
+        "url": "https://jobs.ashbyhq.com/sound-ventures",
+        "source": "ashby",
+        "token": "sound-ventures"
+      },
+      {
+        "title": "Growth Marketing Manager @ Second Nature",
+        "url": "https://jobs.ashbyhq.com/second-nature",
+        "source": "ashby",
+        "token": "second-nature"
+      },
+      {
+        "title": "Brand Marketing Manager II @ Acorns",
+        "url": "https://jobs.ashbyhq.com/acorns",
+        "source": "ashby",
+        "token": "acorns"
+      },
+      {
+        "title": "Senior Partner Field Marketing Manager @ Ramp",
+        "url": "https://jobs.ashbyhq.com/ramp",
+        "source": "ashby",
+        "token": "ramp"
+      },
+      {
+        "title": "Partner Marketing Manager @ Notion",
+        "url": "https://jobs.ashbyhq.com/notion",
+        "source": "ashby",
+        "token": "notion"
+      },
+      {
+        "title": "Customer Marketing Manager @ Avoca",
+        "url": "https://jobs.ashbyhq.com/avoca",
+        "source": "ashby",
+        "token": "avoca"
+      },
+      {
+        "title": "Care.com Marketing Manager II, Lifecycle & CRM Strategy",
+        "url": "https://jobs.smartrecruiters.com/Carecom1",
+        "source": "smartrecruiters",
+        "token": "Carecom1"
+      },
+      {
+        "title": "Marketing Manager, Station Twelve - WS Development",
+        "url": "https://apply.workable.com/ws-development",
+        "source": "workable",
+        "token": "ws-development"
+      },
+      {
+        "title": "Marketing Manager - Fuku",
+        "url": "https://apply.workable.com/fuku",
+        "source": "workable",
+        "token": "fuku"
+      },
+      {
+        "title": "Senior Marketing Manager - Bolder Apps",
+        "url": "https://apply.workable.com/bolderapps",
+        "source": "workable",
+        "token": "bolderapps"
+      },
+      {
+        "title": "Marketing Manager - Panelmatic",
+        "url": "https://apply.workable.com/panelmatic-inc",
+        "source": "workable",
+        "token": "panelmatic-inc"
+      },
+      {
+        "title": "Influencer Marketing Manager - Hi-Altitude Brands",
+        "url": "https://apply.workable.com/hialtitudebrands",
+        "source": "workable",
+        "token": "hialtitudebrands"
+      },
+      {
+        "title": "Marketing Manager (Forex) - CXM Direct LLC",
+        "url": "https://apply.workable.com/cxmdirect",
+        "source": "workable",
+        "token": "cxmdirect"
+      },
+      {
+        "title": "Marketing Manager - Armada Music - Jobs",
+        "url": "https://armadamusic.recruitee.com",
+        "source": "recruitee",
+        "token": "armadamusic"
+      },
+      {
+        "title": "Marketing Manager, North America | B2B Growth & ...",
+        "url": "https://bluecrux.recruitee.com",
+        "source": "recruitee",
+        "token": "bluecrux"
+      },
+      {
+        "title": "Product Marketing Manager",
+        "url": "https://amilia.recruitee.com",
+        "source": "recruitee",
+        "token": "amilia"
+      },
+      {
+        "title": "Sr Retail Marketing Manager",
+        "url": "https://trafilea.recruitee.com",
+        "source": "recruitee",
+        "token": "trafilea"
+      },
+      {
+        "title": "Growth Marketing Manager",
+        "url": "https://entyreinc.recruitee.com",
+        "source": "recruitee",
+        "token": "entyreinc"
+      },
+      {
+        "title": "Digital Marketing Manager",
+        "url": "https://govocal.recruitee.com/digital-marketing-manager",
+        "source": "recruitee",
+        "token": "govocal"
+      },
+      {
+        "title": "Marketing Manager – ASTONFLY (Aviation)",
+        "url": "https://astonfly.recruitee.com/directeur-marketing-hf",
+        "source": "recruitee",
+        "token": "astonfly"
+      },
+      {
+        "title": "Senior Marketing Manager",
+        "url": "https://share-local-media.breezy.hr",
+        "source": "breezy",
+        "token": "share-local-media"
+      },
+      {
+        "title": "Growth Marketing Manager, Direct Response",
+        "url": "https://bad-marketing.breezy.hr/apply",
+        "source": "breezy",
+        "token": "bad-marketing"
+      },
+      {
+        "title": "WebMD Careers - Events Marketing Manager",
+        "url": "https://jobs.jobvite.com/webmd/job/oSXkzfws",
+        "source": "jobvite",
+        "token": "webmd"
+      }
+    ],
+    "google_only_absent": [
+      {
+        "title": "Marketing Manager - Raleigh",
+        "url": "https://boards.greenhouse.io/ixllearning/jobs",
+        "source": "greenhouse",
+        "token": "ixllearning"
+      },
+      {
+        "title": "Marketing Manager - UQUAL",
+        "url": "https://jobs.lever.co/uqual",
+        "source": "lever",
+        "token": "uqual"
+      },
+      {
+        "title": "Digital Marketing Manager - Pattern",
+        "url": "https://jobs.lever.co/pattern",
+        "source": "lever",
+        "token": "pattern"
+      },
+      {
+        "title": "Marketing Manager, Public Sector (R-19430)",
+        "url": "https://jobs.lever.co/dnb",
+        "source": "lever",
+        "token": "dnb"
+      },
+      {
+        "title": "Marketing Manager - Airalo",
+        "url": "https://jobs.lever.co/airalo",
+        "source": "lever",
+        "token": "airalo"
+      },
+      {
+        "title": "AAC Utility Partners Marketing Manager",
+        "url": "https://jobs.smartrecruiters.com/AACUtilityPartners",
+        "source": "smartrecruiters",
+        "token": "AACUtilityPartners"
+      },
+      {
+        "title": "Jobs for Humanity Marketing Manager",
+        "url": "https://jobs.smartrecruiters.com/JobsForHumanity",
+        "source": "smartrecruiters",
+        "token": "JobsForHumanity"
+      },
+      {
+        "title": "PAIDIEM Marketing Manager",
+        "url": "https://jobs.smartrecruiters.com/PAIDIEM",
+        "source": "smartrecruiters",
+        "token": "PAIDIEM"
+      },
+      {
+        "title": "Pirsonal Marketing Manager (Remote)",
+        "url": "https://jobs.smartrecruiters.com/Pirsonal",
+        "source": "smartrecruiters",
+        "token": "Pirsonal"
+      },
+      {
+        "title": "Brand Marketing Manager, CoComelon - Moonbug ...",
+        "url": "https://apply.workable.com/ABD0790156",
+        "source": "workable",
+        "token": "ABD0790156"
+      },
+      {
+        "title": "Senior Marketing Manager - SECU Careers",
+        "url": "https://ncsecu.wd1.myworkdayjobs.com/SECU/job",
+        "source": "workday",
+        "token": "ncsecu.wd1/SECU"
+      },
+      {
+        "title": "Marketing Manager - Gartner - Myworkdayjobs.com",
+        "url": "https://gartner.wd5.myworkdayjobs.com/EXT/job",
+        "source": "workday",
+        "token": "gartner.wd5/EXT"
+      },
+      {
+        "title": "Sales and Marketing Jobs | Talent Pool – Trinidad & ...",
+        "url": "https://thecareersteam.recruitee.com",
+        "source": "recruitee",
+        "token": "thecareersteam"
+      },
+      {
+        "title": "WebMD Careers - Marketing Manager",
+        "url": "https://jobs.jobvite.com/webmd/job",
+        "source": "jobvite",
+        "token": "webmd"
+      },
+      {
+        "title": "Marketing Manager - Carlost Inc. Careers",
+        "url": "https://jobs.jobvite.com/carlost/job",
+        "source": "jobvite",
+        "token": "carlost"
+      },
+      {
+        "title": "WebMD Careers",
+        "url": "https://jobs.jobvite.com/webmd/search",
+        "source": "jobvite",
+        "token": "webmd"
+      },
+      {
+        "title": "Program Marketing Manager - WebMD Careers",
+        "url": "https://jobs.jobvite.com/webmd/job/ouDpAfwQ",
+        "source": "jobvite",
+        "token": "webmd"
+      },
+      {
+        "title": "Partner Marketing Manager - Zones LLC. Careers",
+        "url": "https://jobs.jobvite.com/zones/job",
+        "source": "jobvite",
+        "token": "zones"
+      }
+    ]
+  },
+  "novel": [
+    {
+      "source": "greenhouse",
+      "token": "neosecurityinc"
+    },
+    {
+      "source": "ashby",
+      "token": "sound-ventures"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Carecom1"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "JobsForHumanity"
+    },
+    {
+      "source": "workable",
+      "token": "ABD0790156"
+    },
+    {
+      "source": "workable",
+      "token": "bolderapps"
+    },
+    {
+      "source": "workday",
+      "token": "ncsecu.wd1/SECU"
+    },
+    {
+      "source": "workday",
+      "token": "umusic.wd5/UMGAW"
+    },
+    {
+      "source": "workday",
+      "token": "gartner.wd5/EXT"
+    },
+    {
+      "source": "recruitee",
+      "token": "armadamusic"
+    },
+    {
+      "source": "recruitee",
+      "token": "ascentia"
+    },
+    {
+      "source": "recruitee",
+      "token": "govocal"
+    },
+    {
+      "source": "recruitee",
+      "token": "astonfly"
+    },
+    {
+      "source": "jobvite",
+      "token": "carlost"
+    }
+  ]
+}

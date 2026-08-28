@@ -674,3 +674,54 @@ expanded one at a time so provenance is known rather than re-derived.
 **So: no, this does not show the MCP finds more jobs than Google in general.** It shows that on a
 given board the MCP enumerates and Google samples, and that Google still knows boards the catalog
 does not.
+
+---
+
+## FINDING 17 — "Marketing Manager", 30 days: Google's results held 17% of what was there
+
+**2026-08-27.** The inverted run repeated for a second role, to see whether FINDING 16 was a
+property of engineering roles or of search. It was not engineering.
+
+Ten site-scoped SERP queries for "Marketing Manager", then the same boards read directly,
+30-day window.
+
+| On the 73 boards Google itself surfaced | |
+|---|---|
+| Marketing postings on those boards, posted in the last 30 days | **139** |
+| — of those, present in Google's results | **23 (16.5%)** |
+| — of those, posted within 24h | 4 |
+| Google results total | 77 |
+| — matched, in window | 23 |
+| — real postings, but older than 30 days | 36 |
+| — unmatched | 18 |
+| Boards Google surfaced that the catalog lacks | **14 of 73 (19%)** |
+
+**The headline: of the marketing jobs posted in the last 30 days on boards Google itself chose,
+Google's own results contained 17%.** Reading the boards returned all 139. The gap is not index
+coverage — it is that a SERP serves about ten results per query, and nearly half of what it did
+serve (36 of 77) was outside the window entirely.
+
+### The 18 unmatched, checked one by one
+
+Same discipline as FINDING 16, because that bucket was almost all artifact last time:
+
+| | n |
+|---|---|
+| Board genuinely has no marketing role — Google's index is stale | 8 |
+| Matcher artifact — the board **does** carry marketing roles | 9 |
+| Dead token from a truncated cite (measurement failure) | 1 |
+| **Live posting on the board the direct read missed** | **0** |
+
+Twice now, across two roles and 159 Google results, **not one verified case** of a live posting
+Google surfaced that reading the board could not produce.
+
+### The number that keeps holding in the other direction
+
+**14 of 73 boards, 19%** — against 14 of 71, 20% for Software Engineer. Two roles, two
+independent draws, essentially the same figure. Search's contribution is boards, consistently
+about one in five, and it is stable enough to plan around: any catalog built only from itself
+will sit roughly 20% short of what search can see.
+
+Measured *after* the 76-board promotion, so this is 14 boards the freshly-updated catalog still
+lacks. The blind spot refills as fast as it is patched, which is the argument for harvesting on
+every run rather than once.
