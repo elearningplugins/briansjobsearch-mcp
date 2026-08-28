@@ -391,7 +391,7 @@ export function createServer(): McpServer {
         remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
-          .describe("Also return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, but say the date is unknown rather than implying they are new. Default false."),
+          .describe("Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set."),
         include_salary: z.boolean().optional()
           .describe("Fetch pay for the postings that pass the filters. Board listings rarely carry salary even when the posting states it. Costs one request per returned job. Default true."),
       },

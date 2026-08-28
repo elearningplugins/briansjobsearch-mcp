@@ -136,7 +136,24 @@ test("an undated posting is never presented as fresh", async () => {
   }) as Response) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"] });
-  assert.equal(result.jobs.length, 0);
+  // Returned, because 26 of the 54 sources publish no timestamp and dropping
+  // them silently loses whole platforms — but never dressed up as recent.
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.posted_at, null, "no date is reported as no date");
+  assert.equal(result.jobs[0]!.freshness_confidence, "low");
+});
+
+test("a strictly dated set is still available on request", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_undated: false,
+  });
+  assert.equal(result.jobs.length, 0, "false still means only dated postings");
 });
 
 test("a board with nothing new says so", async () => {
