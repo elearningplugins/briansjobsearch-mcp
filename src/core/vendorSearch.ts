@@ -168,6 +168,10 @@ export interface VendorSearchInput {
   roles: string[];
   freshness_hours?: number;
   exclude?: string[];
+  /**
+   * When true, keep only remote postings; when false, keep only on-site ones.
+   * Omit to keep both. Matches expand_boards and the catalog sweep leg.
+   */
   remote?: boolean;
   limit?: number;
   /** When set, only query vendor indexes for these sources (smartrecruiters, workable). */
@@ -292,6 +296,7 @@ export async function vendorSearch(
       // than dropped, and only a *dated* one can be ruled out by the window.
       if (!Number.isNaN(stamp) && stamp < cutoff) continue;
       if (input.remote === false && job.remote) continue;
+      if (input.remote === true && !job.remote) continue;
       const haystack = `${job.title} ${job.company}`.toLowerCase();
       if ((input.exclude ?? []).some((term) => term.trim() && haystack.includes(term.toLowerCase()))) continue;
       jobs.push(job);

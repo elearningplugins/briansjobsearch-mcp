@@ -356,6 +356,34 @@ test("vendorPlatformsForSources returns both when unset", () => {
   assert.deepEqual(vendorPlatformsForSources(["greenhouse"]), []);
 });
 
+test("remote true keeps only remote postings from vendor indexes", async () => {
+  const result = await vendorSearch(
+    { roles: ["Manager"], freshness_hours: 24 * 365, remote: true, widen_roles: false },
+    {
+      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.remote, true);
+  assert.equal(result.jobs[0]!.company, "Schroder");
+});
+
+test("remote false drops remote postings from vendor indexes", async () => {
+  const result = await vendorSearch(
+    { roles: ["Tester"], freshness_hours: 24 * 365, remote: false, widen_roles: false },
+    {
+      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.remote, false);
+  assert.equal(result.jobs[0]!.company, "bet365");
+});
+
 // ---------------------------------------------------------------------------
 // The clock bound (#12)
 // ---------------------------------------------------------------------------
