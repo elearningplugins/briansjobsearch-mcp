@@ -195,6 +195,64 @@ export const SOURCES: SourceDef[] = [
 ];
 
 /** Sources searched when the caller does not name a subset. Aggregators opt in. */
+/**
+ * Boards inside a supported ATS whose postings are not distinct job openings,
+ * as `source:token` with the reason each one is here.
+ *
+ * `aggregator` on SourceDef cannot express this: it excludes a whole platform,
+ * and Lever is a first-party ATS that must stay. Nor can a search clause —
+ * `-jobgether` has been on Lever's query since the beginning, but negative
+ * operators are commonly ignored by search engines (plan_search says so
+ * itself), and these postings never pass through a search engine anyway.
+ * expand_boards reads the board directly, where no query clause applies. The
+ * guard has to live here.
+ *
+ * Three different failures land in the same place, so each entry states which:
+ *
+ *   re-posted   the board belongs to a company that lists other employers'
+ *               jobs, so a posting is a copy attributed to the wrong company
+ *   duplicated  the board multiplies a handful of real openings across a long
+ *               list of cities, so a posting is the same job counted again
+ *   undifferentiated
+ *               the board carries many postings that do not describe distinct
+ *               openings at a distinct employer — a job-search product
+ *               advertising generic roles under its own name, which collects
+ *               applicants rather than filling a named job
+ *
+ * Keep this short and evidenced — measurements are in
+ * test-runs/2026-08-26/run-log.md. A staffing agency hiring for its own clients
+ * is a real employer and stays.
+ */
+export const EXCLUDED_BOARDS = new Map<string, string>([
+  [
+    "lever:jobgether",
+    "re-posted: an aggregator listing other employers' jobs — 4,513 postings, all located \"US\", " +
+      "supplying 37% of one role search and 29% of another",
+  ],
+  [
+    "lever:bluelightconsulting",
+    "duplicated: 715 postings that are two roles repeated once per Latin American city " +
+      "(Managua, León, Granada, Comayagua, Santa Cruz…), so the board is ~350x the same openings",
+  ],
+  [
+    "ashby:careerswift.ai",
+    "undifferentiated: 79 postings, 79 distinct titles, every one attributed to Careerswift.ai " +
+      "itself and located only \"United States\", all generic back-office roles (Order Entry Clerk, " +
+      "Data Entry Specialist, Claims Processing Specialist) — a job-search product, not an employer " +
+      "with 79 open clerical posts. Operator decision, 2026-08-28",
+  ],
+]);
+
+/** Why this board is not expanded, or null if it is a normal employer board. */
+export function excludedBoardReason(source: string, token: string): string | null {
+  return EXCLUDED_BOARDS.get(`${source}:${token.toLowerCase()}`) ?? null;
+}
+
+/** Whether this board's postings are not distinct openings and must not be expanded. */
+export function isExcludedBoard(source: string, token: string): boolean {
+  return excludedBoardReason(source, token) !== null;
+}
+
 export const DEFAULT_SOURCES = SOURCES.filter((s) => !s.aggregator).map((s) => s.slug);
 
 const BY_SLUG = new Map(SOURCES.map((s) => [s.slug, s]));

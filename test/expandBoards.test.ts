@@ -2,9 +2,16 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { withDeadline } from "../src/core/deadline.js";
 
-import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities } from "../src/core/expandBoards.js";
+import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities,
+  embeddedBoardCompanies,
+  plainText,
+  mentionsAny,
+  workableSearchCompany,
+} from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
+import { rememberPostings } from "../src/core/boardCache.js";
+import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -129,7 +136,24 @@ test("an undated posting is never presented as fresh", async () => {
   }) as Response) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"] });
-  assert.equal(result.jobs.length, 0);
+  // Returned, because 26 of the 54 sources publish no timestamp and dropping
+  // them silently loses whole platforms — but never dressed up as recent.
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.posted_at, null, "no date is reported as no date");
+  assert.equal(result.jobs[0]!.freshness_confidence, "low");
+});
+
+test("a strictly dated set is still available on request", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_undated: false,
+  });
+  assert.equal(result.jobs.length, 0, "false still means only dated postings");
 });
 
 test("a board with nothing new says so", async () => {
@@ -1286,5 +1310,654 @@ test("a board the deadline cut off is retried later, not blacklisted for the ses
     assert.equal(retried.jobs.length, 1);
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+/**
+ * `-jobgether` has been on Lever's search clause since the beginning, but that
+ * guard sits in the one layer that cannot enforce it: negative operators are
+ * commonly ignored by search engines, and expand_boards does not go through a
+ * search engine at all — it reads the board directly, where no query clause
+ * applies. So the largest board on Lever, an aggregator re-posting other
+ * employers' jobs, walked straight in and supplied about a third of two
+ * separate role searches in the 2026-08-26 validation run.
+ */
+test("expand_boards skips boards whose postings are not distinct openings, and says which", async () => {
+  const result = await expandBoards({
+    urls: ["https://jobs.lever.co/jobgether/98ba6e6a-e1d3-4ded-9ce5-e5779e7f6270"],
+    roles: ["Software Engineer"],
+    freshness_hours: 744,
+  });
+
+  assert.equal(result.jobs.length, 0, "an aggregator board must contribute no postings");
+  assert.equal(
+    result.meta.boards.some((b) => b.token === "jobgether"),
+    false,
+    "the aggregator board must not be expanded at all",
+  );
+  assert.ok(
+    result.warnings.some((w) => w.includes("lever:jobgether") && w.includes("re-posted")),
+    `the skip must be named with its reason, not silent — got ${JSON.stringify(result.warnings)}`,
+  );
+});
+
+/** Case in the token must not be a way around the list. */
+test("board exclusion is not defeated by token casing, and states a reason", () => {
+  assert.equal(isExcludedBoard("lever", "JobGether"), true);
+  assert.equal(isExcludedBoard("lever", "jobgether"), true);
+  // A real employer on the same platform is untouched.
+  assert.equal(isExcludedBoard("lever", "corbalt"), false);
+
+  // The two exclusions are here for different reasons, and each must say which:
+  // one re-posts other employers' jobs, the other multiplies two openings
+  // across a list of cities. Collapsing them would lose why either is listed.
+  assert.match(excludedBoardReason("lever", "jobgether")!, /^re-posted:/);
+  assert.match(excludedBoardReason("lever", "bluelightconsulting")!, /^duplicated:/);
+});
+
+/**
+ * A short answer must not look like a complete one. `limit` caps at 200 and
+ * there is no offset, so a board with more matches than the cap cannot be read
+ * in full — and for the whole 2026-08-26 validation run nothing said so. One
+ * call returned 200 of 660 matches; the 30% shortfall surfaced only because the
+ * same boards were re-read in smaller batches and 123 more jobs appeared.
+ */
+test("expand_boards says so when it returns fewer jobs than matched", async () => {
+  const board = { source: "greenhouse" as const, token: "truncation-fixture" };
+  const postings = Array.from({ length: 5 }, (_, i) => ({
+    title: `QA Engineer ${i}`,
+    company: "Truncation Fixture",
+    location: "Remote",
+    posted_at: new Date().toISOString(),
+    apply_url: `https://job-boards.greenhouse.io/truncation-fixture/jobs/${i}`,
+    snippet: "",
+  }));
+  rememberPostings(`${board.source}:${board.token}`, postings);
+
+  const result = await expandBoards({
+    boards: [board],
+    roles: ["QA Engineer"],
+    freshness_hours: 744,
+    limit: 2,
+    max_age_ms: 60_000,
+    include_salary: false,
+  });
+
+  assert.equal(result.jobs.length, 2, "the cap is still honoured");
+  assert.ok(result.meta.fresh > result.meta.returned, "fixture must actually overflow the cap");
+  assert.ok(
+    result.warnings.some((w) => w.includes("Truncated") && w.includes(String(result.meta.fresh))),
+    `truncation must be stated with the real match count — got ${JSON.stringify(result.warnings)}`,
+  );
+});
+
+/**
+ * The point of this tool is every relevant posting, however long that takes.
+ * A cap is not a safety rail — it is a silent wrong answer, and 200 was a hard
+ * ceiling with no offset to page past, so a board with more matches simply lost
+ * the remainder. `limit: 0` means no limit.
+ */
+test("limit 0 returns everything the boards matched", async () => {
+  const board = { source: "greenhouse" as const, token: "nolimit-fixture" };
+  const postings = Array.from({ length: 250 }, (_, i) => ({
+    title: `QA Engineer ${i}`,
+    company: "No Limit Fixture",
+    location: "Remote",
+    posted_at: new Date().toISOString(),
+    apply_url: `https://job-boards.greenhouse.io/nolimit-fixture/jobs/${i}`,
+    snippet: "",
+  }));
+  rememberPostings(`${board.source}:${board.token}`, postings);
+
+  const capped = await expandBoards({
+    boards: [board], roles: ["QA Engineer"], freshness_hours: 744,
+    limit: 200, max_age_ms: 60_000, include_salary: false,
+  });
+  assert.equal(capped.jobs.length, 200, "an explicit limit is still honoured");
+
+  const all = await expandBoards({
+    boards: [board], roles: ["QA Engineer"], freshness_hours: 744,
+    limit: 0, max_age_ms: 60_000, include_salary: false,
+  });
+  assert.equal(all.jobs.length, 250, "limit 0 must return every match, past the old 200 ceiling");
+  assert.equal(
+    all.warnings.some((w) => w.startsWith("Truncated")),
+    false,
+    "nothing was truncated, so nothing should say it was",
+  );
+});
+
+/**
+ * FINDING 19. A full-platform sweep tripped Workable's rate limit, and every
+ * throttled board came back as "could not be read — the token may be wrong, or
+ * the board may not be public". Both explanations were false: the tokens were
+ * right, the boards were public, and the run had asked too fast. It then
+ * reported 12.5% of the platform as though that were the platform.
+ *
+ * Three separate things have to hold, and the third is the one that bites on a
+ * long sweep: a throttled board must not be *remembered* as unreachable, or one
+ * burst of 429s blacklists a working platform for the rest of the session.
+ */
+test("a rate-limited board is reported as throttled, not as a bad token", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/limited")) return new Response("slow down", { status: 429 });
+    if (url.includes("/gone")) return new Response("no", { status: 404 });
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await expandBoards({
+      boards: [
+        { source: "ashby", token: "limited" },
+        { source: "ashby", token: "gone" },
+      ],
+      freshness_hours: 24,
+      include_salary: false,
+    });
+
+    const throttled = result.warnings.find((w) => w.includes("rate-limited"));
+    const unreadable = result.warnings.find((w) => w.includes("could not be read"));
+
+    assert.ok(throttled, "a 429 is called out in its own words");
+    assert.match(throttled!, /ashby/, "the warning names the platform, since a throttle is per-host");
+    assert.match(throttled!, /asked too fast/, "the warning says the fault is ours");
+
+    // The 404 board is still reported the old way; only the 429 moved.
+    assert.ok(unreadable?.includes("gone"), "a genuinely dead board is still named unreadable");
+    assert.ok(
+      !unreadable?.includes("limited"),
+      "a throttled board must not be blamed on a wrong token or a private board",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a throttled board is not remembered as unreachable for the rest of the session", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    // Throttled on the first sweep, healthy on the second.
+    return calls <= 3
+      ? new Response("slow down", { status: 429 })
+      : new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const board = { source: "ashby" as const, token: "recovers" };
+    // max_age_ms is what makes the unreachable memory apply at all; without it
+    // the second call re-fetches regardless and the test proves nothing.
+    const opts = { boards: [board], freshness_hours: 24, include_salary: false, max_age_ms: 60_000 };
+    await expandBoards(opts);
+    const second = await expandBoards(opts);
+    assert.equal(
+      second.meta.boards[0]?.reachable,
+      true,
+      "the board answers on the retry — a 429 must not poison the unreachable cache",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+/**
+ * Most ATS customers embed their board in their own careers site rather than
+ * linking out to it, so the URL search returns belongs to the company, not the
+ * platform: avepoint.com/careers/job-detail?gh_jid=6250265. boardFromUrl reads
+ * nothing from that host, so the board behind it — 301 postings in AvePoint's
+ * case — was unreachable through expand_boards entirely.
+ *
+ * The embed parameter names the platform and the host names the company, which
+ * is enough to hand to the resolver that already probes tokens.
+ */
+test("a careers URL that embeds a board yields the company behind it", () => {
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://www.avepoint.com/careers/job-detail?gh_jid=6250265"]),
+    ["avepoint"],
+    "the registrable label is the company, and www is not part of it",
+  );
+});
+
+test("a careers subdomain names the company one label along", () => {
+  // careers.roblox.com must give "roblox", never "careers" — which would be
+  // probed as a token for every such employer and resolve to nothing.
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://careers.roblox.com/jobs/8072244?gh_jid=8072244"]),
+    ["roblox"],
+  );
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://jobs.example-co.com/x?ashby_jid=abc"]),
+    ["example-co"],
+  );
+});
+
+test("a URL that already addresses a board is left to boardFromUrl", () => {
+  // Otherwise a Greenhouse URL would be resolved twice, once correctly and once
+  // as a guess at the hostname.
+  assert.deepEqual(
+    embeddedBoardCompanies(["https://job-boards.greenhouse.io/federato/jobs/5400069008?gh_jid=1"]),
+    [],
+  );
+});
+
+test("a URL with no embed parameter is not guessed at", () => {
+  // The parameter is the whole signal. Without it this would turn every link a
+  // search returned into a token probe.
+  assert.deepEqual(embeddedBoardCompanies(["https://www.avepoint.com/careers/"]), []);
+  assert.deepEqual(embeddedBoardCompanies(["https://example.com/about"]), []);
+  assert.deepEqual(embeddedBoardCompanies(["not a url at all"]), [], "and a bad URL is skipped, not thrown");
+});
+
+test("each embedded company is offered once, however many postings pointed at it", () => {
+  // A search commonly returns several postings from the same careers site.
+  assert.deepEqual(
+    embeddedBoardCompanies([
+      "https://www.avepoint.com/careers/job-detail?gh_jid=1",
+      "https://www.avepoint.com/careers/job-detail?gh_jid=2",
+      "https://avepoint.com/careers/job-detail?gh_jid=3",
+    ]),
+    ["avepoint"],
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Searching by skill rather than by job title.
+//
+// A skill is not a title. Someone searching "playwright" wants the QA
+// automation role and the frontend engineer role that uses it, and neither has
+// the word in its title — so matching a skill against titles alone finds
+// nothing at all. Measured before this existed: roles:["Playwright"] over a
+// real board returned 0.
+// ---------------------------------------------------------------------------
+
+test("plainText unwraps the escaped HTML a board description arrives as", () => {
+  assert.equal(
+    plainText("&lt;p&gt;We use &lt;b&gt;Playwright&lt;/b&gt;&nbsp;daily&lt;/p&gt;"),
+    "We use Playwright daily",
+  );
+  assert.equal(plainText("<div>a</div><div>b</div>"), "a b", "tags become spaces, never nothing");
+  assert.equal(plainText(""), "");
+});
+
+test("a skill in the description matches even when the title says nothing", () => {
+  const job = { title: "Senior Frontend Engineer", text: "You will write tests in Playwright." };
+  assert.equal(mentionsAny(job, ["Playwright"]), true);
+  assert.equal(titleMatches(job.title, ["Playwright"]), false, "which is why titles alone cannot do this");
+});
+
+test("a skill in the title alone still matches, with no description at all", () => {
+  assert.equal(mentionsAny({ title: "Playwright Automation Engineer" }, ["playwright"]), true);
+});
+
+test("keyword matching respects word boundaries", () => {
+  const job = { title: "Engineer", text: "A reactive, ongoing, scalable platform." };
+  assert.equal(mentionsAny(job, ["react"]), false, '"reactive" is not React');
+  assert.equal(mentionsAny(job, ["go"]), false, '"ongoing" is not Go');
+  assert.equal(mentionsAny({ title: "x", text: "We use React 19." }, ["react"]), true);
+});
+
+test("punctuated technology names survive the boundary rule", () => {
+  // The naive \b would split c++ and c# at the punctuation and match any "c".
+  const job = { title: "x", text: "Stack: C++, C#, Node.js and .NET." };
+  assert.equal(mentionsAny(job, ["c++"]), true);
+  assert.equal(mentionsAny(job, ["c#"]), true);
+  assert.equal(mentionsAny(job, ["node.js"]), true);
+  assert.equal(mentionsAny({ title: "x", text: "We write in Cobol" }, ["c++"]), false);
+});
+
+test("a multi-word skill is matched as a phrase, not as loose words", () => {
+  assert.equal(mentionsAny({ title: "x", text: "Owns test automation end to end." }, ["test automation"]), true);
+  assert.equal(
+    mentionsAny({ title: "x", text: "Automation of the test lab" }, ["test automation"]),
+    false,
+    "the words in the wrong order are a different thing",
+  );
+});
+
+test("no terms matches nothing, rather than everything", () => {
+  // The empty-filter case must not become a wildcard: expandBoards asks this
+  // question per posting, and a true here would return every job on the board.
+  assert.equal(mentionsAny({ title: "Engineer", text: "anything" }, []), false);
+  assert.equal(mentionsAny({ title: "Engineer", text: "anything" }, ["  "]), false);
+});
+
+test("roles and keywords are a union: either one is enough to keep a posting", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    // content=true is what the keyword path must ask for.
+    assert.match(url, /content=true/, "description text is requested when keywords are given");
+    return new Response(JSON.stringify({
+      jobs: [
+        { title: "QA Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+          first_published: new Date().toISOString(), content: "Manual testing only." },
+        { title: "Staff Frontend Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/2",
+          first_published: new Date().toISOString(), content: "&lt;p&gt;You will use Playwright.&lt;/p&gt;" },
+        { title: "Office Manager", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/3",
+          first_published: new Date().toISOString(), content: "No engineering here." },
+      ],
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      keywords: ["Playwright"],
+      widen_roles: false,
+      freshness_hours: 24,
+      include_salary: false,
+    });
+    const titles = r.jobs.map((j) => j.title).sort();
+    assert.deepEqual(
+      titles,
+      ["QA Engineer", "Staff Frontend Engineer"],
+      "the role match and the skill match are both kept, and the unrelated posting is not",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a role-only search does not pay for description text", async () => {
+  const original = globalThis.fetch;
+  let askedForContent = false;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("content=true")) askedForContent = true;
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      freshness_hours: 24,
+      include_salary: false,
+    });
+    assert.equal(askedForContent, false, "content=true turns a 40KB board response into 2MB");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Lever and Ashby match on description text without a second request", async () => {
+  // Both hand over the whole posting in the list call, so keyword search there
+  // costs nothing extra — Lever's text was already being fetched and discarded
+  // after 300 characters.
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls++;
+    const url = String(input);
+    const now = new Date().toISOString();
+    if (url.includes("api.lever.co")) {
+      return new Response(JSON.stringify([
+        { text: "Staff Frontend Engineer", createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/1", descriptionPlain: "Ship the web app.",
+          // The stack is named in `lists`, not in the prose, which is why it is folded in.
+          lists: [{ text: "Requirements", content: "Experience with Playwright" }] },
+        { text: "Office Manager", createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/2", descriptionPlain: "Run the office." },
+      ]), { status: 200 });
+    }
+    return new Response(JSON.stringify({
+      jobs: [
+        { title: "Software Test Engineer", publishedAt: now, isListed: true,
+          jobUrl: "https://jobs.ashbyhq.com/acme/3", descriptionPlain: "You will use Playwright daily." },
+        { title: "Recruiter", publishedAt: now, isListed: true,
+          jobUrl: "https://jobs.ashbyhq.com/acme/4", descriptionPlain: "Hire great people." },
+      ],
+    }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const lever = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }], keywords: ["Playwright"],
+      freshness_hours: 24, include_salary: false,
+    });
+    assert.deepEqual(lever.jobs.map((j) => j.title), ["Staff Frontend Engineer"],
+      "a skill named only in Lever's `lists` is still found");
+
+    const ashby = await expandBoards({
+      boards: [{ source: "ashby", token: "acme" }], keywords: ["Playwright"],
+      freshness_hours: 24, include_salary: false,
+    });
+    assert.deepEqual(ashby.jobs.map((j) => j.title), ["Software Test Engineer"]);
+
+    assert.equal(calls, 2, "one request per board — the text came with the listing");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a Workable search URL names the employer in its slug", () => {
+  // jobs.workable.com is Workable's own search, not a board, and its URLs carry
+  // neither the account nor anything boardFromUrl can read. Search returns this
+  // form constantly: a whole platform came back as zero identifiable boards.
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/bkp6q/remote-qa-engineer-in-peru-at-sur"),
+    "sur",
+  );
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/7PEj/remote-qa-engineer-(apm)-in-krak%C3%B3w-at-payabl."),
+    "payabl",
+    "a trailing stop is part of the branding, not the name",
+  );
+  // "-in-<place>-at-<company>": a place can contain "-at-", so the last one wins.
+  assert.equal(
+    workableSearchCompany("https://jobs.workable.com/view/x/qa-engineer-in-at-at-acme"),
+    "acme",
+  );
+});
+
+test("only Workable's search host is read that way", () => {
+  // apply.workable.com/<account> is a real board and boardFromUrl handles it;
+  // reading a company out of the slug there would fight a correct answer.
+  assert.equal(workableSearchCompany("https://apply.workable.com/acme/j/123/"), null);
+  assert.equal(workableSearchCompany("https://jobs.workable.com/search"), null, "no slug, no company");
+  assert.equal(workableSearchCompany("https://jobs.example.com/view/x/qa-at-acme"), null);
+  assert.equal(workableSearchCompany("not a url"), null);
+});
+
+test("remote reads both ways: true keeps only remote, false keeps only on-site", async () => {
+  // `remote: true` used to be the default and did nothing at all, so a caller
+  // who wanted remote work had no way to ask and had to filter results
+  // themselves — which the MCP schema did not say.
+  const original = globalThis.fetch;
+  const now = new Date().toISOString();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    jobs: [
+      { title: "QA Engineer", publishedAt: now, isListed: true, isRemote: true,
+        location: "Remote - US", jobUrl: "https://jobs.ashbyhq.com/acme/1" },
+      { title: "QA Engineer", publishedAt: now, isListed: true, isRemote: false,
+        location: "Boston, MA", jobUrl: "https://jobs.ashbyhq.com/acme/2" },
+    ],
+  }), { status: 200 })) as typeof fetch;
+
+  try {
+    const board = { source: "ashby" as const, token: "acme" };
+    const opts = { boards: [board], freshness_hours: 24, include_salary: false };
+
+    const remoteOnly = await expandBoards({ ...opts, remote: true });
+    assert.deepEqual(remoteOnly.jobs.map((j) => j.location), ["Remote - US"]);
+
+    const onsiteOnly = await expandBoards({ ...opts, remote: false });
+    assert.deepEqual(onsiteOnly.jobs.map((j) => j.location), ["Boston, MA"]);
+
+    const both = await expandBoards(opts);
+    assert.equal(both.jobs.length, 2, "omitting it keeps both");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+/**
+ * Role words are matched whole, not as substrings.
+ *
+ * Both cases below are real, from a 391-posting QA sweep on 2026-08-28. The old
+ * `haystack.includes(word)` let short common words match inside longer ones, and
+ * the result looks like a synonym-table problem rather than a matching one — so
+ * anyone debugging it goes to the wrong file.
+ */
+test("a role word does not match inside another word", () => {
+  // "qa" inside "Qatar" made a sales job a QA job.
+  assert.equal(titleMatches("Sales Engineer - Qatar", ["QA Engineer"]), false);
+  // "in" inside "Integration" matched "Software Engineer in Test".
+  assert.equal(
+    titleMatches("Software Test & Integration Engineer", ["Software Engineer in Test"]),
+    false,
+  );
+  assert.equal(titleMatches("Contest Coordinator", ["Test Engineer"]), false);
+  assert.equal(titleMatches("Latest Engineer", ["Test Engineer"]), false);
+});
+
+test("the real titles still match, punctuation and plurals included", () => {
+  // The boundary must not be so strict that it loses the job it is looking for.
+  assert.equal(titleMatches("QA Engineer", ["QA Engineer"]), true);
+  assert.equal(titleMatches("Senior QA Engineer, Platform", ["QA Engineer"]), true);
+  assert.equal(titleMatches("QA/QC Engineer", ["QA Engineer"]), true, "punctuation is a boundary");
+  assert.equal(titleMatches("SDET II", ["SDET"]), true);
+  assert.equal(titleMatches("Software Engineers", ["Software Engineer"]), true, "a plural still matches");
+  assert.equal(titleMatches("(Senior) Test Engineer", ["Test Engineer"]), true);
+});
+
+test("SmartRecruiters pay is read from the posting's own sections", async () => {
+  // attachSalaries covered Ashby, Lever, UltiPro and Greenhouse. SmartRecruiters
+  // was absent, so every one of its postings reported no pay however plainly it
+  // stated one — four of nine misses in a 332-posting audit. The pay is usually
+  // under "Additional Information" rather than in the description.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/postings/") && url.includes("api.smartrecruiters.com/v1/companies")) {
+      return new Response(JSON.stringify({
+        jobAd: { sections: {
+          jobDescription: { title: "Job Description", text: "<p>You will test things.</p>" },
+          additionalInformation: { title: "Additional Information", text: "<p>Compensation Range - $80,000 - $200,000</p>" },
+        } },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ content: [{
+      // A realistic id: SmartRecruiters uses long ones, and the enricher will
+      // not treat a short path number as a posting id.
+      id: 744000146237776, name: "QA Engineer", releasedDate: new Date().toISOString(),
+      location: { city: "San Jose", country: "us" },
+      ref: "https://jobs.smartrecruiters.com/Acme/123456789",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "smartrecruiters", token: "Acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs.length, 1);
+    assert.equal(r.jobs[0]!.salary, "$80,000 - $200,000", "read from Additional Information");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Lever pay is found when only the HTML fields are populated", async () => {
+  // Pingwind's QA posting has descriptionPlain, descriptionBodyPlain and
+  // additionalPlain all empty, while description and descriptionBody carry the
+  // whole posting including "Salary Range $54k-$74K". leverText read only the
+  // plain variants, so it saw an empty string and reported no pay.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify([{
+    text: "QA / Test Automation Engineer",
+    createdAt: Date.now(),
+    hostedUrl: "https://jobs.lever.co/acme/abc",
+    descriptionPlain: "",
+    descriptionBodyPlain: "",
+    additionalPlain: "",
+    description: "<div><h3>Salary Range</h3><p>$54k-$74K</p></div>",
+    lists: [],
+  }]), { status: 200 })) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs[0]?.salary, "$54k-$74K");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Lever's plain text still wins when it has content", async () => {
+  // The HTML is a fallback, not a replacement: plain text is cleaner when the
+  // board bothered to populate it.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify([{
+    text: "QA Engineer",
+    createdAt: Date.now(),
+    hostedUrl: "https://jobs.lever.co/acme/abc",
+    descriptionPlain: "We pay $100,000 - $120,000 for this role.",
+    description: "<p>ignored because the plain text is there</p>",
+    lists: [],
+  }]), { status: 200 })) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs[0]?.salary, "$100,000 - $120,000");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Greenhouse's EU host is a Greenhouse board", () => {
+  // Unlisted, so every posting on it resolved to no board — and a posting whose
+  // board cannot be named also loses its pay, because the salary lookup asks
+  // that board for it.
+  assert.deepEqual(boardFromUrl("https://job-boards.eu.greenhouse.io/acme/jobs/123"),
+    { source: "greenhouse", token: "acme" });
+  assert.deepEqual(boardFromUrl("https://boards.eu.greenhouse.io/acme"),
+    { source: "greenhouse", token: "acme" });
+});
+
+test("plainText decodes the entities employers actually type", () => {
+  // Esri writes its pay as "$79,664 &mdash; $133,120 USD". Left undecoded the
+  // range falls apart and only the top figure is read, which reports the
+  // ceiling of a band as if it were the salary.
+  assert.equal(plainText("$79,664 &mdash; $133,120 USD"), "$79,664 — $133,120 USD");
+  assert.equal(plainText("a &ndash; b"), "a — b");
+  assert.equal(plainText("&lt;p&gt;kept&lt;/p&gt;"), "kept", "still unwraps escaped markup");
+});
+
+test("pay is found on a board fronted by the employer's own domain", async () => {
+  // 42 of 332 postings in one report point at the employer's site rather than
+  // the platform's — fglife.com/...?gh_jid=, esri.com/careers/...?gh_jid=. The
+  // salary lookup derived both the board and the posting id from that URL and
+  // got neither, so all of them reported no pay.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("boards-api.greenhouse.io") && url.includes("/jobs/5214800007")) {
+      return new Response(JSON.stringify({ content: "salary range is $79,664 &mdash; $133,120 USD" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobs: [{
+      title: "QA Engineer II", company_name: "Esri",
+      absolute_url: "https://www.esri.com/careers/5214800007?gh_jid=5214800007",
+      first_published: new Date().toISOString(),
+    }] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "greenhouse", token: "esri" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs[0]?.salary, "$79,664 — $133,120 USD",
+      "the board we just read is the board to ask, whatever the apply URL says");
+  } finally {
+    globalThis.fetch = original;
   }
 });

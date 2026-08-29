@@ -1,0 +1,148 @@
+{
+  "boards_sampled": 500,
+  "catalog_total": 126467,
+  "seed": 20260827,
+  "reachable": 473,
+  "postings": 3095,
+  "by_age": {
+    "h24": 311,
+    "d7": 1205,
+    "d30": 2557
+  },
+  "high_confidence": 2249,
+  "by_source": {
+    "workday": {
+      "postings": 832,
+      "h24": 89,
+      "high": 831
+    },
+    "smartrecruiters": {
+      "postings": 337,
+      "h24": 110,
+      "high": 337
+    },
+    "personio": {
+      "postings": 29,
+      "h24": 6,
+      "high": 29
+    },
+    "oracle": {
+      "postings": 454,
+      "h24": 47,
+      "high": 0
+    },
+    "adp": {
+      "postings": 156,
+      "h24": 7,
+      "high": 156
+    },
+    "greenhouse": {
+      "postings": 309,
+      "h24": 16,
+      "high": 309
+    },
+    "applicantpro": {
+      "postings": 20,
+      "h24": 0,
+      "high": 0
+    },
+    "join": {
+      "postings": 14,
+      "h24": 1,
+      "high": 14
+    },
+    "paylocity": {
+      "postings": 222,
+      "h24": 5,
+      "high": 222
+    },
+    "ultipro": {
+      "postings": 39,
+      "h24": 6,
+      "high": 39
+    },
+    "ashby": {
+      "postings": 73,
+      "h24": 4,
+      "high": 73
+    },
+    "bamboohr": {
+      "postings": 45,
+      "h24": 2,
+      "high": 0
+    },
+    "jazzhr": {
+      "postings": 155,
+      "h24": 0,
+      "high": 0
+    },
+    "zoho": {
+      "postings": 122,
+      "h24": 0,
+      "high": 0
+    },
+    "breezy": {
+      "postings": 47,
+      "h24": 3,
+      "high": 47
+    },
+    "workable": {
+      "postings": 34,
+      "h24": 1,
+      "high": 0
+    },
+    "lever": {
+      "postings": 95,
+      "h24": 11,
+      "high": 95
+    },
+    "recruitee": {
+      "postings": 12,
+      "h24": 0,
+      "high": 12
+    },
+    "teamtailor": {
+      "postings": 56,
+      "h24": 1,
+      "high": 56
+    },
+    "jobvite": {
+      "postings": 22,
+      "h24": 0,
+      "high": 22
+    },
+    "rippling": {
+      "postings": 4,
+      "h24": 0,
+      "high": 4
+    },
+    "trakstar": {
+      "postings": 14,
+      "h24": 1,
+      "high": 0
+    },
+    "jobscore": {
+      "postings": 2,
+      "h24": 1,
+      "high": 2
+    },
+    "pinpoint": {
+      "postings": 1,
+      "h24": 0,
+      "high": 1
+    },
+    "gohire": {
+      "postings": 1,
+      "h24": 0,
+      "high": 0
+    }
+  },
+  "sampled_at": "2026-08-27T17:16:45.758Z",
+  "yield_per_reachable_board": 6.54,
+  "projected_postings_in_catalog": 782831,
+  "claims": {
+    "posted_within_24h": "10.0% (95% CI 9.0%–11.2%)",
+    "posted_within_7d": "38.9% (95% CI 37.2%–40.7%)",
+    "authoritative_timestamp": "72.7% (95% CI 71.1%–74.2%)"
+  }
+}

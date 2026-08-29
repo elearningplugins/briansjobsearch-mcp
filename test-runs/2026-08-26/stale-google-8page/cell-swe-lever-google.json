@@ -1,0 +1,431 @@
+{
+  "role": "Software Engineer",
+  "platform": "lever",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "lever",
+      "start": 0,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Corbalt - Software Engineer",
+          "url": "https://jobs.lever.co/corbalt",
+          "board": {
+            "source": "lever",
+            "token": "corbalt"
+          }
+        },
+        {
+          "title": "Magnet Forensics - Software Engineer, GKOS",
+          "url": "https://jobs.lever.co/magnetforensics",
+          "board": {
+            "source": "lever",
+            "token": "magnetforensics"
+          }
+        },
+        {
+          "title": "Junior Software Engineer - Binance",
+          "url": "https://jobs.lever.co/binance",
+          "board": {
+            "source": "lever",
+            "token": "binance"
+          }
+        },
+        {
+          "title": "Zoox - Software Engineer - C++ Core Data",
+          "url": "https://jobs.lever.co/zoox",
+          "board": {
+            "source": "lever",
+            "token": "zoox"
+          }
+        },
+        {
+          "title": "Belvedere Trading - Software Engineer Intern - Summer 2027",
+          "url": "https://jobs.lever.co/belvederetrading",
+          "board": {
+            "source": "lever",
+            "token": "belvederetrading"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Python + AI Platform - Smarsh",
+          "url": "https://jobs.lever.co/smarsh",
+          "board": {
+            "source": "lever",
+            "token": "smarsh"
+          }
+        },
+        {
+          "title": "Flow - Software Engineer",
+          "url": "https://jobs.lever.co/flowlife",
+          "board": {
+            "source": "lever",
+            "token": "flowlife"
+          }
+        },
+        {
+          "title": "Lightcast - Software Engineer Intern - 1076",
+          "url": "https://jobs.lever.co/economicmodeling",
+          "board": {
+            "source": "lever",
+            "token": "economicmodeling"
+          }
+        },
+        {
+          "title": "Senior Algorithms and Simulation Software Engineer",
+          "url": "https://jobs.lever.co/cfsenergy",
+          "board": {
+            "source": "lever",
+            "token": "cfsenergy"
+          }
+        },
+        {
+          "title": "Software Engineer - Kitware",
+          "url": "https://jobs.lever.co/kitware",
+          "board": {
+            "source": "lever",
+            "token": "kitware"
+          }
+        }
+      ]
+    },
+    {
+      "host": "lever",
+      "start": 10,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "GRAIL - Staff Software Development Engineer (Lab ...",
+          "url": "https://jobs.lever.co/grailbio",
+          "board": {
+            "source": "lever",
+            "token": "grailbio"
+          }
+        },
+        {
+          "title": "Software Engineer - Kitware",
+          "url": "https://jobs.lever.co/kitware",
+          "board": {
+            "source": "lever",
+            "token": "kitware"
+          }
+        },
+        {
+          "title": "Software Engineer - Warner Music Group",
+          "url": "https://jobs.lever.co/wmg",
+          "board": {
+            "source": "lever",
+            "token": "wmg"
+          }
+        },
+        {
+          "title": "Belvedere Trading - Software Engineer - Entry Level 2027",
+          "url": "https://jobs.lever.co/belvederetrading",
+          "board": {
+            "source": "lever",
+            "token": "belvederetrading"
+          }
+        },
+        {
+          "title": "Senior Software Engineer, Infrastructure - Voltus",
+          "url": "https://jobs.lever.co/voltus",
+          "board": {
+            "source": "lever",
+            "token": "voltus"
+          }
+        },
+        {
+          "title": "Proper - Senior Software Engineer",
+          "url": "https://jobs.lever.co/proper",
+          "board": {
+            "source": "lever",
+            "token": "proper"
+          }
+        },
+        {
+          "title": "AI Augmented Software Engineer [gn] Data Intelligence ...",
+          "url": "https://jobs.lever.co/actian",
+          "board": {
+            "source": "lever",
+            "token": "actian"
+          }
+        },
+        {
+          "title": "H1 - Sr. Software Engineer - MCU",
+          "url": "https://jobs.lever.co",
+          "board": null
+        },
+        {
+          "title": "Spotify - Senior Software Engineer - Enterprise AI",
+          "url": "https://jobs.lever.co/spotify",
+          "board": {
+            "source": "lever",
+            "token": "spotify"
+          }
+        },
+        {
+          "title": "Software Engineer - Metasite Business Solutions",
+          "url": "https://jobs.lever.co/metasite",
+          "board": {
+            "source": "lever",
+            "token": "metasite"
+          }
+        }
+      ]
+    },
+    {
+      "host": "lever",
+      "start": 20,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Software Engineer - AnaVation",
+          "url": "https://jobs.lever.co/anavationllc",
+          "board": {
+            "source": "lever",
+            "token": "anavationllc"
+          }
+        },
+        {
+          "title": "Woven by Toyota - Software Engineer, Embedded Systems",
+          "url": "https://jobs.lever.co/woven-by-toyota",
+          "board": {
+            "source": "lever",
+            "token": "woven-by-toyota"
+          }
+        },
+        {
+          "title": "Zilliz - Senior Software Engineer, Vector Index Research",
+          "url": "https://jobs.lever.co/zilliz",
+          "board": {
+            "source": "lever",
+            "token": "zilliz"
+          }
+        },
+        {
+          "title": "Senior Software Engineer (Python Expert) - EasyPost",
+          "url": "https://jobs.lever.co/easypost-2",
+          "board": {
+            "source": "lever",
+            "token": "easypost-2"
+          }
+        },
+        {
+          "title": "Zoox - Software Engineer - Robot Link Platform",
+          "url": "https://jobs.lever.co/zoox",
+          "board": {
+            "source": "lever",
+            "token": "zoox"
+          }
+        },
+        {
+          "title": "Sr Software Engineer I - Cority",
+          "url": "https://jobs.lever.co/cority",
+          "board": {
+            "source": "lever",
+            "token": "cority"
+          }
+        },
+        {
+          "title": "Greenlight Financial Technology - Software Engineer II ...",
+          "url": "https://jobs.lever.co/greenlight",
+          "board": {
+            "source": "lever",
+            "token": "greenlight"
+          }
+        },
+        {
+          "title": "Gravis Robotics - Network Systems Engineer",
+          "url": "https://jobs.lever.co/gravisrobotics",
+          "board": {
+            "source": "lever",
+            "token": "gravisrobotics"
+          }
+        },
+        {
+          "title": "Humble Robotics - ML Software Engineer",
+          "url": "https://jobs.lever.co/humble-robotics",
+          "board": {
+            "source": "lever",
+            "token": "humble-robotics"
+          }
+        },
+        {
+          "title": "Kpler - Software Engineer II (Python) - Supply & Demand",
+          "url": "https://jobs.lever.co/kpler",
+          "board": {
+            "source": "lever",
+            "token": "kpler"
+          }
+        }
+      ]
+    },
+    {
+      "host": "lever",
+      "start": 30,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Senior Software Engineer - Turvo",
+          "url": "https://jobs.lever.co/turvo",
+          "board": {
+            "source": "lever",
+            "token": "turvo"
+          }
+        },
+        {
+          "title": "Forward Deployed Software Engineer, Internship",
+          "url": "https://jobs.lever.co/palantir",
+          "board": {
+            "source": "lever",
+            "token": "palantir"
+          }
+        },
+        {
+          "title": "Lightcast - Associate Software Engineer - 1074",
+          "url": "https://jobs.lever.co/economicmodeling",
+          "board": {
+            "source": "lever",
+            "token": "economicmodeling"
+          }
+        },
+        {
+          "title": "Voltus - Senior Software Engineer - IoT",
+          "url": "https://jobs.lever.co/voltus",
+          "board": {
+            "source": "lever",
+            "token": "voltus"
+          }
+        },
+        {
+          "title": "Zoox - Senior Software Engineer, Test Infrastructure",
+          "url": "https://jobs.lever.co/zoox",
+          "board": {
+            "source": "lever",
+            "token": "zoox"
+          }
+        },
+        {
+          "title": "Software Engineer - Cin7",
+          "url": "https://jobs.lever.co/cin7",
+          "board": {
+            "source": "lever",
+            "token": "cin7"
+          }
+        },
+        {
+          "title": "Software Engineer - Slate",
+          "url": "https://jobs.lever.co/slate",
+          "board": {
+            "source": "lever",
+            "token": "slate"
+          }
+        },
+        {
+          "title": "Software Engineer, Infrastructure",
+          "url": "https://jobs.lever.co/make-rain",
+          "board": {
+            "source": "lever",
+            "token": "make-rain"
+          }
+        },
+        {
+          "title": "Saviynt - Distinguished Software Engineer, Data Platform",
+          "url": "https://jobs.lever.co/saviynt",
+          "board": {
+            "source": "lever",
+            "token": "saviynt"
+          }
+        }
+      ]
+    },
+    {
+      "host": "lever",
+      "start": 40,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Senior Flight Software Engineer - Hermeus",
+          "url": "https://jobs.lever.co/hermeus",
+          "board": {
+            "source": "lever",
+            "token": "hermeus"
+          }
+        },
+        {
+          "title": "Onehouse - Software Engineer, Distributed Data Systems ...",
+          "url": "https://jobs.lever.co/Onehouse",
+          "board": {
+            "source": "lever",
+            "token": "Onehouse"
+          }
+        },
+        {
+          "title": "Best Egg - Lead Software Engineer II – Java & Python",
+          "url": "https://jobs.lever.co/BestEgg",
+          "board": {
+            "source": "lever",
+            "token": "BestEgg"
+          }
+        },
+        {
+          "title": "Senior Software Engineer - Curai",
+          "url": "https://jobs.lever.co/curai",
+          "board": {
+            "source": "lever",
+            "token": "curai"
+          }
+        },
+        {
+          "title": "CSC Generation - Lead Software Engineer (Team Lead)",
+          "url": "https://jobs.lever.co/cscgeneration-2",
+          "board": {
+            "source": "lever",
+            "token": "cscgeneration-2"
+          }
+        },
+        {
+          "title": "Rapid Micro Biosystems - Staff Software Engineer",
+          "url": "https://jobs.lever.co/rapidmicrobio",
+          "board": {
+            "source": "lever",
+            "token": "rapidmicrobio"
+          }
+        },
+        {
+          "title": "Ambi Robotics - Senior Robotics Software Engineer",
+          "url": "https://jobs.lever.co/ambirobotics",
+          "board": {
+            "source": "lever",
+            "token": "ambirobotics"
+          }
+        },
+        {
+          "title": "Senior Software Engineer (Python/Flask+React)",
+          "url": "https://jobs.lever.co/bluelightconsulting",
+          "board": {
+            "source": "lever",
+            "token": "bluelightconsulting"
+          }
+        },
+        {
+          "title": "Software Engineer, Frontend - Wealthfront",
+          "url": "https://jobs.lever.co/wealthfront",
+          "board": {
+            "source": "lever",
+            "token": "wealthfront"
+          }
+        },
+        {
+          "title": "Valarian Technologies Limited - Software Engineer",
+          "url": "https://jobs.lever.co/valarian",
+          "board": {
+            "source": "lever",
+            "token": "valarian"
+          }
+        }
+      ]
+    }
+  ]
+}

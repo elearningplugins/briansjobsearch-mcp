@@ -15,6 +15,20 @@ export function normalizeUrl(raw: string): string {
   }
   url.protocol = "https:";
   url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+  // The board token is the first path segment on every ATS that puts one there,
+  // and the catalog holds it in whatever case its source recorded — 528
+  // SmartRecruiters boards appear as both "Miratech1" and "miratech1". Both
+  // fetch, so both are read, and the same posting comes back twice under URLs
+  // that differ only in that letter. Lowercasing just that segment collapses
+  // them; the rest of the path is left alone because a posting id may well be
+  // case-sensitive.
+  {
+    const segments = url.pathname.split("/");
+    if (segments[1]) {
+      segments[1] = segments[1].toLowerCase();
+      url.pathname = segments.join("/");
+    }
+  }
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) {
     if (TRACKING_PARAMS.test(key)) url.searchParams.delete(key);

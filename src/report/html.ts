@@ -1,6 +1,7 @@
 import type { Job } from "../core/types.js";
 import { SITE_CSS } from "./siteCss.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
+import { locationLabel } from "../core/location.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
@@ -181,6 +182,8 @@ a.title:hover { text-decoration: underline; }
 .badge { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   color: var(--text-light); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
 .badge.medium { background: none; border: 1px dashed var(--border); color: var(--text-light); }
+.badge.engagement { background: #FBEEDC; color: #8A4B08; }
+@media (prefers-color-scheme: dark) { .badge.engagement { background: #33240F; color: #F0B462; } }
 .job-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between;
   height: 100%; gap: 12px; text-align: right; }
 .salary { font-weight: 700; white-space: nowrap; }
@@ -216,14 +219,41 @@ function trimSnippet(text: string): string {
   return `${(lastSpace > SNIPPET_MAX * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}\u2026`;
 }
 
+/**
+ * Contract, temporary or internship, where the title says so.
+ *
+ * Read from the title only. The body of a posting discusses employment type in
+ * passing constantly ("you will work with contractors"), and a badge that is
+ * wrong is worse than one that is missing.
+ */
+export function engagementLabel(title: string): string | null {
+  const t = ` ${title.toLowerCase()} `;
+  if (/\b(intern|internship)\b/.test(t)) return "internship";
+  if (/\b(contract|contractor|contract-to-hire|c2h)\b/.test(t)) return "contract";
+  if (/\b(temporary|temp|seasonal)\b/.test(t)) return "temporary";
+  if (/\bpart[- ]time\b/.test(t)) return "part time";
+  return null;
+}
+
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
   const ageHours = job.posted_at ? (now - Date.parse(job.posted_at)) / 3_600_000 : Number.NaN;
   const remote = job.remote ? '<span class="badge">remote</span>' : "";
+  // Contract, temporary and internship postings sit in the same list as
+  // permanent roles and read identically until you open them. The employer
+  // almost always says which in the title, so it is worth surfacing: applying
+  // to a 5-month contract thinking it is a staff job wastes everybody's time.
+  const engagement = engagementLabel(job.title);
+  const engagementBadge = engagement ? `<span class="badge engagement">${esc(engagement)}</span>` : "";
   const confidence =
     job.freshness_confidence === "high"
       ? ""
-      : `<span class="badge medium">${esc(job.freshness_confidence)} confidence</span>`;
+      : job.freshness_confidence === "low"
+        // "low confidence" told a reader nothing they could act on. These are
+        // the platforms that publish no date at all, so the honest label is
+        // that the date is unknown — not that we are unsure about one.
+        ? '<span class="badge medium" title="This platform publishes no posting date. The role is real; its age is unknown.">date unknown</span>'
+        : '<span class="badge medium" title="This platform dates postings by day, not by the minute — so the age is accurate to within a day.">dated to the day</span>';
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`
     : `<span class="meta">salary not stated</span>`;
@@ -240,9 +270,9 @@ function jobRow(job: Job, now: number): string {
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
-          <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(job.location || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
+          <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
           ${snippet}
-          <div class="tag-row">${remote}${confidence}</div>
+          <div class="tag-row">${remote}${engagementBadge}${confidence}</div>
         </div>
         <div class="job-side">
           ${salary}

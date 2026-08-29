@@ -1,0 +1,101 @@
+{
+  "source": "recruitee",
+  "role": "QA Engineer",
+  "widen": false,
+  "boards_read": 1231,
+  "boards_reachable": 463,
+  "jobs": [
+    {
+      "id": "91e5f40f239196c6",
+      "title": "QA Engineer (Mental Health)",
+      "company": "Brainstack",
+      "location": "Remote job",
+      "remote": true,
+      "posted_at": "2026-08-13T15:55:28.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://brainstack.recruitee.com/o/qa-engineer-mental-health",
+      "snippet": "",
+      "salary": null
+    },
+    {
+      "id": "57e7f3fd450891d4",
+      "title": "Senior QA Engineer",
+      "company": "Novacard",
+      "location": "Remote job",
+      "remote": true,
+      "posted_at": "2026-08-26T16:17:59.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://novacard.recruitee.com/o/senior-qa-engineer",
+      "snippet": "",
+      "salary": null
+    },
+    {
+      "id": "31eab6666d31a3da",
+      "title": "Senior Quality Assurance (QA) Engineer",
+      "company": "Emergentsoftware",
+      "location": "Remote job",
+      "remote": true,
+      "posted_at": "2026-08-11T16:17:54.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://jobs.emergentsoftware.net/o/senior-quality-assurance-qa-engineer",
+      "snippet": "",
+      "salary": "95000 - 120000 USD per year"
+    },
+    {
+      "id": "d890efea5e362bbd",
+      "title": "English Game QA Engineer",
+      "company": "tgs",
+      "location": "Warsaw, Mazowieckie, Poland",
+      "remote": false,
+      "posted_at": "2026-08-26T13:21:06.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://transperfect.com/o/english-game-qa-engineer",
+      "snippet": "",
+      "salary": null
+    },
+    {
+      "id": "adb8b8d0900e99e3",
+      "title": "Senior QA Engineer | Warsaw",
+      "company": "tgs",
+      "location": "Warsaw, Mazowieckie, Poland",
+      "remote": false,
+      "posted_at": "2026-08-10T15:25:36.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://transperfect.com/o/senior-qa-engineer-warsaw",
+      "snippet": "",
+      "salary": null
+    },
+    {
+      "id": "51f27f86e4efd41f",
+      "title": "QA Engineer | Pune",
+      "company": "tgs",
+      "location": "Pune, Mahārāshtra, India",
+      "remote": false,
+      "posted_at": "2026-08-06T11:20:15.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://transperfect.com/o/qa-engineer-pune-1",
+      "snippet": "",
+      "salary": null
+    },
+    {
+      "id": "796979a8b4271e25",
+      "title": "Middle QA Engineer",
+      "company": "Opentag",
+      "location": "Sofia, Sofia, Bulgaria",
+      "remote": false,
+      "posted_at": "2026-08-21T14:41:55.000Z",
+      "freshness_confidence": "high",
+      "source": "recruitee",
+      "apply_url": "https://opentag.recruitee.com/o/middle-qa-engineer-1",
+      "snippet": "",
+      "salary": null
+    }
+  ],
+  "within_24h": 0
+}

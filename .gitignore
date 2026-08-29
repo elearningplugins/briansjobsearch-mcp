@@ -4,3 +4,9 @@ dist/
 build/
 .stryker-tmp/
 reports/
+
+# Validation-run scratch: learned-store snapshots and raw tool output.
+# Board tokens are safe to publish, but these are multi-megabyte and
+# regenerable — the run's conclusions live in RESULTS.md, not here.
+test-runs/*/catalog/
+test-runs/*/mcp/

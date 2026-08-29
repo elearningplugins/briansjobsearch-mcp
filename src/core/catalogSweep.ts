@@ -1,6 +1,6 @@
 import { catalogSlice, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
-import { widenRoles, roleFamily } from "./roleSynonyms.js";
+import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
 import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
 import { log } from "../log.js";
 import { withDeadline } from "./deadline.js";
@@ -75,6 +75,8 @@ export interface CatalogSweepInput {
   /** Match adjacent titles too. Default false here: a sweep is expensive and
    * a widened role multiplies what counts as a match. */
   widen_roles?: boolean;
+  /** Passed through to expand_boards: "near" or "broad". See RoleBreadth. */
+  role_breadth?: RoleBreadth;
 }
 
 /** Injected so the budget loop can be tested without a network or a clock. */
@@ -142,7 +144,12 @@ export async function catalogSweep(
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
         remote: input.remote,
-        limit: Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
+        role_breadth: input.role_breadth,
+        // An exhaustive sweep takes no limit at all. It used to pass
+        // max(wanted * 2, 50), so a sweep asked for everything still capped
+        // each page of fifty boards at fifty jobs and dropped the rest without
+        // a word — the sweep's own ceiling, invisible beneath expand_boards'.
+        limit: input.exhaustive ? 0 : Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
         // Pay costs one request per surviving job, and a sweep's currency is
         // requests. The postings it finds still go through the caller's own
         // enrichment, which reads the page anyway.
@@ -287,12 +294,15 @@ export async function catalogSweep(
     // than about this run, and the opposite of true.
     warnings.push(
       `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
-        "Nothing here is evidence about those boards — raise budget_ms, or narrow the slice.",
+        "Nothing here is evidence about those boards — pass exhaustive: true to read the whole " +
+        "slice with no clock, or raise budget_ms, or narrow the slice.",
     );
   } else if (!exhausted) {
     warnings.push(
       `Read ${boardsRead} of ${total} catalogued board(s) before the budget ran out. ` +
-        "The rest were not looked at — this is a sample of the catalog, not a search of it.",
+        "The rest were not looked at — this is a sample of the catalog, not a search of it. " +
+        "Pass exhaustive: true to read all of them; the default clock is 12s, which is two or " +
+        "three pages.",
     );
   }
 

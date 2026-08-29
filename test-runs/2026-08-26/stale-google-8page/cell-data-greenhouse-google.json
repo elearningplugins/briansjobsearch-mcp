@@ -1,0 +1,834 @@
+{
+  "role": "Data Analyst",
+  "platform": "greenhouse",
+  "window_days": 30,
+  "pages": [
+    {
+      "host": "greenhouse",
+      "start": 0,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Job Application for Data Analyst I at Garner Health",
+          "url": "https://job-boards.greenhouse.io/garnerhealth/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "garnerhealth"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst, MH&P at SanMar",
+          "url": "https://job-boards.greenhouse.io/sanmar/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "sanmar"
+          }
+        },
+        {
+          "title": "Job Application for Senior Data Analyst at Trust & Will",
+          "url": "https://job-boards.greenhouse.io/trustwill/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "trustwill"
+          }
+        },
+        {
+          "title": "Data Analyst -Supply Chain & Operations",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at Wilson Elser",
+          "url": "https://job-boards.greenhouse.io/wilsonelser/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "wilsonelser"
+          }
+        },
+        {
+          "title": "Data Analyst | Careers",
+          "url": "https://job-boards.greenhouse.io/avepoint/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "avepoint"
+          }
+        },
+        {
+          "title": "Job Application for Staff Data Analyst (Remote US) at Splice",
+          "url": "https://job-boards.greenhouse.io/splice/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "splice"
+          }
+        },
+        {
+          "title": "Job Application for Staff Data Analyst at SmithRx",
+          "url": "https://job-boards.greenhouse.io/smithrx/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "smithrx"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst - Business Insights at MetTel",
+          "url": "http://job-boards.greenhouse.io/mettel/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "mettel"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 10,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Job Application for Data Analyst at Katch",
+          "url": "https://job-boards.greenhouse.io/katch/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "katch"
+          }
+        },
+        {
+          "title": "Job Application for ML & Big Data Analyst at Similarweb",
+          "url": "https://job-boards.greenhouse.io/similarweb/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "similarweb"
+          }
+        },
+        {
+          "title": "Data Analytics Partner, People Analytics, Remote - US",
+          "url": "https://job-boards.greenhouse.io/dropbox/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "dropbox"
+          }
+        },
+        {
+          "title": "Job Application for Land Data Analyst II/III/Sr. at EQT ...",
+          "url": "http://job-boards.greenhouse.io/eqtcorporation/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "eqtcorporation"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at Connor ...",
+          "url": "https://job-boards.greenhouse.io/cclfg/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "cclfg"
+          }
+        },
+        {
+          "title": "Data Analyst - Product & Business Analytics",
+          "url": "https://job-boards.greenhouse.io",
+          "board": null
+        },
+        {
+          "title": "Job Application for Data Analyst III/Sr at EQT Corporation",
+          "url": "https://job-boards.greenhouse.io/eqtcorporation/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "eqtcorporation"
+          }
+        },
+        {
+          "title": "Data Analyst, IEM360",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Data Analyst, Technical Operations",
+          "url": "https://job-boards.greenhouse.io/diligentrobotics/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "diligentrobotics"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at Clarity Innovations",
+          "url": "https://job-boards.greenhouse.io/clarityinnovates/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "clarityinnovates"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 20,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "Job Application for Data analyst at Capco",
+          "url": "https://job-boards.greenhouse.io/capco/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "capco"
+          }
+        },
+        {
+          "title": "Job Application for Research Analyst at SpaceXAI",
+          "url": "https://job-boards.greenhouse.io/xai/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "xai"
+          }
+        },
+        {
+          "title": "Sales Intelligence Data Analyst",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Job Application for Middle Data Analyst at GROWE",
+          "url": "https://job-boards.eu.greenhouse.io/growe/jobs",
+          "board": null
+        },
+        {
+          "title": "Job Application for Data Analyst at Planet",
+          "url": "https://job-boards.greenhouse.io/planetlabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "planetlabs"
+          }
+        },
+        {
+          "title": "Job Application for Senior Marketing Data Analyst at Zynga",
+          "url": "https://job-boards.greenhouse.io/zyngacareers/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "zyngacareers"
+          }
+        },
+        {
+          "title": "Job Application for Executive Data Analyst at WPP Media",
+          "url": "https://job-boards.greenhouse.io/wppmedia/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "wppmedia"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at Duetto Research",
+          "url": "https://job-boards.greenhouse.io/duettoresearch/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "duettoresearch"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst (Product) at Finyard",
+          "url": "https://job-boards.eu.greenhouse.io/finyard/jobs",
+          "board": null
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 30,
+      "hits": 8,
+      "rows": [
+        {
+          "title": "Job Application for Data Analyst at Buyers Edge Platform ...",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at DRW",
+          "url": "https://job-boards.greenhouse.io/drweng/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "drweng"
+          }
+        },
+        {
+          "title": "Senior Data Analyst, B2B",
+          "url": "https://job-boards.greenhouse.io/cookunity/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "cookunity"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at AppDirect",
+          "url": "https://job-boards.greenhouse.io/appdirect/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "appdirect"
+          }
+        },
+        {
+          "title": "Job Application for Senior Data Analyst at Melio",
+          "url": "https://job-boards.greenhouse.io/melio/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "melio"
+          }
+        },
+        {
+          "title": "Senior Data Analyst, Affiliate Marketing, Taipei, Taiwan",
+          "url": "https://job-boards.greenhouse.io/coupang/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "coupang"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst - Fraud at Moniepoint",
+          "url": "https://job-boards.eu.greenhouse.io/moniepoint/jobs",
+          "board": null
+        },
+        {
+          "title": "Job Application for Data Analyst at ICG Medical",
+          "url": "https://job-boards.eu.greenhouse.io/icgmedical/jobs",
+          "board": null
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 40,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Job Application for Marketing Data Analyst at appflame",
+          "url": "https://job-boards.greenhouse.io/appflame/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "appflame"
+          }
+        },
+        {
+          "title": "Senior Data Analyst, Lead Intelligence",
+          "url": "https://job-boards.greenhouse.io/rdccareers/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "rdccareers"
+          }
+        },
+        {
+          "title": "Job Application for Optimization Data Analyst at Adyen",
+          "url": "https://job-boards.greenhouse.io/adyen/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "adyen"
+          }
+        },
+        {
+          "title": "Job Application for Senior Data Analyst at DEPT®",
+          "url": "https://job-boards.greenhouse.io/dept/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "dept"
+          }
+        },
+        {
+          "title": "Data Analyst - MARVEL Strike Force at Scopely",
+          "url": "https://job-boards.greenhouse.io/scopely/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "scopely"
+          }
+        },
+        {
+          "title": "Principal II, Data Analysis & Staff Data Analyst",
+          "url": "https://job-boards.greenhouse.io/coupang/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "coupang"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst - Indirect Tax at StockX",
+          "url": "https://job-boards.greenhouse.io/stockx/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "stockx"
+          }
+        },
+        {
+          "title": "Job Application for Safety Data Analyst at Torc Robotics",
+          "url": "https://job-boards.greenhouse.io/torcrobotics/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "torcrobotics"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at AppDirect",
+          "url": "http://job-boards.greenhouse.io/appdirect/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "appdirect"
+          }
+        },
+        {
+          "title": "Language Data Analyst (Polish)",
+          "url": "https://job-boards.greenhouse.io/aspenviewtech/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "aspenviewtech"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 50,
+      "hits": 10,
+      "rows": [
+        {
+          "title": "Data Analyst (R and SAS) (Job 1435)",
+          "url": "https://job-boards.greenhouse.io/dlhcorporation/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "dlhcorporation"
+          }
+        },
+        {
+          "title": "Senior Data Analyst (MedTech)",
+          "url": "https://job-boards.greenhouse.io/yipitdata/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "yipitdata"
+          }
+        },
+        {
+          "title": "Job Application for Data Analyst at ALOHA Collection Inc.",
+          "url": "https://job-boards.greenhouse.io/alohacollection/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "alohacollection"
+          }
+        },
+        {
+          "title": "Job Application for Sr. Data Analyst at Strive Health",
+          "url": "https://job-boards.greenhouse.io/strivehealth/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "strivehealth"
+          }
+        },
+        {
+          "title": "Job Application for Field Marketing Data Analyst at VTEX",
+          "url": "https://job-boards.greenhouse.io/vtex/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "vtex"
+          }
+        },
+        {
+          "title": "Staff Analyst -",
+          "url": "https://job-boards.greenhouse.io/upstart/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "upstart"
+          }
+        },
+        {
+          "title": "Wing careers",
+          "url": "https://boards.greenhouse.io/wing/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "wing"
+          }
+        },
+        {
+          "title": "Senior Data Analyst, Risk Analytics",
+          "url": "https://boards.greenhouse.io/seatgeek/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "seatgeek"
+          }
+        },
+        {
+          "title": "Job Application for Senior Data Analyst - Product at Vestwell",
+          "url": "https://job-boards.greenhouse.io/vestwell/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "vestwell"
+          }
+        },
+        {
+          "title": "Operations Analyst, Strategy & Analytics",
+          "url": "https://job-boards.greenhouse.io/fanaticsfbg/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "fanaticsfbg"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 60,
+      "hits": 7,
+      "rows": [
+        {
+          "title": "Job Application for Data Scientist - Signal Analysis",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Product Data Analyst (m/f/d) - Berlin",
+          "url": "https://job-boards.greenhouse.io/freenow/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "freenow"
+          }
+        },
+        {
+          "title": "Social Intelligence Analyst",
+          "url": "https://job-boards.greenhouse.io",
+          "board": null
+        },
+        {
+          "title": "Job Application for Product Data Analyst at Flexport",
+          "url": "https://job-boards.greenhouse.io/flexport/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "flexport"
+          }
+        },
+        {
+          "title": "Senior Machine Learning Engineer, Developer Advocacy",
+          "url": "https://job-boards.greenhouse.io/grafanalabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "grafanalabs"
+          }
+        },
+        {
+          "title": "Environmental Scanning Consultant (Tools & Templates)",
+          "url": "https://job-boards.greenhouse.io/klscottassociates/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "klscottassociates"
+          }
+        },
+        {
+          "title": "Job Application for Lead Analytics Engineer at Innodata Inc.",
+          "url": "https://job-boards.greenhouse.io/innodatainc/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "innodatainc"
+          }
+        }
+      ]
+    },
+    {
+      "host": "greenhouse",
+      "start": 70,
+      "hits": 9,
+      "rows": [
+        {
+          "title": "How AI assigns match scores to applications",
+          "url": "http://app9.greenhouse.io/job_post/ai_opt_out",
+          "board": null
+        },
+        {
+          "title": "Lead Product Manager, Taipei, Taiwan",
+          "url": "https://job-boards.greenhouse.io/coupang/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "coupang"
+          }
+        },
+        {
+          "title": "Senior Market Data Analyst",
+          "url": "https://job-boards.greenhouse.io/flowtraders/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "flowtraders"
+          }
+        },
+        {
+          "title": "Sr. Partner, Credit, Model & Fraud Risk Oversight",
+          "url": "https://job-boards.greenhouse.io/zipcolimited/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "zipcolimited"
+          }
+        },
+        {
+          "title": "Director, Data Engineering & Analytics",
+          "url": "https://job-boards.greenhouse.io/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "jobs"
+          }
+        },
+        {
+          "title": "Product Data Analyst (m/f/d) - Barcelona",
+          "url": "https://job-boards.greenhouse.io/freenow/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "freenow"
+          }
+        },
+        {
+          "title": "Staff AI Engineer - 2nd Horizon | Ireland | Remote",
+          "url": "https://job-boards.greenhouse.io/grafanalabs/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "grafanalabs"
+          }
+        },
+        {
+          "title": "Senior Product Data Analyst (f/m/d)",
+          "url": "https://job-boards.greenhouse.io/awin/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "awin"
+          }
+        },
+        {
+          "title": "Job Application for Senior Data Analyst, Avail at Realtor. ...",
+          "url": "https://boards.greenhouse.io/rdccareers/jobs",
+          "board": {
+            "source": "greenhouse",
+            "token": "rdccareers"
+          }
+        }
+      ]
+    }
+  ],
+  "results_total": 72,
+  "results_unique": 62,
+  "boards": [
+    {
+      "source": "greenhouse",
+      "token": "garnerhealth"
+    },
+    {
+      "source": "greenhouse",
+      "token": "sanmar"
+    },
+    {
+      "source": "greenhouse",
+      "token": "trustwill"
+    },
+    {
+      "source": "greenhouse",
+      "token": "jobs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "wilsonelser"
+    },
+    {
+      "source": "greenhouse",
+      "token": "avepoint"
+    },
+    {
+      "source": "greenhouse",
+      "token": "splice"
+    },
+    {
+      "source": "greenhouse",
+      "token": "smithrx"
+    },
+    {
+      "source": "greenhouse",
+      "token": "mettel"
+    },
+    {
+      "source": "greenhouse",
+      "token": "katch"
+    },
+    {
+      "source": "greenhouse",
+      "token": "similarweb"
+    },
+    {
+      "source": "greenhouse",
+      "token": "dropbox"
+    },
+    {
+      "source": "greenhouse",
+      "token": "eqtcorporation"
+    },
+    {
+      "source": "greenhouse",
+      "token": "cclfg"
+    },
+    {
+      "source": "greenhouse",
+      "token": "diligentrobotics"
+    },
+    {
+      "source": "greenhouse",
+      "token": "clarityinnovates"
+    },
+    {
+      "source": "greenhouse",
+      "token": "capco"
+    },
+    {
+      "source": "greenhouse",
+      "token": "xai"
+    },
+    {
+      "source": "greenhouse",
+      "token": "planetlabs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "zyngacareers"
+    },
+    {
+      "source": "greenhouse",
+      "token": "wppmedia"
+    },
+    {
+      "source": "greenhouse",
+      "token": "duettoresearch"
+    },
+    {
+      "source": "greenhouse",
+      "token": "drweng"
+    },
+    {
+      "source": "greenhouse",
+      "token": "cookunity"
+    },
+    {
+      "source": "greenhouse",
+      "token": "appdirect"
+    },
+    {
+      "source": "greenhouse",
+      "token": "melio"
+    },
+    {
+      "source": "greenhouse",
+      "token": "coupang"
+    },
+    {
+      "source": "greenhouse",
+      "token": "appflame"
+    },
+    {
+      "source": "greenhouse",
+      "token": "rdccareers"
+    },
+    {
+      "source": "greenhouse",
+      "token": "adyen"
+    },
+    {
+      "source": "greenhouse",
+      "token": "dept"
+    },
+    {
+      "source": "greenhouse",
+      "token": "scopely"
+    },
+    {
+      "source": "greenhouse",
+      "token": "stockx"
+    },
+    {
+      "source": "greenhouse",
+      "token": "torcrobotics"
+    },
+    {
+      "source": "greenhouse",
+      "token": "aspenviewtech"
+    },
+    {
+      "source": "greenhouse",
+      "token": "dlhcorporation"
+    },
+    {
+      "source": "greenhouse",
+      "token": "yipitdata"
+    },
+    {
+      "source": "greenhouse",
+      "token": "alohacollection"
+    },
+    {
+      "source": "greenhouse",
+      "token": "strivehealth"
+    },
+    {
+      "source": "greenhouse",
+      "token": "vtex"
+    },
+    {
+      "source": "greenhouse",
+      "token": "upstart"
+    },
+    {
+      "source": "greenhouse",
+      "token": "wing"
+    },
+    {
+      "source": "greenhouse",
+      "token": "seatgeek"
+    },
+    {
+      "source": "greenhouse",
+      "token": "vestwell"
+    },
+    {
+      "source": "greenhouse",
+      "token": "fanaticsfbg"
+    },
+    {
+      "source": "greenhouse",
+      "token": "freenow"
+    },
+    {
+      "source": "greenhouse",
+      "token": "flexport"
+    },
+    {
+      "source": "greenhouse",
+      "token": "grafanalabs"
+    },
+    {
+      "source": "greenhouse",
+      "token": "klscottassociates"
+    },
+    {
+      "source": "greenhouse",
+      "token": "innodatainc"
+    },
+    {
+      "source": "greenhouse",
+      "token": "flowtraders"
+    },
+    {
+      "source": "greenhouse",
+      "token": "zipcolimited"
+    },
+    {
+      "source": "greenhouse",
+      "token": "awin"
+    }
+  ]
+}

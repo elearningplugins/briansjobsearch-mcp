@@ -1,0 +1,341 @@
+/**
+ * Reads a posting's location string into parts that can be compared.
+ *
+ * Boards do not agree on anything here. One sweep of 391 QA postings produced
+ * **253 distinct location strings**, and Bengaluru alone arrived as five:
+ *
+ *   "Bengaluru, Karnataka, India"   "Bengaluru, KA, in"   "Bengaluru"
+ *   "Bangalore, India"              "IN - Bangalore, India"
+ *
+ * Remoteness is mixed in with geography ("US, Remote", "São Paulo / Remote",
+ * "Remote - United States"), country appears as a name or a two-letter code in
+ * either case, and some values are not places at all ("2 Locations",
+ * "Worldwide").
+ *
+ * The rule throughout: never invent. An unrecognised string is returned intact
+ * as the display value, because a location we cannot parse is still the one the
+ * employer wrote, and guessing at it is worse than showing it.
+ */
+
+/** Country names and codes seen on real boards, mapped to one spelling. */
+const COUNTRIES = new Map<string, string>([
+  ["us", "United States"], ["usa", "United States"], ["u.s.", "United States"],
+  ["united states", "United States"], ["united states of america", "United States"],
+  ["uk", "United Kingdom"], ["gb", "United Kingdom"], ["united kingdom", "United Kingdom"],
+  ["ca", "Canada"], ["can", "Canada"], ["canada", "Canada"],
+  ["in", "India"], ["ind", "India"], ["india", "India"],
+  ["br", "Brazil"], ["bra", "Brazil"], ["brazil", "Brazil"], ["brasil", "Brazil"],
+  ["de", "Germany"], ["deu", "Germany"], ["germany", "Germany"], ["deutschland", "Germany"],
+  ["fr", "France"], ["france", "France"],
+  ["es", "Spain"], ["spain", "Spain"],
+  ["pl", "Poland"], ["poland", "Poland"],
+  ["ua", "Ukraine"], ["ukraine", "Ukraine"],
+  ["ro", "Romania"], ["romania", "Romania"],
+  ["bg", "Bulgaria"], ["bulgaria", "Bulgaria"],
+  ["pt", "Portugal"], ["portugal", "Portugal"],
+  ["nl", "Netherlands"], ["netherlands", "Netherlands"],
+  ["se", "Sweden"], ["sweden", "Sweden"],
+  ["ie", "Ireland"], ["ireland", "Ireland"],
+  ["au", "Australia"], ["australia", "Australia"],
+  ["nz", "New Zealand"], ["new zealand", "New Zealand"],
+  ["mx", "Mexico"], ["mexico", "Mexico"],
+  ["ar", "Argentina"], ["argentina", "Argentina"],
+  ["co", "Colombia"], ["colombia", "Colombia"],
+  ["cl", "Chile"], ["chile", "Chile"],
+  ["pe", "Peru"], ["peru", "Peru"],
+  ["sv", "El Salvador"], ["el salvador", "El Salvador"],
+  ["cr", "Costa Rica"], ["costa rica", "Costa Rica"],
+  ["ph", "Philippines"], ["philippines", "Philippines"],
+  ["sg", "Singapore"], ["singapore", "Singapore"],
+  ["jp", "Japan"], ["japan", "Japan"],
+  ["kr", "South Korea"], ["south korea", "South Korea"],
+  ["cn", "China"], ["china", "China"],
+  ["il", "Israel"], ["israel", "Israel"],
+  ["za", "South Africa"], ["south africa", "South Africa"],
+  ["eg", "Egypt"], ["egypt", "Egypt"],
+  ["ng", "Nigeria"], ["nigeria", "Nigeria"],
+  ["ke", "Kenya"], ["kenya", "Kenya"],
+  ["ae", "United Arab Emirates"], ["uae", "United Arab Emirates"],
+  ["qa", "Qatar"], ["qatar", "Qatar"],
+  ["th", "Thailand"], ["thailand", "Thailand"],
+  ["vn", "Vietnam"], ["vietnam", "Vietnam"],
+  ["id", "Indonesia"], ["indonesia", "Indonesia"],
+  ["my", "Malaysia"], ["malaysia", "Malaysia"],
+  ["tr", "Turkey"], ["turkey", "Turkey"],
+  ["it", "Italy"], ["italy", "Italy"],
+  ["ch", "Switzerland"], ["switzerland", "Switzerland"],
+  ["at", "Austria"], ["austria", "Austria"],
+  ["be", "Belgium"], ["belgium", "Belgium"],
+  ["dk", "Denmark"], ["denmark", "Denmark"],
+  ["no", "Norway"], ["norway", "Norway"],
+  ["fi", "Finland"], ["finland", "Finland"],
+  ["cz", "Czechia"], ["czechia", "Czechia"], ["czech republic", "Czechia"],
+  ["gr", "Greece"], ["greece", "Greece"],
+  ["hu", "Hungary"], ["hungary", "Hungary"],
+  ["gi", "Gibraltar"], ["gibraltar", "Gibraltar"],
+  ["pk", "Pakistan"], ["per", "Pakistan"], ["pakistan", "Pakistan"],
+  ["rs", "Serbia"], ["serbia", "Serbia"],
+]);
+
+/** US states, so "Virginia" and "VA" sort together. */
+const US_STATES = new Map<string, string>([
+  ["al","AL"],["alabama","AL"],["ak","AK"],["alaska","AK"],["az","AZ"],["arizona","AZ"],
+  ["ar","AR"],["arkansas","AR"],["ca","CA"],["california","CA"],["co","CO"],["colorado","CO"],
+  ["ct","CT"],["connecticut","CT"],["de","DE"],["delaware","DE"],["fl","FL"],["florida","FL"],
+  ["ga","GA"],["georgia","GA"],["hi","HI"],["hawaii","HI"],["id","ID"],["idaho","ID"],
+  ["il","IL"],["illinois","IL"],["in","IN"],["indiana","IN"],["ia","IA"],["iowa","IA"],
+  ["ks","KS"],["kansas","KS"],["ky","KY"],["kentucky","KY"],["la","LA"],["louisiana","LA"],
+  ["me","ME"],["maine","ME"],["md","MD"],["maryland","MD"],["ma","MA"],["massachusetts","MA"],
+  ["mi","MI"],["michigan","MI"],["mn","MN"],["minnesota","MN"],["ms","MS"],["mississippi","MS"],
+  ["mo","MO"],["missouri","MO"],["mt","MT"],["montana","MT"],["ne","NE"],["nebraska","NE"],
+  ["nv","NV"],["nevada","NV"],["nh","NH"],["new hampshire","NH"],["nj","NJ"],["new jersey","NJ"],
+  ["nm","NM"],["new mexico","NM"],["ny","NY"],["new york","NY"],["nc","NC"],["north carolina","NC"],
+  ["nd","ND"],["north dakota","ND"],["oh","OH"],["ohio","OH"],["ok","OK"],["oklahoma","OK"],
+  ["or","OR"],["oregon","OR"],["pa","PA"],["pennsylvania","PA"],["ri","RI"],["rhode island","RI"],
+  ["sc","SC"],["south carolina","SC"],["sd","SD"],["south dakota","SD"],["tn","TN"],["tennessee","TN"],
+  ["tx","TX"],["texas","TX"],["ut","UT"],["utah","UT"],["vt","VT"],["vermont","VT"],
+  ["va","VA"],["virginia","VA"],["wa","WA"],["washington","WA"],["wv","WV"],["west virginia","WV"],
+  ["wi","WI"],["wisconsin","WI"],["wy","WY"],["wyoming","WY"],["dc","DC"],["district of columbia","DC"],
+]);
+
+/**
+ * The ISO code for each canonical country name, which is all a flag needs.
+ *
+ * A flag emoji is the country's two letters written as regional indicators, so
+ * nothing has to be hard-coded per country and any country added above gets its
+ * flag by adding one line here.
+ */
+const COUNTRY_CODES = new Map<string, string>([
+  ["United States", "US"], ["United Kingdom", "GB"], ["Canada", "CA"], ["India", "IN"],
+  ["Brazil", "BR"], ["Germany", "DE"], ["France", "FR"], ["Spain", "ES"], ["Poland", "PL"],
+  ["Ukraine", "UA"], ["Romania", "RO"], ["Bulgaria", "BG"], ["Portugal", "PT"],
+  ["Netherlands", "NL"], ["Sweden", "SE"], ["Ireland", "IE"], ["Australia", "AU"],
+  ["New Zealand", "NZ"], ["Mexico", "MX"], ["Argentina", "AR"], ["Colombia", "CO"],
+  ["Chile", "CL"], ["Peru", "PE"], ["El Salvador", "SV"], ["Costa Rica", "CR"],
+  ["Philippines", "PH"], ["Singapore", "SG"], ["Japan", "JP"], ["South Korea", "KR"],
+  ["China", "CN"], ["Israel", "IL"], ["South Africa", "ZA"], ["Egypt", "EG"],
+  ["Nigeria", "NG"], ["Kenya", "KE"], ["United Arab Emirates", "AE"], ["Qatar", "QA"],
+  ["Thailand", "TH"], ["Vietnam", "VN"], ["Indonesia", "ID"], ["Malaysia", "MY"],
+  ["Turkey", "TR"], ["Italy", "IT"], ["Switzerland", "CH"], ["Austria", "AT"],
+  ["Belgium", "BE"], ["Denmark", "DK"], ["Norway", "NO"], ["Finland", "FI"],
+  ["Czechia", "CZ"], ["Greece", "GR"], ["Hungary", "HU"], ["Gibraltar", "GI"],
+  ["Pakistan", "PK"], ["Serbia", "RS"],
+]);
+
+/**
+ * The flag for a country name, or "" when it is not one we know.
+ *
+ * Built from the code rather than stored: a flag emoji is the two letters as
+ * regional indicator symbols (U+1F1E6 is A), so this cannot drift out of step
+ * with the country list the way a second table would.
+ */
+export function flagFor(country: string | null | undefined): string {
+  const code = country ? COUNTRY_CODES.get(country) : undefined;
+  if (!code) return "";
+  return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
+/** Cities boards spell more than one way. Kept short and evidenced. */
+const CITY_ALIASES = new Map<string, string>([
+  ["bangalore", "Bengaluru"],
+  ["bombay", "Mumbai"],
+  ["calcutta", "Kolkata"],
+  ["madras", "Chennai"],
+  ["kyiv", "Kyiv"], ["kiev", "Kyiv"],
+  ["gdansk", "Gdańsk"],
+  ["krakow", "Kraków"],
+  ["sao paulo", "São Paulo"],
+]);
+
+/**
+ * Cities whose country is unambiguous, for the boards that name only the city.
+ *
+ * 129 of 332 postings in one sweep gave a city and no country, so without this
+ * most rows carry no flag at all. Deliberately short and only unambiguous
+ * entries: there is a Birmingham and a Cambridge on two continents each, and
+ * guessing between them would put a wrong flag on a real job, which is worse
+ * than none.
+ */
+const CITY_COUNTRIES = new Map<string, string>([
+  // US cities named without a state or country, which boards do constantly.
+  ["san francisco", "United States"], ["new york", "United States"], ["nyc", "United States"],
+  ["chicago", "United States"], ["dallas", "United States"], ["austin", "United States"],
+  ["seattle", "United States"], ["boston", "United States"], ["denver", "United States"],
+  ["atlanta", "United States"], ["houston", "United States"], ["miami", "United States"],
+  ["philadelphia", "United States"], ["phoenix", "United States"], ["san diego", "United States"],
+  ["los angeles", "United States"], ["san jose", "United States"], ["palo alto", "United States"],
+  ["mountain view", "United States"], ["sunnyvale", "United States"], ["santa clara", "United States"],
+  ["salt lake city", "United States"], ["minneapolis", "United States"], ["detroit", "United States"],
+  ["pittsburgh", "United States"], ["nashville", "United States"], ["charlotte", "United States"],
+  ["raleigh", "United States"], ["orlando", "United States"], ["tampa", "United States"],
+  ["portland", "United States"], ["sacramento", "United States"], ["las vegas", "United States"],
+  ["kansas city", "United States"], ["st. louis", "United States"], ["indianapolis", "United States"],
+  ["columbus", "United States"], ["cleveland", "United States"], ["cincinnati", "United States"],
+  ["milwaukee", "United States"], ["baltimore", "United States"], ["arlington", "United States"],
+  ["brooklyn", "United States"], ["oakland", "United States"], ["irvine", "United States"],
+  ["bellevue", "United States"], ["boulder", "United States"], ["ann arbor", "United States"],
+  ["bengaluru", "India"], ["pune", "India"], ["hyderabad", "India"], ["chennai", "India"],
+  ["mumbai", "India"], ["kolkata", "India"], ["gurugram", "India"], ["noida", "India"],
+  ["ahmedabad", "India"], ["kochi", "India"], ["jaipur", "India"],
+  ["kyiv", "Ukraine"], ["lviv", "Ukraine"], ["kharkiv", "Ukraine"], ["odesa", "Ukraine"],
+  ["vinnytsia", "Ukraine"], ["zhytomyr", "Ukraine"], ["chernivtsi", "Ukraine"],
+  ["ivano-frankivsk", "Ukraine"], ["dnipro", "Ukraine"],
+  ["são paulo", "Brazil"], ["sao paulo", "Brazil"], ["rio de janeiro", "Brazil"],
+  ["belo horizonte", "Brazil"], ["curitiba", "Brazil"], ["porto alegre", "Brazil"],
+  ["sofia", "Bulgaria"], ["plovdiv", "Bulgaria"],
+  ["bucharest", "Romania"], ["cluj-napoca", "Romania"], ["timisoara", "Romania"], ["iasi", "Romania"],
+  ["warsaw", "Poland"], ["kraków", "Poland"], ["krakow", "Poland"], ["wrocław", "Poland"],
+  ["wroclaw", "Poland"], ["gdańsk", "Poland"], ["gdansk", "Poland"], ["poznań", "Poland"], ["poznan", "Poland"],
+  ["belgrade", "Serbia"], ["novi sad", "Serbia"],
+  ["budapest", "Hungary"], ["prague", "Czechia"], ["brno", "Czechia"],
+  ["stockholm", "Sweden"], ["gothenburg", "Sweden"], ["malmö", "Sweden"],
+  ["copenhagen", "Denmark"], ["oslo", "Norway"], ["helsinki", "Finland"],
+  ["amsterdam", "Netherlands"], ["rotterdam", "Netherlands"], ["utrecht", "Netherlands"],
+  ["madrid", "Spain"], ["barcelona", "Spain"], ["valencia", "Spain"], ["málaga", "Spain"],
+  ["lisbon", "Portugal"], ["porto", "Portugal"],
+  ["berlin", "Germany"], ["munich", "Germany"], ["hamburg", "Germany"], ["cologne", "Germany"],
+  ["frankfurt", "Germany"], ["stuttgart", "Germany"],
+  ["paris", "France"], ["lyon", "France"], ["toulouse", "France"], ["marseille", "France"],
+  ["milan", "Italy"], ["rome", "Italy"], ["turin", "Italy"],
+  ["vienna", "Austria"], ["zurich", "Switzerland"], ["geneva", "Switzerland"],
+  ["brussels", "Belgium"], ["athens", "Greece"],
+  ["london", "United Kingdom"], ["manchester", "United Kingdom"], ["edinburgh", "United Kingdom"],
+  ["glasgow", "United Kingdom"], ["leeds", "United Kingdom"], ["bristol", "United Kingdom"],
+  ["dublin", "Ireland"], ["cork", "Ireland"],
+  ["toronto", "Canada"], ["vancouver", "Canada"], ["montreal", "Canada"], ["ottawa", "Canada"],
+  ["mexico city", "Mexico"], ["guadalajara", "Mexico"], ["monterrey", "Mexico"],
+  ["bogotá", "Colombia"], ["bogota", "Colombia"], ["medellín", "Colombia"], ["medellin", "Colombia"],
+  ["buenos aires", "Argentina"], ["santiago", "Chile"], ["lima", "Peru"],
+  ["san salvador", "El Salvador"], ["san josé", "Costa Rica"],
+  ["manila", "Philippines"], ["cebu", "Philippines"], ["taguig", "Philippines"],
+  ["singapore", "Singapore"], ["bangkok", "Thailand"], ["jakarta", "Indonesia"],
+  ["kuala lumpur", "Malaysia"], ["hanoi", "Vietnam"], ["tokyo", "Japan"], ["osaka", "Japan"],
+  ["seoul", "South Korea"], ["shanghai", "China"], ["beijing", "China"], ["shenzhen", "China"],
+  ["tel aviv", "Israel"], ["cairo", "Egypt"], ["lagos", "Nigeria"], ["nairobi", "Kenya"],
+  ["cape town", "South Africa"], ["johannesburg", "South Africa"],
+  ["dubai", "United Arab Emirates"], ["abu dhabi", "United Arab Emirates"],
+  ["istanbul", "Turkey"], ["lahore", "Pakistan"], ["karachi", "Pakistan"], ["islamabad", "Pakistan"],
+  ["sydney", "Australia"], ["melbourne", "Australia"], ["brisbane", "Australia"],
+  ["auckland", "New Zealand"],
+]);
+
+const REMOTE_WORDS = /\b(remote|work from home|wfh|telecommute|distributed|anywhere|virtual)\b/i;
+/** Values that name no place at all. */
+const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
+
+export interface ParsedLocation {
+  /** What the board said, untouched. */
+  raw: string;
+  city: string | null;
+  /** US state code where the country is the US, otherwise the region as written. */
+  region: string | null;
+  country: string | null;
+  /** The location text itself claims remote. Not the same as a posting's remote flag. */
+  remote: boolean;
+  /** One consistent line to show: "Bengaluru, India", "Austin, TX, United States". */
+  display: string;
+  /** The country's flag, or "" when the country is unknown or unrecognised. */
+  flag: string;
+}
+
+const title = (s: string) =>
+  s.split(/\s+/).map((w) => (w.length > 2 || /^[a-z]/.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w)).join(" ");
+
+export function parseLocation(raw: string | null | undefined): ParsedLocation {
+  const original = String(raw ?? "").trim();
+  const empty: ParsedLocation = { raw: original, city: null, region: null, country: null, remote: false, display: original, flag: "" };
+  if (!original) return { ...empty, display: "" };
+
+  // Remoteness first, so it does not end up parsed as a city.
+  const remote = REMOTE_WORDS.test(original);
+  let rest = original
+    // "Kyiv Office", "Branch HQ", "Sofia Office" name a place with a suffix that
+    // is about the company, not the geography.
+    .replace(/\s+(office|hq|headquarters|campus|site)\b\.?$/i, "")
+    .replace(/\bremote\s*[-–—:]\s*/gi, "")
+    .replace(/[-–—/|]\s*remote\b/gi, "")
+    .replace(REMOTE_WORDS, "")
+    .replace(/\s*[,/|]\s*$/g, "")
+    .replace(/^\s*[,/|-]\s*/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  if (!rest || NON_PLACES.test(rest)) {
+    return { ...empty, remote, display: remote ? "Remote" : original };
+  }
+
+  // "IN - Bangalore, India" leads with a country code; drop it rather than read
+  // it as a city. Only when what follows still names somewhere.
+  // A leading country, as a code or a name: "IN - Bangalore, India",
+  // "India - Bengaluru", "PER - Lahore". Remembered rather than dropped, so a
+  // posting that names its country only at the front still gets one.
+  let prefixCountry: string | null = null;
+  rest = rest.replace(/^([a-z .]{2,24}?)\s*[-–—]\s*(?=\S)/i, (m, head: string) => {
+    const known = COUNTRIES.get(head.trim().toLowerCase());
+    if (!known) return m;
+    prefixCountry = known;
+    return "";
+  });
+
+  const parts = rest.split(/\s*[,;]\s*/).map((p) => p.trim()).filter(Boolean);
+  let country: string | null = null;
+  let region: string | null = null;
+  let city: string | null = null;
+
+  // A two-letter code can be both a state and a country — CA is California and
+  // Canada, IN is Indiana and India, DE is Delaware and Germany. Shape decides:
+  // "Palo Alto, CA" is two parts and American convention, while "Bengaluru, KA,
+  // in" puts the country third. Reading CA as Canada turned a Palo Alto office
+  // into a Canadian one.
+  if (parts.length) {
+    const last = parts[parts.length - 1]!.toLowerCase();
+    const ambiguous = parts.length === 2 && last.length === 2 && US_STATES.has(last);
+    if (COUNTRIES.has(last) && !ambiguous) { country = COUNTRIES.get(last)!; parts.pop(); }
+  }
+  if (parts.length > 1) {
+    const mid = parts[parts.length - 1]!.toLowerCase();
+    if (country === "United States" && US_STATES.has(mid)) { region = US_STATES.get(mid)!; parts.pop(); }
+    else if (!country && US_STATES.has(mid) && parts.length === 2) {
+      // "Austin, TX" with no country: American convention, and the state is the tell.
+      region = US_STATES.get(mid)!; country = "United States"; parts.pop();
+    } else { region = title(parts.pop()!); }
+  }
+  if (parts.length) {
+    const name = parts.join(", ");
+    city = CITY_ALIASES.get(name.toLowerCase()) ?? title(name);
+  }
+  if (!country) country = prefixCountry;
+  // Last resort: a city whose country is not in doubt. Only ever fills a gap,
+  // never overrides something the posting actually said.
+  if (!country && city) country = CITY_COUNTRIES.get(city.toLowerCase()) ?? null;
+
+  // City and country, plus the US state because American readers expect it.
+  // Regions elsewhere are the main reason the same place reads three ways —
+  // "Bengaluru, Karnataka, India", "Bengaluru, KA, in" and "Bangalore, India"
+  // are one office — so they are parsed and kept but not printed.
+  const display =
+    [city, country === "United States" ? region : null, country].filter(Boolean).join(", ")
+    || (remote ? "Remote" : original);
+  return { raw: original, city, region, country, remote, display, flag: flagFor(country) };
+}
+
+/**
+ * The one line a report should print for a posting.
+ *
+ * The flag leads, where the country is known: at a glance it separates a role
+ * in your own country from one that is not, which is the first thing a reader
+ * of a job list wants and the slowest thing to read out of prose. Where the
+ * country is unknown there is no flag and no placeholder, because a wrong flag
+ * is worse than none.
+ */
+export function locationLabel(raw: string | null | undefined, jobIsRemote = false, withFlag = true): string {
+  const parsed = parseLocation(raw);
+  const where = parsed.display;
+  // The flag goes on the place, not on the word "Remote" — "Remote · 🇵🇭
+  // Philippines" reads correctly, "🇵🇭 Remote · Philippines" attaches a country
+  // to the arrangement rather than to the geography.
+  const flag = withFlag && parsed.flag ? `${parsed.flag} ` : "";
+  const place = where && where !== "Remote" ? `${flag}${where}` : "";
+  if (parsed.remote || jobIsRemote) return place ? `Remote · ${place}` : "Remote";
+  return place || where;
+}

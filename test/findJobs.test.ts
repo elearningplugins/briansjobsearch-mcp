@@ -128,6 +128,10 @@ test("the caller's filters are handed to the sweep rather than applied afterward
     freshness_hours: 48,
     exclude: undefined,
     remote: undefined,
+    // Passed through like every other filter: the sweep decides how far a role
+    // widens, and a caller who wants QA without hardware test roles has to be
+    // able to say so on this leg too.
+    role_breadth: undefined,
     limit: 10,
     budget_ms: 5_000,
   });

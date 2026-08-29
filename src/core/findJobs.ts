@@ -288,6 +288,7 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         exclude: input.exclude,
         remote: input.remote,
+        role_breadth: input.role_breadth,
         limit,
         budget_ms: input.catalog_budget_ms,
       });

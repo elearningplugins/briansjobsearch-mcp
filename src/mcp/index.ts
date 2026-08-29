@@ -10,7 +10,7 @@ import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
-import { expandBoards } from "../core/expandBoards.js";
+import { BOARD_SOURCES, expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
@@ -34,6 +34,8 @@ const findJobsShape = {
     .describe('Optional skills or domain terms to add to every query, e.g. ["fintech", "B2B SaaS"]. Keep to two or three; each one narrows results.'),
   location: z.string().optional()
     .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
+  role_breadth: z.enum(["near", "broad"]).optional()
+    .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
   remote: z.boolean().optional()
     .describe("Set false to exclude remote-focused results. Defaults to including them."),
   freshness_hours: z.number().int().positive().max(24 * 365).optional()
@@ -188,8 +190,8 @@ const discoverWellfoundShape = {
     .describe('Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.'),
   location: z.string().optional()
     .describe('Optional location, e.g. "United States". Adds the located list alongside the remote one.'),
-  limit: z.number().int().positive().max(200).optional()
-    .describe("Maximum posting URLs to return. Default 100."),
+  limit: z.number().int().nonnegative().optional()
+    .describe("Maximum posting URLs to return. Default 100. Pass 0 for no limit."),
 };
 
 const DISCOVER_WELLFOUND_DESCRIPTION = [
@@ -222,7 +224,7 @@ const renderReportShape = {
   jobs: z.array(jobShape).min(1)
     .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
   title: z.string().optional()
-    .describe('The theme of the search as a person would say it — "QA", "Product Manager". Heads the report.'),
+    .describe('The theme of the search as a person would say it — "QA", "Remote QA roles". Heads the report. Leave the time window out of it: the dropdown beside the title already states it, and a title reading "last 7 days" next to a "Past Week" selector says the same thing twice and disagrees the moment the reader changes it.'),
   window: z.string().optional()
     .describe("Which time filter is selected when the page loads, in hours (\"24\", \"168\", \"720\") or \"all\". Set it to the window the search actually used, or the report opens on 24h and looks empty. A value between the page's fixed ranges — \"336\" for a fortnight — widens to the next one up, so nothing asked for is hidden."),
   query: z.string().optional()
@@ -371,17 +373,25 @@ export function createServer(): McpServer {
       inputSchema: {
         urls: z.array(z.string()).optional()
           .describe("Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company."),
+        boards: z.array(z.object({ source: z.enum(BOARD_SOURCES), token: z.string() })).optional()
+          .describe("Board tokens to expand directly, as catalog_boards, scan_site and expand_career_page return them: [{ source, token }]. This is the catalog leg of the run — the half that does not depend on a search engine having ranked the board. Pass the `boards` array through unchanged."),
         companies: z.array(z.string()).optional()
           .describe('Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()
           .describe("Only return postings published within this window. Default 24."),
         roles: z.array(z.string()).optional()
           .describe("Keep only postings whose title contains all the words of one of these terms, e.g. [\"Product Manager\"]. Omit to get everything posted in the window."),
+        widen_roles: z.boolean().optional()
+          .describe("Also match adjacent titles — \"QA Engineer\" then also matching \"Quality Assurance Engineer\", \"SDET\" and \"Test Engineer\". Default true. Widening is broad rather than precise: asking for QA also returns hardware and manufacturing test roles, so it finds far more and asks you to discard some. Set false for the literal phrase only."),
+        role_breadth: z.enum(["near", "broad"]).optional()
+          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not. Measured on Greenhouse over 30 days: literal 104 postings, near widening, broad 675."),
+        keywords: z.array(z.string()).optional()
+          .describe("Skills or technologies to match against the posting's text as well as its title, e.g. [\"Playwright\", \"Kubernetes\"]. Use this when the user names a tool rather than a job — no posting has \"Playwright\" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
-        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
-        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
+        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
-          .describe("Also return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, but say the date is unknown rather than implying they are new. Default false."),
+          .describe("Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set."),
         include_salary: z.boolean().optional()
           .describe("Fetch pay for the postings that pass the filters. Board listings rarely carry salary even when the posting states it. Costs one request per returned job. Default true."),
       },
@@ -511,12 +521,14 @@ export function createServer(): McpServer {
           .describe('Country as the dataset spells it, lowercased, e.g. "united states". Omit for every country.'),
         industry: z.string().optional()
           .describe('Industry as the dataset spells it, e.g. "computer software", "hospital & health care". Omit for every industry — but a slice above 1000 boards then serves one page only, unless allow_unfiltered is set. The `industries` list in the response names the real values.'),
-        limit: z.number().int().positive().max(CATALOG_LIMIT_MAX).optional()
-          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX}. Fifty is about what expand_boards reads comfortably inside one call.`),
+        limit: z.number().int().nonnegative().optional()
+          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX} — or **0 for the whole slice**, which is what a run that must reach every board wants. Fifty is about what expand_boards reads comfortably inside one call.`),
         offset: z.number().int().nonnegative().optional()
           .describe("Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat."),
         allow_unfiltered: z.boolean().optional()
           .describe("Page through a large slice that has no industry filter. Off by default: a whole platform is thousands of boards, and paging it 50 at a time is a crawl."),
+        include_unclassified: z.boolean().optional()
+          .describe("Keep boards that carry no industry or country. About a third of the catalog was imported from a board list rather than the company dataset, so it has neither — and an `industry` or `country` filter drops every one of them. Pass this to filter on what is known without discarding what is merely unrecorded."),
         company: z.string().optional()
           .describe('Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.'),
       },
@@ -601,7 +613,7 @@ export function createServer(): McpServer {
           .describe("When the page states no postings itself, read a bounded number of the postings it links to. Default true — a listing page rarely carries the markup, each posting's own page does."),
         include_undated: z.boolean().optional()
           .describe("Also return postings the page gave no date for. They come back with posted_at: null and low confidence. Default true here, because a page that omits a date says nothing about whether the job is new."),
-        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
       },
     },
     async (args) => {
@@ -638,11 +650,11 @@ export function createServer(): McpServer {
           .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()
           .describe("Only return postings published within this window. Default 24."),
-        remote: z.boolean().optional().describe("Set false to exclude remote-focused postings."),
+        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         widen_roles: z.boolean().optional()
           .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
-        limit: z.number().int().positive().max(200).optional().describe("Maximum jobs to return. Default 50."),
+        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         budget_ms: z.number().int().positive().max(120_000).optional()
           .describe("Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched."),
       },
@@ -673,6 +685,10 @@ export function createServer(): McpServer {
           .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
         concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
         widen_roles: z.boolean().optional().describe("Also match adjacent titles — \"QA\" then also matching \"SDET\" and \"Software Engineer in Test\". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched."),
+        role_breadth: z.enum(["near", "broad"]).optional()
+          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
+        remote: z.boolean().optional()
+          .describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform own remote flag where there is one, and otherwise reads the location and title for the word."),
       },
     },
     async (args) => {

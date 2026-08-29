@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow } from "../src/report/html.js";
+import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow, engagementLabel } from "../src/report/html.js";
 import type { Job } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-08-24T12:00:00Z");
@@ -102,9 +102,19 @@ test("a missing salary is stated rather than left blank", () => {
   assert.match(html, /salary not stated/);
 });
 
-test("lower-confidence dates are labelled in the page", () => {
+test("a date the platform states loosely says what it is", () => {
+  // "medium confidence" named our certainty rather than the reader's problem.
+  // These platforms date by the day, so the age is good to within a day.
   const html = renderReport({ jobs: [job({ freshness_confidence: "medium" })], now: NOW });
-  assert.match(html, /medium confidence/);
+  assert.match(html, /dated to the day/);
+  assert.doesNotMatch(html, /medium confidence/, "the old wording told a reader nothing");
+});
+
+test("a posting with no date at all says the date is unknown", () => {
+  // "low confidence" read as doubt about the job. The job is real; only its
+  // age is missing, because the platform publishes none.
+  const html = renderReport({ jobs: [job({ freshness_confidence: "low", posted_at: null })], now: NOW });
+  assert.match(html, /date unknown/);
 });
 
 test("analytics is on by default and can be switched off", () => {
@@ -443,4 +453,23 @@ test("a rendered report always has exactly one selected window", () => {
     const selected = (html.match(/<option[^>]*\sselected[^>]*>/g) ?? []).length;
     assert.equal(selected, 1, `window ${w} produced ${selected} selected options`);
   }
+});
+
+test("a contract, temp or internship posting says so", () => {
+  // These sit in the same list as permanent roles and read identically until
+  // opened. Applying to a five-month contract thinking it is a staff job
+  // wastes everybody's time.
+  assert.equal(engagementLabel("QA Analyst (Contractor – Ireland)"), "contract");
+  assert.equal(engagementLabel("Manual QA Engineer (Contract to Hire)"), "contract");
+  assert.equal(engagementLabel("QA Engineer Intern - Unpaid"), "internship");
+  assert.equal(engagementLabel("Data Quality Assurance Engineer (Temporary)"), "temporary");
+  assert.equal(engagementLabel("Part Time Admin"), "part time");
+});
+
+test("a permanent role gets no badge, and neither does a false positive", () => {
+  assert.equal(engagementLabel("Senior QA Engineer"), null);
+  // Read from the title only: bodies discuss contractors in passing constantly,
+  // and a wrong badge is worse than a missing one.
+  assert.equal(engagementLabel("Contracts Manager, Legal"), null, "\"contracts\" is not \"contract\"");
+  assert.equal(engagementLabel("Internal Tools Engineer"), null, "\"internal\" is not \"intern\"");
 });

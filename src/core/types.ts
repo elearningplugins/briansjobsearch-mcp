@@ -25,6 +25,11 @@ export interface FindJobsInput {
   keywords?: string[];
   location?: string;
   remote?: boolean;
+  /**
+   * How far role widening reaches on the catalog leg: "near" or "broad".
+   * Defaults to broad, which is what widening has always done.
+   */
+  role_breadth?: "near" | "broad";
   freshness_hours?: number;
   seniority?: string;
   sources?: string[];

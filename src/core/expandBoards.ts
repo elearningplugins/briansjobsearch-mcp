@@ -1,11 +1,12 @@
-import { dedupe } from "./dedupe.js";
+import { dedupe, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
+import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
-import { httpFetch, httpText, isAbortError, mapLimit } from "./http.js";
+import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
@@ -119,7 +120,20 @@ const MAX_DAY_RESOLUTION_SKEW_MS = 15 * 3_600_000;
  */
 const MAX_ZOHO_DATE_LOOKUPS = 40;
 
-export type BoardSource = "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "breezy" | "workday" | "rippling" | "paylocity" | "join" | "ultipro" | "personio" | "jobvite" | "adp" | "oracle" | "jazzhr" | "isolved" | "jobscore" | "gohire" | "bamboohr" | "applicantpro" | "trakstar" | "pinpoint" | "teamtailor" | "recruitee" | "workable" | "jobdiva" | "zoho" | "apple";
+/**
+ * The platforms whose whole board can be read back with a publish timestamp.
+ * Exported as a value, not only a type, so the MCP schema can validate a
+ * `source` against the same list the expander dispatches on — one definition,
+ * so a new platform cannot be reachable in the core and rejected at the wire.
+ */
+export const BOARD_SOURCES = [
+  "greenhouse", "lever", "ashby", "smartrecruiters", "breezy", "workday", "rippling", "paylocity",
+  "join", "ultipro", "personio", "jobvite", "adp", "oracle", "jazzhr", "isolved", "jobscore",
+  "gohire", "bamboohr", "applicantpro", "trakstar", "pinpoint", "teamtailor", "recruitee",
+  "workable", "jobdiva", "zoho", "apple",
+] as const;
+
+export type BoardSource = (typeof BOARD_SOURCES)[number];
 
 export interface BoardRef {
   source: BoardSource;
@@ -146,6 +160,28 @@ export interface ExpandBoardsInput {
    * Naming the company resolves the token directly.
    */
   companies?: string[];
+  /**
+   * Skills or technologies to match against the posting's text as well as its
+   * title — "playwright", "kubernetes", "section 508".
+   *
+   * Union with `roles`, not intersection: a posting is kept when it matches
+   * either. Searching a skill is a different question from searching a title,
+   * and the honest answer to "who is using Playwright" spans QA automation and
+   * frontend engineering alike.
+   *
+   * Only Greenhouse serves description text in its board listing today, so this
+   * is where the coverage is; other platforms match on title only and say so.
+   */
+  keywords?: string[];
+  /**
+   * How far widening is allowed to reach: "broad" (default, every adjacent
+   * title) or "near" (only titles that name the same job).
+   *
+   * "near" is for a caller who would rather miss a posting than sift hardware
+   * and manufacturing roles out of a software search — measured on Greenhouse,
+   * widening "QA Engineer" broadly turns 104 postings into 675.
+   */
+  role_breadth?: RoleBreadth;
   freshness_hours?: number;
   /** Keep only postings whose title matches one of these terms. */
   roles?: string[];
@@ -157,13 +193,24 @@ export interface ExpandBoardsInput {
    */
   widen_roles?: boolean;
   exclude?: string[];
+  /**
+   * `true` keeps only remote postings, `false` keeps only on-site ones, and
+   * omitting it keeps both. A platform's own remote flag is trusted where it
+   * gives one; otherwise the location and title are read for the word.
+   */
   remote?: boolean;
+  /** Maximum jobs to return. Default 50; **0 means no limit**. */
   limit?: number;
   /**
    * Also return postings the board gave no date for, rather than dropping them.
    * They come back with `posted_at: null` and low confidence — a platform not
    * publishing a date says nothing about whether the job is new, and a real
    * opening is worth surfacing as undated rather than not at all.
+   */
+  /**
+   * Return postings whose platform publishes no date. Default true: they are
+   * real openings, marked `posted_at: null` with low confidence rather than
+   * given a guessed date. Pass false for a strictly dated set.
    */
   include_undated?: boolean;
   /**
@@ -236,7 +283,12 @@ export function boardFromUrl(url: string): BoardRef | null {
 
   if (host.endsWith("greenhouse.io")) {
     // Embedded boards put the token in the query string instead.
-    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io")) {
+    // job-boards.eu.greenhouse.io is Greenhouse's EU host and serves boards the
+    // same way. It was not listed, so every posting on it resolved to no board
+    // at all — and a job whose board cannot be named also loses its pay, because
+    // the salary lookup derives the token from this URL.
+    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io"
+      || host === "boards.eu.greenhouse.io" || host === "job-boards.eu.greenhouse.io")) {
       return { source: "greenhouse", token };
     }
     return null;
@@ -407,23 +459,41 @@ interface RawPosting {
   posted_at: string | null;
   apply_url: string;
   snippet: string;
+  /**
+   * `true` keeps only remote postings, `false` keeps only on-site ones, and
+   * omitting it keeps both. A platform's own remote flag is trusted where it
+   * gives one; otherwise the location and title are read for the word.
+   */
   remote?: boolean;
   /** Pay text, where the platform states it outright. */
   salary?: string | null;
   /** True when the platform dates postings by day, not by timestamp. */
   dayResolutionOnly?: boolean;
+  /**
+   * The posting's own text, when the board hands it over in the listing.
+   *
+   * Only populated when a caller asks for keyword matching, because it is the
+   * difference between a 40 KB board response and a 2 MB one.
+   */
+  text?: string;
 }
 
-/** Greenhouse publishes `first_published` right in the board listing. */
-async function fetchGreenhouse(token: string): Promise<RawPosting[] | null> {
+/**
+ * Greenhouse publishes `first_published` right in the board listing.
+ *
+ * `?content=true` returns every posting's full description in that same one
+ * request — no extra round trip, just a larger body — which is what makes
+ * searching by skill rather than by job title affordable.
+ */
+async function fetchGreenhouse(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
-    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs`,
-    { timeoutMs: 20_000, retries: 1 },
+    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs${wantText ? "?content=true" : ""}`,
+    { timeoutMs: wantText ? 30_000 : 20_000, retries: 1 },
   );
   if (!response.ok) return null;
   const body = (await response.json()) as {
     jobs?: Array<{
-      title?: string; company_name?: string; absolute_url?: string;
+      title?: string; company_name?: string; absolute_url?: string; content?: string;
       location?: { name?: string }; first_published?: string; updated_at?: string;
     }>;
   };
@@ -434,10 +504,56 @@ async function fetchGreenhouse(token: string): Promise<RawPosting[] | null> {
     posted_at: job.first_published ?? job.updated_at ?? null,
     apply_url: job.absolute_url ?? "",
     snippet: "",
+    text: wantText ? plainText(job.content ?? "") : undefined,
   }));
 }
 
-async function fetchLever(token: string): Promise<RawPosting[] | null> {
+/** Board descriptions arrive as escaped HTML; keyword matching wants words. */
+export function plainText(html: string): string {
+  // Entities first, then tags: decodeEntities knows the named ones a job
+  // posting actually uses, and a bare regex here missed &mdash; entirely.
+  return decodeEntities(html)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Does a posting mention any of these terms, in its title or its description?
+ *
+ * Deliberately separate from `titleMatches`. A skill is not a job title: someone
+ * searching "playwright" wants the QA automation role *and* the frontend staff
+ * engineer role that uses it, and neither has the word in its title. Matching a
+ * skill against titles alone finds nothing at all.
+ *
+ * Word boundaries, so "react" does not match "reactive" and "go" does not match
+ * "going" — the failure mode that makes keyword search useless on prose.
+ */
+export function mentionsAny(posting: { title: string; text?: string }, terms: string[]): boolean {
+  if (!terms.length) return false;
+  const hay = `${posting.title} ${posting.text ?? ""}`.toLowerCase();
+  return terms.some((term) => {
+    const t = term.trim().toLowerCase();
+    if (!t) return false;
+    // A multi-word skill ("test automation") is matched as a phrase.
+    const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // `+` and `#` count as word characters so "c" does not match "c++" and the
+    // reverse works too. A full stop deliberately does not: it ends sentences
+    // far more often than it appears inside a name, and treating it as one made
+    // "Playwright." at the end of a line fail to match.
+    return new RegExp(`(^|[^a-z0-9+#])${escaped}(?![a-z0-9+#])`, "i").test(hay);
+  });
+}
+
+/**
+ * Lever hands over the whole posting in the list call, so keyword matching here
+ * costs nothing extra — the text was already being fetched and thrown away
+ * after 300 characters.
+ *
+ * `lists` carries the requirements and stack, which is exactly where a skill is
+ * named, so it is folded in rather than left out with the prose.
+ */
+async function fetchLever(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`,
     { timeoutMs: 20_000, retries: 1 },
@@ -445,7 +561,8 @@ async function fetchLever(token: string): Promise<RawPosting[] | null> {
   if (!response.ok) return null;
   const body = (await response.json()) as Array<{
     text?: string; createdAt?: number; hostedUrl?: string; applyUrl?: string;
-    descriptionPlain?: string; workplaceType?: string;
+    descriptionPlain?: string; additionalPlain?: string; workplaceType?: string;
+    lists?: Array<{ text?: string; content?: string }>;
     categories?: { location?: string };
   }>;
   if (!Array.isArray(body)) return [];
@@ -456,11 +573,19 @@ async function fetchLever(token: string): Promise<RawPosting[] | null> {
     posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? "",
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+    text: wantText
+      ? plainText([
+          posting.descriptionPlain ?? "",
+          ...(posting.lists ?? []).map((l) => `${l.text ?? ""} ${l.content ?? ""}`),
+          posting.additionalPlain ?? "",
+        ].join(" "))
+      : undefined,
     remote: /remote/i.test(`${posting.workplaceType ?? ""} ${posting.categories?.location ?? ""}`),
   }));
 }
 
-async function fetchAshby(token: string): Promise<RawPosting[] | null> {
+/** Ashby also returns descriptionPlain in the board listing — no extra call. */
+async function fetchAshby(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`,
     { timeoutMs: 20_000, retries: 1 },
@@ -482,6 +607,7 @@ async function fetchAshby(token: string): Promise<RawPosting[] | null> {
       posted_at: job.publishedAt ?? null,
       apply_url: job.jobUrl ?? job.applyUrl ?? "",
       snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+      text: wantText ? plainText(job.descriptionPlain ?? "") : undefined,
       remote: Boolean(job.isRemote),
     }));
 }
@@ -1300,6 +1426,14 @@ export function decodeEntities(text: string): string {
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
     .replace(/&nbsp;/gi, " ")
+    // Dashes and quotes employers actually type. &mdash; is the one that
+    // matters most here: Esri writes its pay as "$79,664 &mdash; $133,120 USD",
+    // and left undecoded the range falls apart and only the top figure is read
+    // — which reports the ceiling of a band as if it were the salary.
+    .replace(/&[mn]dash;/gi, "\u2014")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&[lr]squo;/gi, "'")
+    .replace(/&[lr]dquo;/gi, '"')
     .replace(/&quot;/gi, '"')
     .replace(/&apos;|&#39;/gi, "'")
     .replace(/&lt;/gi, "<")
@@ -1745,7 +1879,7 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
  * — six thousand roles behind a paged API — where handing the terms to its own
  * search is the difference between finding a title and never reaching it.
  */
-const FETCHERS: Record<BoardSource, (token: string, roles?: string[]) => Promise<RawPosting[] | null>> = {
+const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -1794,15 +1928,93 @@ export function companyFromToken(token: string): string {
 }
 
 /** Loose title match: every word of some role term appears in the title. */
+/**
+ * Company names implied by URLs that embed an ATS board on their own site.
+ *
+ * The query parameter is the tell, and each platform has its own:
+ * `gh_jid` for Greenhouse, `lever-*` for Lever, `ashby_jid` for Ashby. Their
+ * presence says a board exists behind this host even though the host is not the
+ * platform's. The registrable label is the company's best-known name and is
+ * what a board token is usually built from, so it goes to `resolveBoards`,
+ * which probes candidates rather than trusting the guess.
+ */
+export const EMBED_PARAMS = ["gh_jid", "gh_src", "ashby_jid", "lever-origin", "lever-source"];
+
+/**
+ * The company a Workable search URL is about.
+ *
+ * jobs.workable.com is Workable's own job search, not an employer's board, and
+ * its URLs name neither the account nor anything boardFromUrl can read:
+ *
+ *   jobs.workable.com/view/bkp6qhudDKrRnfe8fr4PMa/remote-qa-engineer-in-peru-at-sur
+ *
+ * Search returns this form constantly — a whole platform's results arrived as
+ * zero identifiable boards, with no warning — and the slug is the only place
+ * the employer appears. The trailing "-at-<company>" is that name, and the
+ * resolver probes Workable, so the pair is enough.
+ */
+export function workableSearchCompany(raw: string): string | null {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.hostname.replace(/^www\./, "").toLowerCase() !== "jobs.workable.com") return null;
+  const slug = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");
+  // "...-in-<place>-at-<company>": the last "-at-" wins, because a place can
+  // contain one and the company is always last.
+  const at = slug.toLowerCase().lastIndexOf("-at-");
+  if (at < 0) return null;
+  const name = slug.slice(at + 4).replace(/[.\s]+$/, "").trim();
+  return name.length > 1 ? name : null;
+}
+
+export function embeddedBoardCompanies(urls: string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of urls) {
+    const workable = workableSearchCompany(raw);
+    if (workable) { out.add(workable); continue; }
+    let url: URL;
+    try { url = new URL(raw); } catch { continue; }
+    // Only when the URL is not already a board we can read directly.
+    if (boardFromUrl(raw)) continue;
+    if (!EMBED_PARAMS.some((p) => url.searchParams.has(p))) continue;
+    const host = url.hostname.replace(/^www\./, "").toLowerCase();
+    const label = host.split(".")[0];
+    // "careers.acme.com" and "jobs.acme.com" name the company one label along.
+    const name = ["careers", "jobs", "job", "apply", "boards", "work"].includes(label)
+      ? host.split(".")[1]
+      : label;
+    if (name && name.length > 1) out.add(name);
+  }
+  return [...out];
+}
+
+/**
+ * Whole words, not substrings.
+ *
+ * This used to be `haystack.includes(word)`, which matched inside other words
+ * and let short, common ones through constantly:
+ *
+ *   "qa"   matched "Qatar"       -> "Sales Engineer - Qatar" was a QA role
+ *   "in"   matched "Integration" -> "Software Engineer in Test" matched
+ *                                   "Software Test & Integration Engineer"
+ *   "test" would match "contest", "latest", "protest"
+ *
+ * Both examples are real, from a 391-posting sweep on 2026-08-28. The failure is
+ * quiet and looks like a widening problem, which sends anyone debugging it to
+ * the synonym table instead of here.
+ *
+ * A trailing "s" is allowed so "Software Engineers" still matches "Software
+ * Engineer", and punctuation counts as a boundary so "QA/QC Engineer" and
+ * "SDET II" still match.
+ */
 export function titleMatches(title: string, roles: string[]): boolean {
   if (!roles.length) return true;
   const haystack = title.toLowerCase();
+  const hasWord = (word: string) => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
+  };
   return roles.some((role) =>
-    role
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((word) => haystack.includes(word)),
+    role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord),
   );
 }
 
@@ -1825,21 +2037,46 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // Named companies become boards before anything else, so they expand exactly
   // as a board found through search would.
   let named: BoardRef[] = [];
-  if (input.companies?.length) {
-    const resolved = await resolveBoards(input.companies);
+  // Most ATS customers embed their board in their own careers site rather than
+  // linking out to it, so the URL search returns is theirs, not the platform's:
+  //   avepoint.com/careers/job-detail?gh_jid=6250265
+  // boardFromUrl reads nothing from that host, so every such employer was
+  // unreachable through board expansion — 15 of the 24 postings Google found
+  // and this tool missed, in one Greenhouse cell, were a single company of this
+  // shape whose board holds 301 postings.
+  //
+  // The embed parameter names the platform, and the host names the company, so
+  // the pair is enough to go through the resolver that already probes tokens.
+  const embedded = embeddedBoardCompanies(input.urls ?? []);
+  const toResolve = [...(input.companies ?? []), ...embedded];
+  if (toResolve.length) {
+    const resolved = await resolveBoards(toResolve);
     named = resolved.boards.map(({ source, token }) => ({ source, token }));
-    if (resolved.unresolved.length) {
+    // An embedded-board guess that does not resolve is not worth reporting: the
+    // caller never named that company, and the URL it came from is still
+    // covered by whatever else the search returned.
+    const unresolved = resolved.unresolved.filter((c) => !embedded.includes(c));
+    if (unresolved.length) {
       // "No board found" and "no open roles" are different answers, and only
       // the second is about the company.
       warnings.push(
-        `No expandable board found for: ${resolved.unresolved.join(", ")}. ` +
+        `No expandable board found for: ${unresolved.join(", ")}. ` +
           "Tried Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit. " +
           "They may use another ATS, or post under a different name.",
       );
     }
   }
+  const keywords = (input.keywords ?? []).map((k) => k.trim()).filter(Boolean);
+  // Description text is only worth its payload when something will read it.
+  const wantText = keywords.length > 0;
   const freshnessHours = input.freshness_hours ?? 24;
-  const limit = Math.max(1, input.limit ?? 50);
+  // 0 means no limit, and no limit is the point: this tool exists to find every
+  // relevant posting, however long that takes. A ceiling here is not a safety
+  // rail, it is a silent wrong answer — a board with more matches than the cap
+  // simply loses the remainder, and for the whole 2026-08-26 validation run
+  // nothing said so.
+  const askedLimit = input.limit ?? 50;
+  const limit = askedLimit <= 0 ? Number.POSITIVE_INFINITY : Math.max(1, askedLimit);
   const now = Date.now();
   const cutoff = now - freshnessHours * 3600_000;
 
@@ -1851,6 +2088,26 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     const ref = boardFromUrl(url);
     if (ref) byKey.set(`${ref.source}:${ref.token}`, ref);
   }
+  // Dropped here, not in the search clause: these postings arrive through
+  // direct board reads, where no query operator applies. Named with the reason
+  // rather than silently skipped, so a caller who asked for one by name learns
+  // why it is missing.
+  const excluded: string[] = [];
+  for (const key of [...byKey.keys()]) {
+    const ref = byKey.get(key)!;
+    const reason = excludedBoardReason(ref.source, ref.token);
+    if (reason) {
+      byKey.delete(key);
+      excluded.push(`${key} (${reason})`);
+    }
+  }
+  if (excluded.length) {
+    warnings.push(
+      `Skipped ${excluded.length} board(s) whose postings are not distinct openings: ` +
+        `${excluded.join("; ")}. Expand the hiring company's own board instead.`,
+    );
+  }
+
   const boards = [...byKey.values()];
 
   if (!boards.length) {
@@ -1870,12 +2127,23 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // Widening is free here: the postings are already in memory, so matching more
   // titles against them costs nothing and only ever finds more. Computed before
   // the fetch because a fetcher may take the roles — see FETCHERS.
-  const roles = input.widen_roles === false ? asked : widenRoles(asked);
+  const roles = input.widen_roles === false ? asked : widenRoles(asked, input.role_breadth ?? "broad");
 
   const maxAge = input.max_age_ms ?? 0;
   let servedFromCache = 0;
   /** Boards the caller's deadline cut off — untested, not unreachable. */
   const unread = new Set<string>();
+  /**
+   * Boards the platform throttled us on — ours, not theirs.
+   *
+   * A 429 says the board is fine and we asked too fast. Reporting it as
+   * unreachable blames the token or the company's privacy settings for our own
+   * request rate, and a sweep that trips a limit then reports a fraction of the
+   * platform as though that were its contents. Measured on 2026-08-27: a
+   * full-platform Workable sweep came back 12.5% reachable and Recruitee 37.6%,
+   * against 94-100% for platforms that tolerate the same pace.
+   */
+  const throttled = new Set<string>();
 
   const perBoard = await mapLimit(boards, 4, async (board) => {
     const cacheKey = `${board.source}:${board.token}`;
@@ -1890,7 +2158,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const postings = await FETCHERS[board.source](board.token, roles);
+      const postings = await FETCHERS[board.source](board.token, roles, wantText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) rememberPostings(cacheKey, postings);
@@ -1906,6 +2174,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         unread.add(`${board.source}:${board.token}`);
         return { board, postings: [] as RawPosting[], reachable: false };
       }
+      // Same reasoning as the deadline case, and the same danger: a throttled
+      // board must not be remembered as unreachable. That memory is sticky for
+      // the session, so one burst of 429s would blacklist a large slice of a
+      // working platform for every later call in the same run.
+      if (error instanceof RateLimitedError) {
+        throttled.add(`${board.source}:${board.token}`);
+        return { board, postings: [] as RawPosting[], reachable: false };
+      }
       log.debug("board fetch failed", { ...board, error: String(error) });
       rememberUnreachable(cacheKey);
       return { board, postings: [] as RawPosting[], reachable: false };
@@ -1913,6 +2189,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   });
 
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
+  const boardOfJob = new Map<string, BoardRef>();
 
 
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
@@ -1957,7 +2234,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
       // An undated posting cannot be called fresh, but it can be offered as
       // undated. Anything genuinely outside the window still goes.
-      if (undated && !input.include_undated) continue;
+      //
+      // Kept by default. Twenty-six of the fifty-four sources publish no
+      // timestamp at all, so excluding them silently drops whole platforms —
+      // iCIMS, Dayforce, Avature, Gusto, TriNet — from every search, and the
+      // caller is never told those openings existed. They come back with
+      // posted_at null and low confidence, and the report keeps them in their
+      // own collapsed section, so nothing here claims a date it does not have.
+      if (undated && input.include_undated === false) continue;
       if (!undated) {
         if (stamp < cutoff) continue;
         // A timestamp ahead of now is a broken feed, not a very fresh job. An
@@ -1973,12 +2257,30 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         fresh++;
       }
 
-      if (!titleMatches(posting.title, roles)) continue;
+      // Roles match titles; keywords match the text as well. Either is enough.
+      if (roles.length || keywords.length) {
+        const byRole = roles.length > 0 && titleMatches(posting.title, roles);
+        const byKeyword = keywords.length > 0 && mentionsAny(posting, keywords);
+        if (!byRole && !byKeyword) continue;
+      }
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       const remote = posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`);
+      // `remote` reads both ways. It used to only exclude: `true` was the
+      // default and did nothing, so a caller who wanted remote work had no way
+      // to say so and had to filter the results themselves.
       if (input.remote === false && remote) continue;
+      if (input.remote === true && !remote) continue;
 
+      // The board a posting came from, remembered by apply_url.
+      //
+      // The salary lookup used to re-derive this from the URL, which works only
+      // while the URL is the platform's. 42 of 332 postings in one report point
+      // at the employer's own domain instead — fglife.com/...?gh_jid=...,
+      // plata.careers, sentinelone.com — and every one of them lost its pay,
+      // because a board that cannot be named cannot be asked. We already know
+      // the board here: it is the one we just read.
+      boardOfJob.set(posting.apply_url, board);
       jobs.push({
         id: jobId(posting.apply_url),
         title: posting.title,
@@ -2015,7 +2317,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.
-  const unreachable = boardStats.filter((b) => !b.reachable && !unread.has(`${b.source}:${b.token}`));
+  const unreachable = boardStats.filter(
+    (b) => !b.reachable && !unread.has(`${b.source}:${b.token}`) && !throttled.has(`${b.source}:${b.token}`),
+  );
   if (unreachable.length) {
     warnings.push(
       `${unreachable.length} board(s) could not be read — the token may be wrong, or the board may not be public: ${unreachable.map((b) => b.token).join(", ")}.`,
@@ -2028,6 +2332,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(
       `${unread.size} board(s) were not read before the time budget ran out. That is a gap in this run, not a ` +
         "problem with those boards — raise the budget, or narrow the slice, to reach them.",
+    );
+  }
+  // Also ours. Naming the platform matters more than naming the boards: a
+  // throttle is per-host, so the fix is to slow down or split the sweep, not to
+  // go looking at individual tokens.
+  if (throttled.size) {
+    const platforms = [...new Set([...throttled].map((k) => k.split(":")[0]))].sort();
+    warnings.push(
+      `${throttled.size} board(s) were rate-limited (HTTP 429) by ${platforms.join(", ")} and could not be read. ` +
+        "Those boards are fine — this run asked too fast. Their postings are missing from these results; " +
+        "sweep that platform in smaller batches, or retry after a pause, before treating this as its full contents.",
     );
   }
   const empties = boardStats.filter((b) => b.reachable && b.postings === 0);
@@ -2043,11 +2358,24 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(`Collapsed ${collapsed} duplicate posting(s) of the same role.`);
   }
 
-  unique.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const returned = unique.slice(0, limit);
+  // A role repeated across dozens of cities is one opening advertised widely,
+  // and left alone it crowds real employers out of any capped answer. Said
+  // out loud rather than done quietly: the rows are gone from the results.
+  const spread = collapseLocationSpread(unique);
+  if (spread.collapsed > 0) {
+    warnings.push(
+      `Collapsed ${spread.collapsed} posting(s) of ${spread.roles.length} role(s) advertised in more ` +
+        `than ${LOCATION_SPREAD_MAX} locations each, to one row apiece: ${spread.roles.slice(0, 3).join("; ")}` +
+        `${spread.roles.length > 3 ? ", …" : ""}. Ask for that company by name to see every location.`,
+    );
+  }
+
+  const kept = spread.jobs;
+  kept.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
+  const returned = kept.slice(0, limit);
 
   if (input.include_salary !== false && returned.length) {
-    await attachSalaries(returned);
+    await attachSalaries(returned, boardOfJob);
   }
   await sharpenWorkdayDates(returned);
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
@@ -2063,6 +2391,20 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   if (!returned.length) {
     warnings.push(
       `None of the ${seen} postings on those ${boards.length} board(s) were published in the last ${freshnessHours}h.`,
+    );
+  }
+
+  // A short answer must never look like a complete one. `limit` is capped at
+  // 200 and there is no offset, so a board with more matches than the cap
+  // cannot be read in full — and `jobs` alone gives the caller no way to tell
+  // that apart from having found everything. In the 2026-08-26 validation run
+  // one call returned 200 of 660 matches, silently, and the 30% shortfall was
+  // only caught by re-reading the same boards in smaller batches.
+  if (returned.length < unique.length) {
+    warnings.push(
+      `Truncated: ${unique.length} postings matched but only ${returned.length} were returned ` +
+        `(limit ${limit}). The rest are not visible to this call — there is no offset to page ` +
+        "with, so split the boards across several calls, or narrow roles or freshness_hours.",
     );
   }
 
@@ -2091,9 +2433,19 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
  */
 function leverText(posting: any): string {
   const lists = Array.isArray(posting?.lists) ? posting.lists : [];
+  // The *Plain fields are not always populated. Pingwind's QA posting has
+  // descriptionPlain, descriptionBodyPlain and additionalPlain all empty while
+  // description and descriptionBody carry the whole posting — including
+  // "Salary Range $54k-$74K" — so reading only the plain variants saw nothing
+  // at all. Prefer plain where it exists and fall back to the HTML, which is
+  // stripped below either way.
+  const either = (plain: unknown, html: unknown) =>
+    (typeof plain === "string" && plain.trim() ? plain : typeof html === "string" ? html : "");
   return [
-    posting?.descriptionPlain ?? "",
-    posting?.additionalPlain ?? "",
+    either(posting?.descriptionPlain, posting?.description),
+    either(posting?.descriptionBodyPlain, posting?.descriptionBody),
+    either(posting?.additionalPlain, posting?.additional),
+    either(posting?.openingPlain, posting?.opening),
     // Stated outright on about one Lever posting in seven, and previously unread.
     posting?.salaryDescriptionPlain ?? "",
     ...lists.map((entry: any) => `${entry?.text ?? ""} ${entry?.content ?? ""}`),
@@ -2156,22 +2508,39 @@ async function sharpenWorkdayDates(jobs: Job[]): Promise<void> {
       if (typeof info.remoteType === "string" && info.remoteType) {
         job.remote = /remote|telecommute|flexible/i.test(info.remoteType);
       }
+      // Pay, from the response already in hand.
+      //
+      // Workday has no pay field: employers write it into the description, and
+      // that description arrives in this same request. attachSalaries never
+      // covered Workday, so every Workday posting came back with salary null
+      // however plainly it stated one — Modivcare's SDET II says
+      // "Salary: $81,000-$115,000" and reported nothing.
+      //
+      // Read here rather than in attachSalaries because there is no second
+      // request to pay for: the date lookup already fetched it.
+      if (!job.salary && typeof info.jobDescription === "string") {
+        job.salary = extractSalary(plainText(info.jobDescription)) || null;
+      }
     } catch {
       // The relative date already in place is good enough to fall back on.
     }
   });
 }
 
-async function attachSalaries(jobs: Job[]): Promise<void> {
+async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
 
   await mapLimit(jobs, 5, async (job) => {
     if (job.salary) return;
     try {
-      // The board token, taken from the URL rather than from the company's
-      // display name. They are frequently different — Lever's API is served at
-      // "novara" while the board calls the company "Novara", and the mismatch
-      // 404s into the catch below, losing pay silently on every such posting.
-      const token = boardFromUrl(job.apply_url)?.token;
+      // The board we actually read, where it is known, falling back to the URL.
+      //
+      // The token must not come from the company's display name: they are
+      // frequently different — Lever's API is served at "novara" while the
+      // board calls the company "Novara" — and a mismatch 404s into the catch
+      // below, losing pay silently. But the URL is not reliable either, because
+      // employers front their board on their own domain, so the board we just
+      // expanded is the better answer whenever we have it.
+      const token = boardOfJob?.get(job.apply_url)?.token ?? boardFromUrl(job.apply_url)?.token;
       if (!token) return;
       if (job.source === "ashby") {
         const payload = await cachedJson<{ jobs?: any[] }>(
@@ -2228,17 +2597,44 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
         return;
       }
 
+      // SmartRecruiters keeps pay in the posting's own sections — usually
+      // "Additional Information", sometimes the description — and the posting
+      // API serves them. It was simply never asked: attachSalaries covered
+      // Ashby, Lever, UltiPro and Greenhouse, so every SmartRecruiters posting
+      // reported no pay however plainly it stated one. Four of the nine misses
+      // in a 332-posting audit were this.
+      if (job.source === "smartrecruiters") {
+        const id = job.apply_url.match(/\/(\d{6,})(?:[/?#]|$)/)?.[1];
+        if (!id) return;
+        const r = await httpFetch(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings/${id}`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        if (!r.ok) return;
+        const sections = ((await r.json()) as any)?.jobAd?.sections ?? {};
+        const text = Object.values(sections)
+          .map((section: any) => `${section?.title ?? ""} ${section?.text ?? ""}`)
+          .join(" ");
+        job.salary = extractSalary(plainText(text)) || null;
+        return;
+      }
+
       if (job.source === "greenhouse") {
-        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1];
+        // /jobs/<id> on the platform's own host, ?gh_jid=<id> on the employer's.
+        // Reading only the first lost pay on every embedded board — esri.com,
+        // fglife.com, jobs.elastic.co — where the id is right there in the query.
+        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1]
+          ?? job.apply_url.match(/[?&]gh_jid=(\d+)/)?.[1];
         if (!id) return;
         const r = await httpFetch(
           `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs/${id}`,
           { timeoutMs: 15_000, retries: 0 },
         );
         if (!r.ok) return;
-        const content = String(((await r.json()) as any).content ?? "")
-          .replace(/&[a-z]+;/g, " ")
-          .replace(/<[^>]+>/g, " ");
+        // plainText, not a local strip. The old one replaced every named
+        // entity with a space, so "$79,664 &mdash; $133,120" became two
+        // separate figures and only the top one was read.
+        const content = plainText(String(((await r.json()) as any).content ?? ""));
         job.salary = extractSalary(content) || null;
       }
     } catch {

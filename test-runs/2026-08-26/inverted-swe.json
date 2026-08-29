@@ -1,0 +1,852 @@
+{
+  "role": "Software Engineer",
+  "serp": [
+    {
+      "host": "job-boards.greenhouse.io",
+      "query": "\"Software Engineer\" site:job-boards.greenhouse.io",
+      "hits": 9,
+      "resolved": 8,
+      "rows": [
+        {
+          "title": "Software Engineer",
+          "url": "https://job-boards.greenhouse.io/optiverus/jobs",
+          "source": "greenhouse",
+          "token": "optiverus"
+        },
+        {
+          "title": "[2027] Software Engineer, Early Career",
+          "url": "https://job-boards.greenhouse.io/roblox/jobs",
+          "source": "greenhouse",
+          "token": "roblox"
+        },
+        {
+          "title": "Job Application for Senior Software Engineer at Federato",
+          "url": "https://job-boards.greenhouse.io/federato/jobs",
+          "source": "greenhouse",
+          "token": "federato"
+        },
+        {
+          "title": "Software Engineer",
+          "url": "https://job-boards.greenhouse.io/fanduel/jobs",
+          "source": "greenhouse",
+          "token": "fanduel"
+        },
+        {
+          "title": "Senior Software Engineer, Backend (Applied AI)",
+          "url": "https://job-boards.greenhouse.io/smarterdx/jobs",
+          "source": "greenhouse",
+          "token": "smarterdx"
+        },
+        {
+          "title": "Software Engineer II, Delivery - - Careers - Upstart",
+          "url": "https://job-boards.greenhouse.io/upstart/jobs",
+          "source": "greenhouse",
+          "token": "upstart"
+        },
+        {
+          "title": "Software Engineer, Trust - Careers at Airbnb",
+          "url": "https://job-boards.greenhouse.io/Positions",
+          "source": "greenhouse",
+          "token": "Positions"
+        },
+        {
+          "title": "Job Application for Software Engineer at Warp",
+          "url": "http://job-boards.greenhouse.io/warp/jobs",
+          "source": "greenhouse",
+          "token": "warp"
+        }
+      ]
+    },
+    {
+      "host": "boards.greenhouse.io",
+      "query": "\"Software Engineer\" site:boards.greenhouse.io",
+      "hits": 7,
+      "resolved": 7,
+      "rows": [
+        {
+          "title": "Software Engineer II, Delivery - - Careers - Upstart",
+          "url": "https://boards.greenhouse.io/upstart/jobs",
+          "source": "greenhouse",
+          "token": "upstart"
+        },
+        {
+          "title": "Software Engineer, Design Software (Starship)",
+          "url": "https://boards.greenhouse.io/spacex/jobs",
+          "source": "greenhouse",
+          "token": "spacex"
+        },
+        {
+          "title": "Software Engineer, Finance Applications - Careers",
+          "url": "https://boards.greenhouse.io/block/jobs",
+          "source": "greenhouse",
+          "token": "block"
+        },
+        {
+          "title": "Software Engineer (Fullstack and Backend Roles)",
+          "url": "https://boards.greenhouse.io/clear/jobs",
+          "source": "greenhouse",
+          "token": "clear"
+        },
+        {
+          "title": "Senior Software Engineer – Full Stack",
+          "url": "https://boards.greenhouse.io/empowerpharmacy/jobs",
+          "source": "greenhouse",
+          "token": "empowerpharmacy"
+        },
+        {
+          "title": "Senior Backend Software Engineer, Payments Platform",
+          "url": "https://boards.greenhouse.io/Positions",
+          "source": "greenhouse",
+          "token": "Positions"
+        },
+        {
+          "title": "Job Application for Software Engineer at Cottingham & Butler",
+          "url": "https://boards.greenhouse.io/jobs",
+          "source": "greenhouse",
+          "token": "jobs"
+        }
+      ]
+    },
+    {
+      "host": "jobs.lever.co",
+      "query": "\"Software Engineer\" site:jobs.lever.co",
+      "hits": 6,
+      "resolved": 6,
+      "rows": [
+        {
+          "title": "Palantir Technologies - Software Engineer, New Grad",
+          "url": "https://jobs.lever.co/palantir",
+          "source": "lever",
+          "token": "palantir"
+        },
+        {
+          "title": "Software Engineer - Rover.com",
+          "url": "https://jobs.lever.co/rover",
+          "source": "lever",
+          "token": "rover"
+        },
+        {
+          "title": "Senior Software Engineer - Findigs",
+          "url": "https://jobs.lever.co/findigs",
+          "source": "lever",
+          "token": "findigs"
+        },
+        {
+          "title": "Flow - Software Engineer",
+          "url": "https://jobs.lever.co/flowlife",
+          "source": "lever",
+          "token": "flowlife"
+        },
+        {
+          "title": "Senior Software Engineer - Neighbor",
+          "url": "https://jobs.lever.co/neighbor",
+          "source": "lever",
+          "token": "neighbor"
+        },
+        {
+          "title": "Staff Software Engineer, Operational Applications & Platforms",
+          "url": "https://jobs.lever.co/zoox",
+          "source": "lever",
+          "token": "zoox"
+        }
+      ]
+    },
+    {
+      "host": "jobs.ashbyhq.com",
+      "query": "\"Software Engineer\" site:jobs.ashbyhq.com",
+      "hits": 10,
+      "resolved": 10,
+      "rows": [
+        {
+          "title": "Software Engineer (all teams) @ Compa",
+          "url": "https://jobs.ashbyhq.com/compa",
+          "source": "ashby",
+          "token": "compa"
+        },
+        {
+          "title": "Software Engineer @ Auctor",
+          "url": "https://jobs.ashbyhq.com/auctor",
+          "source": "ashby",
+          "token": "auctor"
+        },
+        {
+          "title": "Software Engineer @ Cognition",
+          "url": "https://jobs.ashbyhq.com/cognition",
+          "source": "ashby",
+          "token": "cognition"
+        },
+        {
+          "title": "Software Engineer @ Camber",
+          "url": "https://jobs.ashbyhq.com/camber",
+          "source": "ashby",
+          "token": "camber"
+        },
+        {
+          "title": "Software Engineer @ Candid Health",
+          "url": "https://jobs.ashbyhq.com/candidhealth",
+          "source": "ashby",
+          "token": "candidhealth"
+        },
+        {
+          "title": "Software Engineer II @ MeridianLink",
+          "url": "https://jobs.ashbyhq.com/meridianlink",
+          "source": "ashby",
+          "token": "meridianlink"
+        },
+        {
+          "title": "Software Engineer, Machine Learning Platform, New Grad",
+          "url": "https://jobs.ashbyhq.com/quora",
+          "source": "ashby",
+          "token": "quora"
+        },
+        {
+          "title": "Software Engineer, New Grad (Dec 2026) @ Notion",
+          "url": "https://jobs.ashbyhq.com/notion",
+          "source": "ashby",
+          "token": "notion"
+        },
+        {
+          "title": "Software Engineer I, Storage @ Crusoe",
+          "url": "https://jobs.ashbyhq.com/crusoe",
+          "source": "ashby",
+          "token": "crusoe"
+        },
+        {
+          "title": "Infrastructure Software Engineer @ Etched",
+          "url": "https://jobs.ashbyhq.com/etched",
+          "source": "ashby",
+          "token": "etched"
+        }
+      ]
+    },
+    {
+      "host": "jobs.smartrecruiters.com",
+      "query": "\"Software Engineer\" site:jobs.smartrecruiters.com",
+      "hits": 8,
+      "resolved": 8,
+      "rows": [
+        {
+          "title": "LinkedIn Senior Software Engineer - Applications",
+          "url": "https://jobs.smartrecruiters.com/LinkedIn3",
+          "source": "smartrecruiters",
+          "token": "LinkedIn3"
+        },
+        {
+          "title": "Smiths Group Software Engineer",
+          "url": "https://jobs.smartrecruiters.com/SmithsGroup2",
+          "source": "smartrecruiters",
+          "token": "SmithsGroup2"
+        },
+        {
+          "title": "Brightback Senior Backend Software Engineer",
+          "url": "https://jobs.smartrecruiters.com/Brightback",
+          "source": "smartrecruiters",
+          "token": "Brightback"
+        },
+        {
+          "title": "Senior Test Software Engineer, Manufacturing Engineering",
+          "url": "https://jobs.smartrecruiters.com/WesternDigital",
+          "source": "smartrecruiters",
+          "token": "WesternDigital"
+        },
+        {
+          "title": "NBCUniversal Sr Software Engineer",
+          "url": "https://jobs.smartrecruiters.com/NBCUniversal3",
+          "source": "smartrecruiters",
+          "token": "NBCUniversal3"
+        },
+        {
+          "title": "Cint Staff Software Engineer - DSM",
+          "url": "https://jobs.smartrecruiters.com/Cint",
+          "source": "smartrecruiters",
+          "token": "Cint"
+        },
+        {
+          "title": "IPT Global Software Engineer",
+          "url": "https://jobs.smartrecruiters.com/IPTGlobal",
+          "source": "smartrecruiters",
+          "token": "IPTGlobal"
+        },
+        {
+          "title": "Senior Software Engineer (Golang) - remote in the US",
+          "url": "https://jobs.smartrecruiters.com/Mirantis",
+          "source": "smartrecruiters",
+          "token": "Mirantis"
+        }
+      ]
+    },
+    {
+      "host": "apply.workable.com",
+      "query": "\"Software Engineer\" site:apply.workable.com",
+      "hits": 10,
+      "resolved": 10,
+      "rows": [
+        {
+          "title": "Software Engineer - Destinus",
+          "url": "https://apply.workable.com/destinusgroup",
+          "source": "workable",
+          "token": "destinusgroup"
+        },
+        {
+          "title": "Software Engineer, Level 1 - Avalore, LLC",
+          "url": "https://apply.workable.com/avalore",
+          "source": "workable",
+          "token": "avalore"
+        },
+        {
+          "title": "2026 Early Career Embedded Software Engineer - TP-Link ...",
+          "url": "https://apply.workable.com/tp-link-usa-corp",
+          "source": "workable",
+          "token": "tp-link-usa-corp"
+        },
+        {
+          "title": "Software Engineer - TickPick",
+          "url": "https://apply.workable.com/tickpick",
+          "source": "workable",
+          "token": "tickpick"
+        },
+        {
+          "title": "Hamiltonian Dynamics - Software Engineer",
+          "url": "https://apply.workable.com/hamiltonian-dynamics",
+          "source": "workable",
+          "token": "hamiltonian-dynamics"
+        },
+        {
+          "title": "Software Engineer, AI & Internal Tools (All Levels) - David ...",
+          "url": "https://apply.workable.com/david-protein",
+          "source": "workable",
+          "token": "david-protein"
+        },
+        {
+          "title": "Software Engineer - ProNexus",
+          "url": "https://apply.workable.com/pronexus-1",
+          "source": "workable",
+          "token": "pronexus-1"
+        },
+        {
+          "title": "Senior Software Engineer, AI - Calabrio",
+          "url": "https://apply.workable.com/calabrio",
+          "source": "workable",
+          "token": "calabrio"
+        },
+        {
+          "title": "Software Engineer 2 - II - InterImage",
+          "url": "https://apply.workable.com/interimage",
+          "source": "workable",
+          "token": "interimage"
+        },
+        {
+          "title": "Senior Full Stack Software Engineer - Seeq",
+          "url": "https://apply.workable.com/seeq",
+          "source": "workable",
+          "token": "seeq"
+        }
+      ]
+    },
+    {
+      "host": "myworkdayjobs.com",
+      "query": "\"Software Engineer\" site:myworkdayjobs.com",
+      "hits": 10,
+      "resolved": 4,
+      "rows": [
+        {
+          "title": "Software Engineer - Myworkdayjobs.com",
+          "url": "https://autodesk.wd1.myworkdayjobs.com/Ext/job",
+          "source": "workday",
+          "token": "autodesk.wd1/Ext"
+        },
+        {
+          "title": "Software Engineer - Myworkdayjobs.com",
+          "url": "https://evolent.wd1.myworkdayjobs.com/External/job",
+          "source": "workday",
+          "token": "evolent.wd1/External"
+        },
+        {
+          "title": "Software Engineer - Myworkdayjobs.com",
+          "url": "https://cengage.wd5.myworkdayjobs.com/United-States",
+          "source": "workday",
+          "token": "cengage.wd5/United-States"
+        },
+        {
+          "title": "Software Engineer - Myworkdayjobs.com",
+          "url": "https://cmu.wd5.myworkdayjobs.com/CMU/job",
+          "source": "workday",
+          "token": "cmu.wd5/CMU"
+        }
+      ]
+    },
+    {
+      "host": "recruitee.com",
+      "query": "\"Software Engineer\" site:recruitee.com",
+      "hits": 9,
+      "resolved": 9,
+      "rows": [
+        {
+          "title": "Application Software Engineer - Careers - Xsens",
+          "url": "https://xsens.recruitee.com",
+          "source": "recruitee",
+          "token": "xsens"
+        },
+        {
+          "title": "Embedded Software Engineer",
+          "url": "https://technicaelectronics.recruitee.com",
+          "source": "recruitee",
+          "token": "technicaelectronics"
+        },
+        {
+          "title": "Senior Software Engineer (Systems/Platform)",
+          "url": "https://trackman.recruitee.com",
+          "source": "recruitee",
+          "token": "trackman"
+        },
+        {
+          "title": "Software Engineer",
+          "url": "https://envipco.recruitee.com/software-engineer-5",
+          "source": "recruitee",
+          "token": "envipco"
+        },
+        {
+          "title": "Senior Software Engineer – AI-Native Platform (Redjack ...",
+          "url": "https://lansweeper.recruitee.com",
+          "source": "recruitee",
+          "token": "lansweeper"
+        },
+        {
+          "title": "BALLY'S INTRALOT SA - Software Engineer",
+          "url": "https://ballysintralotsa.recruitee.com/software-engineer-2",
+          "source": "recruitee",
+          "token": "ballysintralotsa"
+        },
+        {
+          "title": "Software Engineer",
+          "url": "https://freeday.recruitee.com/software-engineer-3",
+          "source": "recruitee",
+          "token": "freeday"
+        },
+        {
+          "title": "Satellite Systems Software Engineer (SETA)",
+          "url": "https://omniconsultcorp.recruitee.com",
+          "source": "recruitee",
+          "token": "omniconsultcorp"
+        },
+        {
+          "title": "Software Engineer",
+          "url": "https://ferryscanner.recruitee.com",
+          "source": "recruitee",
+          "token": "ferryscanner"
+        }
+      ]
+    },
+    {
+      "host": "breezy.hr",
+      "query": "\"Software Engineer\" site:breezy.hr",
+      "hits": 8,
+      "resolved": 7,
+      "rows": [
+        {
+          "title": "Software Engineer at Beli",
+          "url": "https://beli.breezy.hr/f5e1ac51ce99-software-engineer",
+          "source": "breezy",
+          "token": "beli"
+        },
+        {
+          "title": "Software Engineer (Software Management)",
+          "url": "https://themis-insight.breezy.hr",
+          "source": "breezy",
+          "token": "themis-insight"
+        },
+        {
+          "title": "Software Engineer II",
+          "url": "https://bear-robotics.breezy.hr",
+          "source": "breezy",
+          "token": "bear-robotics"
+        },
+        {
+          "title": "Senior Software Engineer at Sports Reference - Job Openings",
+          "url": "https://sports-reference-llc.breezy.hr",
+          "source": "breezy",
+          "token": "sports-reference-llc"
+        },
+        {
+          "title": "Software Engineer at NinjaHoldings",
+          "url": "https://ninjaholdings.breezy.hr",
+          "source": "breezy",
+          "token": "ninjaholdings"
+        },
+        {
+          "title": "Staff Software Engineer",
+          "url": "https://victory.breezy.hr",
+          "source": "breezy",
+          "token": "victory"
+        },
+        {
+          "title": "Software Engineer, Systems & Infrastructure",
+          "url": "https://matroid.breezy.hr",
+          "source": "breezy",
+          "token": "matroid"
+        }
+      ]
+    },
+    {
+      "host": "jobs.jobvite.com",
+      "query": "\"Software Engineer\" site:jobs.jobvite.com",
+      "hits": 9,
+      "resolved": 9,
+      "rows": [
+        {
+          "title": "loanDepot Careers - Software Engineer (C#/SQL/Azure)",
+          "url": "https://jobs.jobvite.com/loandepot/job",
+          "source": "jobvite",
+          "token": "loandepot"
+        },
+        {
+          "title": "NinjaOne Careers - Senior Software Engineer, Java",
+          "url": "https://jobs.jobvite.com/ninjaone/job/oxrGAfwY",
+          "source": "jobvite",
+          "token": "ninjaone"
+        },
+        {
+          "title": "Software Engineer - NRC Health Careers",
+          "url": "https://jobs.jobvite.com/nrchealth/job/oLByAfwe",
+          "source": "jobvite",
+          "token": "nrchealth"
+        },
+        {
+          "title": "Full Stack Software Engineer (AI and Cloud)",
+          "url": "https://jobs.jobvite.com/job/oJimAfwH",
+          "source": "jobvite",
+          "token": "job"
+        },
+        {
+          "title": "NinjaOne Careers - C++ Staff Software Engineer",
+          "url": "https://jobs.jobvite.com/ninjaone/job/oUarAfwP",
+          "source": "jobvite",
+          "token": "ninjaone"
+        },
+        {
+          "title": "iboss Careers - Java Software Engineer - Remote",
+          "url": "https://jobs.jobvite.com/iboss/job",
+          "source": "jobvite",
+          "token": "iboss"
+        },
+        {
+          "title": "Senior Software Engineer, LIMS (Hybrid) - NeoGenomics",
+          "url": "https://jobs.jobvite.com/neogenomics/job",
+          "source": "jobvite",
+          "token": "neogenomics"
+        },
+        {
+          "title": "Ookla Careers - Software Engineer II",
+          "url": "https://jobs.jobvite.com/ookla/job/objCAfwq",
+          "source": "jobvite",
+          "token": "ookla"
+        },
+        {
+          "title": "NinjaOne Careers - Staff Software Engineer, Java",
+          "url": "https://jobs.jobvite.com/ninjaone/job",
+          "source": "jobvite",
+          "token": "ninjaone"
+        }
+      ]
+    }
+  ],
+  "google_boards": [
+    {
+      "source": "greenhouse",
+      "token": "optiverus"
+    },
+    {
+      "source": "greenhouse",
+      "token": "roblox"
+    },
+    {
+      "source": "greenhouse",
+      "token": "federato"
+    },
+    {
+      "source": "greenhouse",
+      "token": "fanduel"
+    },
+    {
+      "source": "greenhouse",
+      "token": "smarterdx"
+    },
+    {
+      "source": "greenhouse",
+      "token": "upstart"
+    },
+    {
+      "source": "greenhouse",
+      "token": "Positions"
+    },
+    {
+      "source": "greenhouse",
+      "token": "warp"
+    },
+    {
+      "source": "greenhouse",
+      "token": "spacex"
+    },
+    {
+      "source": "greenhouse",
+      "token": "block"
+    },
+    {
+      "source": "greenhouse",
+      "token": "clear"
+    },
+    {
+      "source": "greenhouse",
+      "token": "empowerpharmacy"
+    },
+    {
+      "source": "greenhouse",
+      "token": "jobs"
+    },
+    {
+      "source": "lever",
+      "token": "palantir"
+    },
+    {
+      "source": "lever",
+      "token": "rover"
+    },
+    {
+      "source": "lever",
+      "token": "findigs"
+    },
+    {
+      "source": "lever",
+      "token": "flowlife"
+    },
+    {
+      "source": "lever",
+      "token": "neighbor"
+    },
+    {
+      "source": "lever",
+      "token": "zoox"
+    },
+    {
+      "source": "ashby",
+      "token": "compa"
+    },
+    {
+      "source": "ashby",
+      "token": "auctor"
+    },
+    {
+      "source": "ashby",
+      "token": "cognition"
+    },
+    {
+      "source": "ashby",
+      "token": "camber"
+    },
+    {
+      "source": "ashby",
+      "token": "candidhealth"
+    },
+    {
+      "source": "ashby",
+      "token": "meridianlink"
+    },
+    {
+      "source": "ashby",
+      "token": "quora"
+    },
+    {
+      "source": "ashby",
+      "token": "notion"
+    },
+    {
+      "source": "ashby",
+      "token": "crusoe"
+    },
+    {
+      "source": "ashby",
+      "token": "etched"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "LinkedIn3"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "SmithsGroup2"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Brightback"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "WesternDigital"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "NBCUniversal3"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Cint"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "IPTGlobal"
+    },
+    {
+      "source": "smartrecruiters",
+      "token": "Mirantis"
+    },
+    {
+      "source": "workable",
+      "token": "destinusgroup"
+    },
+    {
+      "source": "workable",
+      "token": "avalore"
+    },
+    {
+      "source": "workable",
+      "token": "tp-link-usa-corp"
+    },
+    {
+      "source": "workable",
+      "token": "tickpick"
+    },
+    {
+      "source": "workable",
+      "token": "hamiltonian-dynamics"
+    },
+    {
+      "source": "workable",
+      "token": "david-protein"
+    },
+    {
+      "source": "workable",
+      "token": "pronexus-1"
+    },
+    {
+      "source": "workable",
+      "token": "calabrio"
+    },
+    {
+      "source": "workable",
+      "token": "interimage"
+    },
+    {
+      "source": "workable",
+      "token": "seeq"
+    },
+    {
+      "source": "workday",
+      "token": "autodesk.wd1/Ext"
+    },
+    {
+      "source": "workday",
+      "token": "evolent.wd1/External"
+    },
+    {
+      "source": "workday",
+      "token": "cengage.wd5/United-States"
+    },
+    {
+      "source": "workday",
+      "token": "cmu.wd5/CMU"
+    },
+    {
+      "source": "recruitee",
+      "token": "xsens"
+    },
+    {
+      "source": "recruitee",
+      "token": "technicaelectronics"
+    },
+    {
+      "source": "recruitee",
+      "token": "trackman"
+    },
+    {
+      "source": "recruitee",
+      "token": "envipco"
+    },
+    {
+      "source": "recruitee",
+      "token": "lansweeper"
+    },
+    {
+      "source": "recruitee",
+      "token": "ballysintralotsa"
+    },
+    {
+      "source": "recruitee",
+      "token": "freeday"
+    },
+    {
+      "source": "recruitee",
+      "token": "omniconsultcorp"
+    },
+    {
+      "source": "recruitee",
+      "token": "ferryscanner"
+    },
+    {
+      "source": "breezy",
+      "token": "beli"
+    },
+    {
+      "source": "breezy",
+      "token": "themis-insight"
+    },
+    {
+      "source": "breezy",
+      "token": "bear-robotics"
+    },
+    {
+      "source": "breezy",
+      "token": "sports-reference-llc"
+    },
+    {
+      "source": "breezy",
+      "token": "ninjaholdings"
+    },
+    {
+      "source": "breezy",
+      "token": "victory"
+    },
+    {
+      "source": "breezy",
+      "token": "matroid"
+    },
+    {
+      "source": "jobvite",
+      "token": "loandepot"
+    },
+    {
+      "source": "jobvite",
+      "token": "ninjaone"
+    },
+    {
+      "source": "jobvite",
+      "token": "nrchealth"
+    },
+    {
+      "source": "jobvite",
+      "token": "job"
+    },
+    {
+      "source": "jobvite",
+      "token": "iboss"
+    },
+    {
+      "source": "jobvite",
+      "token": "neogenomics"
+    },
+    {
+      "source": "jobvite",
+      "token": "ookla"
+    }
+  ],
+  "google_postings": 78
+}

@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { SOURCES, getSource, sourceForUrl } from "../src/core/sources.js";
+import { SOURCES, getSource, sourceForUrl,
+  isExcludedBoard,
+  excludedBoardReason,
+  EXCLUDED_BOARDS,
+} from "../src/core/sources.js";
 
 // §9.1: dover.io 301s to dover.com and holds no postings. The captured
 // application was at app.dover.com/apply/{uuid}.
@@ -80,4 +84,20 @@ test("a posting on a regional Zoho host resolves to the zoho source", () => {
   assert.equal(sourceForUrl("https://facctum.zohorecruit.in/jobs/Careers"), "zoho");
   assert.equal(sourceForUrl("https://iconic-heads.zohorecruit.eu/jobs/Careers"), "zoho");
   assert.equal(sourceForUrl("https://acme.zohorecruit.com.au/jobs/Careers"), "zoho");
+});
+
+test("careerswift.ai is excluded, and says which failure it is", () => {
+  assert.equal(isExcludedBoard("ashby", "careerswift.ai"), true);
+  const reason = excludedBoardReason("ashby", "careerswift.ai");
+  assert.match(reason!, /^undifferentiated:/, "the third reason is named, not folded into the other two");
+  assert.match(reason!, /79/, "and the evidence is stated rather than asserted");
+});
+
+test("the exclusion list still states a reason for every entry", () => {
+  // The list is short and evidenced on purpose; an entry with no stated failure
+  // is how it turns into a blocklist nobody can argue with.
+  for (const [key, reason] of EXCLUDED_BOARDS) {
+    assert.match(reason, /^(re-posted|duplicated|undifferentiated):/, `${key} names its failure`);
+    assert.ok(reason.length > 40, `${key} states evidence, not just a label`);
+  }
 });

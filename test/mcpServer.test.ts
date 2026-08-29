@@ -72,7 +72,16 @@ test("catalog_boards takes no title parameter, however a caller phrases it", asy
       properties: Record<string, unknown>;
     };
     const properties = Object.keys(schema.properties).sort();
-    assert.deepEqual(properties, ["allow_unfiltered", "company", "country", "industry", "limit", "offset", "sources"]);
+    assert.deepEqual(properties, [
+      "allow_unfiltered",
+      "company",
+      "country",
+      "include_unclassified",
+      "industry",
+      "limit",
+      "offset",
+      "sources",
+    ]);
   } finally {
     await close();
   }
@@ -134,14 +143,26 @@ test("catalog_boards looks a company up by name and hands back a career URL", as
   }
 });
 
-test("the limit a caller can ask for is capped at the schema, before any work happens", async () => {
+/**
+ * A caller asking for more than a page gets a page, not an error. The schema
+ * used to reject any limit above 200, which made "read the whole slice"
+ * unexpressible over MCP — and this tool exists to find every relevant posting,
+ * so an unreachable remainder is a wrong answer, not a protected resource.
+ * `limit: 0` asks for all of it.
+ */
+test("a caller can ask for the whole slice, and 0 means no limit", async () => {
   const { client, close } = await connect();
   try {
-    const result = (await client.callTool({
-      name: "catalog_boards",
-      arguments: { sources: ["ashby"], limit: 100000 },
-    })) as { isError?: boolean };
-    assert.equal(result.isError, true, "a limit beyond the cap must be rejected, not silently clamped");
+    const big = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 100000 });
+    assert.ok(big.boards.length > 0, "an oversized limit pages rather than erroring");
+    assert.ok(big.boards.length <= big.total);
+
+    const all = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 0 });
+    assert.equal(all.boards.length, all.total, "limit 0 must serve every board in the slice");
+    assert.ok(
+      all.boards.length > big.boards.length,
+      `no limit must reach further than a page — got ${all.boards.length} vs ${big.boards.length}`,
+    );
   } finally {
     await close();
   }
@@ -181,6 +202,124 @@ test("plan_search and list_sources still answer over the wire", async () => {
     assert.ok(Array.isArray(plan.searches) && plan.searches.length > 0);
     const sources = await callJson(client, "list_sources", {});
     assert.ok(Array.isArray(sources.sources) && sources.sources.length > 0);
+  } finally {
+    await close();
+  }
+});
+
+/**
+ * A warning that names a flag the schema does not accept is worse than no
+ * warning: it tells the caller a third of the catalog is reachable and then
+ * silently drops the key on the way in. `include_unclassified` was implemented
+ * in the core, documented in the warning, and never exposed here — so over MCP
+ * it could not be passed at all, and an industry or country filter excluded
+ * ~5,770 boards with no way to get them back.
+ */
+test("catalog_boards accepts include_unclassified, the flag its own warning names", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "catalog_boards")!.inputSchema as {
+      properties: Record<string, unknown>;
+    };
+    assert.ok(
+      "include_unclassified" in schema.properties,
+      "the warning tells callers to pass include_unclassified, so the schema must accept it",
+    );
+
+    const filtered = await callJson(client, "catalog_boards", {
+      sources: ["greenhouse"],
+      country: "united states",
+      industry: "computer software",
+      limit: 1,
+    });
+    const widened = await callJson(client, "catalog_boards", {
+      sources: ["greenhouse"],
+      country: "united states",
+      industry: "computer software",
+      limit: 1,
+      include_unclassified: true,
+    });
+
+    assert.ok(
+      widened.total > filtered.total,
+      `include_unclassified must widen the slice, got ${widened.total} vs ${filtered.total}`,
+    );
+    // And the advice must stop being given once it has been taken.
+    assert.ok(
+      !widened.warnings.some((w: string) => w.includes("include_unclassified")),
+      "the exclusion warning must not repeat once the flag is set",
+    );
+  } finally {
+    await close();
+  }
+});
+
+/**
+ * catalog_boards exists to hand its `boards` array to expand_boards — its own
+ * `next_step` says so, and so do the server instructions. But expand_boards
+ * never declared `boards` in its schema, so the key was stripped on the way in
+ * and the catalog leg of the documented flow was unreachable over MCP: the
+ * caller followed the instruction exactly and got "No board could be identified
+ * from those URLs". The core has accepted `boards` all along
+ * (ExpandBoardsInput.boards), and the handler passes `args` through untouched,
+ * so only the schema was missing. Same defect as include_unclassified, one seam
+ * over.
+ */
+test("expand_boards accepts the boards array catalog_boards tells callers to pass", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "expand_boards")!.inputSchema as {
+      properties: Record<string, { type?: string; items?: { properties?: Record<string, unknown> } }>;
+    };
+    assert.ok(
+      "boards" in schema.properties,
+      "catalog_boards' next_step tells callers to pass `boards` to expand_boards, so it must be accepted",
+    );
+
+    // And it must accept the exact shape catalog_boards emits, not some other one.
+    const page = await callJson(client, "catalog_boards", { sources: ["greenhouse"], limit: 1 });
+    const item = schema.properties.boards?.items?.properties ?? {};
+    for (const key of Object.keys(page.boards[0])) {
+      assert.ok(key in item, `catalog_boards emits \`${key}\`, which expand_boards' boards schema must accept`);
+    }
+  } finally {
+    await close();
+  }
+});
+
+/**
+ * The filters a caller can apply must exist on every tool that returns jobs.
+ *
+ * This branch keeps rediscovering the same defect from a new angle: a capability
+ * lands in the core, reaches one tool's schema, and the others quietly cannot
+ * express it. `include_unclassified` and `boards` were the original bugs.
+ * `keywords` and `role_breadth` repeated it a day later, and `remote` was on
+ * find_jobs and expand_boards but not deep_sweep — so a sweep for remote work
+ * had nowhere to put the word.
+ *
+ * Asserting the union rather than each field means the next filter added to one
+ * tool fails here until it is added to the rest.
+ */
+test("every job-returning tool can express the same filters", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const props = (name: string) =>
+      Object.keys((tools.find((t) => t.name === name)?.inputSchema as { properties?: object })?.properties ?? {});
+
+    for (const tool of ["find_jobs", "deep_sweep", "expand_boards"]) {
+      const keys = props(tool);
+      for (const filter of ["roles", "freshness_hours", "remote", "role_breadth"]) {
+        assert.ok(keys.includes(filter), `${tool} cannot express ${filter}`);
+      }
+    }
+
+    // widen_roles decides how much a role means, so anything taking roles needs it.
+    for (const tool of ["deep_sweep", "expand_boards", "vendor_search"]) {
+      assert.ok(props(tool).includes("widen_roles"), `${tool} cannot turn widening off`);
+    }
   } finally {
     await close();
   }
