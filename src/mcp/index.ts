@@ -224,7 +224,7 @@ const renderReportShape = {
   jobs: z.array(jobShape).min(1)
     .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
   title: z.string().optional()
-    .describe('The theme of the search as a person would say it — "QA", "Product Manager". Heads the report.'),
+    .describe('The theme of the search as a person would say it — "QA", "Remote QA roles". Heads the report. Leave the time window out of it: the dropdown beside the title already states it, and a title reading "last 7 days" next to a "Past Week" selector says the same thing twice and disagrees the moment the reader changes it.'),
   window: z.string().optional()
     .describe("Which time filter is selected when the page loads, in hours (\"24\", \"168\", \"720\") or \"all\". Set it to the window the search actually used, or the report opens on 24h and looks empty. A value between the page's fixed ranges — \"336\" for a fortnight — widens to the next one up, so nothing asked for is hidden."),
   query: z.string().optional()

@@ -331,9 +331,11 @@ export function parseLocation(raw: string | null | undefined): ParsedLocation {
 export function locationLabel(raw: string | null | undefined, jobIsRemote = false, withFlag = true): string {
   const parsed = parseLocation(raw);
   const where = parsed.display;
-  const body = parsed.remote || jobIsRemote
-    ? (where && where !== "Remote" ? `Remote · ${where}` : "Remote")
-    : where;
-  const flag = withFlag ? parsed.flag : "";
-  return flag && body ? `${flag} ${body}` : body;
+  // The flag goes on the place, not on the word "Remote" — "Remote · 🇵🇭
+  // Philippines" reads correctly, "🇵🇭 Remote · Philippines" attaches a country
+  // to the arrangement rather than to the geography.
+  const flag = withFlag && parsed.flag ? `${parsed.flag} ` : "";
+  const place = where && where !== "Remote" ? `${flag}${where}` : "";
+  if (parsed.remote || jobIsRemote) return place ? `Remote · ${place}` : "Remote";
+  return place || where;
 }

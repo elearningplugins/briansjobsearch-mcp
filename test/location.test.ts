@@ -34,9 +34,9 @@ test("a region outside the US is parsed but not printed", () => {
 });
 
 test("remoteness is separated from geography", () => {
-  assert.equal(locationLabel("US, Remote"), "🇺🇸 Remote · United States");
-  assert.equal(locationLabel("Remote - United States"), "🇺🇸 Remote · United States");
-  assert.equal(locationLabel("São Paulo / Remote"), "🇧🇷 Remote · São Paulo, Brazil");
+  assert.equal(locationLabel("US, Remote"), "Remote · 🇺🇸 United States");
+  assert.equal(locationLabel("Remote - United States"), "Remote · 🇺🇸 United States");
+  assert.equal(locationLabel("São Paulo / Remote"), "Remote · 🇧🇷 São Paulo, Brazil");
   assert.equal(locationLabel("Remote"), "Remote");
   assert.equal(parseLocation("US, Remote").remote, true);
   assert.equal(parseLocation("Austin, TX").remote, false);
@@ -44,7 +44,7 @@ test("remoteness is separated from geography", () => {
 
 test("a posting flagged remote says so even when its location does not", () => {
   // The board's own flag and the location text disagree constantly.
-  assert.equal(locationLabel("Palo Alto, CA", true), "🇺🇸 Remote · Palo Alto, CA, United States");
+  assert.equal(locationLabel("Palo Alto, CA", true), "Remote · 🇺🇸 Palo Alto, CA, United States");
 });
 
 test("an office suffix is about the company, not the place", () => {
@@ -127,4 +127,12 @@ test("countries named alone carry their flag", () => {
                                   ["Brazil", "🇧🇷"], ["Canada", "🇨🇦"], ["Japan", "🇯🇵"]] as const) {
     assert.equal(locationLabel(country), `${flag} ${country}`);
   }
+});
+
+test("the flag sits on the place, not on the word Remote", () => {
+  // "🇵🇭 Remote · Philippines" attaches a country to the working arrangement.
+  assert.equal(locationLabel("Philippines", true), "Remote · 🇵🇭 Philippines");
+  assert.equal(locationLabel("US, Remote"), "Remote · 🇺🇸 United States");
+  assert.equal(locationLabel("Austin, TX"), "🇺🇸 Austin, TX, United States");
+  assert.equal(locationLabel("Remote", true), "Remote", "nowhere named, nothing to flag");
 });
