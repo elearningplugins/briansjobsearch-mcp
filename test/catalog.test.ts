@@ -817,6 +817,11 @@ test("the shipped catalog loads, is versioned, and holds the boards it claims", 
   assert.equal(loadCatalog(), rows);
 });
 
+test("the shipped catalog does not carry Jobvite's bare job path as a board", () => {
+  const rows = loadCatalog();
+  assert.equal(rows.some((r) => r.source === "jobvite" && r.token === "job"), false);
+});
+
 test("the shipped catalog contains the two boards the Aug 25 run missed", () => {
   const rows = loadCatalog();
   assert.deepEqual(
