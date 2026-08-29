@@ -59,6 +59,17 @@ export const VENDOR_BUDGET_MS = 8_000;
 const SMARTRECRUITERS = "https://jobs.smartrecruiters.com/sr-jobs/search";
 const WORKABLE = "https://jobs.workable.com/api/v1/jobs";
 
+/** Cross-company index platforms vendorSearch can query. */
+export const VENDOR_INDEX_PLATFORMS = ["smartrecruiters", "workable"] as const;
+export type VendorIndexPlatform = (typeof VENDOR_INDEX_PLATFORMS)[number];
+
+/** Which vendor indexes to query given a source filter. Empty sources = both. */
+export function vendorPlatformsForSources(sources?: string[]): VendorIndexPlatform[] {
+  if (!sources?.length) return [...VENDOR_INDEX_PLATFORMS];
+  const allowed = new Set(sources);
+  return VENDOR_INDEX_PLATFORMS.filter((p) => allowed.has(p));
+}
+
 interface ParsedPage {
   jobs: Job[];
   boards: BoardRef[];
@@ -157,8 +168,14 @@ export interface VendorSearchInput {
   roles: string[];
   freshness_hours?: number;
   exclude?: string[];
+  /**
+   * When true, keep only remote postings; when false, keep only on-site ones.
+   * Omit to keep both. Matches expand_boards and the catalog sweep leg.
+   */
   remote?: boolean;
   limit?: number;
+  /** When set, only query vendor indexes for these sources (smartrecruiters, workable). */
+  sources?: string[];
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
   /**
@@ -219,6 +236,9 @@ export async function vendorSearch(
   const freshnessHours = input.freshness_hours ?? 24;
   const cutoff = now() - freshnessHours * 3600_000;
   const limit = Math.max(1, input.limit ?? 50);
+  const platforms = vendorPlatformsForSources(input.sources);
+  const searchSmartRecruiters = platforms.includes("smartrecruiters");
+  const searchWorkable = platforms.includes("workable");
 
   const jobs: Job[] = [];
   const boards: BoardRef[] = [];
@@ -276,6 +296,7 @@ export async function vendorSearch(
       // than dropped, and only a *dated* one can be ruled out by the window.
       if (!Number.isNaN(stamp) && stamp < cutoff) continue;
       if (input.remote === false && job.remote) continue;
+      if (input.remote === true && !job.remote) continue;
       const haystack = `${job.title} ${job.company}`.toLowerCase();
       if ((input.exclude ?? []).some((term) => term.trim() && haystack.includes(term.toLowerCase()))) continue;
       jobs.push(job);
@@ -294,43 +315,47 @@ export async function vendorSearch(
     }
     const term = encodeURIComponent(role);
 
-    // SmartRecruiters answers newest-first, so a page of results older than the
-    // window means every page behind it is older still.
-    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
-      try {
-        queries++;
-        const parsed = parseSmartRecruiters(await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
-        if (!parsed.jobs.length) break;
-        keep(parsed);
-      } catch (error) {
-        // An abort here is the budget expiring mid-request, which the budget's
-        // own warning already reports. Calling it a SmartRecruiters failure
-        // would blame the platform for our deadline.
-        if (isAbortError(error)) {
-          budgetStopped = true;
+    if (searchSmartRecruiters) {
+      // SmartRecruiters answers newest-first, so a page of results older than the
+      // window means every page behind it is older still.
+      for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
+        try {
+          queries++;
+          const parsed = parseSmartRecruiters(await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
+          if (!parsed.jobs.length) break;
+          keep(parsed);
+        } catch (error) {
+          // An abort here is the budget expiring mid-request, which the budget's
+          // own warning already reports. Calling it a SmartRecruiters failure
+          // would blame the platform for our deadline.
+          if (isAbortError(error)) {
+            budgetStopped = true;
+            break;
+          }
+          warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
           break;
         }
-        warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
-        break;
       }
     }
 
-    let token: string | null = null;
-    for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
-      try {
-        queries++;
-        const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
-        const parsed = parseWorkable(payload);
-        keep(parsed);
-        token = typeof parsed.next === "string" ? parsed.next : null;
-        if (!token) break;
-      } catch (error) {
-        if (isAbortError(error)) {
-          budgetStopped = true;
+    if (searchWorkable) {
+      let token: string | null = null;
+      for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
+        try {
+          queries++;
+          const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+          const parsed = parseWorkable(payload);
+          keep(parsed);
+          token = typeof parsed.next === "string" ? parsed.next : null;
+          if (!token) break;
+        } catch (error) {
+          if (isAbortError(error)) {
+            budgetStopped = true;
+            break;
+          }
+          warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
           break;
         }
-        warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
-        break;
       }
     }
 
@@ -369,6 +394,6 @@ export async function vendorSearch(
     jobs: unique.slice(0, limit),
     boards: uniqueBoards,
     warnings,
-    meta: { queries, platforms: ["smartrecruiters", "workable"], elapsed_ms: elapsed, exhausted },
+    meta: { queries, platforms: [...platforms], elapsed_ms: elapsed, exhausted },
   };
 }

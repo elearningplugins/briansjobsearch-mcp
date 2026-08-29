@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
+import type { SweepFilterContract } from "./sweepFilterContract.js";
 
 /**
  * Long sweeps, started and then watched.
@@ -19,7 +20,7 @@ import type { CatalogSweepInput } from "./catalogSweep.js";
  * The state is a running process's own memory: no disk, nothing between
  * restarts, and nothing about a posting kept beyond the run that found it.
  */
-export type SweepStatus = "running" | "done" | "failed";
+export type SweepStatus = "running" | "done" | "failed" | "rejected";
 
 export interface SweepRunner {
   (hooks: {
@@ -45,13 +46,77 @@ interface SweepRecord {
 const sweeps = new Map<string, SweepRecord>();
 /** Enough to watch a few at once; a sweep is not a record worth accumulating. */
 const MAX_SWEEPS = 8;
+/** Hour-long crawls at concurrency 8 — cap distinct running sweeps, not history slots. */
+export const MAX_RUNNING_SWEEPS = 2;
+
+function countRunningSweeps(): number {
+  let n = 0;
+  for (const record of sweeps.values()) {
+    if (record.status === "running") n++;
+  }
+  return n;
+}
+
+function runningSweepIds(): string[] {
+  return [...sweeps.values()]
+    .filter((r) => r.status === "running")
+    .sort((a, b) => b.started_at - a.started_at)
+    .map((r) => r.id);
+}
+
+function sweepInputKey(input: CatalogSweepInput): string {
+  return JSON.stringify({
+    roles: [...input.roles].sort(),
+    sources: input.sources?.slice().sort() ?? null,
+    country: input.country ?? null,
+    industry: input.industry ?? null,
+    freshness_hours: input.freshness_hours ?? null,
+    exclude: input.exclude?.slice().sort() ?? null,
+    remote: input.remote ?? null,
+    role_breadth: input.role_breadth ?? null,
+    exhaustive: input.exhaustive ?? false,
+  });
+}
+
+/** A running sweep with the same filters, so plan_search retries do not spawn another crawl. */
+export function findEquivalentRunningSweep(input: CatalogSweepInput): SweepHandle | null {
+  const key = sweepInputKey(input);
+  for (const record of sweeps.values()) {
+    if (record.status === "running" && sweepInputKey(record.input) === key) {
+      return { id: record.id, status: record.status };
+    }
+  }
+  return null;
+}
 
 export interface SweepHandle {
   id: string;
   status: SweepStatus;
+  rejection_reason?: string;
+  active_sweeps?: string[];
 }
 
 export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHandle {
+  if (!input.roles.length) {
+    return {
+      id: "",
+      status: "rejected",
+      rejection_reason: "No roles were provided after trimming whitespace.",
+    };
+  }
+
+  const existing = findEquivalentRunningSweep(input);
+  if (existing) return existing;
+
+  if (countRunningSweeps() >= MAX_RUNNING_SWEEPS) {
+    const active = runningSweepIds();
+    const reason =
+      `${MAX_RUNNING_SWEEPS} catalog sweeps are already running (${active.join(", ")}). ` +
+      "Poll sweep_results on one of those, or wait for a crawl to finish, before starting another.";
+    log.warn("sweep rejected", { reason, active });
+    return { id: "", status: "rejected", rejection_reason: reason, active_sweeps: active };
+  }
+
   const record: SweepRecord = {
     id: randomUUID().slice(0, 8),
     input,
@@ -64,9 +129,13 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
   };
   sweeps.set(record.id, record);
 
-  // Oldest first out, so a long session cannot accumulate finished sweeps.
+  // Drop finished sweeps first so running ones stay pollable. Evicting a running
+  // sweep deletes its handle while the crawl keeps consuming network.
   while (sweeps.size > MAX_SWEEPS) {
-    const oldest = [...sweeps.values()].sort((a, b) => a.started_at - b.started_at)[0];
+    const finished = [...sweeps.values()]
+      .filter((r) => r.status !== "running")
+      .sort((a, b) => a.started_at - b.started_at);
+    const oldest = finished[0];
     if (!oldest) break;
     sweeps.delete(oldest.id);
   }
@@ -118,6 +187,7 @@ export interface SweepView {
     found: number;
     elapsed_ms: number;
     exhaustive: boolean;
+    filter_contract?: SweepFilterContract;
   };
 }
 
@@ -144,6 +214,7 @@ export function getSweep(id: string, opts: { since?: number } = {}): SweepView |
       found: record.jobs.length,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
+      filter_contract: record.input.filter_contract,
     },
   };
 }

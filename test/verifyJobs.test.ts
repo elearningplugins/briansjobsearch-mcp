@@ -2,6 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { verifyJobs, MAX_VERIFY_URLS, closedReason } from "../src/core/verifyJobs.js";
+import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -186,6 +187,7 @@ test("an elapsed validThrough is reported with its date, not as a bare closure",
 });
 
 test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
+  stubEmbraceZoho();
   const result = await verifyJobs({
     urls: [
       "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",

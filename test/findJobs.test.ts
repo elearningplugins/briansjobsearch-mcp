@@ -426,3 +426,24 @@ test("an index leg cut short by its budget says so rather than looking complete"
   assert.equal(result.meta.vendor?.exhausted, false);
   assert.ok(result.warnings.some((w) => /4 of 9 title\(s\) unsearched/.test(w)));
 });
+
+test("when a full sweep is rejected, find_jobs still runs the catalog and vendor legs", async () => {
+  const { calls: vendorCalls, vendorSearch } = stubVendor([vendorJob("index-co")]);
+  const { calls: sweepCalls, sweep } = stubSweep([catalogJob("catalog-co")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"], full_sweep: true },
+    {
+      provider: emptyProvider,
+      skipLiveness: true,
+      vendorSearch,
+      sweep,
+      startFullSweep: () => ({ id: "", status: "rejected", rejection_reason: "Too many sweeps running." }),
+    },
+  );
+  assert.equal(vendorCalls.length, 1, "vendor index should run when no background sweep started");
+  assert.equal(sweepCalls.length, 1, "catalog sample should run when no background sweep started");
+  assert.equal(result.meta.sweep, undefined);
+  assert.ok(result.warnings.some((w) => /Too many sweeps running/.test(w)));
+  assert.ok(result.jobs.some((j) => j.company === "catalog-co"));
+  assert.ok(result.jobs.some((j) => j.company === "index-co"));
+});

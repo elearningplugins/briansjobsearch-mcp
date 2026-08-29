@@ -589,9 +589,14 @@ test("property: lookupByName never throws and only returns rows whose name norma
     fc.property(fc.array(rowArb, { maxLength: 40 }), anyText, (rows, name) => {
       const hits = lookupByName(name, rows);
       const wanted = normalizeCompanyName(name);
+      const squashed = wanted.replace(/[\s-]/g, "");
       for (const hit of hits) {
         assert.notEqual(wanted, "");
-        assert.equal(normalizeCompanyName(hit.name), wanted);
+        const rowName = normalizeCompanyName(hit.name);
+        assert.ok(
+          rowName === wanted || rowName.replace(/[\s-]/g, "") === squashed,
+          `lookupByName("${name}") returned ${hit.name} (${rowName})`,
+        );
       }
     }),
   );

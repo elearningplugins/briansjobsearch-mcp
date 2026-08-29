@@ -7,6 +7,7 @@ import {
   MAX_VENDOR_QUERIES,
   parseSmartRecruiters,
   parseWorkable,
+  vendorPlatformsForSources,
   vendorSearch,
 } from "../src/core/vendorSearch.js";
 
@@ -312,6 +313,75 @@ test("no roles means no title filter, and everything the platform returned", asy
     { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
   );
   assert.equal(result.jobs.length, 0, "with no role there is nothing to search for either");
+});
+
+test("sources greenhouse skips cross-company vendor indexes", async () => {
+  const urls: string[] = [];
+  const result = await vendorSearch(
+    { roles: ["QA"], sources: ["greenhouse"], freshness_hours: 24, widen_roles: false },
+    {
+      fetch: async (u) => {
+        urls.push(u);
+        return { content: [] };
+      },
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.equal(result.meta.queries, 0);
+  assert.deepEqual(result.meta.platforms, []);
+  assert.equal(urls.length, 0);
+});
+
+test("sources smartrecruiters queries only SmartRecruiters", async () => {
+  const urls: string[] = [];
+  const result = await vendorSearch(
+    { roles: ["QA"], sources: ["smartrecruiters"], freshness_hours: 24, widen_roles: false },
+    {
+      fetch: async (u) => {
+        urls.push(u);
+        return (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>;
+      },
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.ok(urls.every((u) => u.includes("smartrecruiters")));
+  assert.equal(urls.some((u) => u.includes("workable")), false);
+  assert.deepEqual(result.meta.platforms, ["smartrecruiters"]);
+});
+
+test("vendorPlatformsForSources returns both when unset", () => {
+  assert.deepEqual(vendorPlatformsForSources(), ["smartrecruiters", "workable"]);
+  assert.deepEqual(vendorPlatformsForSources(["greenhouse"]), []);
+});
+
+test("remote true keeps only remote postings from vendor indexes", async () => {
+  const result = await vendorSearch(
+    { roles: ["Manager"], freshness_hours: 24 * 365, remote: true, widen_roles: false },
+    {
+      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.remote, true);
+  assert.equal(result.jobs[0]!.company, "Schroder");
+});
+
+test("remote false drops remote postings from vendor indexes", async () => {
+  const result = await vendorSearch(
+    { roles: ["Tester"], freshness_hours: 24 * 365, remote: false, widen_roles: false },
+    {
+      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      now: () => NOW,
+      record: () => {},
+    },
+  );
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.remote, false);
+  assert.equal(result.jobs[0]!.company, "bet365");
 });
 
 // ---------------------------------------------------------------------------

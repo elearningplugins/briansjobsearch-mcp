@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getSweep, listSweeps, resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+import { getSweep, listSweeps, resetSweeps, startSweep, findEquivalentRunningSweep } from "../src/core/sweepJobs.js";
 import type { Job } from "../src/core/types.js";
 
 function job(company: string): Job {
@@ -130,4 +130,50 @@ test("a duplicate never advances the cursor, so a poller is not shown a gap", as
   const view = getSweep(handle.id, { since: 0 })!;
   assert.equal(view.jobs.length, 1);
   assert.equal(view.next_cursor, 1);
+});
+
+test("an equivalent running sweep is reused instead of starting another crawl", async () => {
+  resetSweeps();
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((resolve) => (release = resolve));
+  const input = { roles: ["QA Engineer"], freshness_hours: 168, exhaustive: true };
+  const first = startSweep(input, async () => {
+    await blocked;
+    return { boards_read: 0, slice_total: 0 };
+  });
+  const reused = findEquivalentRunningSweep(input);
+  assert.equal(reused?.id, first.id);
+  const second = startSweep(input, async () => ({ boards_read: 0, slice_total: 0 }));
+  assert.equal(second.id, first.id);
+  release();
+});
+
+test("a sweep with no real roles is rejected instead of crawling the whole catalog", () => {
+  resetSweeps();
+  const handle = startSweep({ roles: [] }, async () => ({ boards_read: 0, slice_total: 0 }));
+  assert.equal(handle.status, "rejected");
+  assert.match(handle.rejection_reason ?? "", /no roles/i);
+});
+
+test("a third distinct running sweep is rejected at the concurrency cap", async () => {
+  resetSweeps();
+  let release1: () => void = () => {};
+  let release2: () => void = () => {};
+  const blocked1 = new Promise<void>((resolve) => (release1 = resolve));
+  const blocked2 = new Promise<void>((resolve) => (release2 = resolve));
+  const first = startSweep({ roles: ["QA"] }, async () => {
+    await blocked1;
+    return { boards_read: 0, slice_total: 0 };
+  });
+  await new Promise((r) => setTimeout(r, 2));
+  const second = startSweep({ roles: ["SDET"] }, async () => {
+    await blocked2;
+    return { boards_read: 0, slice_total: 0 };
+  });
+  const third = startSweep({ roles: ["PM"] }, async () => ({ boards_read: 0, slice_total: 0 }));
+  assert.equal(third.status, "rejected");
+  assert.match(third.rejection_reason ?? "", /already running/i);
+  assert.deepEqual(third.active_sweeps, [second.id, first.id]);
+  release1();
+  release2();
 });

@@ -1,0 +1,106 @@
+import { buildSearchPlan, type SearchPlan } from "./searchPlan.js";
+import { searchRolesForFullSweep } from "./fullSweepRoles.js";
+import { normalizeRoles } from "./normalize.js";
+import { startFullSweep, buildSweepFilterContract } from "./sweepRunner.js";
+import type { SweepFilterContract } from "./sweepFilterContract.js";
+import type { SweepHandle } from "./sweepJobs.js";
+import type { FindJobsInput } from "./types.js";
+
+export type { SweepHandle };
+export { searchRolesForFullSweep } from "./fullSweepRoles.js";
+
+export interface PlanSearchRunDeps {
+  startFullSweep?: (input: FindJobsInput) => SweepHandle;
+}
+
+export interface PlanSearchResult extends SearchPlan {
+  /** False when the caller passed full_sweep: false and got a plan only. */
+  full_sweep: boolean;
+  sweep_id?: string;
+  sweep_status?: string;
+  sweep_rejection_reason?: string;
+  active_sweeps?: string[];
+  /** What the background sweep honors vs what web searches must refine. */
+  sweep_filter_contract?: SweepFilterContract;
+}
+
+/** Full sweep is on by default, but not when the caller asked for search-only. */
+export function planSearchFullSweep(input: FindJobsInput): boolean {
+  if (input.full_sweep === false) return false;
+  if (input.full_sweep === true) return true;
+  return input.use_catalog !== false;
+}
+
+/**
+ * Build the search plan and, by default, start a full catalog sweep server-side.
+ *
+ * Agents skip deep_sweep constantly because plan_search used to return only
+ * instructions. Starting the sweep here makes the catalog leg automatic; the
+ * caller still runs board_discovery and precise searches with its own web search.
+ */
+export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}): PlanSearchResult {
+  const roles = normalizeRoles(input.roles);
+  const normalized = { ...input, roles };
+  const fullSweep = planSearchFullSweep(normalized);
+  const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
+  const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
+
+  if (!fullSweep) {
+    return { ...plan, full_sweep: false };
+  }
+
+  if (!roles.length) {
+    return {
+      ...plan,
+      full_sweep: false,
+      guidance: [
+        "No roles were provided after trimming whitespace; no catalog sweep was started.",
+        ...plan.guidance,
+      ],
+    };
+  }
+
+  const start = deps.startFullSweep ?? startFullSweep;
+  const handle = start(normalized);
+
+  if (handle.status === "rejected") {
+    const reason = handle.rejection_reason ?? "Could not start a catalog sweep.";
+    return {
+      ...plan,
+      full_sweep: false,
+      sweep_status: "rejected",
+      sweep_rejection_reason: reason,
+      active_sweeps: handle.active_sweeps,
+      guidance: [reason, ...plan.guidance],
+    };
+  }
+
+  const sweepFilterContract = buildSweepFilterContract(normalized, {
+    roles: searchRoles,
+    sources: normalized.sources,
+    country: normalized.catalog_country,
+    industry: normalized.catalog_industry,
+    freshness_hours: normalized.freshness_hours,
+    exclude: normalized.exclude,
+    remote: normalized.remote,
+    role_breadth: "broad",
+    exhaustive: true,
+  });
+  const sweepLine =
+    `A full catalog sweep is already running server-side (sweep_id "${handle.id}"). ` +
+    "Poll sweep_results every few seconds and show jobs as they arrive — the cross-company indexes answer in seconds, the catalog takes longer.";
+
+  return {
+    ...plan,
+    full_sweep: true,
+    sweep_id: handle.id,
+    sweep_status: handle.status,
+    sweep_filter_contract: sweepFilterContract,
+    next_step: {
+      ...plan.next_step,
+      first:
+        `${sweepLine} While it runs, execute every query in board_discovery first, then searches, with your web search tool; pass every URL to expand_boards.`,
+    },
+    guidance: [sweepLine, sweepFilterContract.note, ...plan.guidance],
+  };
+}

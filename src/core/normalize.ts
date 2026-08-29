@@ -115,6 +115,11 @@ function slugWords(value: string): string {
     .join("-");
 }
 
+/** Trim and drop blank role strings — shared by find_jobs, plan_search, and sweeps. */
+export function normalizeRoles(roles: string[] | undefined): string[] {
+  return (roles ?? []).map((r) => r.trim()).filter(Boolean);
+}
+
 /** Strips the ATS boilerplate search engines put in <title>. */
 export function cleanTitle(raw: string): string {
   return raw

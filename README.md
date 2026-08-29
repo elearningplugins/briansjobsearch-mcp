@@ -103,19 +103,25 @@ stale hit, or tell whether a posting has been filled — so `expand_boards` and
 ### The full delegated pipeline
 
 ```
-catalog_boards ─┐
-                ├─> expand_boards -> verify_jobs -> render_report
-plan_search -> board_discovery sweeps -> precise searches ─┘
+plan_search ──> sweep_results (poll) ──┐
+                board_discovery + precise searches (your web search) ──┤
+                                                                       ├─> expand_boards -> verify_jobs -> render_report
+catalog_boards (only if plan_search did not run) ──────────────────────┘
 ```
 
-`find_jobs` performs all of this internally — it expands boards on its own and
-sweeps the catalog alongside its searches, so a direct run is not the degraded
-one. The sweep is what makes that route survive a search provider being
-rate-limited into silence: a run whose searches come back empty can still return
-jobs, because the catalog names board tokens without being asked. It is bounded
-by a clock (`catalog_budget_ms`, 12s by default) and reports what it read in
-`meta.catalog` — how many of how many boards, and whether the slice ran out. The delegated route exists because your own
-web search beats a scraper, not because it does more.
+By default `plan_search` also starts an exhaustive catalog sweep server-side
+(same work as `deep_sweep`) and returns `sweep_id`. Poll `sweep_results` every
+few seconds while you run the web searches — cross-company indexes answer in
+seconds, the catalog takes longer. Pass `full_sweep: false` for a plan only.
+Pass `use_catalog: false` for search-only (no background sweep, same as
+`find_jobs` with that flag).
+
+`find_jobs` performs all of this internally when `use_catalog` is on — it
+expands boards on its own and sweeps the catalog alongside its searches, so a
+direct run is not the degraded one. That route uses a **12s catalog sample** by
+default; pass `full_sweep: true` on `find_jobs` to start the same hour-long
+background sweep `plan_search` starts automatically. The delegated route exists
+because your own web search beats a scraper, not because it does less.
 
 `plan_search` returns two lists of queries, and they answer different questions.
 `board_discovery` is one deliberately broad sweep per platform — `qa remote`
@@ -183,11 +189,13 @@ away for ever after — see [learned boards](ATS-COVERAGE.md#learned-boards).
 
 ### Long searches
 
-`deep_sweep` reads the whole catalog, which is the better part of an hour and
-therefore cannot be a single tool call. It starts a sweep and returns an id;
-`sweep_results` hands back what is new since a cursor, so an assistant shows
-each job as it arrives rather than nothing for an hour and then everything.
-`bjs sweep --roles "…" --all` does the same in a terminal.
+`plan_search` starts this work by default and returns `sweep_id`. `deep_sweep`
+does the same when you want a second sweep or did not call `plan_search`. Both
+read the whole catalog — the better part of an hour — so neither can be a single
+blocking tool call. Each starts a sweep and returns an id; `sweep_results` hands
+back what is new since a cursor, so an assistant shows each job as it arrives
+rather than nothing for an hour and then everything. `bjs sweep --roles "…"
+--all` does the same in a terminal.
 
 A second search in the same session is nearly free, because a board is read
 whole: the boards a sweep fetched are kept for thirty minutes, so asking about
@@ -212,9 +220,12 @@ it immediately, along with four others.
 
 The other half of what gets missed is **too narrow a role list**. Employers name
 the same job many ways, and searching only the phrase the user said loses the
-rest. `plan_search` returns `suggested_adjacent_roles`; search those too.
-`expand_boards` widens automatically, since matching more titles against
-postings already in memory costs nothing.
+rest. When `full_sweep` is on (the default for `plan_search`), adjacent titles
+are included in `searches` automatically — asking for QA also searches SDET,
+Test Engineer, Quality Engineer, and Software Engineer in Test. The background
+sweep widens the same way. `plan_search` still lists `suggested_adjacent_roles`
+for anything you may want to add manually. `expand_boards` widens automatically,
+since matching more titles against postings already in memory costs nothing.
 
 That division matters more than it sounds. Search engines serve dead postings
 routinely: of five Greenhouse links returned for a real query, **two had already
@@ -329,12 +340,35 @@ model to do this, but saying so yourself makes it reliable.
 
 ### `plan_search`
 
-Returns the search plan without running it: one query per ATS platform, already
-scoped and ordered by priority, plus the instructions for turning results into
-verified jobs. Takes the same parameters as `find_jobs`.
+Returns the search plan **and**, by default, starts an exhaustive catalog sweep
+server-side. You get `sweep_id` to poll with `sweep_results` while running the
+web searches yourself. One query per ATS platform, already scoped and ordered by
+priority, plus instructions for turning results into verified jobs. Takes the
+same parameters as `find_jobs`.
+
+| Parameter | Default on `plan_search` | Notes |
+| --- | --- | --- |
+| `full_sweep` | `true` | Starts the background sweep. Pass `false` for a plan only. |
+| `use_catalog` | `true` | Pass `false` for search-only — no sweep, same contract as `find_jobs`. |
+| `sources` | all non-aggregator | Also limits the sweep: SmartRecruiters/Workable indexes run only when those slugs are included. |
+| `freshness_hours` | `24` | Applied by the sweep and the search plan. |
+| `role_breadth` | `broad` | Controls catalog title matching in the sweep. Full-sweep **search** widening is always broad (QA includes Test Engineer, etc.). |
+| `keywords` / `location` / `seniority` | — | Used in web-search queries only; **not** applied by the background sweep. See `sweep_filter_contract`. |
+
+The response includes `sweep_filter_contract`: what the background sweep honors
+(roles, freshness, sources, catalog filters) vs what you must refine through web
+searches (`keywords`, `location`, `seniority` when present).
 
 ```json
 {
+  "full_sweep": true,
+  "sweep_id": "a1b2c3d4",
+  "sweep_status": "running",
+  "sweep_filter_contract": {
+    "applies": { "roles": ["QA", "SDET", "Test Engineer", "..."], "freshness_hours": 24 },
+    "not_applied": ["location"],
+    "note": "The sweep reads every board in the selected catalog slice..."
+  },
   "searches": [
     {
       "query": "\"Product Manager\" site:greenhouse.io remote United States",
@@ -345,16 +379,8 @@ verified jobs. Takes the same parameters as `find_jobs`.
       "authoritative_timestamp": true
     }
   ],
-  "instructions": {
-    "target_results": 25,
-    "freshness_hours": 24,
-    "deduplicate": true,
-    "open_direct_job_pages": true,
-    "ignore_aggregators": true,
-    "verify_still_live": true,
-    "prefer_employer_ats_over_repost": true
-  },
-  "guidance": ["Run these searches with your own web search tool, ..."]
+  "instructions": { "target_results": 25, "freshness_hours": 24 },
+  "guidance": ["A full catalog sweep is already running server-side...", "..."]
 }
 ```
 
@@ -370,6 +396,18 @@ Priority 1 is the platforms that publish an authoritative posted timestamp
 (Greenhouse, Lever, Ashby); priority 3 is the generic career-page sweeps, which
 are the noisiest. `google_url` is the same search as a clickable link, so you
 can spot-check any query by hand.
+
+### `sweep_results`
+
+Poll what a running or finished sweep has found. `plan_search` returns
+`sweep_id` by default; pass it here every few seconds. Use `since` (the previous
+`next_cursor`) to get only new jobs.
+
+Each response includes `meta.filter_contract` (same semantics as
+`sweep_filter_contract` on `plan_search`): roles and freshness the sweep applied,
+and which plan fields were left to your web searches. Report `boards_read` of
+`slice_total` while the sweep is running — a sweep in progress is a sample, not
+completeness.
 
 ### `expand_boards`
 
@@ -701,11 +739,15 @@ next request is started, and a request already in flight (its retries, its
 backoff waits and its body included), which is the only thing that bounds an
 endpoint that has stopped answering. Each reports whether it finished —
 `meta.catalog.exhausted` and `meta.vendor.exhausted` — because "we read a
-sample" and "there are no jobs" are very different statements.
+sample" and "there are no jobs" are very different statements. Pass
+`full_sweep: true` to start the same hour-long background sweep that
+`plan_search` starts by default (and skip the 12s catalog sample).
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
 | `roles` | required | Titles to search. Each is searched separately across every source. |
+| `full_sweep` | `false` | Pass `true` to start an exhaustive background sweep; poll `sweep_results`. |
+| `use_catalog` | `true` | Set `false` for search-only (no catalog or vendor indexes). On `plan_search`, also disables the default sweep. |
 | `keywords` | — | Skills or domain terms. Two or three at most; each one narrows results. |
 | `location` | — | Plain term, e.g. `"United States"`, `"London"`. |
 | `remote` | include | Set `false` to exclude remote-focused results. |
