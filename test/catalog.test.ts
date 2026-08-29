@@ -817,6 +817,11 @@ test("the shipped catalog loads, is versioned, and holds the boards it claims", 
   assert.equal(loadCatalog(), rows);
 });
 
+test("the shipped catalog does not carry Jobvite's bare job path as a board", () => {
+  const rows = loadCatalog();
+  assert.equal(rows.some((r) => r.source === "jobvite" && r.token === "job"), false);
+});
+
 test("the shipped catalog contains the two boards the Aug 25 run missed", () => {
   const rows = loadCatalog();
   assert.deepEqual(
@@ -928,6 +933,14 @@ test("the gate passes every source it knows, given a well-formed token", () => {
     { source: "ultipro", token: "ACME1000/6bd3d301-045d-403b-a42f-c23b64fa8249", name: "", industry: "", country: "" },
   ];
   assert.deepEqual(gateCatalog(rows, boardFromUrl).kept.length, rows.length);
+});
+
+test("jobvite's bare job path is not a company board", () => {
+  const row: CatalogRow = { source: "jobvite", token: "job", name: "", industry: "", country: "" };
+  const { kept, rejected } = gateCatalog([row], boardFromUrl);
+  assert.deepEqual(kept, []);
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0]!.reason, /address/i);
 });
 
 // ---------------------------------------------------------------------------
