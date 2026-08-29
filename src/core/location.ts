@@ -269,7 +269,7 @@ function combineMultiLocation(segments: ParsedLocation[], raw: string): ParsedLo
   const display =
     country && places.length === physical.length
       ? `${places.join(" · ")}, ${country}`
-      : segments.map((s) => s.display).filter(Boolean).join(" · ") || raw;
+      : physical.map((s) => s.display).filter(Boolean).join(" · ") || raw;
   const first = physical[0];
   return {
     raw,

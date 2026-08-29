@@ -161,4 +161,9 @@ test("a remote alternative does not print Remote twice", () => {
     locationLabel("Remote or New York, NY"),
     "Remote · 🇺🇸 New York, NY, United States",
   );
+  assert.equal(
+    locationLabel("Remote or New York, NY or EMEA"),
+    "Remote · New York, NY, United States · EMEA",
+    "remote-only segments stay out of mixed-country fallbacks too",
+  );
 });
