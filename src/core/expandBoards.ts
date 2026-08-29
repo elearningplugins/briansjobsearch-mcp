@@ -283,7 +283,12 @@ export function boardFromUrl(url: string): BoardRef | null {
 
   if (host.endsWith("greenhouse.io")) {
     // Embedded boards put the token in the query string instead.
-    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io")) {
+    // job-boards.eu.greenhouse.io is Greenhouse's EU host and serves boards the
+    // same way. It was not listed, so every posting on it resolved to no board
+    // at all — and a job whose board cannot be named also loses its pay, because
+    // the salary lookup derives the token from this URL.
+    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io"
+      || host === "boards.eu.greenhouse.io" || host === "job-boards.eu.greenhouse.io")) {
       return { source: "greenhouse", token };
     }
     return null;
@@ -505,9 +510,9 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
 
 /** Board descriptions arrive as escaped HTML; keyword matching wants words. */
 export function plainText(html: string): string {
-  return html
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
-    .replace(/&nbsp;/g, " ").replace(/&#\d+;/g, " ")
+  // Entities first, then tags: decodeEntities knows the named ones a job
+  // posting actually uses, and a bare regex here missed &mdash; entirely.
+  return decodeEntities(html)
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -1421,6 +1426,14 @@ export function decodeEntities(text: string): string {
     .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
     .replace(/&nbsp;/gi, " ")
+    // Dashes and quotes employers actually type. &mdash; is the one that
+    // matters most here: Esri writes its pay as "$79,664 &mdash; $133,120 USD",
+    // and left undecoded the range falls apart and only the top figure is read
+    // — which reports the ceiling of a band as if it were the salary.
+    .replace(/&[mn]dash;/gi, "\u2014")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&[lr]squo;/gi, "'")
+    .replace(/&[lr]dquo;/gi, '"')
     .replace(/&quot;/gi, '"')
     .replace(/&apos;|&#39;/gi, "'")
     .replace(/&lt;/gi, "<")
@@ -2176,6 +2189,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   });
 
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
+  const boardOfJob = new Map<string, BoardRef>();
 
 
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
@@ -2258,6 +2272,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (input.remote === false && remote) continue;
       if (input.remote === true && !remote) continue;
 
+      // The board a posting came from, remembered by apply_url.
+      //
+      // The salary lookup used to re-derive this from the URL, which works only
+      // while the URL is the platform's. 42 of 332 postings in one report point
+      // at the employer's own domain instead — fglife.com/...?gh_jid=...,
+      // plata.careers, sentinelone.com — and every one of them lost its pay,
+      // because a board that cannot be named cannot be asked. We already know
+      // the board here: it is the one we just read.
+      boardOfJob.set(posting.apply_url, board);
       jobs.push({
         id: jobId(posting.apply_url),
         title: posting.title,
@@ -2352,7 +2375,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const returned = kept.slice(0, limit);
 
   if (input.include_salary !== false && returned.length) {
-    await attachSalaries(returned);
+    await attachSalaries(returned, boardOfJob);
   }
   await sharpenWorkdayDates(returned);
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
@@ -2504,16 +2527,20 @@ async function sharpenWorkdayDates(jobs: Job[]): Promise<void> {
   });
 }
 
-async function attachSalaries(jobs: Job[]): Promise<void> {
+async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
 
   await mapLimit(jobs, 5, async (job) => {
     if (job.salary) return;
     try {
-      // The board token, taken from the URL rather than from the company's
-      // display name. They are frequently different — Lever's API is served at
-      // "novara" while the board calls the company "Novara", and the mismatch
-      // 404s into the catch below, losing pay silently on every such posting.
-      const token = boardFromUrl(job.apply_url)?.token;
+      // The board we actually read, where it is known, falling back to the URL.
+      //
+      // The token must not come from the company's display name: they are
+      // frequently different — Lever's API is served at "novara" while the
+      // board calls the company "Novara" — and a mismatch 404s into the catch
+      // below, losing pay silently. But the URL is not reliable either, because
+      // employers front their board on their own domain, so the board we just
+      // expanded is the better answer whenever we have it.
+      const token = boardOfJob?.get(job.apply_url)?.token ?? boardFromUrl(job.apply_url)?.token;
       if (!token) return;
       if (job.source === "ashby") {
         const payload = await cachedJson<{ jobs?: any[] }>(
@@ -2593,16 +2620,21 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
       }
 
       if (job.source === "greenhouse") {
-        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1];
+        // /jobs/<id> on the platform's own host, ?gh_jid=<id> on the employer's.
+        // Reading only the first lost pay on every embedded board — esri.com,
+        // fglife.com, jobs.elastic.co — where the id is right there in the query.
+        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1]
+          ?? job.apply_url.match(/[?&]gh_jid=(\d+)/)?.[1];
         if (!id) return;
         const r = await httpFetch(
           `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs/${id}`,
           { timeoutMs: 15_000, retries: 0 },
         );
         if (!r.ok) return;
-        const content = String(((await r.json()) as any).content ?? "")
-          .replace(/&[a-z]+;/g, " ")
-          .replace(/<[^>]+>/g, " ");
+        // plainText, not a local strip. The old one replaced every named
+        // entity with a space, so "$79,664 &mdash; $133,120" became two
+        // separate figures and only the top one was read.
+        const content = plainText(String(((await r.json()) as any).content ?? ""));
         job.salary = extractSalary(content) || null;
       }
     } catch {

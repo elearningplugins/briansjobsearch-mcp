@@ -1912,3 +1912,52 @@ test("Lever's plain text still wins when it has content", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("Greenhouse's EU host is a Greenhouse board", () => {
+  // Unlisted, so every posting on it resolved to no board — and a posting whose
+  // board cannot be named also loses its pay, because the salary lookup asks
+  // that board for it.
+  assert.deepEqual(boardFromUrl("https://job-boards.eu.greenhouse.io/acme/jobs/123"),
+    { source: "greenhouse", token: "acme" });
+  assert.deepEqual(boardFromUrl("https://boards.eu.greenhouse.io/acme"),
+    { source: "greenhouse", token: "acme" });
+});
+
+test("plainText decodes the entities employers actually type", () => {
+  // Esri writes its pay as "$79,664 &mdash; $133,120 USD". Left undecoded the
+  // range falls apart and only the top figure is read, which reports the
+  // ceiling of a band as if it were the salary.
+  assert.equal(plainText("$79,664 &mdash; $133,120 USD"), "$79,664 — $133,120 USD");
+  assert.equal(plainText("a &ndash; b"), "a — b");
+  assert.equal(plainText("&lt;p&gt;kept&lt;/p&gt;"), "kept", "still unwraps escaped markup");
+});
+
+test("pay is found on a board fronted by the employer's own domain", async () => {
+  // 42 of 332 postings in one report point at the employer's site rather than
+  // the platform's — fglife.com/...?gh_jid=, esri.com/careers/...?gh_jid=. The
+  // salary lookup derived both the board and the posting id from that URL and
+  // got neither, so all of them reported no pay.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("boards-api.greenhouse.io") && url.includes("/jobs/5214800007")) {
+      return new Response(JSON.stringify({ content: "salary range is $79,664 &mdash; $133,120 USD" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobs: [{
+      title: "QA Engineer II", company_name: "Esri",
+      absolute_url: "https://www.esri.com/careers/5214800007?gh_jid=5214800007",
+      first_published: new Date().toISOString(),
+    }] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "greenhouse", token: "esri" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs[0]?.salary, "$79,664 — $133,120 USD",
+      "the board we just read is the board to ask, whatever the apply URL says");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
