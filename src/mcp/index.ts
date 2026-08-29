@@ -35,7 +35,7 @@ const findJobsShape = {
   location: z.string().optional()
     .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
   role_breadth: z.enum(["near", "broad"]).optional()
-    .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
+    .describe("How far catalog title matching reaches in expand_boards and the sweep. \"broad\" (default) includes generic adjacent titles. On plan_search with full_sweep (default), web-search queries are always widened broadly — QA also searches SDET, Test Engineer, Quality Engineer, etc. — regardless of this flag."),
   remote: z.boolean().optional()
     .describe("Set false to exclude remote-focused results. Defaults to including them."),
   freshness_hours: z.number().int().positive().max(24 * 365).optional()
@@ -43,13 +43,13 @@ const findJobsShape = {
   seniority: z.enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"]).optional()
     .describe("Optional seniority term added to the query."),
   sources: z.array(z.string()).optional()
-    .describe("Optional subset of ATS slugs to search. Defaults to all non-aggregator sources. Call list_sources for the slugs."),
+    .describe("Optional subset of ATS slugs to search. Defaults to all non-aggregator sources. Also limits the background sweep: SmartRecruiters and Workable indexes run only when those slugs are included. Call list_sources for the slugs."),
   exclude: z.array(z.string()).optional()
     .describe("Terms or company names to filter out of the results."),
   limit: z.number().int().positive().max(MAX_LIMIT).optional()
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
   use_catalog: z.boolean().optional()
-    .describe("Also read the shipped catalog's boards and the cross-company platform indexes (SmartRecruiters, Workable), not only the boards search revealed. Default true. This is the half of the run that does not depend on search ranking, so it is what finds a board nobody has linked to. Set false to reproduce a search-only run."),
+    .describe("Also read the shipped catalog's boards and the cross-company platform indexes (SmartRecruiters, Workable), not only the boards search revealed. Default true. Set false to reproduce a search-only run — on plan_search this also skips the default full_sweep background crawl."),
   catalog_budget_ms: z.number().int().positive().max(120_000).optional()
     .describe("How long the catalog sweep may spend. Default 12000. It pages 50 boards at a time and stops at whichever comes first: enough jobs, this budget, or the end of the slice — and always reports which."),
   vendor_budget_ms: z.number().int().positive().max(120_000).optional()
@@ -65,7 +65,9 @@ const findJobsShape = {
 const PLAN_SEARCH_DESCRIPTION = [
   "Get the Brian's Job Search search plan for a set of roles — the exact ATS-targeted queries to run — and execute them yourself with your own web search tool.",
   "",
-  "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id. Poll sweep_results every few seconds while you run the web searches — you get index and catalog jobs without calling deep_sweep yourself. Pass full_sweep: false for a plan only.",
+  "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id plus sweep_filter_contract. Poll sweep_results every few seconds while you run the web searches — you get index and catalog jobs without calling deep_sweep yourself. Pass full_sweep: false for a plan only. Pass use_catalog: false for search-only (no sweep).",
+  "",
+  "The background sweep honors roles (widened broadly — QA includes SDET, Test Engineer, etc.), freshness_hours, sources, catalog_country, catalog_industry, remote, and exclude. It does not apply keywords, location, or seniority — use the web-search queries for those refinements. sweep_filter_contract says exactly which is which.",
   "",
   "Prefer this over find_jobs whenever you have web search available. It is faster and far more reliable, because your own search tool is not rate-limited or CAPTCHA-challenged the way a scraper is. find_jobs is the fallback for hosts with no web search of their own.",
   "",
@@ -281,7 +283,9 @@ const SERVER_INSTRUCTIONS = [
   "",
   "plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses \"Software Development Engineer in Test\" and \"Playwright Specialist Sales Engineer\" entirely. Then run the precise `searches`.",
   "",
-  "Widen the roles before you start. plan_search includes adjacent titles in `searches` automatically and still lists `suggested_adjacent_roles` for anything you may want to add. expand_boards widens automatically, because there it costs nothing.",
+  "Widen the roles before you start. plan_search includes adjacent titles in `searches` automatically when full_sweep is on (default) and still lists `suggested_adjacent_roles` for anything you may want to add. The background sweep widens the same way. expand_boards widens automatically, because there it costs nothing.",
+  "",
+  "The background sweep returns sweep_filter_contract on plan_search and meta.filter_contract on sweep_results — roles and freshness it applied vs keywords/location/seniority left to web searches.",
   "",
   "Wellfound needs its own step: discover_wellfound. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it. Run it alongside the sweeps whenever Wellfound is in scope, then verify what it returns.",
   "",
@@ -716,9 +720,9 @@ export function createServer(): McpServer {
     {
       title: "Read what a sweep has found so far",
       description:
-        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample.",
+        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` documents what the sweep honored (roles, freshness, sources, catalog filters) vs plan fields left to web searches (keywords, location, seniority). plan_search starts a sweep by default and returns sweep_id.",
       inputSchema: {
-        sweep_id: z.string().optional().describe("The id deep_sweep returned. Omit for the most recent sweep."),
+        sweep_id: z.string().optional().describe("The id plan_search or deep_sweep returned. Omit for the most recent sweep."),
         since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
       },
     },
@@ -727,7 +731,7 @@ export function createServer(): McpServer {
       if (!view) {
         return textResult({
           error: sweep_id ? `No sweep with id "${sweep_id}" in this session.` : "No sweep has been started in this session.",
-          next_step: "Start one with deep_sweep.",
+          next_step: "Start one with plan_search (default) or deep_sweep.",
         });
       }
       const shown = sweep_id ? view : getSweep(view.id, { since })!;

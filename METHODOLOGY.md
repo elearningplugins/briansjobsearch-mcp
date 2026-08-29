@@ -101,10 +101,12 @@ Because the methodology *is* the product, there are two honest ways to execute
 it, and this server exposes both.
 
 **Delegated (`plan_search` then `verify_jobs`).** The server returns the
-queries; the host AI runs them with its own web search and hands the URLs back
-for verification. This is closest to what BJS itself does — generate the
-searches, let someone else execute them — and it is the more reliable path,
-since a host's search tool is not fighting a rate limiter.
+queries and, by default, starts an exhaustive catalog sweep in the background
+(`sweep_id` → poll `sweep_results`). The host AI runs the web searches with its
+own search tool and hands the URLs back for verification. This is closest to what
+BJS itself does — generate the searches, let someone else execute them — and it
+is the more reliable path, since a host's search tool is not fighting a rate
+limiter.
 
 The split is not merely a workaround. Search results cannot answer the two
 questions this methodology actually turns on: *when was this published* and *is

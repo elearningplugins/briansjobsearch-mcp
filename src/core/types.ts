@@ -43,12 +43,8 @@ export interface FindJobsInput {
   expand_boards?: boolean;
   /**
    * Read the shipped catalog and the cross-company platform indexes as well as
-   * the boards search hits reveal. Default true.
-   *
-   * Search reveals a board only when that board has an indexed posting matching
-   * the query, which a posting published today never does. The catalog names
-   * board tokens outright, so this is the half of the run that does not depend
-   * on ranking at all. Bounded by a clock — see catalogSweep.
+   * the boards search hits reveal. Default true. On plan_search, false also
+   * skips the default full_sweep background crawl (search-only).
    */
   use_catalog?: boolean;
   /** How long the catalog sweep may spend, in milliseconds. Default 12000. */
