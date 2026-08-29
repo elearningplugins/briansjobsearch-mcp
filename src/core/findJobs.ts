@@ -11,6 +11,8 @@ import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards } from "./expandBoards.js";
 import { catalogSweep } from "./catalogSweep.js";
+import { searchRolesForFullSweep } from "./planSearchRun.js";
+import { startFullSweep } from "./sweepRunner.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
@@ -129,10 +131,23 @@ async function runPipeline(
   const freshnessHours = input.freshness_hours ?? 24;
   const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
   const roles = input.roles.map((r) => r.trim()).filter(Boolean);
+  /** Opt-in on find_jobs; plan_search turns this on by default. */
+  const fullSweep = input.full_sweep === true;
 
   if (!roles.length) {
     return emptyResult(provider.name, [], warnings.concat("No roles were provided."), started);
   }
+
+  let sweepMeta: FindJobsResult["meta"]["sweep"];
+  if (fullSweep) {
+    const handle = startFullSweep(input);
+    sweepMeta = { id: handle.id, status: handle.status };
+    warnings.push(
+      `Full catalog sweep ${handle.id} is running in the background. Poll sweep_results for index and catalog jobs; this run skips the 12s catalog sample.`,
+    );
+  }
+
+  const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
 
   const sources = resolveSources(input.sources);
   if (input.sources?.length && sources.length !== input.sources.length) {
@@ -145,7 +160,7 @@ async function runPipeline(
   }
 
   // --- discovery -----------------------------------------------------------
-  const queries = buildQueries({ ...input, roles, sources: sources.map((s) => s.slug) });
+  const queries = buildQueries({ ...input, roles: searchRoles, sources: sources.map((s) => s.slug) });
   let rateLimited = 0;
   // Nothing found yet means nothing to lose by stopping.
   let producedSomething = false;
@@ -227,6 +242,7 @@ async function runPipeline(
   // search-only run — an index read is not search, however cheap it is.
   const vendorPlatforms = ["smartrecruiters", "workable"];
   const vendorAsked =
+    !fullSweep &&
     input.use_catalog !== false &&
     (!input.sources?.length || sources.some((s) => vendorPlatforms.includes(s.slug)));
   let vendorJobs: Job[] = [];
@@ -278,7 +294,7 @@ async function runPipeline(
   // an overrun returns nothing at all.
   let catalogJobs: Job[] = [];
   let catalogMetaOut: FindJobsResult["meta"]["catalog"];
-  if (input.use_catalog !== false && input.expand_boards !== false) {
+  if (!fullSweep && input.use_catalog !== false && input.expand_boards !== false) {
     try {
       const swept = await (deps.sweep ?? catalogSweep)({
         roles,
@@ -419,6 +435,7 @@ async function runPipeline(
       },
       vendor: vendorMetaOut,
       catalog: catalogMetaOut,
+      sweep: sweepMeta,
       elapsed_ms: Date.now() - started,
     },
   };

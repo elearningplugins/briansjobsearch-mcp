@@ -65,6 +65,12 @@ export interface FindJobsInput {
   catalog_country?: string;
   /** Dataset industry to narrow the catalog slice to, e.g. "computer software". */
   catalog_industry?: string;
+  /**
+   * Start an exhaustive catalog sweep automatically and include adjacent titles
+   * in the search plan. Default true for plan_search; the budgeted 12s catalog
+   * sample in find_jobs is skipped when this is on — poll sweep_results instead.
+   */
+  full_sweep?: boolean;
 }
 
 export interface FindJobsMeta {
@@ -98,6 +104,11 @@ export interface FindJobsMeta {
     exhausted: boolean;
     jobs_found: number;
     elapsed_ms: number;
+  };
+  /** When full_sweep started a background catalog read. Poll sweep_results. */
+  sweep?: {
+    id: string;
+    status: string;
   };
   elapsed_ms: number;
 }

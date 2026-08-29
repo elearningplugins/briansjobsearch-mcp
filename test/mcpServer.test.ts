@@ -182,12 +182,12 @@ test("a deep sweep does not widen titles behind the caller's back", async () => 
   }
 });
 
-test("the server's instructions tell a host to reach for the catalog first", async () => {
+test("the server's instructions tell a host the catalog sweep starts with plan_search", async () => {
   const { client, close } = await connect();
   try {
     const instructions = client.getInstructions() ?? "";
-    assert.match(instructions, /catalog_boards/);
-    assert.match(instructions, /partial/i);
+    assert.match(instructions, /plan_search starts a full catalog sweep/i);
+    assert.match(instructions, /sweep_results/i);
   } finally {
     await close();
   }
@@ -198,8 +198,9 @@ test("plan_search and list_sources still answer over the wire", async () => {
   // serialise — neither touches the network.
   const { client, close } = await connect();
   try {
-    const plan = await callJson(client, "plan_search", { roles: ["QA Engineer"] });
+    const plan = await callJson(client, "plan_search", { roles: ["QA Engineer"], full_sweep: false });
     assert.ok(Array.isArray(plan.searches) && plan.searches.length > 0);
+    assert.equal(plan.full_sweep, false);
     const sources = await callJson(client, "list_sources", {});
     assert.ok(Array.isArray(sources.sources) && sources.sources.length > 0);
   } finally {

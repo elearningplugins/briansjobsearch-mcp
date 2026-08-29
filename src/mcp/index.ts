@@ -8,7 +8,8 @@ import { join, dirname, isAbsolute } from "node:path";
 
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
-import { buildSearchPlan } from "../core/searchPlan.js";
+import { runPlanSearch } from "../core/planSearchRun.js";
+import { createSweepRunner } from "../core/sweepRunner.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { BOARD_SOURCES, expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
@@ -16,9 +17,8 @@ import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { discoverHackerNewsBoards } from "../core/hackerNews.js";
-import { catalogSweep } from "../core/catalogSweep.js";
-import { vendorSearch } from "../core/vendorSearch.js";
 import { getSweep, listSweeps, startSweep } from "../core/sweepJobs.js";
+import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -58,10 +58,14 @@ const findJobsShape = {
     .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
   catalog_industry: z.string().optional()
     .describe('Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.'),
+  full_sweep: z.boolean().optional()
+    .describe("Start an exhaustive catalog sweep automatically (deep_sweep). Default true on plan_search — the server reads every catalogued board while you run web searches; poll sweep_results. On find_jobs, pass true explicitly to start a background sweep instead of the 12s catalog sample. Pass false on plan_search for a plan only."),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
   "Get the Brian's Job Search search plan for a set of roles — the exact ATS-targeted queries to run — and execute them yourself with your own web search tool.",
+  "",
+  "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id. Poll sweep_results every few seconds while you run the web searches — you get index and catalog jobs without calling deep_sweep yourself. Pass full_sweep: false for a plan only.",
   "",
   "Prefer this over find_jobs whenever you have web search available. It is faster and far more reliable, because your own search tool is not rate-limited or CAPTCHA-challenged the way a scraper is. find_jobs is the fallback for hosts with no web search of their own.",
   "",
@@ -267,15 +271,17 @@ const SERVER_INSTRUCTIONS = [
   "",
   "The intended flow, when you have a web search tool of your own, is four steps and every one of them earns its place:",
   "",
-  "  plan_search -> (run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
+  "  plan_search -> (poll sweep_results; run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
   "",
-  "**Start with catalog_boards, and run search alongside it rather than before it.** There is no global \"search Ashby for QA\" API — every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list: filter it by platform, country and industry, pass `boards` to expand_boards, and page with `offset`. Search is now how you reach the employers the catalog does not know, not the only way in. The catalog is partial and says so in every response; never report its slice size as the number of jobs that exist.",
+  "**plan_search starts a full catalog sweep by default** and returns `sweep_id`. Poll sweep_results every few seconds while you run web searches — the cross-company indexes answer in seconds, the catalog takes longer. You do not need to call deep_sweep yourself unless you want a second sweep. Pass full_sweep: false for a plan only.",
+  "",
+  "**Start with catalog_boards only when plan_search did not run.** When you called plan_search, the catalog leg is already underway.",
   "",
   "**expand_boards is not optional.** Pass it every URL your searches returned, stale ones included. Search engines rank on accumulated links, so a job posted today is effectively invisible to them — but the company that posted it ranks fine, and expand_boards turns that pointer into the company's whole board with authoritative timestamps. Skip it and you will silently miss every posting published today, which is exactly the job this tool exists to find, and the run will still look like it succeeded. A stale search hit is a pointer to a board, not a dead end.",
   "",
   "plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses \"Software Development Engineer in Test\" and \"Playwright Specialist Sales Engineer\" entirely. Then run the precise `searches`.",
   "",
-  "Widen the roles before you start. Employers name the same job many ways, and searching only the phrase the user happened to say is the other half of what gets missed — asking for \"QA\" and not searching \"Software Engineer in Test\" or \"Test Engineer\" loses real jobs. plan_search returns `suggested_adjacent_roles`; search those too. expand_boards widens automatically, because there it costs nothing.",
+  "Widen the roles before you start. plan_search includes adjacent titles in `searches` automatically and still lists `suggested_adjacent_roles` for anything you may want to add. expand_boards widens automatically, because there it costs nothing.",
   "",
   "Wellfound needs its own step: discover_wellfound. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it. Run it alongside the sweeps whenever Wellfound is in scope, then verify what it returns.",
   "",
@@ -322,7 +328,7 @@ export function createServer(): McpServer {
       description: PLAN_SEARCH_DESCRIPTION,
       inputSchema: findJobsShape,
     },
-    async (args) => textResult(buildSearchPlan(args)),
+    async (args) => textResult(runPlanSearch(args)),
   );
 
   server.registerTool(
@@ -692,28 +698,8 @@ export function createServer(): McpServer {
       },
     },
     async (args) => {
-      const input = { ...args, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
-      const handle = startSweep(input, async ({ onJob, onProgress }) => {
-        // The cross-company indexes first: thousands of boards for two
-        // requests, and the results start arriving immediately.
-        try {
-          const vendor = await vendorSearch({
-            roles: input.roles,
-            freshness_hours: input.freshness_hours,
-            // A sweep does not widen unless asked. vendor_search widens by
-            // default because each title is one cheap request; here the same
-            // default would quietly change what the whole sweep matches.
-            widen_roles: input.widen_roles ?? false,
-            limit: 200,
-          });
-          for (const job of vendor.jobs) onJob(job);
-        } catch (error) {
-          log.debug("vendor leg of sweep failed", { error: String(error) });
-        }
-
-        const result = await catalogSweep(input, undefined, { onJob, onProgress });
-        return { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
-      });
+      const sweepInput = { ...args, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+      const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
 
       return textResult({
         sweep_id: handle.id,
