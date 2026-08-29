@@ -136,3 +136,34 @@ test("the flag sits on the place, not on the word Remote", () => {
   assert.equal(locationLabel("Austin, TX"), "🇺🇸 Austin, TX, United States");
   assert.equal(locationLabel("Remote", true), "Remote", "nowhere named, nothing to flag");
 });
+
+test("several US offices in one string share one flag", () => {
+  assert.equal(
+    locationLabel("New York, NY; Pittsburgh, PA; Seattle, WA"),
+    "🇺🇸 New York, NY · Pittsburgh, PA · Seattle, WA, United States",
+  );
+  assert.equal(
+    locationLabel("Chicago, IL or New York City, NY"),
+    "🇺🇸 Chicago, IL · New York City, NY, United States",
+  );
+});
+
+test("a multi-office string gets no flag when one segment has no country", () => {
+  assert.equal(
+    locationLabel("New York, NY or EMEA"),
+    "New York, NY, United States · EMEA",
+    "one unknown segment means no shared flag",
+  );
+});
+
+test("a remote alternative does not print Remote twice", () => {
+  assert.equal(
+    locationLabel("Remote or New York, NY"),
+    "Remote · 🇺🇸 New York, NY, United States",
+  );
+  assert.equal(
+    locationLabel("Remote or New York, NY or EMEA"),
+    "Remote · New York, NY, United States · EMEA",
+    "remote-only segments stay out of mixed-country fallbacks too",
+  );
+});

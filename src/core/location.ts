@@ -222,6 +222,8 @@ const CITY_COUNTRIES = new Map<string, string>([
 const REMOTE_WORDS = /\b(remote|work from home|wfh|telecommute|distributed|anywhere|virtual)\b/i;
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
+/** Several offices in one string — semicolons or "or" between alternatives. */
+const MULTI_LOC_SPLIT = /\s*;\s*|\s+\bor\b\s+/i;
 
 export interface ParsedLocation {
   /** What the board said, untouched. */
@@ -241,8 +243,46 @@ export interface ParsedLocation {
 const title = (s: string) =>
   s.split(/\s+/).map((w) => (w.length > 2 || /^[a-z]/.test(w) ? w[0]!.toUpperCase() + w.slice(1) : w)).join(" ");
 
-export function parseLocation(raw: string | null | undefined): ParsedLocation {
-  const original = String(raw ?? "").trim();
+/** One office named in a string — no semicolon / "or" lists. */
+function placeOnly(parsed: ParsedLocation): string {
+  if (parsed.city || parsed.region) {
+    return [parsed.city, parsed.country === "United States" ? parsed.region : null].filter(Boolean).join(", ");
+  }
+  return parsed.display;
+}
+
+/** A segment that names only remoteness, with no city or region to show. */
+function isRemoteOnly(parsed: ParsedLocation): boolean {
+  return parsed.remote && !parsed.city && !parsed.region && parsed.display === "Remote";
+}
+
+function combineMultiLocation(segments: ParsedLocation[], raw: string): ParsedLocation {
+  const remote = segments.some((s) => s.remote) || REMOTE_WORDS.test(raw);
+  const physical = segments.filter((s) => !isRemoteOnly(s));
+  if (!physical.length) {
+    return { raw, city: null, region: null, country: null, remote: true, display: "Remote", flag: "" };
+  }
+
+  const countries = physical.map((s) => s.country);
+  const country = countries.every((c) => c && c === countries[0]) ? countries[0]! : null;
+  const places = physical.map(placeOnly).filter(Boolean);
+  const display =
+    country && places.length === physical.length
+      ? `${places.join(" · ")}, ${country}`
+      : physical.map((s) => s.display).filter(Boolean).join(" · ") || raw;
+  const first = physical[0];
+  return {
+    raw,
+    city: first?.city ?? null,
+    region: first?.region ?? null,
+    country,
+    remote,
+    display,
+    flag: flagFor(country),
+  };
+}
+
+function parseLocationSegment(original: string): ParsedLocation {
   const empty: ParsedLocation = { raw: original, city: null, region: null, country: null, remote: false, display: original, flag: "" };
   if (!original) return { ...empty, display: "" };
 
@@ -277,7 +317,7 @@ export function parseLocation(raw: string | null | undefined): ParsedLocation {
     return "";
   });
 
-  const parts = rest.split(/\s*[,;]\s*/).map((p) => p.trim()).filter(Boolean);
+  const parts = rest.split(/\s*,\s*/).map((p) => p.trim()).filter(Boolean);
   let country: string | null = null;
   let region: string | null = null;
   let city: string | null = null;
@@ -317,6 +357,19 @@ export function parseLocation(raw: string | null | undefined): ParsedLocation {
     [city, country === "United States" ? region : null, country].filter(Boolean).join(", ")
     || (remote ? "Remote" : original);
   return { raw: original, city, region, country, remote, display, flag: flagFor(country) };
+}
+
+export function parseLocation(raw: string | null | undefined): ParsedLocation {
+  const original = String(raw ?? "").trim();
+  const empty: ParsedLocation = { raw: original, city: null, region: null, country: null, remote: false, display: original, flag: "" };
+  if (!original) return { ...empty, display: "" };
+  if (MULTI_LOC_SPLIT.test(original)) {
+    const segments = original.split(MULTI_LOC_SPLIT).map((s) => s.trim()).filter(Boolean);
+    if (segments.length > 1) {
+      return combineMultiLocation(segments.map(parseLocationSegment), original);
+    }
+  }
+  return parseLocationSegment(original);
 }
 
 /**
