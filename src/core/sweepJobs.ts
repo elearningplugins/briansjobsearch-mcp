@@ -46,6 +46,31 @@ const sweeps = new Map<string, SweepRecord>();
 /** Enough to watch a few at once; a sweep is not a record worth accumulating. */
 const MAX_SWEEPS = 8;
 
+function sweepInputKey(input: CatalogSweepInput): string {
+  return JSON.stringify({
+    roles: [...input.roles].sort(),
+    sources: input.sources?.slice().sort() ?? null,
+    country: input.country ?? null,
+    industry: input.industry ?? null,
+    freshness_hours: input.freshness_hours ?? null,
+    exclude: input.exclude?.slice().sort() ?? null,
+    remote: input.remote ?? null,
+    role_breadth: input.role_breadth ?? null,
+    exhaustive: input.exhaustive ?? false,
+  });
+}
+
+/** A running sweep with the same filters, so plan_search retries do not spawn another crawl. */
+export function findEquivalentRunningSweep(input: CatalogSweepInput): SweepHandle | null {
+  const key = sweepInputKey(input);
+  for (const record of sweeps.values()) {
+    if (record.status === "running" && sweepInputKey(record.input) === key) {
+      return { id: record.id, status: record.status };
+    }
+  }
+  return null;
+}
+
 export interface SweepHandle {
   id: string;
   status: SweepStatus;
@@ -64,9 +89,13 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
   };
   sweeps.set(record.id, record);
 
-  // Oldest first out, so a long session cannot accumulate finished sweeps.
+  // Drop finished sweeps first so running ones stay pollable. Evicting a running
+  // sweep deletes its handle while the crawl keeps consuming network.
   while (sweeps.size > MAX_SWEEPS) {
-    const oldest = [...sweeps.values()].sort((a, b) => a.started_at - b.started_at)[0];
+    const finished = [...sweeps.values()]
+      .filter((r) => r.status !== "running")
+      .sort((a, b) => a.started_at - b.started_at);
+    const oldest = finished[0];
     if (!oldest) break;
     sweeps.delete(oldest.id);
   }

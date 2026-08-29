@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getSweep, listSweeps, resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+import { getSweep, listSweeps, resetSweeps, startSweep, findEquivalentRunningSweep } from "../src/core/sweepJobs.js";
 import type { Job } from "../src/core/types.js";
 
 function job(company: string): Job {
@@ -130,4 +130,18 @@ test("a duplicate never advances the cursor, so a poller is not shown a gap", as
   const view = getSweep(handle.id, { since: 0 })!;
   assert.equal(view.jobs.length, 1);
   assert.equal(view.next_cursor, 1);
+});
+
+test("an equivalent running sweep is reused instead of starting another crawl", async () => {
+  resetSweeps();
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((resolve) => (release = resolve));
+  const input = { roles: ["QA Engineer"], freshness_hours: 168, exhaustive: true };
+  const first = startSweep(input, async () => {
+    await blocked;
+    return { boards_read: 0, slice_total: 0 };
+  });
+  const reused = findEquivalentRunningSweep(input);
+  assert.equal(reused?.id, first.id);
+  release();
 });

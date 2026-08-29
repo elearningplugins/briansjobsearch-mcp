@@ -208,6 +208,17 @@ test("plan_search and list_sources still answer over the wire", async () => {
   }
 });
 
+test("plan_search with use_catalog false is search-only and starts no sweep", async () => {
+  const { client, close } = await connect();
+  try {
+    const plan = await callJson(client, "plan_search", { roles: ["QA Engineer"], use_catalog: false });
+    assert.equal(plan.full_sweep, false);
+    assert.equal(plan.sweep_id, undefined);
+  } finally {
+    await close();
+  }
+});
+
 /**
  * A warning that names a flag the schema does not accept is worse than no
  * warning: it tells the caller a third of the catalog is reachable and then

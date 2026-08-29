@@ -17,9 +17,19 @@ export interface PlanSearchResult extends SearchPlan {
   sweep_status?: string;
 }
 
-/** Roles to search when full_sweep is on: asked-for titles plus adjacent ones. */
+/** Roles to search when full_sweep is on: asked-for titles plus adjacent ones (always broad). */
 export function searchRolesForFullSweep(roles: string[]): string[] {
-  return [...new Set([...roles, ...adjacentRoles(roles)])];
+  // Full-sweep widening is deliberately broad: a QA search should also reach
+  // Test Engineer and Quality Engineer. role_breadth still applies to catalog
+  // title matching inside the sweep; this only widens the web-search plan.
+  return [...new Set([...roles, ...adjacentRoles(roles, "broad")])];
+}
+
+/** Full sweep is on by default, but not when the caller asked for search-only. */
+export function planSearchFullSweep(input: FindJobsInput): boolean {
+  if (input.full_sweep === false) return false;
+  if (input.full_sweep === true) return true;
+  return input.use_catalog !== false;
 }
 
 /**
@@ -30,7 +40,7 @@ export function searchRolesForFullSweep(roles: string[]): string[] {
  * caller still runs board_discovery and precise searches with its own web search.
  */
 export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}): PlanSearchResult {
-  const fullSweep = input.full_sweep !== false;
+  const fullSweep = planSearchFullSweep(input);
   const roles = fullSweep ? searchRolesForFullSweep(input.roles) : input.roles;
   const plan = buildSearchPlan({ ...input, roles });
 

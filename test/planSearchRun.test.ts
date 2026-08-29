@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { runPlanSearch, searchRolesForFullSweep } from "../src/core/planSearchRun.js";
+import { runPlanSearch, searchRolesForFullSweep, planSearchFullSweep } from "../src/core/planSearchRun.js";
 import { buildSearchPlan } from "../src/core/searchPlan.js";
 import { resetSweeps } from "../src/core/sweepJobs.js";
 
@@ -31,7 +31,22 @@ test("full sweep widens search roles with adjacent titles", () => {
   const roles = searchRolesForFullSweep(["QA"]);
   assert.ok(roles.includes("QA"));
   assert.ok(roles.includes("Software Engineer in Test"));
+  assert.ok(roles.includes("Test Engineer"));
+  assert.ok(roles.includes("Quality Engineer"));
   const plan = buildSearchPlan({ roles: searchRolesForFullSweep(["QA"]) });
   const queries = plan.searches.map((s) => `${s.query} ${s.site_query}`).join(" ");
   assert.match(queries, /Software Engineer in Test/i);
+  assert.match(queries, /Test Engineer/i);
+});
+
+test("use_catalog false returns a search-only plan with no sweep", () => {
+  let started = 0;
+  const result = runPlanSearch(
+    { roles: ["QA Engineer"], use_catalog: false },
+    { startFullSweep: () => { started++; return { id: "nope", status: "running" }; } },
+  );
+  assert.equal(planSearchFullSweep({ roles: ["QA"], use_catalog: false }), false);
+  assert.equal(result.full_sweep, false);
+  assert.equal(result.sweep_id, undefined);
+  assert.equal(started, 0);
 });

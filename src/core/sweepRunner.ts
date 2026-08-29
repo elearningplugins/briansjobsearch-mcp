@@ -1,7 +1,7 @@
 import { log } from "../log.js";
 import { catalogSweep, type CatalogSweepInput } from "./catalogSweep.js";
 import { vendorSearch } from "./vendorSearch.js";
-import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
+import { startSweep, findEquivalentRunningSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
 import type { FindJobsInput } from "./types.js";
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
@@ -44,5 +44,7 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
 /** Start an exhaustive catalog + index sweep. Returns immediately with a handle. */
 export function startFullSweep(input: FindJobsInput): SweepHandle {
   const sweepInput = sweepInputFromFindJobs(input);
+  const existing = findEquivalentRunningSweep(sweepInput);
+  if (existing) return existing;
   return startSweep(sweepInput, createSweepRunner(sweepInput));
 }
