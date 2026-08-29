@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseLocation, locationLabel } from "../src/core/location.js";
+import { parseLocation, locationLabel, flagFor } from "../src/core/location.js";
 
 /**
  * A sweep of 391 QA postings produced 253 distinct location strings. Every case
@@ -16,14 +16,14 @@ test("one office spelled five ways reads as one place", () => {
     "IN - Bangalore, India",
   ];
   const labels = new Set(forms.map((f) => locationLabel(f)));
-  assert.deepEqual([...labels], ["Bengaluru, India"], "all four collapse");
+  assert.deepEqual([...labels], ["🇮🇳 Bengaluru, India"], "all four collapse");
 });
 
 test("a US state is normalised and kept, because readers expect it", () => {
-  assert.equal(locationLabel("Alexandria, Virginia, United States"), "Alexandria, VA, United States");
-  assert.equal(locationLabel("San Jose, CA, us"), "San Jose, CA, United States");
+  assert.equal(locationLabel("Alexandria, Virginia, United States"), "🇺🇸 Alexandria, VA, United States");
+  assert.equal(locationLabel("San Jose, CA, us"), "🇺🇸 San Jose, CA, United States");
   // "Austin, TX" names no country, and the state is the tell.
-  assert.equal(locationLabel("Austin, TX"), "Austin, TX, United States");
+  assert.equal(locationLabel("Austin, TX"), "🇺🇸 Austin, TX, United States");
 });
 
 test("a region outside the US is parsed but not printed", () => {
@@ -34,9 +34,9 @@ test("a region outside the US is parsed but not printed", () => {
 });
 
 test("remoteness is separated from geography", () => {
-  assert.equal(locationLabel("US, Remote"), "Remote · United States");
-  assert.equal(locationLabel("Remote - United States"), "Remote · United States");
-  assert.equal(locationLabel("São Paulo / Remote"), "Remote · São Paulo");
+  assert.equal(locationLabel("US, Remote"), "🇺🇸 Remote · United States");
+  assert.equal(locationLabel("Remote - United States"), "🇺🇸 Remote · United States");
+  assert.equal(locationLabel("São Paulo / Remote"), "🇧🇷 Remote · São Paulo, Brazil");
   assert.equal(locationLabel("Remote"), "Remote");
   assert.equal(parseLocation("US, Remote").remote, true);
   assert.equal(parseLocation("Austin, TX").remote, false);
@@ -44,12 +44,12 @@ test("remoteness is separated from geography", () => {
 
 test("a posting flagged remote says so even when its location does not", () => {
   // The board's own flag and the location text disagree constantly.
-  assert.equal(locationLabel("Palo Alto, CA", true), "Remote · Palo Alto, CA, United States");
+  assert.equal(locationLabel("Palo Alto, CA", true), "🇺🇸 Remote · Palo Alto, CA, United States");
 });
 
 test("an office suffix is about the company, not the place", () => {
-  assert.equal(locationLabel("Kyiv Office"), "Kyiv");
-  assert.equal(locationLabel("Sofia Office"), "Sofia");
+  assert.equal(locationLabel("Kyiv Office"), "🇺🇦 Kyiv, Ukraine");
+  assert.equal(locationLabel("Sofia Office"), "🇧🇬 Sofia, Bulgaria");
   assert.equal(locationLabel("Branch HQ"), "Branch");
 });
 
@@ -66,4 +66,65 @@ test("an unparseable string survives as itself", () => {
   const odd = "Pangyo (Software Dream Center), South Korea";
   assert.match(locationLabel(odd), /Pangyo/, "the city is kept even with the parenthetical");
   assert.match(locationLabel(odd), /South Korea/);
+});
+
+test("the flag is derived from the country, not stored per country", () => {
+  // Regional indicator letters: a country added to the code map gets its flag
+  // with no second table to keep in step.
+  assert.equal(flagFor("United States"), "🇺🇸");
+  assert.equal(flagFor("India"), "🇮🇳");
+  assert.equal(flagFor("Ukraine"), "🇺🇦");
+  assert.equal(flagFor(null), "", "no country, no flag");
+  assert.equal(flagFor("Atlantis"), "", "and no guess for one we do not know");
+});
+
+test("a country named only at the front is still a country", () => {
+  // "India - Bengaluru" and "PER - Lahore" put it before the city.
+  assert.equal(locationLabel("India - Bengaluru"), "🇮🇳 Bengaluru, India");
+  assert.equal(locationLabel("IN - Bangalore, India"), "🇮🇳 Bengaluru, India");
+});
+
+test("a city whose country is not in doubt fills the gap", () => {
+  // 129 of 332 postings named a city and no country, so most rows had no flag.
+  assert.equal(locationLabel("London"), "🇬🇧 London, United Kingdom");
+  assert.equal(locationLabel("Sofia"), "🇧🇬 Sofia, Bulgaria");
+  assert.equal(locationLabel("Kyiv Office"), "🇺🇦 Kyiv, Ukraine");
+});
+
+test("the city guess never overrides what the posting said", () => {
+  // Only ever fills a gap. If the board named a country, that country stands.
+  assert.equal(parseLocation("Santiago, Spain").country, "Spain");
+  assert.equal(parseLocation("Santiago").country, "Chile", "and only then is the city consulted");
+});
+
+test("an ambiguous city gets no flag rather than a wrong one", () => {
+  // There is a Birmingham and a Cambridge on two continents. A wrong flag on a
+  // real job is worse than none.
+  assert.equal(parseLocation("Birmingham").country, null);
+  assert.equal(parseLocation("Cambridge").flag, "");
+});
+
+test("a US city named on its own is still American", () => {
+  // Boards write the city alone constantly, and without this most US rows carry
+  // no flag — which is the one thing a reader scans for first.
+  for (const city of ["San Francisco", "Chicago", "Dallas", "Seattle", "Boston", "Denver"]) {
+    const parsed = parseLocation(city);
+    assert.equal(parsed.country, "United States", `${city} is in the US`);
+    assert.equal(parsed.flag, "🇺🇸");
+  }
+  assert.equal(locationLabel("San Francisco"), "🇺🇸 San Francisco, United States");
+});
+
+test("a city with its state still reads as one place", () => {
+  assert.equal(locationLabel("Chicago, IL"), "🇺🇸 Chicago, IL, United States");
+  assert.equal(locationLabel("Dallas, Texas, United States"), "🇺🇸 Dallas, TX, United States");
+  // The same city, three ways a board might write it, all one label bar the state.
+  assert.equal(parseLocation("Seattle").country, parseLocation("Seattle, WA").country);
+});
+
+test("countries named alone carry their flag", () => {
+  for (const [country, flag] of [["Ukraine", "🇺🇦"], ["Poland", "🇵🇱"], ["Ireland", "🇮🇪"],
+                                  ["Brazil", "🇧🇷"], ["Canada", "🇨🇦"], ["Japan", "🇯🇵"]] as const) {
+    assert.equal(locationLabel(country), `${flag} ${country}`);
+  }
 });
