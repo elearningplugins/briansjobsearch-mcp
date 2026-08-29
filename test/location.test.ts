@@ -136,3 +136,14 @@ test("the flag sits on the place, not on the word Remote", () => {
   assert.equal(locationLabel("Austin, TX"), "🇺🇸 Austin, TX, United States");
   assert.equal(locationLabel("Remote", true), "Remote", "nowhere named, nothing to flag");
 });
+
+test("several US offices in one string share one flag", () => {
+  assert.equal(
+    locationLabel("New York, NY; Pittsburgh, PA; Seattle, WA"),
+    "🇺🇸 New York, NY · Pittsburgh, PA · Seattle, WA, United States",
+  );
+  assert.equal(
+    locationLabel("Chicago, IL or New York City, NY"),
+    "🇺🇸 Chicago, IL · New York City, NY, United States",
+  );
+});
