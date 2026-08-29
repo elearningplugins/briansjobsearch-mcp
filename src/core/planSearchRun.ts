@@ -1,5 +1,6 @@
 import { buildSearchPlan, type SearchPlan } from "./searchPlan.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
+import { normalizeRoles } from "./normalize.js";
 import { startFullSweep, buildSweepFilterContract } from "./sweepRunner.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle } from "./sweepJobs.js";
@@ -17,6 +18,8 @@ export interface PlanSearchResult extends SearchPlan {
   full_sweep: boolean;
   sweep_id?: string;
   sweep_status?: string;
+  sweep_rejection_reason?: string;
+  active_sweeps?: string[];
   /** What the background sweep honors vs what web searches must refine. */
   sweep_filter_contract?: SweepFilterContract;
 }
@@ -36,24 +39,50 @@ export function planSearchFullSweep(input: FindJobsInput): boolean {
  * caller still runs board_discovery and precise searches with its own web search.
  */
 export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}): PlanSearchResult {
-  const fullSweep = planSearchFullSweep(input);
-  const roles = fullSweep ? searchRolesForFullSweep(input.roles) : input.roles;
-  const plan = buildSearchPlan({ ...input, roles });
+  const roles = normalizeRoles(input.roles);
+  const normalized = { ...input, roles };
+  const fullSweep = planSearchFullSweep(normalized);
+  const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
+  const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
 
   if (!fullSweep) {
     return { ...plan, full_sweep: false };
   }
 
+  if (!roles.length) {
+    return {
+      ...plan,
+      full_sweep: false,
+      guidance: [
+        "No roles were provided after trimming whitespace; no catalog sweep was started.",
+        ...plan.guidance,
+      ],
+    };
+  }
+
   const start = deps.startFullSweep ?? startFullSweep;
-  const handle = start(input);
-  const sweepFilterContract = buildSweepFilterContract(input, {
-    roles,
-    sources: input.sources,
-    country: input.catalog_country,
-    industry: input.catalog_industry,
-    freshness_hours: input.freshness_hours,
-    exclude: input.exclude,
-    remote: input.remote,
+  const handle = start(normalized);
+
+  if (handle.status === "rejected") {
+    const reason = handle.rejection_reason ?? "Could not start a catalog sweep.";
+    return {
+      ...plan,
+      full_sweep: false,
+      sweep_status: "rejected",
+      sweep_rejection_reason: reason,
+      active_sweeps: handle.active_sweeps,
+      guidance: [reason, ...plan.guidance],
+    };
+  }
+
+  const sweepFilterContract = buildSweepFilterContract(normalized, {
+    roles: searchRoles,
+    sources: normalized.sources,
+    country: normalized.catalog_country,
+    industry: normalized.catalog_industry,
+    freshness_hours: normalized.freshness_hours,
+    exclude: normalized.exclude,
+    remote: normalized.remote,
     role_breadth: "broad",
     exhaustive: true,
   });

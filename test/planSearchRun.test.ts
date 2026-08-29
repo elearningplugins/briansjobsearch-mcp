@@ -61,3 +61,32 @@ test("runPlanSearch documents what the background sweep honors", () => {
   assert.deepEqual(result.sweep_filter_contract!.not_applied.sort(), ["keywords", "location"]);
   assert.ok(result.guidance.some((g) => /widened broadly/i.test(g)));
 });
+
+test("runPlanSearch with blank roles does not start a sweep", () => {
+  let started = 0;
+  const result = runPlanSearch(
+    { roles: [" "] },
+    { startFullSweep: () => { started++; return { id: "nope", status: "running" }; } },
+  );
+  assert.equal(result.full_sweep, false);
+  assert.equal(started, 0);
+  assert.match(result.guidance[0]!, /no roles were provided/i);
+});
+
+test("runPlanSearch reports when the concurrency cap rejects a new sweep", () => {
+  const result = runPlanSearch(
+    { roles: ["QA"] },
+    {
+      startFullSweep: () => ({
+        id: "",
+        status: "rejected",
+        rejection_reason: "Too many sweeps running.",
+        active_sweeps: ["abc", "def"],
+      }),
+    },
+  );
+  assert.equal(result.full_sweep, false);
+  assert.equal(result.sweep_status, "rejected");
+  assert.equal(result.sweep_rejection_reason, "Too many sweeps running.");
+  assert.deepEqual(result.active_sweeps, ["abc", "def"]);
+});

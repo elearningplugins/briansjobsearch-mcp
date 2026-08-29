@@ -10,6 +10,7 @@ import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { runPlanSearch } from "../core/planSearchRun.js";
 import { createSweepRunner } from "../core/sweepRunner.js";
+import { normalizeRoles } from "../core/normalize.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { BOARD_SOURCES, expandBoards } from "../core/expandBoards.js";
 import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
@@ -702,8 +703,27 @@ export function createServer(): McpServer {
       },
     },
     async (args) => {
-      const sweepInput = { ...args, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+      const roles = normalizeRoles(args.roles);
+      if (!roles.length) {
+        return textResult({
+          status: "rejected",
+          rejection_reason: "No roles were provided after trimming whitespace.",
+        });
+      }
+      const sweepInput = { ...args, roles, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
       const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
+
+      if (handle.status === "rejected") {
+        return textResult({
+          status: handle.status,
+          rejection_reason: handle.rejection_reason,
+          active_sweeps: handle.active_sweeps,
+          next_step:
+            handle.active_sweeps?.length
+              ? `Poll sweep_results on sweep_id "${handle.active_sweeps[0]}" instead of starting another crawl.`
+              : "Provide at least one non-blank role and try again.",
+        });
+      }
 
       return textResult({
         sweep_id: handle.id,

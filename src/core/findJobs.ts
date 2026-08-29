@@ -6,7 +6,7 @@ import { filterFreshness } from "./freshness.js";
 import { RateLimitedError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
 import { filterLive } from "./liveness.js";
-import { jobId } from "./normalize.js";
+import { jobId, normalizeRoles } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards } from "./expandBoards.js";
@@ -130,7 +130,7 @@ async function runPipeline(
 
   const freshnessHours = input.freshness_hours ?? 24;
   const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
-  const roles = input.roles.map((r) => r.trim()).filter(Boolean);
+  const roles = normalizeRoles(input.roles);
   /** Opt-in on find_jobs; plan_search turns this on by default. */
   const fullSweep = input.full_sweep === true;
 
@@ -140,11 +140,15 @@ async function runPipeline(
 
   let sweepMeta: FindJobsResult["meta"]["sweep"];
   if (fullSweep) {
-    const handle = startFullSweep(input);
-    sweepMeta = { id: handle.id, status: handle.status };
-    warnings.push(
-      `Full catalog sweep ${handle.id} is running in the background. Poll sweep_results for index and catalog jobs; this run skips the 12s catalog sample.`,
-    );
+    const handle = startFullSweep({ ...input, roles });
+    if (handle.status === "rejected") {
+      warnings.push(handle.rejection_reason ?? "Could not start a catalog sweep.");
+    } else {
+      sweepMeta = { id: handle.id, status: handle.status };
+      warnings.push(
+        `Full catalog sweep ${handle.id} is running in the background. Poll sweep_results for index and catalog jobs; this run skips the 12s catalog sample.`,
+      );
+    }
   }
 
   const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;

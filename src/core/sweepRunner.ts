@@ -3,7 +3,8 @@ import { catalogSweep, type CatalogSweepInput } from "./catalogSweep.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { buildSweepFilterContract } from "./sweepFilterContract.js";
 import { vendorSearch, vendorPlatformsForSources } from "./vendorSearch.js";
-import { startSweep, findEquivalentRunningSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
+import { normalizeRoles } from "./normalize.js";
+import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
 import type { FindJobsInput } from "./types.js";
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
@@ -32,7 +33,7 @@ export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
 }
 
 export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput {
-  const roles = searchRolesForFullSweep(input.roles);
+  const roles = searchRolesForFullSweep(normalizeRoles(input.roles));
   const sweep: CatalogSweepInput = {
     roles,
     sources: input.sources,
@@ -52,9 +53,16 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
 
 /** Start an exhaustive catalog + index sweep. Returns immediately with a handle. */
 export function startFullSweep(input: FindJobsInput): SweepHandle {
-  const sweepInput = sweepInputFromFindJobs(input);
-  const existing = findEquivalentRunningSweep(sweepInput);
-  if (existing) return existing;
+  const roles = normalizeRoles(input.roles);
+  if (!roles.length) {
+    return {
+      id: "",
+      status: "rejected",
+      rejection_reason: "No roles were provided after trimming whitespace.",
+    };
+  }
+  const normalized = { ...input, roles };
+  const sweepInput = sweepInputFromFindJobs(normalized);
   return startSweep(sweepInput, createSweepRunner(sweepInput));
 }
 

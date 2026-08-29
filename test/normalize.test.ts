@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { normalizeUrl } from "../src/core/normalize.js";
+import { normalizeUrl, normalizeRoles } from "../src/core/normalize.js";
+
+test("normalizeRoles trims and drops blank strings", () => {
+  assert.deepEqual(normalizeRoles([" QA ", "", "  ", "Engineer"]), ["QA", "Engineer"]);
+  assert.deepEqual(normalizeRoles(undefined), []);
+});
 
 test("the board token's case does not make one posting into two", () => {
   // The catalog holds a board in whatever case its source recorded, and 528
