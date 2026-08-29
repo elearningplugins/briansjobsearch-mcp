@@ -136,7 +136,24 @@ test("an undated posting is never presented as fresh", async () => {
   }) as Response) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"] });
-  assert.equal(result.jobs.length, 0);
+  // Returned, because 26 of the 54 sources publish no timestamp and dropping
+  // them silently loses whole platforms — but never dressed up as recent.
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.posted_at, null, "no date is reported as no date");
+  assert.equal(result.jobs[0]!.freshness_confidence, "low");
+});
+
+test("a strictly dated set is still available on request", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+  const result = await expandBoards({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
+    include_undated: false,
+  });
+  assert.equal(result.jobs.length, 0, "false still means only dated postings");
 });
 
 test("a board with nothing new says so", async () => {
@@ -1772,6 +1789,73 @@ test("remote reads both ways: true keeps only remote, false keeps only on-site",
 
     const both = await expandBoards(opts);
     assert.equal(both.jobs.length, 2, "omitting it keeps both");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+/**
+ * Role words are matched whole, not as substrings.
+ *
+ * Both cases below are real, from a 391-posting QA sweep on 2026-08-28. The old
+ * `haystack.includes(word)` let short common words match inside longer ones, and
+ * the result looks like a synonym-table problem rather than a matching one — so
+ * anyone debugging it goes to the wrong file.
+ */
+test("a role word does not match inside another word", () => {
+  // "qa" inside "Qatar" made a sales job a QA job.
+  assert.equal(titleMatches("Sales Engineer - Qatar", ["QA Engineer"]), false);
+  // "in" inside "Integration" matched "Software Engineer in Test".
+  assert.equal(
+    titleMatches("Software Test & Integration Engineer", ["Software Engineer in Test"]),
+    false,
+  );
+  assert.equal(titleMatches("Contest Coordinator", ["Test Engineer"]), false);
+  assert.equal(titleMatches("Latest Engineer", ["Test Engineer"]), false);
+});
+
+test("the real titles still match, punctuation and plurals included", () => {
+  // The boundary must not be so strict that it loses the job it is looking for.
+  assert.equal(titleMatches("QA Engineer", ["QA Engineer"]), true);
+  assert.equal(titleMatches("Senior QA Engineer, Platform", ["QA Engineer"]), true);
+  assert.equal(titleMatches("QA/QC Engineer", ["QA Engineer"]), true, "punctuation is a boundary");
+  assert.equal(titleMatches("SDET II", ["SDET"]), true);
+  assert.equal(titleMatches("Software Engineers", ["Software Engineer"]), true, "a plural still matches");
+  assert.equal(titleMatches("(Senior) Test Engineer", ["Test Engineer"]), true);
+});
+
+test("SmartRecruiters pay is read from the posting's own sections", async () => {
+  // attachSalaries covered Ashby, Lever, UltiPro and Greenhouse. SmartRecruiters
+  // was absent, so every one of its postings reported no pay however plainly it
+  // stated one — four of nine misses in a 332-posting audit. The pay is usually
+  // under "Additional Information" rather than in the description.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/postings/") && url.includes("api.smartrecruiters.com/v1/companies")) {
+      return new Response(JSON.stringify({
+        jobAd: { sections: {
+          jobDescription: { title: "Job Description", text: "<p>You will test things.</p>" },
+          additionalInformation: { title: "Additional Information", text: "<p>Compensation Range - $80,000 - $200,000</p>" },
+        } },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ content: [{
+      // A realistic id: SmartRecruiters uses long ones, and the enricher will
+      // not treat a short path number as a posting id.
+      id: 744000146237776, name: "QA Engineer", releasedDate: new Date().toISOString(),
+      location: { city: "San Jose", country: "us" },
+      ref: "https://jobs.smartrecruiters.com/Acme/123456789",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "smartrecruiters", token: "Acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs.length, 1);
+    assert.equal(r.jobs[0]!.salary, "$80,000 - $200,000", "read from Additional Information");
   } finally {
     globalThis.fetch = original;
   }

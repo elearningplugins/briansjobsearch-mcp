@@ -1,6 +1,6 @@
 import { catalogSlice, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
-import { widenRoles, roleFamily } from "./roleSynonyms.js";
+import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
 import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
 import { log } from "../log.js";
 import { withDeadline } from "./deadline.js";
@@ -75,6 +75,8 @@ export interface CatalogSweepInput {
   /** Match adjacent titles too. Default false here: a sweep is expensive and
    * a widened role multiplies what counts as a match. */
   widen_roles?: boolean;
+  /** Passed through to expand_boards: "near" or "broad". See RoleBreadth. */
+  role_breadth?: RoleBreadth;
 }
 
 /** Injected so the budget loop can be tested without a network or a clock. */
@@ -142,6 +144,7 @@ export async function catalogSweep(
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
         remote: input.remote,
+        role_breadth: input.role_breadth,
         // An exhaustive sweep takes no limit at all. It used to pass
         // max(wanted * 2, 50), so a sweep asked for everything still capped
         // each page of fifty boards at fifty jobs and dropped the rest without

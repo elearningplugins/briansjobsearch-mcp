@@ -34,6 +34,8 @@ const findJobsShape = {
     .describe('Optional skills or domain terms to add to every query, e.g. ["fintech", "B2B SaaS"]. Keep to two or three; each one narrows results.'),
   location: z.string().optional()
     .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
+  role_breadth: z.enum(["near", "broad"]).optional()
+    .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
   remote: z.boolean().optional()
     .describe("Set false to exclude remote-focused results. Defaults to including them."),
   freshness_hours: z.number().int().positive().max(24 * 365).optional()
@@ -222,7 +224,7 @@ const renderReportShape = {
   jobs: z.array(jobShape).min(1)
     .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
   title: z.string().optional()
-    .describe('The theme of the search as a person would say it — "QA", "Product Manager". Heads the report.'),
+    .describe('The theme of the search as a person would say it — "QA", "Remote QA roles". Heads the report. Leave the time window out of it: the dropdown beside the title already states it, and a title reading "last 7 days" next to a "Past Week" selector says the same thing twice and disagrees the moment the reader changes it.'),
   window: z.string().optional()
     .describe("Which time filter is selected when the page loads, in hours (\"24\", \"168\", \"720\") or \"all\". Set it to the window the search actually used, or the report opens on 24h and looks empty. A value between the page's fixed ranges — \"336\" for a fortnight — widens to the next one up, so nothing asked for is hidden."),
   query: z.string().optional()
@@ -389,7 +391,7 @@ export function createServer(): McpServer {
         remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
-          .describe("Also return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, but say the date is unknown rather than implying they are new. Default false."),
+          .describe("Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set."),
         include_salary: z.boolean().optional()
           .describe("Fetch pay for the postings that pass the filters. Board listings rarely carry salary even when the posting states it. Costs one request per returned job. Default true."),
       },
@@ -683,6 +685,10 @@ export function createServer(): McpServer {
           .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
         concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
         widen_roles: z.boolean().optional().describe("Also match adjacent titles — \"QA\" then also matching \"SDET\" and \"Software Engineer in Test\". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched."),
+        role_breadth: z.enum(["near", "broad"]).optional()
+          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
+        remote: z.boolean().optional()
+          .describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform own remote flag where there is one, and otherwise reads the location and title for the word."),
       },
     },
     async (args) => {

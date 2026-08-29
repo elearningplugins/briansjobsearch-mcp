@@ -207,6 +207,11 @@ export interface ExpandBoardsInput {
    * publishing a date says nothing about whether the job is new, and a real
    * opening is worth surfacing as undated rather than not at all.
    */
+  /**
+   * Return postings whose platform publishes no date. Default true: they are
+   * real openings, marked `posted_at: null` with low confidence rather than
+   * given a guessed date. Pass false for a strictly dated set.
+   */
   include_undated?: boolean;
   /**
    * Fetch pay for the postings that survive filtering. Board listings rarely
@@ -1969,15 +1974,34 @@ export function embeddedBoardCompanies(urls: string[]): string[] {
   return [...out];
 }
 
+/**
+ * Whole words, not substrings.
+ *
+ * This used to be `haystack.includes(word)`, which matched inside other words
+ * and let short, common ones through constantly:
+ *
+ *   "qa"   matched "Qatar"       -> "Sales Engineer - Qatar" was a QA role
+ *   "in"   matched "Integration" -> "Software Engineer in Test" matched
+ *                                   "Software Test & Integration Engineer"
+ *   "test" would match "contest", "latest", "protest"
+ *
+ * Both examples are real, from a 391-posting sweep on 2026-08-28. The failure is
+ * quiet and looks like a widening problem, which sends anyone debugging it to
+ * the synonym table instead of here.
+ *
+ * A trailing "s" is allowed so "Software Engineers" still matches "Software
+ * Engineer", and punctuation counts as a boundary so "QA/QC Engineer" and
+ * "SDET II" still match.
+ */
 export function titleMatches(title: string, roles: string[]): boolean {
   if (!roles.length) return true;
   const haystack = title.toLowerCase();
+  const hasWord = (word: string) => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
+  };
   return roles.some((role) =>
-    role
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((word) => haystack.includes(word)),
+    role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord),
   );
 }
 
@@ -2196,7 +2220,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
       // An undated posting cannot be called fresh, but it can be offered as
       // undated. Anything genuinely outside the window still goes.
-      if (undated && !input.include_undated) continue;
+      //
+      // Kept by default. Twenty-six of the fifty-four sources publish no
+      // timestamp at all, so excluding them silently drops whole platforms —
+      // iCIMS, Dayforce, Avature, Gusto, TriNet — from every search, and the
+      // caller is never told those openings existed. They come back with
+      // posted_at null and low confidence, and the report keeps them in their
+      // own collapsed section, so nothing here claims a date it does not have.
+      if (undated && input.include_undated === false) continue;
       if (!undated) {
         if (stamp < cutoff) continue;
         // A timestamp ahead of now is a broken feed, not a very fresh job. An
@@ -2444,6 +2475,19 @@ async function sharpenWorkdayDates(jobs: Job[]): Promise<void> {
       if (typeof info.remoteType === "string" && info.remoteType) {
         job.remote = /remote|telecommute|flexible/i.test(info.remoteType);
       }
+      // Pay, from the response already in hand.
+      //
+      // Workday has no pay field: employers write it into the description, and
+      // that description arrives in this same request. attachSalaries never
+      // covered Workday, so every Workday posting came back with salary null
+      // however plainly it stated one — Modivcare's SDET II says
+      // "Salary: $81,000-$115,000" and reported nothing.
+      //
+      // Read here rather than in attachSalaries because there is no second
+      // request to pay for: the date lookup already fetched it.
+      if (!job.salary && typeof info.jobDescription === "string") {
+        job.salary = extractSalary(plainText(info.jobDescription)) || null;
+      }
     } catch {
       // The relative date already in place is good enough to fall back on.
     }
@@ -2513,6 +2557,28 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
           }
         }
         job.salary = extractSalary(html.replace(/<[^>]+>/g, " ")) || null;
+        return;
+      }
+
+      // SmartRecruiters keeps pay in the posting's own sections — usually
+      // "Additional Information", sometimes the description — and the posting
+      // API serves them. It was simply never asked: attachSalaries covered
+      // Ashby, Lever, UltiPro and Greenhouse, so every SmartRecruiters posting
+      // reported no pay however plainly it stated one. Four of the nine misses
+      // in a 332-posting audit were this.
+      if (job.source === "smartrecruiters") {
+        const id = job.apply_url.match(/\/(\d{6,})(?:[/?#]|$)/)?.[1];
+        if (!id) return;
+        const r = await httpFetch(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings/${id}`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        if (!r.ok) return;
+        const sections = ((await r.json()) as any)?.jobAd?.sections ?? {};
+        const text = Object.values(sections)
+          .map((section: any) => `${section?.title ?? ""} ${section?.text ?? ""}`)
+          .join(" ");
+        job.salary = extractSalary(plainText(text)) || null;
         return;
       }
 
