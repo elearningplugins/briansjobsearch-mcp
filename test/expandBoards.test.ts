@@ -1823,3 +1823,40 @@ test("the real titles still match, punctuation and plurals included", () => {
   assert.equal(titleMatches("Software Engineers", ["Software Engineer"]), true, "a plural still matches");
   assert.equal(titleMatches("(Senior) Test Engineer", ["Test Engineer"]), true);
 });
+
+test("SmartRecruiters pay is read from the posting's own sections", async () => {
+  // attachSalaries covered Ashby, Lever, UltiPro and Greenhouse. SmartRecruiters
+  // was absent, so every one of its postings reported no pay however plainly it
+  // stated one — four of nine misses in a 332-posting audit. The pay is usually
+  // under "Additional Information" rather than in the description.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/postings/") && url.includes("api.smartrecruiters.com/v1/companies")) {
+      return new Response(JSON.stringify({
+        jobAd: { sections: {
+          jobDescription: { title: "Job Description", text: "<p>You will test things.</p>" },
+          additionalInformation: { title: "Additional Information", text: "<p>Compensation Range - $80,000 - $200,000</p>" },
+        } },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ content: [{
+      // A realistic id: SmartRecruiters uses long ones, and the enricher will
+      // not treat a short path number as a posting id.
+      id: 744000146237776, name: "QA Engineer", releasedDate: new Date().toISOString(),
+      location: { city: "San Jose", country: "us" },
+      ref: "https://jobs.smartrecruiters.com/Acme/123456789",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "smartrecruiters", token: "Acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs.length, 1);
+    assert.equal(r.jobs[0]!.salary, "$80,000 - $200,000", "read from Additional Information");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

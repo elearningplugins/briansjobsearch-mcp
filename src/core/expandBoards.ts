@@ -2560,6 +2560,28 @@ async function attachSalaries(jobs: Job[]): Promise<void> {
         return;
       }
 
+      // SmartRecruiters keeps pay in the posting's own sections — usually
+      // "Additional Information", sometimes the description — and the posting
+      // API serves them. It was simply never asked: attachSalaries covered
+      // Ashby, Lever, UltiPro and Greenhouse, so every SmartRecruiters posting
+      // reported no pay however plainly it stated one. Four of the nine misses
+      // in a 332-posting audit were this.
+      if (job.source === "smartrecruiters") {
+        const id = job.apply_url.match(/\/(\d{6,})(?:[/?#]|$)/)?.[1];
+        if (!id) return;
+        const r = await httpFetch(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings/${id}`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        if (!r.ok) return;
+        const sections = ((await r.json()) as any)?.jobAd?.sections ?? {};
+        const text = Object.values(sections)
+          .map((section: any) => `${section?.title ?? ""} ${section?.text ?? ""}`)
+          .join(" ");
+        job.salary = extractSalary(plainText(text)) || null;
+        return;
+      }
+
       if (job.source === "greenhouse") {
         const id = job.apply_url.match(/jobs\/(\d+)/)?.[1];
         if (!id) return;
