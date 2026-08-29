@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import fc from "fast-check";
@@ -6,6 +6,14 @@ import fc from "fast-check";
 import { tokenCandidates, resolveBoards, probeCandidates } from "../src/core/resolveBoard.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import { expandBoards } from "../src/core/expandBoards.js";
+import { resetBoardCache } from "../src/core/boardCache.js";
+import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  resetBoardCache();
+});
 
 // expand_boards reads a whole board, but only once it knows the token — and
 // tokens come from search results. A company whose indexed postings do not match
@@ -66,6 +74,7 @@ test("a company that is only a legal suffix still yields something", () => {
 });
 
 test("Embrace Software resolves on Zoho Recruit via the Careers portal", async () => {
+  stubEmbraceZoho();
   assert.ok(
     tokenCandidates("Embrace Software Inc.").includes("embracesoftwareinc"),
     "joined+inc form should be among candidates",

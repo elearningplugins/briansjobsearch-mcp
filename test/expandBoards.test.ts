@@ -12,6 +12,7 @@ import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "..
 import { extractSalary } from "../src/enrich/salary.js";
 import { rememberPostings } from "../src/core/boardCache.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
+import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -862,6 +863,7 @@ test("Zoho Careers list JSON and Date_Opened parsers", () => {
 });
 
 test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", async () => {
+  stubEmbraceZoho();
   const result = await expandBoards({
     boards: [{ source: "zoho", token: "embracesoftwareinc" }],
     roles: ["Senior QA Automation Engineer", "QA Automation Engineer"],
@@ -885,6 +887,7 @@ test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", asy
 });
 
 test("expand_boards returns the full Zoho Careers list when undated roles are kept", async () => {
+  stubEmbraceZoho();
   const result = await expandBoards({
     urls: [
       "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
