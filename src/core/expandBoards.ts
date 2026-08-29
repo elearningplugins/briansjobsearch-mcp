@@ -314,7 +314,12 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (/\.jobs\.personio\.(de|com)$/.test(host)) {
     return { source: "personio", token: host.replace(/\.jobs\.personio\.(de|com)$/, "") };
   }
-  if (host === "jobs.jobvite.com" && segments[0]) return { source: "jobvite", token: segments[0] };
+  if (host === "jobs.jobvite.com" && segments[0]) {
+    // jobs.jobvite.com/job/<id> names a posting, not a company board — the company
+    // sits in the first segment on real boards (jobs.jobvite.com/<company>/job/...).
+    if (segments[0] === "job") return null;
+    return { source: "jobvite", token: segments[0] };
+  }
   // Oracle HCM: the host names the tenant and one tenant may run several career
   // sites, so both belong in the token.
   if (host.endsWith(".oraclecloud.com")) {

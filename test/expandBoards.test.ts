@@ -254,6 +254,9 @@ test("board URLs resolve for the newly supported platforms", () => {
   assert.deepEqual(boardFromUrl("https://join.com/companies/adcell/1660-trainee"), { source: "join", token: "adcell" });
   assert.deepEqual(boardFromUrl("https://add2-gmbh.jobs.personio.de/job/2742319"), { source: "personio", token: "add2-gmbh" });
   assert.deepEqual(boardFromUrl("https://jobs.jobvite.com/adeptgroup/job/oYkezfwP"), { source: "jobvite", token: "adeptgroup" });
+  // jobs.jobvite.com/job/<id> carries no company in the path — not a board token.
+  assert.equal(boardFromUrl("https://jobs.jobvite.com/job/oYkezfwP"), null);
+  assert.equal(boardFromUrl("https://jobs.jobvite.com/job"), null);
   assert.deepEqual(
     boardFromUrl("https://recruiting2.ultipro.com/ada1005adamc/JobBoard/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd/OpportunityDetail?opportunityId=x"),
     { source: "ultipro", token: "ada1005adamc/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd" },

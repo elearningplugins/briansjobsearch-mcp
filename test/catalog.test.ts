@@ -930,6 +930,14 @@ test("the gate passes every source it knows, given a well-formed token", () => {
   assert.deepEqual(gateCatalog(rows, boardFromUrl).kept.length, rows.length);
 });
 
+test("jobvite's bare job path is not a company board", () => {
+  const row: CatalogRow = { source: "jobvite", token: "job", name: "", industry: "", country: "" };
+  const { kept, rejected } = gateCatalog([row], boardFromUrl);
+  assert.deepEqual(kept, []);
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0]!.reason, /address/i);
+});
+
 // ---------------------------------------------------------------------------
 // Filtering on a field a third of the catalog does not have
 // ---------------------------------------------------------------------------
