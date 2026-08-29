@@ -1860,3 +1860,55 @@ test("SmartRecruiters pay is read from the posting's own sections", async () => 
     globalThis.fetch = original;
   }
 });
+
+test("Lever pay is found when only the HTML fields are populated", async () => {
+  // Pingwind's QA posting has descriptionPlain, descriptionBodyPlain and
+  // additionalPlain all empty, while description and descriptionBody carry the
+  // whole posting including "Salary Range $54k-$74K". leverText read only the
+  // plain variants, so it saw an empty string and reported no pay.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify([{
+    text: "QA / Test Automation Engineer",
+    createdAt: Date.now(),
+    hostedUrl: "https://jobs.lever.co/acme/abc",
+    descriptionPlain: "",
+    descriptionBodyPlain: "",
+    additionalPlain: "",
+    description: "<div><h3>Salary Range</h3><p>$54k-$74K</p></div>",
+    lists: [],
+  }]), { status: 200 })) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs[0]?.salary, "$54k-$74K");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Lever's plain text still wins when it has content", async () => {
+  // The HTML is a fallback, not a replacement: plain text is cleaner when the
+  // board bothered to populate it.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify([{
+    text: "QA Engineer",
+    createdAt: Date.now(),
+    hostedUrl: "https://jobs.lever.co/acme/abc",
+    descriptionPlain: "We pay $100,000 - $120,000 for this role.",
+    description: "<p>ignored because the plain text is there</p>",
+    lists: [],
+  }]), { status: 200 })) as typeof fetch;
+
+  try {
+    const r = await expandBoards({
+      boards: [{ source: "lever", token: "acme" }],
+      freshness_hours: 24, include_salary: true,
+    });
+    assert.equal(r.jobs[0]?.salary, "$100,000 - $120,000");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

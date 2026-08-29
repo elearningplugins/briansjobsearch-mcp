@@ -2410,9 +2410,19 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
  */
 function leverText(posting: any): string {
   const lists = Array.isArray(posting?.lists) ? posting.lists : [];
+  // The *Plain fields are not always populated. Pingwind's QA posting has
+  // descriptionPlain, descriptionBodyPlain and additionalPlain all empty while
+  // description and descriptionBody carry the whole posting — including
+  // "Salary Range $54k-$74K" — so reading only the plain variants saw nothing
+  // at all. Prefer plain where it exists and fall back to the HTML, which is
+  // stripped below either way.
+  const either = (plain: unknown, html: unknown) =>
+    (typeof plain === "string" && plain.trim() ? plain : typeof html === "string" ? html : "");
   return [
-    posting?.descriptionPlain ?? "",
-    posting?.additionalPlain ?? "",
+    either(posting?.descriptionPlain, posting?.description),
+    either(posting?.descriptionBodyPlain, posting?.descriptionBody),
+    either(posting?.additionalPlain, posting?.additional),
+    either(posting?.openingPlain, posting?.opening),
     // Stated outright on about one Lever posting in seven, and previously unread.
     posting?.salaryDescriptionPlain ?? "",
     ...lists.map((entry: any) => `${entry?.text ?? ""} ${entry?.content ?? ""}`),
