@@ -27,6 +27,15 @@ import type { CatalogRow } from "../src/core/catalog.js";
 const T1 = Date.parse("2026-08-01T00:00:00Z");
 const T2 = Date.parse("2026-08-26T00:00:00Z");
 
+/**
+ * Fixture tokens must be ones the shipped catalog will never hold.
+ *
+ * These tests used "bjs-fixture-alpha", which turned out to be a real Zoho board — and
+ * the moment it was promoted into the catalog, recordLearnedBoards correctly
+ * skipped it (the store keeps only what the catalog lacks) and five tests began
+ * failing on a working product. A fixture that a real dataset can collide with
+ * is a time bomb, so the tokens here are deliberately unclaimable.
+ */
 function board(token: string, seen = T1, source = "zoho"): LearnedBoard {
   return { source, token, name: token, first_seen: new Date(seen).toISOString(), last_seen: new Date(seen).toISOString() };
 }
@@ -36,7 +45,7 @@ function board(token: string, seen = T1, source = "zoho"): LearnedBoard {
 // ---------------------------------------------------------------------------
 
 test("a learned record holds board identity and nothing about a posting", () => {
-  const [line] = serializeLearned([board("numentica")]).trim().split("\n");
+  const [line] = serializeLearned([board("bjs-fixture-alpha")]).trim().split("\n");
   const parsed = JSON.parse(line!);
   assert.deepEqual(Object.keys(parsed).sort(), ["first_seen", "last_seen", "name", "source", "token"]);
   // The line that keeps this a hint index rather than a job database.
@@ -47,7 +56,7 @@ test("a learned record holds board identity and nothing about a posting", () => 
 });
 
 test("records round-trip through the file format", () => {
-  const boards = [board("numentica"), board("acme", T2, "greenhouse")];
+  const boards = [board("bjs-fixture-alpha"), board("bjs-fixture-beta", T2, "greenhouse")];
   assert.deepEqual(parseLearned(serializeLearned(boards)), boards);
 });
 
@@ -55,15 +64,15 @@ test("a corrupt line is skipped rather than losing the whole file", () => {
   // Append-only means a half-written line is possible; one bad line must not
   // cost every board learned before it.
   const text = [
-    JSON.stringify(board("numentica")),
+    JSON.stringify(board("bjs-fixture-alpha")),
     "{not json",
     "",
     JSON.stringify({ source: "zoho" }),
-    JSON.stringify(board("acme")),
+    JSON.stringify(board("bjs-fixture-beta")),
   ].join("\n");
   assert.deepEqual(
     parseLearned(text).map((b) => b.token),
-    ["numentica", "acme"],
+    ["bjs-fixture-alpha", "bjs-fixture-beta"],
   );
 });
 
@@ -72,21 +81,21 @@ test("a corrupt line is skipped rather than losing the whole file", () => {
 // ---------------------------------------------------------------------------
 
 test("seeing a board again keeps its first sighting and moves its last", () => {
-  const merged = mergeLearned([board("numentica", T1)], [board("numentica", T2)], T2);
+  const merged = mergeLearned([board("bjs-fixture-alpha", T1)], [board("bjs-fixture-alpha", T2)], T2);
   assert.equal(merged.length, 1);
   assert.equal(merged[0]?.first_seen, new Date(T1).toISOString());
   assert.equal(merged[0]?.last_seen, new Date(T2).toISOString());
 });
 
 test("the same token on two platforms is two boards", () => {
-  const merged = mergeLearned([board("acme", T1, "zoho")], [board("acme", T1, "greenhouse")], T2);
+  const merged = mergeLearned([board("bjs-fixture-beta", T1, "zoho")], [board("bjs-fixture-beta", T1, "greenhouse")], T2);
   assert.equal(merged.length, 2);
 });
 
 test("a later sighting with a real name replaces a placeholder one", () => {
-  const anonymous = { ...board("numentica"), name: "" };
-  const merged = mergeLearned([anonymous], [{ ...board("numentica", T2), name: "Numentica" }], T2);
-  assert.equal(merged[0]?.name, "Numentica");
+  const anonymous = { ...board("bjs-fixture-alpha"), name: "" };
+  const merged = mergeLearned([anonymous], [{ ...board("bjs-fixture-alpha", T2), name: "Fixture Alpha" }], T2);
+  assert.equal(merged[0]?.name, "Fixture Alpha");
 });
 
 test("a board with no token is never recorded", () => {
@@ -109,12 +118,12 @@ test("the newest sightings survive the cap, and the stalest are dropped", () => 
 test("learned boards become catalog rows with no industry or country claimed", () => {
   // The dataset knows a company's industry; a board we merely reached does not,
   // and inventing one would make it match filters it has no business matching.
-  const rows = learnedFromCatalogRows([board("numentica")]);
-  assert.deepEqual(rows, [{ source: "zoho", token: "numentica", name: "numentica", industry: "", country: "" }]);
+  const rows = learnedFromCatalogRows([board("bjs-fixture-alpha")]);
+  assert.deepEqual(rows, [{ source: "zoho", token: "bjs-fixture-alpha", name: "bjs-fixture-alpha", industry: "", country: "" }]);
 });
 
 test("a learned board is filtered out by an industry filter, never falsely into one", () => {
-  const rows = learnedFromCatalogRows([board("numentica")]);
+  const rows = learnedFromCatalogRows([board("bjs-fixture-alpha")]);
   assert.equal(rows[0]?.industry, "", "an unknown industry must stay unknown");
 });
 
@@ -125,10 +134,10 @@ test("a learned board is filtered out by an industry filter, never falsely into 
 test("recording a board makes it readable by the next run", () => {
   const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
   const path = join(dir, "learned-boards.jsonl");
-  recordLearnedBoards([{ source: "zoho", token: "numentica", name: "Numentica" }], { path, now: T2 });
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }], { path, now: T2 });
   const read = readLearned(path);
   assert.equal(read.length, 1);
-  assert.equal(read[0]?.token, "numentica");
+  assert.equal(read[0]?.token, "bjs-fixture-alpha");
   assert.equal(read[0]?.first_seen, new Date(T2).toISOString());
 });
 
@@ -138,12 +147,12 @@ test("recording is additive across runs, and a repeat does not duplicate", () =>
   // Both tokens are absent from the shipped export, which is now the only kind
   // of board the store keeps — `ashby:second-nature` used to stand here and is
   // in the catalog, so it is filtered before it can be recorded.
-  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T1 });
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T1 });
   recordLearnedBoards([{ source: "ashby", token: "unshipped-board" }], { path, now: T2 });
-  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T2 });
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T2 });
   const read = readLearned(path);
-  assert.deepEqual(read.map((b) => b.token).sort(), ["numentica", "unshipped-board"]);
-  const numentica = read.find((b) => b.token === "numentica")!;
+  assert.deepEqual(read.map((b) => b.token).sort(), ["bjs-fixture-alpha", "unshipped-board"]);
+  const numentica = read.find((b) => b.token === "bjs-fixture-alpha")!;
   assert.equal(numentica.first_seen, new Date(T1).toISOString(), "the first sighting is kept");
   assert.equal(numentica.last_seen, new Date(T2).toISOString());
 });
@@ -160,14 +169,14 @@ test("a board the shipped catalog already holds is not learned again", () => {
   recordLearnedBoards(
     [
       { source: "ashby", token: "second-nature" },
-      { source: "zoho", token: "numentica" },
+      { source: "zoho", token: "bjs-fixture-alpha" },
     ],
     { path, now: T1, shipped },
   );
 
   assert.deepEqual(
     readLearned(path).map((b) => `${b.source}:${b.token}`),
-    ["zoho:numentica"],
+    ["zoho:bjs-fixture-alpha"],
     "only the board the export does not have is worth remembering",
   );
 });
@@ -190,7 +199,7 @@ test("reading a file that does not exist yields nothing rather than throwing", (
 test("an unwritable path is not an error a run should ever see", () => {
   // Learning is a side benefit; a read-only install must still work.
   assert.doesNotThrow(() =>
-    recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path: "/proc/nope/learned.jsonl", now: T2 }),
+    recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path: "/proc/nope/learned.jsonl", now: T2 }),
   );
 });
 
@@ -198,8 +207,8 @@ test("a corrupt file on disk does not stop new boards being learned", () => {
   const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
   const path = join(dir, "learned-boards.jsonl");
   writeFileSync(path, "{garbage\n");
-  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T2 });
-  assert.deepEqual(readLearned(path).map((b) => b.token), ["numentica"]);
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T2 });
+  assert.deepEqual(readLearned(path).map((b) => b.token), ["bjs-fixture-alpha"]);
 });
 
 test("recording nothing does not create a file", () => {
@@ -261,11 +270,11 @@ test("a contribution offers only boards the shipped catalog does not already hav
   const shipped: CatalogRow[] = [
     { source: "ashby", token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
   ];
-  const learned = [board("numentica"), { ...board("second-nature", T2, "ashby") }];
+  const learned = [board("bjs-fixture-alpha"), { ...board("second-nature", T2, "ashby") }];
   const contribution = learnedContribution(learned, shipped);
   assert.deepEqual(
     contribution.map((c) => `${c.source}:${c.token}`),
-    ["zoho:numentica"],
+    ["zoho:bjs-fixture-alpha"],
     "a board already in the export is not worth contributing",
   );
 });
@@ -273,7 +282,7 @@ test("a contribution offers only boards the shipped catalog does not already hav
 test("a contribution carries board identity and no trace of who searched for what", () => {
   // The privacy line: this file names companies, which is enough. It must not
   // also say what someone searched, or when they were job hunting.
-  const [entry] = learnedContribution([board("numentica")], []);
+  const [entry] = learnedContribution([board("bjs-fixture-alpha")], []);
   assert.deepEqual(Object.keys(entry!).sort(), ["name", "source", "token"]);
 });
 
@@ -289,9 +298,9 @@ test("contributed boards merge into an export without claiming an industry", () 
   const dataset = [
     { source: "ashby" as const, token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
   ];
-  const merged = mergeContributions(dataset, [{ source: "zoho", token: "numentica", name: "Numentica" }]);
+  const merged = mergeContributions(dataset, [{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }]);
   assert.equal(merged.length, 2);
-  const numentica = merged.find((r) => r.token === "numentica")!;
+  const numentica = merged.find((r) => r.token === "bjs-fixture-alpha")!;
   assert.equal(numentica.industry, "", "a contributed board's industry is unknown, not guessed");
   assert.equal(numentica.country, "");
 });
@@ -320,11 +329,11 @@ test("recording a board already known does not rewrite the file", () => {
   const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
   const path = join(dir, "learned.jsonl");
   resetLearnedCache();
-  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T1 });
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T1 });
   const first = statSync(path).mtimeMs;
   const size = statSync(path).size;
 
-  recordLearnedBoards([{ source: "zoho", token: "numentica" }], { path, now: T1 });
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T1 });
   assert.equal(statSync(path).size, size, "nothing new, nothing written");
   assert.equal(statSync(path).mtimeMs, first);
 });
@@ -348,10 +357,10 @@ test("what is learned in one call is visible to the next without re-reading disk
   const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
   const path = join(dir, "learned.jsonl");
   resetLearnedCache();
-  recordLearnedBoards([{ source: "zoho", token: "numentica", name: "Numentica" }], { path, now: T1 });
+  recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }], { path, now: T1 });
   const read = readLearned(path);
   assert.equal(read.length, 1);
-  assert.equal(read[0]?.name, "Numentica");
+  assert.equal(read[0]?.name, "Fixture Alpha");
 });
 
 test("an appended file that has grown past the cap is compacted, not left to grow", () => {
@@ -378,7 +387,7 @@ test("a contribution report lists the boards, grouped by platform", () => {
     [
       { source: "workday", token: "gsk.wd5/GSKCareers", name: "GSK" },
       { source: "workday", token: "wellcome.wd3/Wellcome", name: "Wellcome" },
-      { source: "zoho", token: "numentica", name: "Numentica" },
+      { source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" },
     ],
     { catalogVersion: "v1", found: 3, total: 126_401 },
   )!;
@@ -388,11 +397,11 @@ test("a contribution report lists the boards, grouped by platform", () => {
   assert.match(body, /gsk\.wd5\/GSKCareers/);
   // Machine-readable too, so a maintainer can merge it without retyping.
   assert.match(body, /```json/);
-  assert.ok(body.includes('"token": "numentica"'));
+  assert.ok(body.includes('"token": "bjs-fixture-alpha"'));
 });
 
 test("a report says where the boards came from and what it is not claiming", () => {
-  const body = contributionReport([{ source: "zoho", token: "numentica", name: "Numentica" }], {
+  const body = contributionReport([{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }], {
     catalogVersion: "v1",
     found: 1,
     total: 100,
