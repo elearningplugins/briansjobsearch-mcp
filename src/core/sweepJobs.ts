@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
+import type { SweepFilterContract } from "./sweepFilterContract.js";
 
 /**
  * Long sweeps, started and then watched.
@@ -147,6 +148,7 @@ export interface SweepView {
     found: number;
     elapsed_ms: number;
     exhaustive: boolean;
+    filter_contract?: SweepFilterContract;
   };
 }
 
@@ -173,6 +175,7 @@ export function getSweep(id: string, opts: { since?: number } = {}): SweepView |
       found: record.jobs.length,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
+      filter_contract: record.input.filter_contract,
     },
   };
 }

@@ -8,6 +8,7 @@ import type { CatalogRow } from "./catalog.js";
 import { boardFromUrl } from "./expandBoards.js";
 import type { BoardRef } from "./expandBoards.js";
 import type { Job } from "./types.js";
+import type { SweepFilterContract } from "./sweepFilterContract.js";
 
 /**
  * Reads the catalog a page at a time, expanding each page, until the budget is
@@ -77,6 +78,8 @@ export interface CatalogSweepInput {
   widen_roles?: boolean;
   /** Passed through to expand_boards: "near" or "broad". See RoleBreadth. */
   role_breadth?: RoleBreadth;
+  /** What the sweep honors vs plan_search fields left to web searches. */
+  filter_contract?: SweepFilterContract;
 }
 
 /** Injected so the budget loop can be tested without a network or a clock. */

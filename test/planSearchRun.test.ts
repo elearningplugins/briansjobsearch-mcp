@@ -50,3 +50,14 @@ test("use_catalog false returns a search-only plan with no sweep", () => {
   assert.equal(result.sweep_id, undefined);
   assert.equal(started, 0);
 });
+
+test("runPlanSearch documents what the background sweep honors", () => {
+  const result = runPlanSearch(
+    { roles: ["QA"], freshness_hours: 24, keywords: ["playwright"], location: "Chicago" },
+    { startFullSweep: () => ({ id: "sweep1", status: "running" }) },
+  );
+  assert.ok(result.sweep_filter_contract);
+  assert.ok(result.sweep_filter_contract!.applies.roles.includes("Test Engineer"));
+  assert.deepEqual(result.sweep_filter_contract!.not_applied.sort(), ["keywords", "location"]);
+  assert.ok(result.guidance.some((g) => /widened broadly/i.test(g)));
+});
