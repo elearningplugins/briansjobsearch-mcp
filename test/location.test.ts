@@ -147,3 +147,18 @@ test("several US offices in one string share one flag", () => {
     "🇺🇸 Chicago, IL · New York City, NY, United States",
   );
 });
+
+test("a multi-office string gets no flag when one segment has no country", () => {
+  assert.equal(
+    locationLabel("New York, NY or EMEA"),
+    "New York, NY, United States · EMEA",
+    "one unknown segment means no shared flag",
+  );
+});
+
+test("a remote alternative does not print Remote twice", () => {
+  assert.equal(
+    locationLabel("Remote or New York, NY"),
+    "Remote · 🇺🇸 New York, NY, United States",
+  );
+});

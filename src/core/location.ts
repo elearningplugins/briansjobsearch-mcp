@@ -251,16 +251,26 @@ function placeOnly(parsed: ParsedLocation): string {
   return parsed.display;
 }
 
+/** A segment that names only remoteness, with no city or region to show. */
+function isRemoteOnly(parsed: ParsedLocation): boolean {
+  return parsed.remote && !parsed.city && !parsed.region && parsed.display === "Remote";
+}
+
 function combineMultiLocation(segments: ParsedLocation[], raw: string): ParsedLocation {
   const remote = segments.some((s) => s.remote) || REMOTE_WORDS.test(raw);
-  const countries = [...new Set(segments.map((s) => s.country).filter(Boolean))];
-  const country = countries.length === 1 ? countries[0]! : null;
-  const places = segments.map(placeOnly).filter(Boolean);
+  const physical = segments.filter((s) => !isRemoteOnly(s));
+  if (!physical.length) {
+    return { raw, city: null, region: null, country: null, remote: true, display: "Remote", flag: "" };
+  }
+
+  const countries = physical.map((s) => s.country);
+  const country = countries.every((c) => c && c === countries[0]) ? countries[0]! : null;
+  const places = physical.map(placeOnly).filter(Boolean);
   const display =
-    country && places.length === segments.length
+    country && places.length === physical.length
       ? `${places.join(" · ")}, ${country}`
       : segments.map((s) => s.display).filter(Boolean).join(" · ") || raw;
-  const first = segments[0];
+  const first = physical[0];
   return {
     raw,
     city: first?.city ?? null,
