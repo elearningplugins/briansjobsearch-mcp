@@ -3,35 +3,68 @@ import assert from "node:assert/strict";
 
 import { TOOL_ANNOTATIONS } from "../src/mcp/annotations.js";
 
+const ALL_TOOLS = [
+  "find_jobs",
+  "plan_search",
+  "verify_jobs",
+  "expand_boards",
+  "render_report",
+  "discover_wellfound",
+  "list_sources",
+  "catalog_boards",
+  "scan_site",
+  "expand_career_page",
+  "vendor_search",
+  "deep_sweep",
+  "sweep_results",
+  "discover_hacker_news",
+  "discover_bluesky",
+  "refine_search",
+] as const;
+
+const READ_ONLY = [
+  "verify_jobs",
+  "discover_wellfound",
+  "list_sources",
+  "catalog_boards",
+  "expand_career_page",
+  "sweep_results",
+  "refine_search",
+] as const;
+
+const OPEN_WORLD_SIDE_EFFECT = [
+  "find_jobs",
+  "plan_search",
+  "expand_boards",
+  "scan_site",
+  "vendor_search",
+  "deep_sweep",
+  "discover_hacker_news",
+  "discover_bluesky",
+] as const;
+
 test("every documented tool has annotations with the expected hints", () => {
-  const names = [
-    "find_jobs",
-    "plan_search",
-    "verify_jobs",
-    "expand_boards",
-    "render_report",
-    "discover_wellfound",
-    "list_sources",
-    "catalog_boards",
-    "scan_site",
-    "expand_career_page",
-    "vendor_search",
-    "deep_sweep",
-    "sweep_results",
-    "discover_hacker_news",
-    "discover_bluesky",
-    "refine_search",
-  ];
-  for (const name of names) {
+  for (const name of ALL_TOOLS) {
     const a = TOOL_ANNOTATIONS[name];
     assert.ok(a, `missing annotations for ${name}`);
     assert.equal(typeof a.readOnlyHint, "boolean");
-    if (name !== "render_report") {
-      assert.equal(a.openWorldHint, true, `${name} should be open-world`);
-    }
   }
-  assert.equal(TOOL_ANNOTATIONS.render_report!.destructiveHint, true);
-  assert.equal(TOOL_ANNOTATIONS.render_report!.openWorldHint, false);
-  assert.equal(TOOL_ANNOTATIONS.find_jobs!.readOnlyHint, false);
-  assert.equal(TOOL_ANNOTATIONS.plan_search!.readOnlyHint, true);
+
+  for (const name of READ_ONLY) {
+    const a = TOOL_ANNOTATIONS[name]!;
+    assert.equal(a.readOnlyHint, true, `${name} should be read-only`);
+    assert.equal(a.openWorldHint, true, `${name} should be open-world`);
+  }
+
+  for (const name of OPEN_WORLD_SIDE_EFFECT) {
+    const a = TOOL_ANNOTATIONS[name]!;
+    assert.equal(a.readOnlyHint, false, `${name} should not be read-only`);
+    assert.equal(a.destructiveHint, false, `${name} should not be destructive`);
+    assert.equal(a.openWorldHint, true, `${name} should be open-world`);
+  }
+
+  const report = TOOL_ANNOTATIONS.render_report!;
+  assert.equal(report.readOnlyHint, false);
+  assert.equal(report.destructiveHint, false);
+  assert.equal(report.openWorldHint, false);
 });

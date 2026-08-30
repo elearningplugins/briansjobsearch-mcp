@@ -300,10 +300,13 @@ shape as the Claude Desktop snippet above. See
 [docs/mcp-stdio-config.example.json](docs/mcp-stdio-config.example.json) for an
 `npx` + npm package example once published.
 
-Restart the client, then ask it to list its tools. All six should appear:
-`find_jobs`, `plan_search`, `verify_jobs`, `expand_boards`, `list_sources` and
-`refine_search`. `plan_search` and `list_sources` need no network, so they are
-the quickest check that the server is wired up correctly.
+Restart the client, then ask it to list its tools. All 16 should appear:
+`catalog_boards`, `deep_sweep`, `discover_bluesky`, `discover_hacker_news`,
+`discover_wellfound`, `expand_boards`, `expand_career_page`, `find_jobs`,
+`list_sources`, `plan_search`, `refine_search`, `render_report`, `scan_site`,
+`sweep_results`, `vendor_search`, and `verify_jobs`. `plan_search` and
+`list_sources` need no network, so they are the quickest check that the server
+is wired up correctly.
 
 ### From a clone
 

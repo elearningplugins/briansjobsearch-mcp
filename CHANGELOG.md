@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- MCP tool annotations: `render_report` is a local, non-destructive side effect
+  (creates a new HTML file); tools that start sweeps or persist learned boards
+  use `readOnlyHint: false` with `destructiveHint: false` so clients do not
+  treat them as destructive writes.
+
 ### Added
 
 - Tier 3 distribution metadata: `server.json`, `SECURITY.md`, `RELEASING.md`,
