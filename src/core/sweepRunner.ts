@@ -67,7 +67,11 @@ export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
     }
 
     const result = await catalogSweep(input, undefined, { onJob, onProgress, onWarning });
-    return { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
+    return {
+      boards_read: result.meta.boards_read,
+      slice_total: result.meta.slice_total,
+      throttled: result.meta.throttled,
+    };
   };
 }
 

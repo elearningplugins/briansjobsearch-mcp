@@ -153,8 +153,14 @@ export function isAbortError(error: unknown): boolean {
  */
 // Read per call, not at import: a suite that stubs 429s must be able to turn
 // this off, and reading it once at load meant every such test paid the wait.
-const cooloffBaseMs = () => Number(process.env.BJS_HOST_COOLOFF_MS ?? 1_500);
-const cooloffMaxMs = () => Number(process.env.BJS_HOST_COOLOFF_MAX_MS ?? 60_000);
+// Zero is meaningful here — the suite turns the wait off with it — so these
+// accept it, and only reject values that are not numbers at all.
+const millis = (name: string, fallback: number): number => {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw >= 0 ? raw : fallback;
+};
+const cooloffBaseMs = () => millis("BJS_HOST_COOLOFF_MS", 1_500);
+const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
 const hostCooloff = new Map<string, { until: number; strikes: number }>();
 
 /** Test seam, and a way for a long-lived process to forget an old sulk. */
@@ -173,6 +179,11 @@ function hostOf(url: string): string {
 /** Each consecutive 429 doubles the wait; the first success clears it. */
 export function noteHostThrottled(url: string, now = Date.now()): void {
   const host = hostOf(url);
+  // Multiplicative decrease. A refusal is the only direct evidence we ever get
+  // about what a host will tolerate, so it is worth reacting to sharply.
+  const state = limitFor(host);
+  state.limit = Math.max(Math.max(1, hostFloor()), Math.floor(state.limit / 2));
+  state.successes = 0;
   const strikes = (hostCooloff.get(host)?.strikes ?? 0) + 1;
   const base = cooloffBaseMs();
   if (base <= 0) { hostCooloff.set(host, { until: 0, strikes }); return; }
@@ -181,14 +192,170 @@ export function noteHostThrottled(url: string, now = Date.now()): void {
 }
 
 export function noteHostOk(url: string): void {
-  hostCooloff.delete(hostOf(url));
+  const host = hostOf(url);
+  hostCooloff.delete(host);
+  // Additive increase, and slowly: the cost of asking for one slot too many is
+  // a 429 and a halving, so recovery should be much cheaper to get wrong than
+  // the backoff was.
+  const state = limitFor(host);
+  const ceiling = Math.max(1, hostCeiling());
+  if (state.limit >= ceiling) return;
+  if (++state.successes >= RECOVERY_SUCCESSES) {
+    state.successes = 0;
+    state.limit = Math.min(ceiling, state.limit + 1);
+  }
 }
 
-async function waitForHost(url: string, signal?: AbortSignal): Promise<void> {
-  const state = hostCooloff.get(hostOf(url));
-  if (!state) return;
-  const remaining = state.until - Date.now();
-  if (remaining > 0) await sleep(remaining, signal);
+/**
+ * How many requests may be in flight to one host at a time.
+ *
+ * The cooloff above is a reaction: it does nothing until a host has already
+ * refused us. Nothing was *preventing* the burst that earns the first 429, and
+ * the burst could be large — `expandBoards` reads four boards of a page at
+ * once, `catalogSweep` runs eight pages at once, and some readers fan out again
+ * per posting, so thirty-two-plus concurrent reads could land on one host
+ * whenever the slice happened to be dominated by one platform. Measured while
+ * benchmarking this repo: a sustained run tripped a platform's limit, and
+ * throughput fell from 2,075 boards in 120s to 600 in 90s as the cooloff
+ * doubled.
+ *
+ * One fixed number is wrong in both directions, and measurement says so.
+ * Greenhouse took 32 concurrent reads for twelve seconds without a single 429,
+ * while GoHire and Personio refused boards at a fraction of that — so a cap low
+ * enough to protect the small vendors costs the large ones dearly. Capping a
+ * single-platform sweep at six read 800 boards where the unbounded run read
+ * 4,600, for the same jobs: a 5.75x tax to protect hosts that did not need it.
+ *
+ * So the limit is per host and it moves. Each host starts at the ceiling, halves
+ * on a 429, and earns its way back one slot at a time on sustained success —
+ * additive increase, multiplicative decrease, the same shape TCP uses and for
+ * the same reason. A tolerant platform ends up near the ceiling; one that
+ * refuses us walks down to the floor within a couple of responses and stays
+ * there while it keeps refusing.
+ *
+ * Per host throughout, because a limit is per host: being slowed by Workable is
+ * no reason to slow down against Greenhouse.
+ */
+/**
+ * A number from the environment, or the default if it is not one.
+ *
+ * `Number("nonsense")` is NaN, and every comparison against NaN is false — so a
+ * misspelled or mis-shell-quoted value did not raise anything, it silently
+ * turned the limiter off entirely and let a sweep run unbounded. Found by
+ * setting one of these to a file path by accident, which is exactly how it
+ * would happen to somebody else.
+ */
+function envCount(name: string, fallback: number): number {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : fallback;
+}
+
+const hostCeiling = () => envCount("BJS_HOST_MAX_CONCURRENT", 16);
+const hostFloor = () => envCount("BJS_HOST_MIN_CONCURRENT", 2);
+/** Clean responses needed at the current limit before asking for one more slot. */
+const RECOVERY_SUCCESSES = 20;
+
+const hostLimits = new Map<string, { limit: number; successes: number }>();
+
+function limitFor(host: string): { limit: number; successes: number } {
+  const ceiling = Math.max(1, hostCeiling());
+  let state = hostLimits.get(host);
+  if (!state) {
+    state = { limit: ceiling, successes: 0 };
+    hostLimits.set(host, state);
+  }
+  // The ceiling is read per call so a test, or an operator, can change it
+  // without restarting; a host already below it keeps what it has earned.
+  state.limit = Math.min(state.limit, ceiling);
+  return state;
+}
+
+export function hostLimitState(host: string): { limit: number; successes: number } | undefined {
+  return hostLimits.get(host);
+}
+
+interface Waiter {
+  resolve: () => void;
+  cancelled: boolean;
+}
+
+interface HostGate {
+  active: number;
+  queue: Waiter[];
+  /** Earliest the next request to this host may start. */
+  nextSlot: number;
+}
+
+const hostGates = new Map<string, HostGate>();
+
+/** Test seam, and a way for a long-lived process to forget an old queue. */
+export function resetHostGates(): void {
+  for (const gate of hostGates.values()) {
+    for (const waiter of gate.queue) waiter.resolve();
+  }
+  hostGates.clear();
+  hostLimits.clear();
+}
+
+export function hostGateState(host: string): { active: number; queued: number } | undefined {
+  const gate = hostGates.get(host);
+  return gate ? { active: gate.active, queued: gate.queue.filter((w) => !w.cancelled).length } : undefined;
+}
+
+/**
+ * Takes a slot on this host, waiting for one if they are all busy.
+ *
+ * Returns the release. Callers must call it in a `finally`, or the host runs
+ * out of slots and every later request to it waits forever.
+ */
+async function acquireHost(url: string, signal?: AbortSignal): Promise<() => void> {
+  const host = hostOf(url);
+  let gate = hostGates.get(host);
+  if (!gate) {
+    gate = { active: 0, queue: [], nextSlot: 0 };
+    hostGates.set(host, gate);
+  }
+
+  // Re-read each loop: a 429 from a request already in flight can lower the
+  // limit while this one is queued, and it should honour the new one.
+  while (gate.active >= limitFor(host).limit) {
+    const waiter: Waiter = { resolve: () => {}, cancelled: false };
+    await new Promise<void>((resolve) => {
+      waiter.resolve = resolve;
+      gate!.queue.push(waiter);
+    });
+    if (signal?.aborted) {
+      waiter.cancelled = true;
+      throw signal.reason;
+    }
+  }
+  gate.active++;
+
+  const release = () => {
+    gate!.active--;
+    // Skip waiters that gave up while queued, or a release wakes nobody and
+    // the slot sits idle behind a queue that is still waiting for it.
+    let next = gate!.queue.shift();
+    while (next?.cancelled) next = gate!.queue.shift();
+    next?.resolve();
+  };
+
+  try {
+    const state = hostCooloff.get(host);
+    // A host that has refused us gets its requests spaced as well as delayed.
+    // Without spacing, every slot waits on the same `until` and then fires at
+    // once — the thundering herd that earns the next 429 and doubles the wait
+    // again, which is exactly how a single refusal escalates into a minute.
+    const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
+    const readyAt = Math.max(Date.now(), state?.until ?? 0, gate.nextSlot);
+    gate.nextSlot = readyAt + spacing;
+    const wait = readyAt - Date.now();
+    if (wait > 0) await sleep(wait, signal);
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
 }
 
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
@@ -201,11 +368,13 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw signal.reason;
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
-    await waitForHost(url, signal);
     let nextUrl = url;
     let hops = 0;
     try {
       while (hops < 8) {
+        // Per host, and around the request itself: a redirect can cross hosts,
+        // and the slot that matters is the one being asked right now.
+        const release = await acquireHost(nextUrl, signal);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         const onAbort = () => controller.abort(signal!.reason);
@@ -237,6 +406,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
           }
           return response;
         } finally {
+          release();
           clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
         }
@@ -276,9 +446,6 @@ export async function httpText(
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw signal.reason;
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
-    // A host that just asked us to slow down is given that time before the
-    // next request to it, whichever caller makes it.
-    await waitForHost(url, signal);
     try {
       // The inner call does not retry: this loop owns that, so a body failure
       // and a request failure cost the same number of attempts.

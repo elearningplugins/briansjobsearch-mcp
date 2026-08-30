@@ -25,6 +25,21 @@ All notable changes to this project are documented here. The format follows
   poll can now say what went wrong while it is still going wrong.
 - `catalog.catalogSliceRows`.
 
+### Added
+
+- Adaptive per-host request limiting (`BJS_HOST_MAX_CONCURRENT`,
+  `BJS_HOST_MIN_CONCURRENT`). The existing cooloff only reacted after a host had
+  already refused us; nothing prevented the burst that earns the first 429. A
+  single-platform sweep was measured at 32 concurrent reads and 400 requests a
+  second against one ATS. Each host now starts at a ceiling, halves on a 429,
+  and earns slots back on sustained success, and requests to a host under
+  strikes are spaced rather than released together when its cooloff expires.
+- `sweep_results` reports `meta.throttled` — boards refused with HTTP 429, per
+  platform, summed over the run — plus one warning saying so. Refusals were
+  previously visible only as page-level warnings that were capped at fifty and
+  never added up, so a sweep that tripped a limit reported a fraction of a
+  platform as though that were its contents.
+
 ### Removed
 
 - Source ranking from the sweep ordering, before it ever shipped in a release.
@@ -56,6 +71,9 @@ All notable changes to this project are documented here. The format follows
   The memory is now read once per family and held for the whole run.
 - `npm test` runs with `BJS_FAMILY_MEMORY=off`, so tests no longer read the
   developer's own accumulated memory.
+- Non-numeric values for the host limit and cooloff variables silently disabled
+  those limits rather than falling back to the default: `Number("nonsense")` is
+  `NaN` and every comparison against `NaN` is false, so the guard never fired.
 
 ### Changed
 

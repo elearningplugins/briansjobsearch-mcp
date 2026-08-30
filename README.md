@@ -1058,10 +1058,25 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_CACHE_TTL_MS` | `0` | Reuse board responses within a run. `0` fetches fresh. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
 | `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
+| `BJS_HOST_MAX_CONCURRENT` | `16` | Most requests in flight to one host. Each host starts here, halves on an HTTP 429, and earns slots back on sustained success. |
+| `BJS_HOST_MIN_CONCURRENT` | `2` | The floor that halving stops at. |
+| `BJS_HOST_COOLOFF_MS` | `1500` | How long a host that answered 429 is left alone, doubling per consecutive refusal up to `BJS_HOST_COOLOFF_MAX_MS`. |
+| `BJS_HOST_COOLOFF_MAX_MS` | `60000` | Ceiling on that wait. |
 | `BJS_MCP_STDIO` | unset | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report. |
 
 `find_jobs` has its own backend settings, which nothing else needs — see
 [docs/search-backends.md](docs/search-backends.md).
+
+**On the per-host limits.** A sweep reads four boards of a page at once and runs
+eight pages at once, so a slice made of one platform can aim thirty-two
+concurrent reads at a single ATS — measured at 400 requests a second against one
+host on a `sources: ["greenhouse"]` sweep. The limit is per host and adaptive
+because one fixed number is wrong in both directions: Greenhouse took those
+thirty-two without a single refusal, while smaller vendors refused boards at a
+fraction of it. A platform that refuses us is backed off within a couple of
+responses; one that does not is left alone. Boards refused this way are reported
+in `sweep_results` under `meta.throttled`, per platform, because a sweep that
+tripped a limit has *sampled* that platform rather than read it.
 
 ## Validating coverage
 

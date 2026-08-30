@@ -38,7 +38,7 @@ export interface SweepRunner {
      */
     onWarning?: (warning: string) => void;
     signal?: AbortSignal;
-  }): Promise<{ boards_read: number; slice_total: number }>;
+  }): Promise<{ boards_read: number; slice_total: number; throttled?: Record<string, number> }>;
 }
 
 export interface SweepHandle {
@@ -70,6 +70,8 @@ export interface SweepView {
     found: number;
     elapsed_ms: number;
     exhaustive: boolean;
+    /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */
+    throttled?: Record<string, number>;
     filter_contract?: SweepFilterContract;
   };
 }

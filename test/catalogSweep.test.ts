@@ -540,3 +540,58 @@ test("warnings are raised while the sweep runs, not only when it ends", async ()
   assert.ok(seenByPageTwo >= 1, `page one's warning had not been delivered by page two (${seenByPageTwo})`);
   assert.deepEqual(streamed, result.warnings);
 });
+
+test("boards a platform refused are counted per platform, and said once for the run", async () => {
+  // A page-level warning is capped at fifty and never adds up, so a sweep that
+  // tripped a limit reported a fraction of a platform as though that were its
+  // contents. `boards_read` counts a refusal, because it cost a request.
+  const clock = { now: 0 };
+  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => {
+    clock.now += 10;
+    return {
+      jobs: [],
+      warnings: [],
+      throttled: { ashby: refs.length },
+    };
+  };
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(120),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.deepEqual(result.meta.throttled, { ashby: 120 }, "summed across pages");
+  const text = result.warnings.join(" ");
+  assert.match(text, /120 board\(s\) were refused with HTTP 429/);
+  assert.match(text, /ashby 120/);
+  assert.match(text, /sampled rather than read/);
+});
+
+test("a sweep nobody throttled says nothing about throttling", async () => {
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(50),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.equal(result.meta.throttled, undefined);
+  assert.equal(/HTTP 429/.test(result.warnings.join(" ")), false);
+});
+
+test("refusals from several platforms are reported per platform, worst first", async () => {
+  const clock = { now: 0 };
+  let page = 0;
+  const expand = async () => {
+    page++;
+    clock.now += 10;
+    const throttled: Record<string, number> = page === 1 ? { lever: 2 } : { ashby: 40, lever: 1 };
+    return { jobs: [], warnings: [], throttled };
+  };
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(100),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.deepEqual(result.meta.throttled, { lever: 3, ashby: 40 });
+  assert.match(result.warnings.join(" "), /ashby 40, lever 3/);
+});

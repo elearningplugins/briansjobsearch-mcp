@@ -89,7 +89,7 @@ export interface CatalogSweepDeps {
   expand?: (input: {
     boards: Array<{ source: string; token: string }>;
     roles: string[];
-  }) => Promise<{ jobs: Job[]; warnings: string[] }>;
+  }) => Promise<{ jobs: Job[]; warnings: string[]; throttled?: Record<string, number> }>;
   now?: () => number;
   /** Called as each job is found, so a long sweep can be watched. */
   onJob?: (job: Job) => void;
@@ -125,6 +125,15 @@ export interface CatalogSweepResult {
     pages: number;
     /** True only when the whole filtered slice was read. */
     exhausted: boolean;
+    /**
+     * Boards refused with HTTP 429, per platform, across the whole sweep.
+     *
+     * `boards_read` counts them, because they were read at — a refusal costs a
+     * request like any other. Without this a sweep that tripped a platform's
+     * limit reports a fraction of it as though that were its contents, which is
+     * the one thing this tool must not do.
+     */
+    throttled?: Record<string, number>;
     elapsed_ms: number;
   };
 }
@@ -175,7 +184,7 @@ export async function catalogSweep(
         // enrichment, which reads the page anyway.
         include_salary: false,
       });
-      return { jobs: result.jobs, warnings: result.warnings };
+      return { jobs: result.jobs, warnings: result.warnings, throttled: result.meta.boards_throttled };
     });
 
   // Widening is off by default here, unlike expand_boards: a sweep already
@@ -199,6 +208,7 @@ export async function catalogSweep(
   let pagesRead = 0;
   let boardsRead = 0;
   let dropped = 0;
+  const throttled: Record<string, number> = {};
   /** How long a page has taken, so the budget can stop before overrunning. */
   let slowestPage = 0;
   let exhausted = false;
@@ -270,6 +280,9 @@ export async function catalogSweep(
 
       try {
         const result = await expand({ boards: ordered, roles: sweepRoles });
+        for (const [source, count] of Object.entries(result.throttled ?? {})) {
+          throttled[source] = (throttled[source] ?? 0) + count;
+        }
         // A board that carried this kind of role is worth reading first next
         // time. The board, the family and the date — nothing about the posting.
         const inPage = new Set(ordered.map((b) => `${b.source}:${b.token}`));
@@ -356,7 +369,34 @@ export async function catalogSweep(
     emit(`… and ${dropped} more warning(s) from boards that could not be read, not kept.`);
   }
 
+  // Said once for the run, not once per page. A page-level warning is capped at
+  // fifty and never adds up, so nothing anywhere told a caller that a platform
+  // had refused four hundred boards.
+  const refusedTotal = Object.values(throttled).reduce((a, b) => a + b, 0);
+  if (refusedTotal) {
+    const byPlatform = Object.entries(throttled)
+      .sort((a, b) => b[1] - a[1])
+      .map(([source, count]) => `${source} ${count}`)
+      .join(", ");
+    emit(
+      `${refusedTotal} board(s) were refused with HTTP 429 during this sweep (${byPlatform}). ` +
+        "Those boards are fine — this run asked too fast — but their postings are missing here. " +
+        "Treat those platforms as sampled rather than read, and sweep them again after a pause.",
+    );
+  }
+
   const elapsed = now() - started;
   log.info("catalog sweep", { pages: pagesRead, boards: boardsRead, total, found: jobs.length, elapsed_ms: elapsed, exhausted });
-  return { jobs, warnings, meta: { boards_read: boardsRead, slice_total: total, pages: pagesRead, exhausted, elapsed_ms: elapsed } };
+  return {
+    jobs,
+    warnings,
+    meta: {
+      boards_read: boardsRead,
+      slice_total: total,
+      pages: pagesRead,
+      exhausted,
+      ...(refusedTotal ? { throttled } : {}),
+      elapsed_ms: elapsed,
+    },
+  };
 }
