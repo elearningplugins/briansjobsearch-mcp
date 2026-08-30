@@ -30,8 +30,12 @@ test("every documented tool has annotations with the expected hints", () => {
       assert.equal(a.openWorldHint, true, `${name} should be open-world`);
     }
   }
-  assert.equal(TOOL_ANNOTATIONS.render_report!.destructiveHint, true);
+  assert.equal(TOOL_ANNOTATIONS.render_report!.readOnlyHint, false);
+  assert.equal(TOOL_ANNOTATIONS.render_report!.destructiveHint, false);
   assert.equal(TOOL_ANNOTATIONS.render_report!.openWorldHint, false);
-  assert.equal(TOOL_ANNOTATIONS.find_jobs!.readOnlyHint, false);
+  assert.equal(TOOL_ANNOTATIONS.find_jobs!.readOnlyHint, true);
+  assert.equal(TOOL_ANNOTATIONS.deep_sweep!.readOnlyHint, true);
+  assert.equal(TOOL_ANNOTATIONS.discover_hacker_news!.readOnlyHint, true);
+  assert.equal(TOOL_ANNOTATIONS.discover_bluesky!.readOnlyHint, true);
   assert.equal(TOOL_ANNOTATIONS.plan_search!.readOnlyHint, true);
 });

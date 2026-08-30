@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- MCP tool annotations: `render_report` is side-effecting but non-destructive
+  (creates a new HTML file); `find_jobs`, `deep_sweep`, and social-discovery
+  tools are read-only hints, matching `plan_search` / `expand_boards` behavior
+  so clients do not treat them as destructive writes.
+
 ### Added
 
 - Tier 3 distribution metadata: `server.json`, `SECURITY.md`, `RELEASING.md`,
