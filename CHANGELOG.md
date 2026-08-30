@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- README install section: private-repo clone + build is the only working path
+  today; MCP config examples lead with direct `node` path (byte-clean stdout);
+  `npm start --silent` documented as a Cursor convenience alternative; note
+  that `server.json` describes an unpublished npm package.
+- MCP stdio server exits quietly on `EPIPE` when the host closes its pipe.
+- Release steps moved from `RELEASING.md` into `CONTRIBUTING.md`.
+- Runtime-data docs: document both JSONL persistence files and `BJS_FAMILY_MEMORY=off`.
 - MCP tool annotations: `render_report` is a local, non-destructive side effect
   (creates a new HTML file); tools that start sweeps or persist learned boards
   use `readOnlyHint: false` with `destructiveHint: false` so clients do not
