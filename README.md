@@ -1062,6 +1062,7 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_HOST_MIN_CONCURRENT` | `2` | The floor that halving stops at. |
 | `BJS_HOST_COOLOFF_MS` | `1500` | How long a host that answered 429 is left alone, doubling per consecutive refusal up to `BJS_HOST_COOLOFF_MAX_MS`. |
 | `BJS_HOST_COOLOFF_MAX_MS` | `60000` | Ceiling on that wait. |
+| `BJS_HOST_MAX_WAIT_MS` | `10000` | The longest a request waits out a cooloff before giving up on it. Past this it is reported as throttled and the sweep moves on, rather than holding a slot. |
 | `BJS_MCP_STDIO` | unset | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report. |
 
 `find_jobs` has its own backend settings, which nothing else needs — see
@@ -1077,6 +1078,13 @@ fraction of it. A platform that refuses us is backed off within a couple of
 responses; one that does not is left alone. Boards refused this way are reported
 in `sweep_results` under `meta.throttled`, per platform, because a sweep that
 tripped a limit has *sampled* that platform rather than read it.
+
+Backing off hard is right; blocking on it is not. Consecutive refusals double
+the wait toward a minute, and a sweep holds several slots per host — so one
+platform having a bad day would take workers out of a run that has 126,000
+other boards to read. Past `BJS_HOST_MAX_WAIT_MS` a request stops waiting and is
+reported as throttled instead, and a refusal long after the previous cooloff
+expired starts the backoff again rather than continuing an old burst.
 
 ## Validating coverage
 

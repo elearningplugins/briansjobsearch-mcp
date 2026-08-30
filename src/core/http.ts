@@ -161,6 +161,20 @@ const millis = (name: string, fallback: number): number => {
 };
 const cooloffBaseMs = () => millis("BJS_HOST_COOLOFF_MS", 1_500);
 const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
+/**
+ * The longest a request will *wait out* a cooloff before giving up on it.
+ *
+ * Backing off hard is right; blocking on it is not. Consecutive refusals double
+ * the wait to a minute, and a sweep holds several slots per host — so one
+ * platform having a bad day used to take workers out of a run that has 126,000
+ * other boards to read, and each of them sat for a minute to learn nothing.
+ *
+ * Past this cap the request fails fast as a rate limit instead. Nothing is lost
+ * that was not already lost: `expandBoards` records a refused board as
+ * throttled rather than unreachable, and the sweep reports the platform as
+ * sampled. The difference is that the other twenty-five platforms keep moving.
+ */
+const hostWaitCapMs = () => millis("BJS_HOST_MAX_WAIT_MS", 10_000);
 const hostCooloff = new Map<string, { until: number; strikes: number }>();
 
 /** Test seam, and a way for a long-lived process to forget an old sulk. */
@@ -184,7 +198,13 @@ export function noteHostThrottled(url: string, now = Date.now()): void {
   const state = limitFor(host);
   state.limit = Math.max(Math.max(1, hostFloor()), Math.floor(state.limit / 2));
   state.successes = 0;
-  const strikes = (hostCooloff.get(host)?.strikes ?? 0) + 1;
+  // Strikes used to clear only on a success — but a host deep in cooloff is
+  // barely asked, so it could not earn one, and a burst ten minutes ago still
+  // counted against it. A refusal well after the last cooloff expired starts
+  // the escalation again rather than continuing it.
+  const previous = hostCooloff.get(host);
+  const stale = previous ? now - previous.until > cooloffMaxMs() : false;
+  const strikes = stale ? 1 : (previous?.strikes ?? 0) + 1;
   const base = cooloffBaseMs();
   if (base <= 0) { hostCooloff.set(host, { until: 0, strikes }); return; }
   const wait = Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
@@ -348,8 +368,12 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
     // again, which is exactly how a single refusal escalates into a minute.
     const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
     const readyAt = Math.max(Date.now(), state?.until ?? 0, gate.nextSlot);
-    gate.nextSlot = readyAt + spacing;
     const wait = readyAt - Date.now();
+    // Waiting a minute for one board, while holding a slot, is never the best
+    // use of a worker that has 126,000 other boards to read.
+    const cap = hostWaitCapMs();
+    if (wait > cap) throw new RateLimitedError(url);
+    gate.nextSlot = readyAt + spacing;
     if (wait > 0) await sleep(wait, signal);
   } catch (error) {
     release();

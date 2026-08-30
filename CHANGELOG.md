@@ -34,6 +34,14 @@ All notable changes to this project are documented here. The format follows
   second against one ATS. Each host now starts at a ceiling, halves on a 429,
   and earns slots back on sustained success, and requests to a host under
   strikes are spaced rather than released together when its cooloff expires.
+- `BJS_HOST_MAX_WAIT_MS` (default 10s): a request stops waiting out a host's
+  cooloff past this and is reported as throttled instead. Consecutive refusals
+  double the wait toward a minute and a sweep holds several slots per host, so
+  one platform having a bad day could take workers out of a run with 126,000
+  other boards to read. Strikes also decay: a refusal well after the previous
+  cooloff expired restarts the backoff rather than continuing an old burst,
+  which previously could only be cleared by a success the host was too deep in
+  cooloff to be asked for.
 - `sweep_results` reports `meta.throttled` — boards refused with HTTP 429, per
   platform, summed over the run — plus one warning saying so. Refusals were
   previously visible only as page-level warnings that were capped at fifty and

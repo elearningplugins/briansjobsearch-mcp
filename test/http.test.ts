@@ -8,6 +8,7 @@ import { httpFetch, httpText, isAbortError, mapLimit,
   resetHostGates,
   hostGateState,
   hostLimitState,
+  noteHostThrottled,
 } from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
 
@@ -653,4 +654,94 @@ test("a nonsense limit falls back to the default instead of removing the limit",
     );
     peak.clear();
   }
+});
+
+// ---------------------------------------------------------------------------
+// A host having a bad day must not stall a sweep of everything else
+// ---------------------------------------------------------------------------
+
+test("a request gives up on a long cooloff instead of holding a slot through it", async (t) => {
+  // Consecutive refusals double the wait to a minute. Backing off that hard is
+  // right; blocking on it is not — a sweep holds several slots per host, and
+  // each of them would sit for a minute to learn nothing while 126,000 other
+  // boards went unread.
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  // A five-second cooloff against a 200ms patience.
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  process.env.BJS_HOST_MAX_WAIT_MS = "200";
+  resetHostCooloff();
+  resetHostGates();
+  globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as typeof fetch;
+
+  await httpFetch("https://sulking.example/a", { retries: 0 }).catch(() => {});
+  const started = Date.now();
+  await assert.rejects(
+    () => httpFetch("https://sulking.example/b", { retries: 0 }),
+    (error: Error) => error.name === "RateLimitedError",
+    "the second request is refused rather than parked",
+  );
+  assert.ok(Date.now() - started < 500, `and refused immediately (${Date.now() - started}ms)`);
+});
+
+test("a short cooloff is still waited out, because that one is worth waiting for", async (t) => {
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "80";
+  process.env.BJS_HOST_MAX_WAIT_MS = "10000";
+  resetHostCooloff();
+  resetHostGates();
+  let refuse = true;
+  globalThis.fetch = (async () =>
+    refuse ? new Response("no", { status: 429 }) : new Response("ok", { status: 200 })) as typeof fetch;
+
+  await httpFetch("https://brief.example/a", { retries: 0 }).catch(() => {});
+  refuse = false;
+  const started = Date.now();
+  const response = await httpFetch("https://brief.example/b", { retries: 0 });
+  assert.equal(response.status, 200, "it waited and then succeeded");
+  assert.ok(Date.now() - started >= 40, `having actually waited (${Date.now() - started}ms)`);
+});
+
+test("a refusal long after the last one starts the backoff again, not where it left off", async (t) => {
+  // Strikes used to clear only on a success, and a host deep in cooloff is
+  // barely asked — so it could not earn one, and a burst ten minutes ago still
+  // counted against it for the rest of the process.
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevMax = process.env.BJS_HOST_COOLOFF_MAX_MS;
+  t.after(() => {
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevMax === undefined) delete process.env.BJS_HOST_COOLOFF_MAX_MS; else process.env.BJS_HOST_COOLOFF_MAX_MS = prevMax;
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "1000";
+  process.env.BJS_HOST_COOLOFF_MAX_MS = "60000";
+  resetHostCooloff();
+
+  const t0 = 1_000_000;
+  noteHostThrottled("https://spiky.example/a", t0);
+  noteHostThrottled("https://spiky.example/a", t0 + 10);
+  noteHostThrottled("https://spiky.example/a", t0 + 20);
+  assert.equal(hostCooloffState("spiky.example")!.strikes, 3, "a burst escalates");
+
+  // Long after that cooloff expired, a fresh refusal is a fresh problem.
+  const later = t0 + 20 + 4000 + 60_001;
+  noteHostThrottled("https://spiky.example/a", later);
+  assert.equal(hostCooloffState("spiky.example")!.strikes, 1, "and does not inherit the old burst");
 });
