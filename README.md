@@ -330,7 +330,7 @@ local `cwd` block above.
 
 ### Once the package is on npm
 
-After [RELEASING.md](RELEASING.md) publish steps, `npx -y briansjobsearch-mcp@<version>`
+After the publish steps in [CONTRIBUTING.md](CONTRIBUTING.md#publish-to-npm), `npx -y briansjobsearch-mcp@<version>`
 works and matches [server.json](server.json).
 
 ### Runtime data (optional)
@@ -1043,12 +1043,11 @@ npm test
 
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 - [SECURITY.md](SECURITY.md) — vulnerability reporting and local threat model
-- [RELEASING.md](RELEASING.md) — npm and MCP Registry publish steps
 - [server.json](server.json) — MCP Registry metadata for the planned npm package (unpublished until release)
 - [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — future hosted HTTP/OAuth plan (not shipped yet)
 - [docs/oauth-scopes.md](docs/oauth-scopes.md) — planned OAuth scopes (Tier 2)
 - [docs/data-retention.md](docs/data-retention.md) — what the server stores and for how long
-- [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute and maintainer release steps
 
 ## Limitations
 

@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
   today; MCP config examples use `cwd` + `npm start`; split local vs npm config
   examples; note that `server.json` describes an unpublished npm package.
 - MCP stdio server exits quietly on `EPIPE` when the host closes its pipe.
+- Release steps moved from `RELEASING.md` into `CONTRIBUTING.md`.
 - MCP tool annotations: `render_report` is a local, non-destructive side effect
   (creates a new HTML file); tools that start sweeps or persist learned boards
   use `readOnlyHint: false` with `destructiveHint: false` so clients do not

@@ -1,7 +1,7 @@
 name: release
 
 # Runs the full test suite when a version tag is pushed. npm publish and MCP
-# registry upload stay manual — see RELEASING.md.
+# registry upload stay manual — see CONTRIBUTING.md (Releases).
 
 on:
   push:
