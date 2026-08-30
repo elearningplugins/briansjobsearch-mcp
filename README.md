@@ -18,8 +18,10 @@ scheduled feed scrapes, a delay of roughly 6 to 72 hours. Searching the ATS
 directly means applying while few other people have seen the job. See
 [METHODOLOGY.md](METHODOLOGY.md).
 
-> v1 is a prototype. It is local, stateless, and stores nothing. Read
-> [Limitations](#limitations) before relying on it.
+> v1 is a prototype. It runs locally over stdio, keeps sweep state in memory for
+> the life of the process, and may write HTML reports and learned board tokens
+> to disk. It does not see your resume. Read [Limitations](#limitations) and
+> [Privacy](#privacy) before relying on it.
 
 ## The one constraint that shapes everything
 
@@ -965,6 +967,7 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_CACHE_TTL_MS` | `0` | Reuse board responses within a run. `0` fetches fresh. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
 | `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
+| `BJS_MCP_STDIO` | unset | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report. |
 
 `find_jobs` has its own backend settings, which nothing else needs — see
 [docs/search-backends.md](docs/search-backends.md).
@@ -1022,11 +1025,12 @@ npm test
   says which, per job.
 - **Coverage is a sample, not an index.** Each search returns a page of results,
   not every matching posting. This finds fresh jobs; it does not enumerate them.
-- **The server stores nothing and tracks nothing.** No accounts, nothing written
-  to disk, no searches recorded; it calls only the search backend, the ATS APIs,
-  and the postings themselves. Your resume never reaches it. Generated HTML
-  reports are separate — they carry a pageview beacon unless you pass
-  `--no-analytics`.
+- **Local disk use is limited and configurable.** Sweep handles live in process
+  memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
+  HTML under `BJS_REPORT_DIR` (default: system temp). Learned board tokens append
+  to `BJS_LEARNED_BOARDS` unless set to `off`. No accounts, no search history,
+  and your resume never reaches the server. Generated HTML reports carry a
+  pageview beacon unless you pass `--no-analytics`.
 - **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
   hosted server.
 

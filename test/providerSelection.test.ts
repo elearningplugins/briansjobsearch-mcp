@@ -42,3 +42,33 @@ test("the scraping chain is paced by its most fragile member", async () => {
   assert.equal(provider.concurrency, 1);
   assert.ok((provider.minIntervalMs ?? 0) >= 1_500);
 });
+
+test("shouldAutoDetectChromeCdp is false in MCP stdio mode", async () => {
+  const { shouldAutoDetectChromeCdp } = await import("../src/providers/index.js");
+  assert.equal(shouldAutoDetectChromeCdp({ BJS_MCP_STDIO: "1" }), false);
+  assert.equal(shouldAutoDetectChromeCdp({ BJS_MCP_STDIO: "true" }), false);
+  assert.equal(shouldAutoDetectChromeCdp({}), true);
+  assert.equal(shouldAutoDetectChromeCdp({ BJS_SEARCH_PROVIDER: "chrome" }), true);
+});
+
+test("MCP stdio rejects forced browser search backends", async () => {
+  await assert.rejects(
+    () => createProviderAsync({ ...NO_CHROME, BJS_MCP_STDIO: "1", BJS_SEARCH_PROVIDER: "chrome" }),
+    /Browser-based search is disabled in the MCP server/,
+  );
+  await assert.rejects(
+    () => createProviderAsync({ ...NO_CHROME, BJS_MCP_STDIO: "1", BJS_SEARCH_PROVIDER: "openserp" }),
+    /Browser-based search is disabled in the MCP server/,
+  );
+});
+
+test("MCP stdio mode does not auto-select chrome when CDP is listening", async () => {
+  const available = await import("../src/providers/chrome.js").then((m) =>
+    m.ChromeProvider.isAvailable(),
+  );
+  if (!available) {
+    return; // no debug Chrome in this environment — nothing to prove
+  }
+  const provider = await createProviderAsync({ BJS_MCP_STDIO: "1" });
+  assert.doesNotMatch(provider.name, /^chrome:/);
+});

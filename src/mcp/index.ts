@@ -3,8 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, dirname, isAbsolute } from "node:path";
+import { dirname } from "node:path";
 
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
@@ -18,13 +17,18 @@ import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { discoverHackerNewsBoards } from "../core/hackerNews.js";
-import { getSweep, listSweeps, startSweep } from "../core/sweepJobs.js";
+import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
+import { resolveReportPath } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
+import { packageVersion } from "../version.js";
+import { TOOL_ANNOTATIONS } from "./annotations.js";
+import { guarded } from "./guard.js";
+import { errorResult, textResult } from "./toolResult.js";
 
 const SOURCE_SLUGS = SOURCES.map((s) => s.slug);
 
@@ -183,15 +187,6 @@ const FIND_JOBS_DESCRIPTION = [
   "Every apply_url has been checked to still resolve to a live posting. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
 ].join("\n");
 
-function textResult(payload: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
-}
-
-/**
- * Sent on initialize. The client injects it as server-level guidance before any
- * tool is called, which is the only place to state the things a caller has to
- * know *before* choosing a tool.
- */
 const discoverWellfoundShape = {
   roles: z.array(z.string()).min(1)
     .describe('Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.'),
@@ -237,7 +232,7 @@ const renderReportShape = {
   query: z.string().optional()
     .describe("The search that produced this, echoed back on the page for context."),
   path: z.string().optional()
-    .describe("Where to write the file. Defaults to a timestamped file in the system temp directory."),
+    .describe("Where to write the file. Defaults to a timestamped file under BJS_REPORT_DIR or the system temp directory. Paths must stay under that directory unless BJS_REPORT_ALLOW_ARBITRARY is set."),
   open: z.boolean().optional()
     .describe("Open the report in the desktop's default browser. Default true. Opening is best-effort — on a headless or remote host it is skipped and the tool still succeeds, reporting `opened: false`."),
 };
@@ -253,16 +248,6 @@ const RENDER_REPORT_DESCRIPTION = [
   "",
   "Returns the path plus whether the browser actually opened. Give the user the path either way — opening is best-effort and is skipped on headless hosts.",
 ].join("\n");
-
-/** Where the report goes when the caller did not say. */
-function resolveReportPath(path: string | undefined, title: string | undefined): string {
-  if (path) return isAbsolute(path) ? path : join(process.cwd(), path);
-  const slug = (title ?? "jobs").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "jobs";
-  // Timestamped, so a second run never silently overwrites a report the user
-  // still has open.
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return join(tmpdir(), `bjs-${slug}-${stamp}.html`);
-}
 
 const SERVER_INSTRUCTIONS = [
   "Brian's Job Search finds job postings that are genuinely fresh, by searching ATS platforms directly rather than a job aggregator.",
@@ -296,12 +281,14 @@ const SERVER_INSTRUCTIONS = [
   "",
   "Use find_jobs instead only when you have no web search of your own. verify_jobs is also the way to check any posting URL a user pastes.",
   "",
+  "**Privacy:** The server never receives the user's resume — read it yourself and pass only search parameters. Sweep state lives in process memory (expires after 24h). `render_report` writes HTML locally; learned boards append to a JSONL file unless disabled.",
+  "",
   "Results are not a ranking. Sources flagged as aggregators (Built In, Glassdoor, staffing boards) always lose to a first-party ATS posting for the same job, and a staffing-agency listing usually does not name the employer at all.",
 ].join("\n");
 
 export function createServer(): McpServer {
   const server = new McpServer(
-    { name: "briansjobsearch-mcp", version: "0.1.0" },
+    { name: "briansjobsearch-mcp", version: packageVersion() },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -310,20 +297,14 @@ export function createServer(): McpServer {
     {
       title: "Find fresh job postings",
       description: FIND_JOBS_DESCRIPTION,
+      annotations: TOOL_ANNOTATIONS.find_jobs,
       inputSchema: findJobsShape,
     },
-    async (args) => {
-      try {
-        const result = await findJobs(args);
-        return textResult(result);
-      } catch (error) {
-        log.error("find_jobs failed", String(error));
-        return {
-          isError: true,
-          content: [{ type: "text" as const, text: `find_jobs failed: ${String(error)}` }],
-        };
-      }
-    },
+    async (args, extra) =>
+      guarded("find_jobs", extra, () => findJobs(args), {
+        signal: true,
+        progress: { start: "Searching ATS platforms…", done: "Search complete." },
+      }),
   );
 
   server.registerTool(
@@ -331,15 +312,17 @@ export function createServer(): McpServer {
     {
       title: "Get the search plan to run yourself",
       description: PLAN_SEARCH_DESCRIPTION,
+      annotations: TOOL_ANNOTATIONS.plan_search,
       inputSchema: findJobsShape,
     },
-    async (args) => textResult(runPlanSearch(args)),
+    async (args) => guarded("plan_search", undefined, () => runPlanSearch(args)),
   );
 
   server.registerTool(
     "verify_jobs",
     {
       title: "Verify job postings you found",
+      annotations: TOOL_ANNOTATIONS.verify_jobs,
       description: VERIFY_JOBS_DESCRIPTION,
       inputSchema: {
         urls: z.array(
@@ -363,23 +346,18 @@ export function createServer(): McpServer {
           .describe("Maximum jobs to return. Default 25."),
       },
     },
-    async (args) => {
-      try {
-        return textResult(await verifyJobs(args));
-      } catch (error) {
-        log.error("verify_jobs failed", String(error));
-        return {
-          isError: true,
-          content: [{ type: "text" as const, text: `verify_jobs failed: ${String(error)}` }],
-        };
-      }
-    },
+    async (args, extra) =>
+      guarded("verify_jobs", extra, () => verifyJobs(args), {
+        signal: true,
+        progress: { start: "Verifying posting URLs…", done: "Verification complete." },
+      }),
   );
 
   server.registerTool(
     "expand_boards",
     {
       title: "Expand search hits into full ATS boards",
+      annotations: TOOL_ANNOTATIONS.expand_boards,
       description: EXPAND_BOARDS_DESCRIPTION,
       inputSchema: {
         urls: z.array(z.string()).optional()
@@ -407,20 +385,18 @@ export function createServer(): McpServer {
           .describe("Fetch pay for the postings that pass the filters. Board listings rarely carry salary even when the posting states it. Costs one request per returned job. Default true."),
       },
     },
-    async (args) => {
-      try {
-        return textResult(await expandBoards(args));
-      } catch (error) {
-        log.error("expand_boards failed", String(error));
-        return { isError: true, content: [{ type: "text" as const, text: `expand_boards failed: ${String(error)}` }] };
-      }
-    },
+    async (args, extra) =>
+      guarded("expand_boards", extra, () => expandBoards(args), {
+        signal: true,
+        progress: { start: "Reading ATS boards…", done: "Board expansion complete." },
+      }),
   );
 
   server.registerTool(
     "render_report",
     {
       title: "Render and open the HTML job report",
+      annotations: TOOL_ANNOTATIONS.render_report,
       description: RENDER_REPORT_DESCRIPTION,
       inputSchema: renderReportShape,
     },
@@ -456,10 +432,7 @@ export function createServer(): McpServer {
         });
       } catch (error) {
         log.error("render_report failed", String(error));
-        return {
-          isError: true,
-          content: [{ type: "text" as const, text: `render_report failed: ${String(error)}` }],
-        };
+        return errorResult(`render_report failed: ${String(error)}`);
       }
     },
   );
@@ -468,38 +441,33 @@ export function createServer(): McpServer {
     "discover_wellfound",
     {
       title: "Find Wellfound postings",
+      annotations: TOOL_ANNOTATIONS.discover_wellfound,
       description: DISCOVER_WELLFOUND_DESCRIPTION,
       inputSchema: discoverWellfoundShape,
     },
-    async (args) => {
-      try {
+    async (args) =>
+      guarded("discover_wellfound", undefined, async () => {
         const result = await discoverWellfound(args);
-        return textResult({
+        return {
           urls: result.urls,
           count: result.urls.length,
           pages: result.pages,
           next_step: "Pass these to verify_jobs for dates, pay and liveness.",
-        });
-      } catch (error) {
-        log.error("discover_wellfound failed", String(error));
-        return {
-          isError: true,
-          content: [{ type: "text" as const, text: `discover_wellfound failed: ${String(error)}` }],
         };
-      }
-    },
+      }),
   );
 
   server.registerTool(
     "list_sources",
     {
       title: "List supported ATS platforms",
+      annotations: TOOL_ANNOTATIONS.list_sources,
       description:
         "List the ATS platforms find_jobs can search, their slugs, and which ones expose an authoritative posted timestamp. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
-      inputSchema: {},
+      inputSchema: z.object({}).strict(),
     },
     async () =>
-      textResult({
+      guarded("list_sources", undefined, async () => ({
         sources: SOURCES.map((source) => ({
           slug: source.slug,
           label: source.label,
@@ -517,13 +485,14 @@ export function createServer(): McpServer {
         // different backend. It also constructed a provider as a side effect of
         // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
-      }),
+      })),
   );
 
   server.registerTool(
     "catalog_boards",
     {
       title: "List ATS boards to expand, without search",
+      annotations: TOOL_ANNOTATIONS.catalog_boards,
       description: CATALOG_BOARDS_DESCRIPTION,
       inputSchema: {
         sources: z.array(z.string()).optional()
@@ -544,12 +513,12 @@ export function createServer(): McpServer {
           .describe('Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.'),
       },
     },
-    async (args) => {
+    async (args) => guarded("catalog_boards", undefined, async () => {
       if (args.company) {
         const rows = lookupByName(args.company).filter(
           (row) => !args.sources?.length || args.sources.map((s) => s.toLowerCase()).includes(row.source),
         );
-        return textResult({
+        return {
           boards: rows.map(({ source, token }) => ({ source, token })),
           catalog_exported: catalogMeta().generated_at,
           rows: rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
@@ -563,14 +532,12 @@ export function createServer(): McpServer {
               ],
           next_step:
             "Pass `boards` to expand_boards with your roles and freshness_hours.",
-        });
+        };
       }
 
       const page = catalogBoards(args);
-      return textResult({
+      return {
         ...page,
-        // Stated so a caller can weigh a missing employer against the export's
-        // age rather than concluding nobody is hiring.
         catalog_exported: catalogMeta().generated_at,
         rows: page.rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
         industries: args.industry ? undefined : catalogIndustries(undefined, { sources: args.sources, country: args.country }).slice(0, 20),
@@ -580,38 +547,41 @@ export function createServer(): McpServer {
           (page.next_offset === null
             ? "This is the last page of the slice."
             : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
-      });
-    },
+      };
+    }),
   );
 
   server.registerTool(
     "scan_site",
     {
       title: "Find a company's ATS from its website",
+      annotations: TOOL_ANNOTATIONS.scan_site,
       description: SCAN_SITE_DESCRIPTION,
       inputSchema: {
         sites: z.array(z.string()).min(1).max(20)
           .describe('Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.'),
       },
     },
-    async ({ sites }) => {
-      const results = await Promise.all(sites.map((site) => scanSite(site)));
-      const boards = results.flatMap((r) => r.boards);
-      return textResult({
-        sites: results.map((r) => ({ site: r.site, boards: r.boards, ...r.meta })),
-        boards,
-        warnings: results.flatMap((r) => r.warnings),
-        next_step: boards.length
-          ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
-          : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
-      });
-    },
+    async ({ sites }) =>
+      guarded("scan_site", undefined, async () => {
+        const results = await Promise.all(sites.map((site) => scanSite(site)));
+        const boards = results.flatMap((r) => r.boards);
+        return {
+          sites: results.map((r) => ({ site: r.site, boards: r.boards, ...r.meta })),
+          boards,
+          warnings: results.flatMap((r) => r.warnings),
+          next_step: boards.length
+            ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
+            : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
+        };
+      }),
   );
 
   server.registerTool(
     "expand_career_page",
     {
       title: "Read an employer's own careers page",
+      annotations: TOOL_ANNOTATIONS.expand_career_page,
       description: CAREER_PAGE_DESCRIPTION,
       inputSchema: {
         urls: z.array(z.string()).min(1).max(10)
@@ -627,34 +597,36 @@ export function createServer(): McpServer {
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
       },
     },
-    async (args) => {
-      const results = await Promise.all(
-        args.urls.map((url) =>
-          expandCareerPage(url, {
-            roles: args.roles,
-            freshness_hours: args.freshness_hours,
-            follow: args.follow ?? true,
-            include_undated: args.include_undated ?? true,
-            limit: args.limit,
-          }),
-        ),
-      );
-      const jobs = results.flatMap((r) => r.jobs);
-      return textResult({
-        jobs,
-        warnings: results.flatMap((r) => r.warnings),
-        meta: results.map((r) => r.meta),
-        next_step: jobs.length
-          ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
-          : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
-      });
-    },
+    async (args) =>
+      guarded("expand_career_page", undefined, async () => {
+        const results = await Promise.all(
+          args.urls.map((url) =>
+            expandCareerPage(url, {
+              roles: args.roles,
+              freshness_hours: args.freshness_hours,
+              follow: args.follow ?? true,
+              include_undated: args.include_undated ?? true,
+              limit: args.limit,
+            }),
+          ),
+        );
+        const jobs = results.flatMap((r) => r.jobs);
+        return {
+          jobs,
+          warnings: results.flatMap((r) => r.warnings),
+          meta: results.map((r) => r.meta),
+          next_step: jobs.length
+            ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
+            : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
+        };
+      }),
   );
 
   server.registerTool(
     "vendor_search",
     {
       title: "Search whole ATS platforms at once",
+      annotations: TOOL_ANNOTATIONS.vendor_search,
       description: VENDOR_SEARCH_DESCRIPTION,
       inputSchema: {
         roles: z.array(z.string()).min(1)
@@ -670,20 +642,30 @@ export function createServer(): McpServer {
           .describe("Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched."),
       },
     },
-    async (args) => {
-      const result = await vendorSearch(args);
-      return textResult({
-        ...result,
-        next_step:
-          "These are live postings with the platform's own timestamps. The `boards` are now known to the catalog, so expand_boards can read them directly from here on.",
-      });
-    },
+    async (args, extra) =>
+      guarded(
+        "vendor_search",
+        extra,
+        async () => {
+          const result = await vendorSearch(args);
+          return {
+            ...result,
+            next_step:
+              "These are live postings with the platform's own timestamps. The `boards` are now known to the catalog, so expand_boards can read them directly from here on.",
+          };
+        },
+        {
+          signal: true,
+          progress: { start: "Searching platform indexes…", done: "Platform search complete." },
+        },
+      ),
   );
 
   server.registerTool(
     "deep_sweep",
     {
       title: "Sweep every catalogued board (long-running)",
+      annotations: TOOL_ANNOTATIONS.deep_sweep,
       description: DEEP_SWEEP_DESCRIPTION,
       inputSchema: {
         roles: z.array(z.string()).min(1).describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
@@ -702,65 +684,85 @@ export function createServer(): McpServer {
           .describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform own remote flag where there is one, and otherwise reads the location and title for the word."),
       },
     },
-    async (args) => {
-      const roles = normalizeRoles(args.roles);
-      if (!roles.length) {
-        return textResult({
-          status: "rejected",
-          rejection_reason: "No roles were provided after trimming whitespace.",
-        });
-      }
-      const sweepInput = { ...args, roles, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
-      const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
+    async (args) =>
+      guarded("deep_sweep", undefined, () => {
+        const roles = normalizeRoles(args.roles);
+        if (!roles.length) {
+          return {
+            status: "rejected",
+            rejection_reason: "No roles were provided after trimming whitespace.",
+          };
+        }
+        const sweepInput = { ...args, roles, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+        const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
 
-      if (handle.status === "rejected") {
-        return textResult({
+        if (handle.status === "rejected") {
+          return {
+            status: handle.status,
+            rejection_reason: handle.rejection_reason,
+            active_sweeps: handle.active_sweeps,
+            next_step:
+              handle.active_sweeps?.length
+                ? `Poll sweep_results on sweep_id "${handle.active_sweeps[0]}" instead of starting another crawl.`
+                : "Provide at least one non-blank role and try again.",
+          };
+        }
+
+        return {
+          sweep_id: handle.id,
           status: handle.status,
-          rejection_reason: handle.rejection_reason,
-          active_sweeps: handle.active_sweeps,
           next_step:
-            handle.active_sweeps?.length
-              ? `Poll sweep_results on sweep_id "${handle.active_sweeps[0]}" instead of starting another crawl.`
-              : "Provide at least one non-blank role and try again.",
-        });
-      }
-
-      return textResult({
-        sweep_id: handle.id,
-        status: handle.status,
-        next_step:
-          `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
-          "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
-      });
-    },
+            `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
+            "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
+        };
+      }),
   );
 
   server.registerTool(
     "sweep_results",
     {
       title: "Read what a sweep has found so far",
+      annotations: TOOL_ANNOTATIONS.sweep_results,
       description:
-        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` documents what the sweep honored (roles, freshness, sources, catalog filters) vs plan fields left to web searches (keywords, location, seniority). plan_search starts a sweep by default and returns sweep_id.",
+        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` documents what the sweep honored (roles, freshness, sources, catalog filters) vs plan fields left to web searches (keywords, location, seniority). plan_search starts a sweep by default and returns sweep_id. Sweeps expire from memory after 24 hours (configurable via BJS_SWEEP_TTL_MS).",
       inputSchema: {
         sweep_id: z.string().optional().describe("The id plan_search or deep_sweep returned. Omit for the most recent sweep."),
         since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
       },
     },
     async ({ sweep_id, since }) => {
-      const view = sweep_id ? getSweep(sweep_id, { since }) : (listSweeps()[0] ?? null);
-      if (!view) {
+      if (sweep_id) {
+        const lookup = lookupSweep(sweep_id, { since });
+        if (lookup.kind === "expired") {
+          return errorResult(`Sweep "${sweep_id}" has expired. Start a new sweep with plan_search or deep_sweep.`);
+        }
+        if (lookup.kind === "missing") {
+          return errorResult(`No sweep with id "${sweep_id}" in this session. Start one with plan_search (default) or deep_sweep.`);
+        }
+        const shown = lookup.view;
         return textResult({
-          error: sweep_id ? `No sweep with id "${sweep_id}" in this session.` : "No sweep has been started in this session.",
-          next_step: "Start one with plan_search (default) or deep_sweep.",
+          ...shown,
+          next_step:
+            shown.status === "running"
+              ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
+              : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
         });
       }
-      const shown = sweep_id ? view : getSweep(view.id, { since })!;
+
+      const recent = listSweeps()[0];
+      if (!recent) {
+        return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
+      }
+      const shown = lookupSweep(recent.id, { since });
+      if (shown.kind !== "found") {
+        return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
+      }
       return textResult({
-        ...shown,
+        ...shown.view,
         next_step:
-          shown.status === "running"
-            ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
-            : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
+          shown.view.status === "running"
+            ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.view.next_cursor}.`
+            : `Finished: ${shown.view.meta.found} match(es) across ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards.`,
       });
     },
   );
@@ -769,6 +771,7 @@ export function createServer(): McpServer {
     "discover_hacker_news",
     {
       title: "Find boards named in Hacker News comments",
+      annotations: TOOL_ANNOTATIONS.discover_hacker_news,
       description: [
         "Search twenty years of \"Who is hiring?\" threads for links to ATS boards, and learn the ones that answer. Keyless, dated, about fifteen requests.",
         "",
@@ -789,25 +792,27 @@ export function createServer(): McpServer {
           .describe("Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever."),
       },
     },
-    async (args) => {
-      const result = await discoverHackerNewsBoards({
-        queries: args.queries,
-        perQuery: args.per_query,
-        validate: args.validate === false ? null : undefined,
-      });
-      return textResult({
-        ...result,
-        next_step: result.boards.length
-          ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
-          : "No board links in those comments.",
-      });
-    },
+    async (args) =>
+      guarded("discover_hacker_news", undefined, async () => {
+        const result = await discoverHackerNewsBoards({
+          queries: args.queries,
+          perQuery: args.per_query,
+          validate: args.validate === false ? null : undefined,
+        });
+        return {
+          ...result,
+          next_step: result.boards.length
+            ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
+            : "No board links in those comments.",
+        };
+      }),
   );
 
   server.registerTool(
     "discover_bluesky",
     {
       title: "Find boards people are posting about on Bluesky",
+      annotations: TOOL_ANNOTATIONS.discover_bluesky,
       description: [
         "Read Bluesky's curated jobs feeds for links to ATS boards, and learn the boards they name. Keyless, no account, about twenty requests.",
         "",
@@ -821,21 +826,23 @@ export function createServer(): McpServer {
         max_pages: z.number().int().positive().max(20).optional().describe("Pages read per feed, 100 posts each. Default 5."),
       },
     },
-    async (args) => {
-      const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
-      return textResult({
-        ...result,
-        next_step: result.boards.length
-          ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
-          : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
-      });
-    },
+    async (args) =>
+      guarded("discover_bluesky", undefined, async () => {
+        const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
+        return {
+          ...result,
+          next_step: result.boards.length
+            ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
+            : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
+        };
+      }),
   );
 
   server.registerTool(
     "refine_search",
     {
       title: "Adjust a previous search",
+      annotations: TOOL_ANNOTATIONS.refine_search,
       description:
         'Take the input you passed to find_jobs and a directive ("broaden", "narrow", or "more_recent") and get back an adjusted input to run again. Use it when the first pass returned too few or too many jobs. It does not search — call find_jobs with the returned input.',
       inputSchema: {
@@ -844,20 +851,23 @@ export function createServer(): McpServer {
           .describe("broaden: widen the window and drop filters. narrow: tighten to the highest-signal sources. more_recent: shrink the time window only."),
       },
     },
-    async ({ previous_input, directive }) => {
-      const refined = refineSearch(previous_input, directive as RefineDirective);
-      return textResult({
-        input: refined.input,
-        changes: refined.changes,
-        next_step: "Call find_jobs with the `input` object above.",
-      });
-    },
+    async ({ previous_input, directive }) =>
+      guarded("refine_search", undefined, async () => {
+        const refined = refineSearch(previous_input, directive as RefineDirective);
+        return {
+          input: refined.input,
+          changes: refined.changes,
+          next_step: "Call find_jobs with the `input` object above.",
+        };
+      }),
   );
 
   return server;
 }
 
 async function main() {
+  // MCP hosts should not hijack a local debug Chrome (e.g. extension dev :9333).
+  process.env.BJS_MCP_STDIO = "1";
   const server = createServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);

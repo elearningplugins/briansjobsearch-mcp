@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { createServer } from "../src/mcp/index.js";
+import { packageVersion } from "../src/version.js";
 
 /**
  * The server layer had no tests at all: every suite here called the core
@@ -299,6 +300,48 @@ test("expand_boards accepts the boards array catalog_boards tells callers to pas
   } finally {
     await close();
   }
+});
+
+test("sweep_results unknown id returns isError", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({ name: "sweep_results", arguments: { sweep_id: "nope" } })) as {
+      isError?: boolean;
+    };
+    assert.equal(result.isError, true);
+  } finally {
+    await close();
+  }
+});
+
+test("every tool advertises MCP annotations", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    for (const tool of tools) {
+      assert.ok(tool.annotations, `${tool.name} is missing annotations`);
+      assert.notEqual(tool.annotations?.readOnlyHint, undefined, `${tool.name} missing readOnlyHint`);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("list_sources schema rejects unknown properties", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "list_sources")?.inputSchema as {
+      additionalProperties?: boolean;
+    };
+    assert.equal(schema.additionalProperties, false);
+  } finally {
+    await close();
+  }
+});
+
+test("package version matches semver", () => {
+  assert.match(packageVersion(), /^\d+\.\d+\.\d+$/);
 });
 
 /**

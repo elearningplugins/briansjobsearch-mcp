@@ -6,6 +6,7 @@ import { filterFreshness } from "./freshness.js";
 import { mapLimit, RateLimitedError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
+import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { sourceForUrl } from "./sources.js";
 import { extractSalary } from "../enrich/salary.js";
 import type { Job } from "./types.js";
@@ -121,18 +122,31 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   const limit = Math.max(1, input.limit ?? 25);
 
   const candidates = normalizeInput(input.urls);
+  const safe: Array<{ url: string; title: string; snippet: string }> = [];
+  for (const candidate of candidates) {
+    try {
+      await assertPublicHttpUrl(candidate.url);
+      safe.push(candidate);
+    } catch (error) {
+      const reason = error instanceof UnsafeUrlError ? error.message : String(error);
+      rejected.push({ url: candidate.url, reason });
+    }
+  }
+  if (safe.length !== candidates.length) {
+    warnings.push(`Rejected ${candidates.length - safe.length} URL(s) that failed outbound safety checks.`);
+  }
   if (candidates.length !== input.urls.length) {
     warnings.push(
       `Ignored ${input.urls.length - candidates.length} entr(ies) that were duplicates or not http(s) URLs.`,
     );
   }
-  if (!candidates.length) {
+  if (!safe.length) {
     return empty(warnings.concat("No usable URLs were supplied."), rejected, 0, started);
   }
 
-  const examined = candidates.slice(0, MAX_VERIFY_URLS);
-  if (candidates.length > MAX_VERIFY_URLS) {
-    warnings.push(`Verified the first ${MAX_VERIFY_URLS} of ${candidates.length} URLs.`);
+  const examined = safe.slice(0, MAX_VERIFY_URLS);
+  if (safe.length > MAX_VERIFY_URLS) {
+    warnings.push(`Verified the first ${MAX_VERIFY_URLS} of ${safe.length} URLs.`);
   }
 
   // --- enrichment ---------------------------------------------------------

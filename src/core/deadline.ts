@@ -35,6 +35,13 @@ export function currentDeadline(): AbortSignal | undefined {
   return store.getStore();
 }
 
+/** Runs `fn` under an external abort signal (e.g. MCP client cancellation). */
+export async function withAbortSignal<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+  if (!signal) return fn();
+  if (signal.aborted) throw signal.reason;
+  return store.run(signal, fn);
+}
+
 /**
  * Runs `fn` under a deadline of `budgetMs`, aborting whatever is still in
  * flight when it expires. `undefined` runs `fn` with no deadline at all, which

@@ -20,12 +20,16 @@ import type { SweepFilterContract } from "./sweepFilterContract.js";
  * The state is a running process's own memory: no disk, nothing between
  * restarts, and nothing about a posting kept beyond the run that found it.
  */
-export type SweepStatus = "running" | "done" | "failed" | "rejected";
+export type SweepStatus = "running" | "done" | "failed" | "rejected" | "cancelled";
+
+/** Default 24h; sweeps expire from memory after this unless still running. */
+export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
 
 export interface SweepRunner {
   (hooks: {
     onJob: (job: Job) => void;
     onProgress: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+    signal?: AbortSignal;
   }): Promise<{ boards_read: number; slice_total: number }>;
 }
 
@@ -40,6 +44,7 @@ interface SweepRecord {
   finished_at?: number;
   boards_read: number;
   slice_total: number;
+  abort: AbortController;
 }
 
 /** Sweeps are kept only while the process lives, newest first. */
@@ -78,8 +83,21 @@ function sweepInputKey(input: CatalogSweepInput): string {
   });
 }
 
+function isExpired(record: SweepRecord, now = Date.now()): boolean {
+  if (record.status === "running") return false;
+  const end = record.finished_at ?? record.started_at;
+  return now - end > SWEEP_TTL_MS;
+}
+
+function purgeExpired(now = Date.now()): void {
+  for (const [id, record] of sweeps) {
+    if (isExpired(record, now)) sweeps.delete(id);
+  }
+}
+
 /** A running sweep with the same filters, so plan_search retries do not spawn another crawl. */
 export function findEquivalentRunningSweep(input: CatalogSweepInput): SweepHandle | null {
+  purgeExpired();
   const key = sweepInputKey(input);
   for (const record of sweeps.values()) {
     if (record.status === "running" && sweepInputKey(record.input) === key) {
@@ -97,6 +115,7 @@ export interface SweepHandle {
 }
 
 export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHandle {
+  purgeExpired();
   if (!input.roles.length) {
     return {
       id: "",
@@ -117,8 +136,9 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
     return { id: "", status: "rejected", rejection_reason: reason, active_sweeps: active };
   }
 
+  const abort = new AbortController();
   const record: SweepRecord = {
-    id: randomUUID().slice(0, 8),
+    id: randomUUID(),
     input,
     status: "running",
     jobs: [],
@@ -126,6 +146,7 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
     started_at: Date.now(),
     boards_read: 0,
     slice_total: 0,
+    abort,
   };
   sweeps.set(record.id, record);
 
@@ -141,11 +162,9 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
   }
 
   void run({
+    signal: abort.signal,
     onJob: (job) => {
-      // A deep sweep asks the cross-company indexes first and then reads the
-      // catalog, which includes the platforms those indexes cover — so the
-      // same posting arrives twice. A caller polling for what is new must not
-      // be shown it twice.
+      if (abort.signal.aborted) return;
       const key = job.id || job.apply_url;
       if (record.seen.has(key)) return;
       record.seen.add(key);
@@ -157,18 +176,21 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
     },
   })
     .then((meta) => {
-      record.status = "done";
-      record.boards_read = meta.boards_read;
-      record.slice_total = meta.slice_total;
+      if (abort.signal.aborted) {
+        record.status = "cancelled";
+      } else {
+        record.status = "done";
+        record.boards_read = meta.boards_read;
+        record.slice_total = meta.slice_total;
+      }
       record.finished_at = Date.now();
-      log.info("sweep finished", { id: record.id, jobs: record.jobs.length, boards: meta.boards_read });
+      log.info("sweep finished", { id: record.id, jobs: record.jobs.length, boards: meta.boards_read, status: record.status });
     })
     .catch((error) => {
-      // Whatever it found before it broke is still worth having.
-      record.status = "failed";
+      record.status = abort.signal.aborted ? "cancelled" : "failed";
       record.error = String(error);
       record.finished_at = Date.now();
-      log.warn("sweep failed", { id: record.id, error: String(error) });
+      log.warn("sweep failed", { id: record.id, error: String(error), status: record.status });
     });
 
   return { id: record.id, status: record.status };
@@ -191,15 +213,12 @@ export interface SweepView {
   };
 }
 
-/**
- * What a sweep has found, optionally only what is new.
- *
- * `since` is the previous `next_cursor`, so a caller polling in a loop prints
- * each job exactly once.
- */
-export function getSweep(id: string, opts: { since?: number } = {}): SweepView | null {
-  const record = sweeps.get(id);
-  if (!record) return null;
+export type SweepLookup =
+  | { kind: "found"; view: SweepView }
+  | { kind: "missing" }
+  | { kind: "expired" };
+
+function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
   const since = Math.max(0, opts.since ?? 0);
   return {
     id: record.id,
@@ -219,11 +238,34 @@ export function getSweep(id: string, opts: { since?: number } = {}): SweepView |
   };
 }
 
+/**
+ * What a sweep has found, optionally only what is new.
+ *
+ * `since` is the previous `next_cursor`, so a caller polling in a loop prints
+ * each job exactly once.
+ */
+export function lookupSweep(id: string, opts: { since?: number } = {}): SweepLookup {
+  purgeExpired();
+  const record = sweeps.get(id);
+  if (!record) return { kind: "missing" };
+  if (isExpired(record)) {
+    sweeps.delete(id);
+    return { kind: "expired" };
+  }
+  return { kind: "found", view: toView(record, opts) };
+}
+
+export function getSweep(id: string, opts: { since?: number } = {}): SweepView | null {
+  const found = lookupSweep(id, opts);
+  return found.kind === "found" ? found.view : null;
+}
+
 /** Every sweep this process knows about, newest first. */
 export function listSweeps(): SweepView[] {
+  purgeExpired();
   return [...sweeps.values()]
     .sort((a, b) => b.started_at - a.started_at)
-    .map((r) => getSweep(r.id)!)
+    .map((r) => toView(r))
     .filter(Boolean);
 }
 

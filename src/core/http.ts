@@ -1,9 +1,11 @@
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
+import { assertPublicRedirectUrl } from "./safeUrl.js";
+import { packageVersion } from "../version.js";
 
 export const USER_AGENT =
   process.env.BJS_USER_AGENT ??
-  "briansjobsearch-mcp/0.1 (+https://github.com/elearningplugins/briansjobsearch-mcp)";
+  `briansjobsearch-mcp/${packageVersion()} (+https://github.com/elearningplugins/briansjobsearch-mcp)`;
 
 export interface FetchOptions {
   method?: string;
@@ -193,49 +195,59 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
   // An explicit signal wins; otherwise a request inherits whatever deadline the
   // work around it is running under. See deadline.ts for why the sweep's
   // budget cannot be passed by hand.
-  const { timeoutMs = 15_000, retries = 2, signal = currentDeadline(), ...rest } = options;
+  const { timeoutMs = 15_000, retries = 2, signal = currentDeadline(), redirect = "manual", ...rest } = options;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw signal.reason;
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
-    // A host that just asked us to slow down is given that time before the
-    // next request to it, whichever caller makes it.
     await waitForHost(url, signal);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    // The request gets whichever deadline comes first: our own timeout, or the
-    // caller's. Forwarded rather than combined, so this needs nothing newer
-    // than the AbortController every supported Node already has.
-    const onAbort = () => controller.abort(signal!.reason);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    const started = Date.now();
+    let nextUrl = url;
+    let hops = 0;
     try {
-      const response = await fetch(url, {
-        ...rest,
-        headers: { "user-agent": USER_AGENT, ...(rest.headers ?? {}) },
-        signal: controller.signal,
-      });
-      log.debug("fetch", { url, status: response.status, ms: Date.now() - started });
-      // The body is read after we return, so it carries the deadline itself.
-      guardBody(response, signal);
-      if (response.status === 429) noteHostThrottled(url);
-      else if (response.ok) noteHostOk(url);
-      if (response.status === 429 || response.status >= 500) {
-        if (attempt < retries) continue;
-        if (response.status === 429) throw new RateLimitedError(url);
+      while (hops < 8) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        const onAbort = () => controller.abort(signal!.reason);
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const started = Date.now();
+        try {
+          const response = await fetch(nextUrl, {
+            ...rest,
+            redirect,
+            headers: { "user-agent": USER_AGENT, ...(rest.headers ?? {}) },
+            signal: controller.signal,
+          });
+          log.debug("fetch", { url: nextUrl, status: response.status, ms: Date.now() - started });
+          if (response.status >= 300 && response.status < 400) {
+            const location = response.headers.get("location");
+            if (!location) return guardBody(response, signal);
+            const target = new URL(location, nextUrl).toString();
+            await assertPublicRedirectUrl(target);
+            nextUrl = target;
+            hops++;
+            continue;
+          }
+          guardBody(response, signal);
+          if (response.status === 429) noteHostThrottled(nextUrl);
+          else if (response.ok) noteHostOk(nextUrl);
+          if (response.status === 429 || response.status >= 500) {
+            if (attempt < retries) break;
+            if (response.status === 429) throw new RateLimitedError(nextUrl);
+          }
+          return response;
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+        }
       }
-      return response;
+      throw new Error(`too many redirects: ${url}`);
     } catch (error) {
       if (error instanceof RateLimitedError) throw error;
-      // A deadline is not a flaky network: retrying it burns the time the
-      // caller has already said it does not have.
       if (signal?.aborted) throw signal.reason;
       lastError = error;
-      log.debug("fetch failed", { url, error: String(error) });
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
+      log.debug("fetch failed", { url: nextUrl, error: String(error) });
+      if (attempt >= retries) break;
     }
   }
   throw lastError ?? new Error(`fetch failed: ${url}`);

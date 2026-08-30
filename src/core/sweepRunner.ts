@@ -9,7 +9,8 @@ import type { FindJobsInput } from "./types.js";
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
 export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
-  return async ({ onJob, onProgress }) => {
+  return async ({ onJob, onProgress, signal }) => {
+    if (signal?.aborted) throw signal.reason;
     if (vendorPlatformsForSources(input.sources).length) {
       try {
         const vendor = await vendorSearch({
