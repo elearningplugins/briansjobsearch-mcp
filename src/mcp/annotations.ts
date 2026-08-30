@@ -1,26 +1,36 @@
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
-/** Outbound fetch plus ephemeral state (sweep memory, learned-board append). */
+/** Outbound fetch with no local persistence or background work. */
 const READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: true };
+/** Network reach plus non-destructive local side effects (sweeps, learned boards). */
+const OPEN_WORLD_SIDE_EFFECT: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: true,
+};
 /** Local additive write (new timestamped HTML report); not destructive. */
-const SIDE_EFFECT: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+const LOCAL_SIDE_EFFECT: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false,
+};
 
 /** MCP tool annotations keyed by tool name. */
 export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
-  find_jobs: READ,
-  plan_search: READ,
+  find_jobs: OPEN_WORLD_SIDE_EFFECT,
+  plan_search: OPEN_WORLD_SIDE_EFFECT,
   verify_jobs: READ,
-  expand_boards: READ,
-  render_report: SIDE_EFFECT,
+  expand_boards: OPEN_WORLD_SIDE_EFFECT,
+  render_report: LOCAL_SIDE_EFFECT,
   discover_wellfound: READ,
   list_sources: READ,
   catalog_boards: READ,
-  scan_site: READ,
+  scan_site: OPEN_WORLD_SIDE_EFFECT,
   expand_career_page: READ,
-  vendor_search: READ,
-  deep_sweep: READ,
+  vendor_search: OPEN_WORLD_SIDE_EFFECT,
+  deep_sweep: OPEN_WORLD_SIDE_EFFECT,
   sweep_results: READ,
-  discover_hacker_news: READ,
-  discover_bluesky: READ,
+  discover_hacker_news: OPEN_WORLD_SIDE_EFFECT,
+  discover_bluesky: OPEN_WORLD_SIDE_EFFECT,
   refine_search: READ,
 };

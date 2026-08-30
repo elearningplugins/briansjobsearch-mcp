@@ -8,10 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- MCP tool annotations: `render_report` is side-effecting but non-destructive
-  (creates a new HTML file); `find_jobs`, `deep_sweep`, and social-discovery
-  tools are read-only hints, matching `plan_search` / `expand_boards` behavior
-  so clients do not treat them as destructive writes.
+- MCP tool annotations: `render_report` is a local, non-destructive side effect
+  (creates a new HTML file); tools that start sweeps or persist learned boards
+  use `readOnlyHint: false` with `destructiveHint: false` so clients do not
+  treat them as destructive writes.
 
 ### Added
 
