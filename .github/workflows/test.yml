@@ -38,3 +38,10 @@ jobs:
       # the tests actually run against.
       - run: npm ci
       - run: npm test
+      # Keep development tools through testing, then verify the compiled server after pruning them from disposable CI.
+      - name: Prune development dependencies
+        run: npm prune --omit=dev
+      - name: Verify production dependency tree
+        run: npm ls --omit=dev
+      - name: Smoke-test MCP server after prune
+        run: node --test dist/test/mcpServer.test.js

@@ -271,6 +271,21 @@ cd briansjobsearch-mcp
 npm install
 ```
 
+`npm install` keeps the TypeScript compiler, property-testing tools, and local
+mutation-testing tools available. For a production-style clone, build and test
+first, then remove development-only packages:
+
+```bash
+npm ci
+npm test
+npm prune --omit=dev
+```
+
+The compiled `dist/` server and its runtime dependencies remain. Run `npm ci`
+again before developing or running mutation tests. Once the package is
+published, normal npm consumers will not install its `devDependencies` in the
+first place.
+
 ### Claude Code
 
 ```bash

@@ -33,6 +33,10 @@ npm run test:mutation:file  # Stryker on files you changed
 
 Mutation testing is local and slow; CI runs the unit suite only.
 
+CI also prunes development dependencies after the unit suite and smoke-tests
+the already-built MCP server. This checks the production dependency boundary;
+it does not remove Stryker or other test tooling from development installs.
+
 ## Security fixes
 
 Do **not** open public issues for exploitable bugs. See [SECURITY.md](SECURITY.md).
