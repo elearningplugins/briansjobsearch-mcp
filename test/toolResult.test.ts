@@ -18,6 +18,13 @@ test("textResult truncates oversized payloads with a structured error note", () 
   assert.match(parsed.hint, /Narrow filters/);
 });
 
+test("structuredResult marks oversized payloads as isError instead of omitting structuredContent", () => {
+  const out = structuredResult({ big: "x".repeat(2_000_100) });
+  assert.equal("isError" in out && out.isError, true);
+  assert.equal("structuredContent" in out, false);
+  assert.match(out.content[0]!.text, /size limit/i);
+});
+
 test("structuredResult includes structuredContent matching the JSON text", () => {
   const out = structuredResult({ ok: true });
   assert.equal(out.content[0]?.type, "text");

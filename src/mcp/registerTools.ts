@@ -27,6 +27,7 @@ import { log } from "../log.js";
 import { TOOL_ANNOTATIONS } from "./annotations.js";
 import { guarded } from "./guard.js";
 import { errorResult, structuredResult } from "./toolResult.js";
+import { sweepResultsStructured } from "./sweepResultsResponse.js";
 import {
   catalogBoardsOutputSchema,
   deepSweepOutputSchema,
@@ -768,8 +769,8 @@ export function registerTools(server: McpServer): void {
           return errorResult(`No sweep with id "${sweep_id}" in this session. Start one with plan_search (default) or deep_sweep.`);
         }
         const shown = lookup.view;
-        return structuredResult({
-          ...shown,
+        return sweepResultsStructured(shown, {
+          since,
           next_step:
             shown.status === "running"
               ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
@@ -785,8 +786,8 @@ export function registerTools(server: McpServer): void {
       if (shown.kind !== "found") {
         return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
       }
-      return structuredResult({
-        ...shown.view,
+      return sweepResultsStructured(shown.view, {
+        since,
         next_step:
           shown.view.status === "running"
             ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.view.next_cursor}.`

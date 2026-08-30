@@ -1,12 +1,22 @@
 /** Maximum JSON text size returned from a tool call (bytes). */
-export const MAX_TOOL_RESULT_BYTES = Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
+export function maxToolResultBytes(): number {
+  return Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
+}
+
+/** Evaluated at module load; prefer maxToolResultBytes() when env may change. */
+export const MAX_TOOL_RESULT_BYTES = maxToolResultBytes();
+
+export function jsonByteSize(payload: unknown): number {
+  return Buffer.byteLength(JSON.stringify(payload, null, 2), "utf8");
+}
 
 function serializePayload(payload: unknown): string {
+  const limit = maxToolResultBytes();
   let text = JSON.stringify(payload, null, 2);
-  if (Buffer.byteLength(text, "utf8") > MAX_TOOL_RESULT_BYTES) {
+  if (jsonByteSize(payload) > limit) {
     return JSON.stringify({
       error: "tool result truncated",
-      max_bytes: MAX_TOOL_RESULT_BYTES,
+      max_bytes: limit,
       hint: "Narrow filters, paginate, or pass a lower limit.",
     }, null, 2);
   }
@@ -19,14 +29,15 @@ export function textResult(payload: unknown) {
 
 /** JSON text plus structuredContent for tools that declare outputSchema. */
 export function structuredResult(payload: Record<string, unknown>) {
-  const text = serializePayload(payload);
-  const parsed = JSON.parse(text) as Record<string, unknown>;
-  if (parsed.error === "tool result truncated") {
-    return textResult(parsed);
+  if (jsonByteSize(payload) > maxToolResultBytes()) {
+    return errorResult(
+      "Tool result exceeded the size limit. Narrow filters, paginate, or pass a lower limit.",
+    );
   }
+  const text = JSON.stringify(payload, null, 2);
   return {
     content: [{ type: "text" as const, text }],
-    structuredContent: parsed,
+    structuredContent: payload,
   };
 }
 
