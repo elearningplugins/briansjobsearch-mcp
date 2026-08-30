@@ -69,7 +69,7 @@ process.stdout.write(
 process.stdout.write("| platform | sampled | boards with a match | hit rate | 95% CI |\n");
 process.stdout.write("|---|---:|---:|---:|---|\n");
 
-interface Row { source: string; n: number; k: number; p: number; lo: number; hi: number }
+interface Row { source: string; n: number; k: number; p: number; lo: number; hi: number; throttled: number }
 const rows: Row[] = [];
 
 for (const source of SOURCES) {
@@ -103,15 +103,29 @@ for (const source of SOURCES) {
     const ref = boardFromUrl(job.apply_url);
     if (ref) hit.add(`${ref.source}:${ref.token}`);
   }
+  // A throttled platform answers for fewer of its boards, so its hit rate comes
+  // back low for a reason that has nothing to do with hiring — which is exactly
+  // the kind of biased estimate this survey exists to replace. Say so loudly
+  // rather than publishing a depressed rate as if it were a measurement.
+  const throttled = result.warnings.filter((w) => /429/.test(w));
   const n = sample.length;
   const k = hit.size;
   const p = k / n;
   const se = Math.sqrt((p * (1 - p)) / n);
   const lo = Math.max(0, p - 1.96 * se);
   const hi = Math.min(1, p + 1.96 * se);
-  rows.push({ source, n, k, p, lo, hi });
+  rows.push({ source, n, k, p, lo, hi, throttled: throttled.length });
   process.stdout.write(
-    `| ${source} | ${n} | ${k} | ${(p * 100).toFixed(1)}% | ${(lo * 100).toFixed(1)}–${(hi * 100).toFixed(1)}% |\n`,
+    `| ${source} | ${n} | ${k} | ${(p * 100).toFixed(1)}% | ${(lo * 100).toFixed(1)}–${(hi * 100).toFixed(1)}% |` +
+      `${throttled.length ? ` **THROTTLED — rate is a floor, not a measurement:** ${throttled[0]}` : ""}\n`,
+  );
+}
+
+const spoiled = rows.filter((r) => r.throttled);
+if (spoiled.length) {
+  process.stdout.write(
+    `\n**${spoiled.map((r) => r.source).join(", ")} returned HTTP 429 during this survey.** Those rates are ` +
+      "lower bounds, not measurements — rerun after a pause, or with a smaller `--per`, before ranking on them.\n",
   );
 }
 
