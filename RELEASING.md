@@ -34,6 +34,10 @@ npm publish --access public
 
 Do **not** publish until Tier 1 P0 for that version is on `main` (see issue #26).
 
+While the GitHub repository is **private**, collaborators install from a clone
+(see README). Do not publish [server.json](server.json) to the MCP Registry or
+expect `npx briansjobsearch-mcp` to work until npm publish completes.
+
 ## MCP Registry (Tier 3)
 
 After npm publish:

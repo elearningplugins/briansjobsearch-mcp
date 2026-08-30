@@ -251,54 +251,64 @@ the whole pipeline server-side. It searches server-side and so does need a
 
 Requires Node.js 20 or newer. Runs on macOS, Linux, and Windows.
 
-> **The repository is currently private.** The `npx github:` commands below only
-> work once it is public — until then use the local build, which is what the
-> maintainer runs.
+> **The repository is private and not on npm yet.** Until both change, the only
+> working install is **clone + build** on a machine that can reach the repo.
+>
+> - **`dist/` is not in git.** After clone, run `npm install` (the `prepare`
+>   script runs `npm run build` automatically) or `npm install && npm run build`
+>   explicitly before starting the server.
+> - **`npx github:elearningplugins/briansjobsearch-mcp`** and
+>   **`npx briansjobsearch-mcp`** do not work today — the repo is private and
+>   the npm package is unpublished (`npm view briansjobsearch-mcp` returns 404).
+>   [server.json](server.json) describes the planned npm/registry entry for
+>   release; it is not an install source yet.
 
-### Claude Code — local build
+### Clone and build
 
 ```bash
 git clone https://github.com/elearningplugins/briansjobsearch-mcp
 cd briansjobsearch-mcp
-npm install && npm run build
+npm install
+```
+
+### Claude Code
+
+```bash
+claude mcp add briansjobsearch -- npm start --prefix "$PWD"
+```
+
+Or, equivalently:
+
+```bash
 claude mcp add briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
 ```
 
-That is the whole install — no key to add. Remove it again with
-`claude mcp remove briansjobsearch`.
+Remove it again with `claude mcp remove briansjobsearch`. No API key is required
+for the default delegated workflow (`plan_search` + your host's web search).
 
-### Claude Code — once the repo is public
-
-```bash
-claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch-mcp
-```
-
-### Claude Desktop
+### Claude Desktop and Cursor
 
 `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows. Point it at your
-local build (absolute path required):
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows, or `.cursor/mcp.json`
+/ `~/.cursor/mcp.json` for Cursor. Set **`cwd`** to your clone and run
+**`npm start`** — you only replace the one directory path:
 
 ```json
 {
   "mcpServers": {
     "briansjobsearch": {
-      "command": "node",
-      "args": ["/absolute/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"]
+      "command": "npm",
+      "args": ["start"],
+      "cwd": "/path/to/briansjobsearch-mcp"
     }
   }
 }
 ```
 
-Once the repo is public, `"command": "npx"` with
-`"args": ["-y", "github:elearningplugins/briansjobsearch-mcp"]` works instead.
-
-### Cursor
-
-`.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` globally — same
-shape as the Claude Desktop snippet above. See
-[docs/mcp-stdio-config.example.json](docs/mcp-stdio-config.example.json) for an
-`npx` + npm package example once published.
+See [docs/mcp-stdio-config.local.example.json](docs/mcp-stdio-config.local.example.json).
+A published-npm example lives in
+[docs/mcp-stdio-config.npm.example.json](docs/mcp-stdio-config.npm.example.json)
+for after release.
 
 Restart the client, then ask it to list its tools. All 16 should appear:
 `catalog_boards`, `deep_sweep`, `discover_bluesky`, `discover_hacker_news`,
@@ -308,14 +318,28 @@ Restart the client, then ask it to list its tools. All 16 should appear:
 `list_sources` need no network, so they are the quickest check that the server
 is wired up correctly.
 
-### From a clone
+### Once the repo is public
 
 ```bash
-git clone https://github.com/elearningplugins/briansjobsearch-mcp
-cd briansjobsearch-mcp
-npm install && npm run build
-node dist/src/mcp/index.js     # stdio server
+claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch-mcp
 ```
+
+Claude Desktop / Cursor can use `"command": "npx"` with
+`"args": ["-y", "github:elearningplugins/briansjobsearch-mcp"]` instead of the
+local `cwd` block above.
+
+### Once the package is on npm
+
+After [RELEASING.md](RELEASING.md) publish steps, `npx -y briansjobsearch-mcp@<version>`
+works and matches [server.json](server.json).
+
+### Runtime data (optional)
+
+By default the server may append learned board tokens under
+`~/.local/state/briansjobsearch/` and write HTML reports under the system temp
+directory. In a locked-down environment, set `BJS_LEARNED_BOARDS=off` and
+`BJS_REPORT_DIR` to a dedicated folder. No elevated permissions are required.
+See [docs/data-retention.md](docs/data-retention.md).
 
 ## The resume workflow
 
@@ -1020,7 +1044,7 @@ npm test
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 - [SECURITY.md](SECURITY.md) — vulnerability reporting and local threat model
 - [RELEASING.md](RELEASING.md) — npm and MCP Registry publish steps
-- [server.json](server.json) — MCP Registry metadata (stdio npm package)
+- [server.json](server.json) — MCP Registry metadata for the planned npm package (unpublished until release)
 - [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — future hosted HTTP/OAuth plan (not shipped yet)
 - [docs/oauth-scopes.md](docs/oauth-scopes.md) — planned OAuth scopes (Tier 2)
 - [docs/data-retention.md](docs/data-retention.md) — what the server stores and for how long

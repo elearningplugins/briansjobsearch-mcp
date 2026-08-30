@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "briansjobsearch": {
+      "command": "npm",
+      "args": ["start"],
+      "cwd": "/path/to/briansjobsearch-mcp"
+    }
+  }
+}

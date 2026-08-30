@@ -6,6 +6,12 @@ import { log } from "../log.js";
 import { packageVersion } from "../version.js";
 import { registerTools, SERVER_INSTRUCTIONS } from "./registerTools.js";
 
+// A closed pipe (client disconnected, or `| head`) is not worth a stack trace.
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EPIPE") process.exit(0);
+  throw error;
+});
+
 export function createServer(): McpServer {
   const server = new McpServer(
     { name: "briansjobsearch-mcp", version: packageVersion() },
