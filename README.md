@@ -355,10 +355,12 @@ works and matches [server.json](server.json).
 
 ### Runtime data (optional)
 
-By default the server may append learned board tokens under
-`~/.local/state/briansjobsearch/` and write HTML reports under the system temp
-directory. In a locked-down environment, set `BJS_LEARNED_BOARDS=off` and
-`BJS_REPORT_DIR` to a dedicated folder. No elevated permissions are required.
+By default the server may write two JSONL files under
+`~/.local/state/briansjobsearch/` (`learned-boards.jsonl`, `matched-boards.jsonl`)
+and HTML reports under the system temp directory. In a locked-down environment,
+set **`BJS_LEARNED_BOARDS=off`** and **`BJS_FAMILY_MEMORY=off`** (independent
+switches — turning off one does not disable the other), and set **`BJS_REPORT_DIR`**
+to a dedicated folder. No elevated permissions are required.
 See [docs/data-retention.md](docs/data-retention.md).
 
 ## The resume workflow

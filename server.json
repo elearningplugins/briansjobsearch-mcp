@@ -44,6 +44,13 @@
           "isSecret": false
         },
         {
+          "name": "BJS_FAMILY_MEMORY",
+          "description": "Path to matched-boards JSONL for sweep reordering (written at runtime); set off to disable",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
           "name": "BJS_REPORT_DIR",
           "description": "Sandbox base directory for render_report HTML output",
           "isRequired": false,
