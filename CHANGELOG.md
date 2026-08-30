@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Tier 3 distribution metadata: `server.json`, `SECURITY.md`, `RELEASING.md`,
+  `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub templates, Dependabot.
+- Tier 2 prep: `SweepStore` wiring, `registerTools()` extraction, OAuth scope and
+  data-retention docs.
+- MCP `outputSchema` + `structuredContent` on `plan_search`, `expand_boards`,
+  `verify_jobs`, and `catalog_boards` (0.4.0).
+
+## [0.2.0] - 2026-08-30
+
+### Security
+
+- Centralized SSRF guards (`safeUrl`) on outbound fetches; redirect targets
+  re-validated in `httpFetch`.
+- `render_report` path sandbox under `BJS_REPORT_DIR` (or system temp); traversal
+  and symlink escapes rejected; `BJS_REPORT_ALLOW_ARBITRARY=1` opts into explicit
+  paths.
+- Per-tool rate limits and a 2MB default cap on tool result JSON.
+- MCP stdio mode disables browser-based search backends (Chrome CDP, OpenSERP)
+  for `find_jobs`.
+
+### Changed
+
+- `sweep_results` returns `isError: true` for unknown, missing, and expired sweep
+  IDs.
+- Sweep IDs are full UUIDv4; completed sweeps expire after 24h (`BJS_SWEEP_TTL_MS`).
+- Server version read from `package.json` instead of a hardcoded string.
+- All 16 tools advertise MCP annotations (`readOnlyHint`, `destructiveHint`,
+  `openWorldHint`).
+- Long-running tools use a shared `guarded()` wrapper (rate limits, errors,
+  optional progress, cancellation via client abort signal).
+
+### Fixed
+
+- README and server instructions no longer claim the process stores nothing;
+  document sweep memory, report files, and learned boards.
+
+[Unreleased]: https://github.com/elearningplugins/briansjobsearch-mcp/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/elearningplugins/briansjobsearch-mcp/releases/tag/v0.2.0

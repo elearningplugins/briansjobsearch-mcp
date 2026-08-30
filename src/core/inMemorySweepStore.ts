@@ -1,0 +1,203 @@
+import { randomUUID } from "node:crypto";
+import { log } from "../log.js";
+import type { Job } from "./types.js";
+import type { CatalogSweepInput } from "./catalogSweep.js";
+import type { SweepFilterContract } from "./sweepFilterContract.js";
+import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
+import { SWEEP_TTL_MS } from "./sweepJobs.js";
+
+interface SweepRecord {
+  id: string;
+  seen: Set<string>;
+  input: CatalogSweepInput;
+  status: SweepStatus;
+  jobs: Job[];
+  error?: string;
+  started_at: number;
+  finished_at?: number;
+  boards_read: number;
+  slice_total: number;
+  abort: AbortController;
+}
+
+const MAX_SWEEPS = 8;
+export const MAX_RUNNING_SWEEPS = 2;
+
+function countRunningSweeps(sweeps: Map<string, SweepRecord>): number {
+  let n = 0;
+  for (const record of sweeps.values()) {
+    if (record.status === "running") n++;
+  }
+  return n;
+}
+
+function runningSweepIds(sweeps: Map<string, SweepRecord>): string[] {
+  return [...sweeps.values()]
+    .filter((r) => r.status === "running")
+    .sort((a, b) => b.started_at - a.started_at)
+    .map((r) => r.id);
+}
+
+function sweepInputKey(input: CatalogSweepInput): string {
+  return JSON.stringify({
+    roles: [...input.roles].sort(),
+    sources: input.sources?.slice().sort() ?? null,
+    country: input.country ?? null,
+    industry: input.industry ?? null,
+    freshness_hours: input.freshness_hours ?? null,
+    exclude: input.exclude?.slice().sort() ?? null,
+    remote: input.remote ?? null,
+    role_breadth: input.role_breadth ?? null,
+    exhaustive: input.exhaustive ?? false,
+  });
+}
+
+function isExpired(record: SweepRecord, now = Date.now()): boolean {
+  if (record.status === "running") return false;
+  const end = record.finished_at ?? record.started_at;
+  return now - end > SWEEP_TTL_MS;
+}
+
+function purgeExpired(sweeps: Map<string, SweepRecord>, now = Date.now()): void {
+  for (const [id, record] of sweeps) {
+    if (isExpired(record, now)) sweeps.delete(id);
+  }
+}
+
+function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
+  const since = Math.max(0, opts.since ?? 0);
+  return {
+    id: record.id,
+    status: record.status,
+    jobs: record.jobs.slice(since),
+    error: record.error,
+    next_cursor: record.jobs.length,
+    meta: {
+      roles: record.input.roles,
+      boards_read: record.boards_read,
+      slice_total: record.slice_total,
+      found: record.jobs.length,
+      elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
+      exhaustive: Boolean(record.input.exhaustive),
+      filter_contract: record.input.filter_contract,
+    },
+  };
+}
+
+/** Process-local sweep storage (stdio today; replaceable for Tier 2 hosted). */
+export class InMemorySweepStore {
+  private readonly sweeps = new Map<string, SweepRecord>();
+
+  findEquivalentRunning(input: CatalogSweepInput): SweepHandle | null {
+    purgeExpired(this.sweeps);
+    const key = sweepInputKey(input);
+    for (const record of this.sweeps.values()) {
+      if (record.status === "running" && sweepInputKey(record.input) === key) {
+        return { id: record.id, status: record.status };
+      }
+    }
+    return null;
+  }
+
+  start(input: CatalogSweepInput, run: SweepRunner): SweepHandle {
+    purgeExpired(this.sweeps);
+    if (!input.roles.length) {
+      return {
+        id: "",
+        status: "rejected",
+        rejection_reason: "No roles were provided after trimming whitespace.",
+      };
+    }
+
+    const existing = this.findEquivalentRunning(input);
+    if (existing) return existing;
+
+    if (countRunningSweeps(this.sweeps) >= MAX_RUNNING_SWEEPS) {
+      const active = runningSweepIds(this.sweeps);
+      const reason =
+        `${MAX_RUNNING_SWEEPS} catalog sweeps are already running (${active.join(", ")}). ` +
+        "Poll sweep_results on one of those, or wait for a crawl to finish, before starting another.";
+      log.warn("sweep rejected", { reason, active });
+      return { id: "", status: "rejected", rejection_reason: reason, active_sweeps: active };
+    }
+
+    const abort = new AbortController();
+    const record: SweepRecord = {
+      id: randomUUID(),
+      input,
+      status: "running",
+      jobs: [],
+      seen: new Set<string>(),
+      started_at: Date.now(),
+      boards_read: 0,
+      slice_total: 0,
+      abort,
+    };
+    this.sweeps.set(record.id, record);
+
+    while (this.sweeps.size > MAX_SWEEPS) {
+      const finished = [...this.sweeps.values()]
+        .filter((r) => r.status !== "running")
+        .sort((a, b) => a.started_at - b.started_at);
+      const oldest = finished[0];
+      if (!oldest) break;
+      this.sweeps.delete(oldest.id);
+    }
+
+    void run({
+      signal: abort.signal,
+      onJob: (job) => {
+        if (abort.signal.aborted) return;
+        const key = job.id || job.apply_url;
+        if (record.seen.has(key)) return;
+        record.seen.add(key);
+        record.jobs.push(job);
+      },
+      onProgress: ({ boards_read, slice_total }) => {
+        record.boards_read = boards_read;
+        record.slice_total = slice_total;
+      },
+    })
+      .then((meta) => {
+        if (abort.signal.aborted) {
+          record.status = "cancelled";
+        } else {
+          record.status = "done";
+          record.boards_read = meta.boards_read;
+          record.slice_total = meta.slice_total;
+        }
+        record.finished_at = Date.now();
+        log.info("sweep finished", { id: record.id, jobs: record.jobs.length, boards: meta.boards_read, status: record.status });
+      })
+      .catch((error) => {
+        record.status = abort.signal.aborted ? "cancelled" : "failed";
+        record.error = String(error);
+        record.finished_at = Date.now();
+        log.warn("sweep failed", { id: record.id, error: String(error), status: record.status });
+      });
+
+    return { id: record.id, status: record.status };
+  }
+
+  lookup(id: string, opts: { since?: number } = {}): SweepLookup {
+    purgeExpired(this.sweeps);
+    const record = this.sweeps.get(id);
+    if (!record) return { kind: "missing" };
+    if (isExpired(record)) {
+      this.sweeps.delete(id);
+      return { kind: "expired" };
+    }
+    return { kind: "found", view: toView(record, opts) };
+  }
+
+  list(): SweepView[] {
+    purgeExpired(this.sweeps);
+    return [...this.sweeps.values()]
+      .sort((a, b) => b.started_at - a.started_at)
+      .map((r) => toView(r));
+  }
+
+  reset(): void {
+    this.sweeps.clear();
+  }
+}

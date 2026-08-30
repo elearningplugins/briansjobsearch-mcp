@@ -4,6 +4,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { createServer } from "../src/mcp/index.js";
+import { packageVersion } from "../src/version.js";
+import { resetRateLimits } from "../src/mcp/rateLimit.js";
+
+test.afterEach(() => {
+  resetRateLimits();
+});
 
 /**
  * The server layer had no tests at all: every suite here called the core
@@ -57,6 +63,19 @@ test("the server registers every tool it documents, catalog_boards included", as
       "vendor_search",
       "verify_jobs",
     ]);
+  } finally {
+    await close();
+  }
+});
+
+test("core pipeline tools advertise outputSchema for structured results", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    for (const name of ["plan_search", "expand_boards", "verify_jobs", "catalog_boards"]) {
+      const tool = tools.find((t) => t.name === name);
+      assert.ok(tool?.outputSchema, `${name} should declare outputSchema`);
+    }
   } finally {
     await close();
   }
@@ -301,6 +320,48 @@ test("expand_boards accepts the boards array catalog_boards tells callers to pas
   }
 });
 
+test("sweep_results unknown id returns isError", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({ name: "sweep_results", arguments: { sweep_id: "nope" } })) as {
+      isError?: boolean;
+    };
+    assert.equal(result.isError, true);
+  } finally {
+    await close();
+  }
+});
+
+test("every tool advertises MCP annotations", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    for (const tool of tools) {
+      assert.ok(tool.annotations, `${tool.name} is missing annotations`);
+      assert.notEqual(tool.annotations?.readOnlyHint, undefined, `${tool.name} missing readOnlyHint`);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("list_sources schema rejects unknown properties", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const schema = tools.find((t) => t.name === "list_sources")?.inputSchema as {
+      additionalProperties?: boolean;
+    };
+    assert.equal(schema.additionalProperties, false);
+  } finally {
+    await close();
+  }
+});
+
+test("package version matches semver", () => {
+  assert.match(packageVersion(), /^\d+\.\d+\.\d+$/);
+});
+
 /**
  * The filters a caller can apply must exist on every tool that returns jobs.
  *
@@ -332,6 +393,116 @@ test("every job-returning tool can express the same filters", async () => {
     for (const tool of ["deep_sweep", "expand_boards", "vendor_search"]) {
       assert.ok(props(tool).includes("widen_roles"), `${tool} cannot turn widening off`);
     }
+  } finally {
+    await close();
+  }
+});
+
+test("render_report writes HTML and respects open: false", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({
+      name: "render_report",
+      arguments: {
+        jobs: [{ title: "QA", company: "Acme", apply_url: "https://example.com/jobs/1" }],
+        title: "Test report",
+        open: false,
+      },
+    })) as { isError?: boolean; content: Array<{ text: string }> };
+    assert.notEqual(result.isError, true);
+    const body = JSON.parse(result.content[0]!.text);
+    assert.ok(body.path);
+    assert.equal(body.opened, false);
+  } finally {
+    await close();
+  }
+});
+
+test("refine_search returns adjusted find_jobs input", async () => {
+  const { client, close } = await connect();
+  try {
+    const previous = { roles: ["QA Engineer"], freshness_hours: 24, sources: ["greenhouse"] };
+    const refined = await callJson(client, "refine_search", {
+      previous_input: previous,
+      directive: "broaden",
+    });
+    assert.ok(refined.input);
+    assert.ok(Array.isArray(refined.changes) && refined.changes.length > 0);
+    assert.match(refined.next_step, /find_jobs/);
+  } finally {
+    await close();
+  }
+});
+
+test("deep_sweep is rate limited after the first call", async () => {
+  const { client, close } = await connect();
+  try {
+    const args = { roles: ["QA Engineer"], sources: ["greenhouse"], widen_roles: false };
+    const first = (await client.callTool({ name: "deep_sweep", arguments: args })) as { isError?: boolean };
+    assert.notEqual(first.isError, true);
+    const second = (await client.callTool({ name: "deep_sweep", arguments: args })) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    assert.equal(second.isError, true);
+    assert.match(second.content[0]!.text, /Rate limit exceeded/);
+  } finally {
+    await close();
+  }
+});
+
+test("server version in initialize matches package.json", async () => {
+  const { client, close } = await connect();
+  try {
+    const ver = await client.getServerVersion();
+    assert.equal(ver?.version, packageVersion());
+    assert.equal(ver?.name, "briansjobsearch-mcp");
+  } finally {
+    await close();
+  }
+});
+
+test("render_report rejects paths outside the report sandbox", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({
+      name: "render_report",
+      arguments: {
+        jobs: [{ title: "QA", company: "Acme", apply_url: "https://example.com/jobs/1" }],
+        path: "../../../etc/passwd",
+        open: false,
+      },
+    })) as { isError?: boolean; content: Array<{ text: string }> };
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /render_report failed/);
+  } finally {
+    await close();
+  }
+});
+
+test("deep_sweep rejects blank roles", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({
+      name: "deep_sweep",
+      arguments: { roles: ["   "], sources: ["greenhouse"], widen_roles: false },
+    })) as { content: Array<{ text: string }> };
+    const body = JSON.parse(result.content[0]!.text);
+    assert.equal(body.status, "rejected");
+    assert.match(body.rejection_reason, /No roles were provided/);
+  } finally {
+    await close();
+  }
+});
+
+test("sweep_results without a started sweep returns isError", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({
+      name: "sweep_results",
+      arguments: { sweep_id: "00000000-0000-4000-8000-000000000000" },
+    })) as { isError?: boolean };
+    assert.equal(result.isError, true);
   } finally {
     await close();
   }

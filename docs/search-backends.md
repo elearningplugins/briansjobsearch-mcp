@@ -126,6 +126,18 @@ pretending otherwise.
 Force a backend with
 `BJS_SEARCH_PROVIDER=brave-api|searxng|openserp|chrome|serper|scrape`.
 
+### MCP stdio server
+
+The MCP entrypoint sets `BJS_MCP_STDIO=1` at startup. In that mode **browser-based
+search is disabled entirely** — neither Chrome CDP (`:9333` dev session) nor
+OpenSERP will be used, even if you set `BJS_SEARCH_PROVIDER=chrome` or
+`openserp` in the MCP host config. `render_report` may still open a local HTML
+file in the browser; that is separate from search.
+
+Use the delegated pipeline (`plan_search` → your web search → `expand_boards` →
+`verify_jobs`), or configure an API/metasearch backend for `find_jobs`
+(`BRAVE_API_KEY`, `SERPER_API_KEY`, or a self-hosted SearXNG instance).
+
 Note that Chrome 150 refuses `--remote-debugging-port` on your default profile
 directory (a hardening change since Chrome 136), so the browser backend needs a
 separate `--user-data-dir`.

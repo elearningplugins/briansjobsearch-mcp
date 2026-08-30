@@ -4,6 +4,7 @@ import { dedupe } from "./dedupe.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { titleMatches, decodeEntities } from "./expandBoards.js";
 import { parseJobPostingsJsonLd, salaryFromLd, isRemote } from "../enrich/page.js";
+import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 
@@ -177,6 +178,18 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
   const started = Date.now();
   const now = opts.now ?? Date.now();
   const warnings: string[] = [];
+  if (!opts.fetch) {
+    try {
+      await assertPublicHttpUrl(url);
+    } catch (error) {
+      const reason = error instanceof UnsafeUrlError ? error.message : String(error);
+      return {
+        jobs: [],
+        warnings: [reason],
+        meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started },
+      };
+    }
+  }
   const fetchPage =
     opts.fetch ??
     (async (target: string) => {

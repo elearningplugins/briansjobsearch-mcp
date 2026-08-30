@@ -18,8 +18,10 @@ scheduled feed scrapes, a delay of roughly 6 to 72 hours. Searching the ATS
 directly means applying while few other people have seen the job. See
 [METHODOLOGY.md](METHODOLOGY.md).
 
-> v1 is a prototype. It is local, stateless, and stores nothing. Read
-> [Limitations](#limitations) before relying on it.
+> v1 is a prototype. It runs locally over stdio, keeps sweep state in memory for
+> the life of the process, and may write HTML reports and learned board tokens
+> to disk. It does not see your resume. Read [Limitations](#limitations) and
+> [Privacy](#privacy) before relying on it.
 
 ## The one constraint that shapes everything
 
@@ -294,7 +296,9 @@ Once the repo is public, `"command": "npx"` with
 ### Cursor
 
 `.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` globally — same
-shape as the Claude Desktop snippet above.
+shape as the Claude Desktop snippet above. See
+[docs/mcp-stdio-config.example.json](docs/mcp-stdio-config.example.json) for an
+`npx` + npm package example once published.
 
 Restart the client, then ask it to list its tools. All six should appear:
 `find_jobs`, `plan_search`, `verify_jobs`, `expand_boards`, `list_sources` and
@@ -965,6 +969,7 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_CACHE_TTL_MS` | `0` | Reuse board responses within a run. `0` fetches fresh. |
 | `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
 | `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
+| `BJS_MCP_STDIO` | unset | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report. |
 
 `find_jobs` has its own backend settings, which nothing else needs — see
 [docs/search-backends.md](docs/search-backends.md).
@@ -1007,6 +1012,17 @@ Unit tests for the deduper, freshness filter, and liveness check:
 npm test
 ```
 
+## Distribution and security
+
+- [CHANGELOG.md](CHANGELOG.md) — release notes
+- [SECURITY.md](SECURITY.md) — vulnerability reporting and local threat model
+- [RELEASING.md](RELEASING.md) — npm and MCP Registry publish steps
+- [server.json](server.json) — MCP Registry metadata (stdio npm package)
+- [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — future hosted HTTP/OAuth plan (not shipped yet)
+- [docs/oauth-scopes.md](docs/oauth-scopes.md) — planned OAuth scopes (Tier 2)
+- [docs/data-retention.md](docs/data-retention.md) — what the server stores and for how long
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute
+
 ## Limitations
 
 - **`find_jobs` needs a search backend; the delegated pipeline needs nothing.**
@@ -1022,11 +1038,12 @@ npm test
   says which, per job.
 - **Coverage is a sample, not an index.** Each search returns a page of results,
   not every matching posting. This finds fresh jobs; it does not enumerate them.
-- **The server stores nothing and tracks nothing.** No accounts, nothing written
-  to disk, no searches recorded; it calls only the search backend, the ATS APIs,
-  and the postings themselves. Your resume never reaches it. Generated HTML
-  reports are separate — they carry a pageview beacon unless you pass
-  `--no-analytics`.
+- **Local disk use is limited and configurable.** Sweep handles live in process
+  memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
+  HTML under `BJS_REPORT_DIR` (default: system temp). Learned board tokens append
+  to `BJS_LEARNED_BOARDS` unless set to `off`. No accounts, no search history,
+  and your resume never reaches the server. Generated HTML reports carry a
+  pageview beacon unless you pass `--no-analytics`.
 - **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
   hosted server.
 

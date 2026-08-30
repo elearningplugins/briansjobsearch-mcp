@@ -3,6 +3,7 @@ import { isZohoCareersPortal } from "./zoho.js";
 import { boardFromUrl } from "./expandBoards.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { SOURCES } from "./sources.js";
+import { assertPublicHttpUrl } from "./safeUrl.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
 
@@ -179,6 +180,19 @@ export async function scanSite(input: string, deps: SiteScanDeps = {}): Promise<
   const warnings: string[] = [];
   if (!site) {
     return { site: input, boards: [], warnings: [`"${input}" is not a domain.`], meta: { pages_read: 0, scripts_read: 0, elapsed_ms: 0 } };
+  }
+
+  if (!deps.fetch) {
+    try {
+      await assertPublicHttpUrl(site);
+    } catch (error) {
+      return {
+        site: input,
+        boards: [],
+        warnings: [String(error)],
+        meta: { pages_read: 0, scripts_read: 0, elapsed_ms: Date.now() - started },
+      };
+    }
   }
 
   const fetchPage =

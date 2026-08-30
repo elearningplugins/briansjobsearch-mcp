@@ -40,7 +40,34 @@ export { SerperProvider } from "./serper.js";
  *
  * Force one with
  * BJS_SEARCH_PROVIDER=brave-api|searxng|openserp|chrome|serper|scrape.
+ *
+ * When the process is the MCP stdio server (`BJS_MCP_STDIO=1`, set at startup),
+ * browser-based search backends (Chrome CDP and OpenSERP) are disabled entirely.
+ * Use plan_search + the host's web search, or an API/metasearch backend.
  */
+export function isMcpStdio(env: NodeJS.ProcessEnv): boolean {
+  const mcp = (env.BJS_MCP_STDIO ?? "").trim().toLowerCase();
+  return mcp === "1" || mcp === "true" || mcp === "yes";
+}
+
+const MCP_BROWSER_SEARCH_ERROR =
+  "Browser-based search is disabled in the MCP server (Chrome CDP and OpenSERP). " +
+  "Use plan_search with your host's web search, or set BRAVE_API_KEY / SERPER_API_KEY / BJS_SEARXNG_ENDPOINT.";
+
+export function shouldAutoDetectChromeCdp(env: NodeJS.ProcessEnv): boolean {
+  if (isMcpStdio(env)) return false;
+  const forced = env.BJS_SEARCH_PROVIDER?.trim().toLowerCase();
+  if (forced) return forced === "chrome";
+  return true;
+}
+
+function rejectBrowserSearchInMcp(env: NodeJS.ProcessEnv, forced: string | undefined): void {
+  if (!isMcpStdio(env)) return;
+  if (forced === "chrome" || forced === "openserp") {
+    throw new Error(MCP_BROWSER_SEARCH_ERROR);
+  }
+}
+
 export async function createProviderAsync(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<SearchProvider> {
@@ -61,11 +88,18 @@ export async function createProviderAsync(
     log.info(`search provider: searxng via ${searxngEndpoint}`);
     return new SearxngProvider(searxngEndpoint, env.BJS_SEARXNG_ENGINES?.trim() || undefined);
   }
-  if (forced === "openserp" || (!forced && (await OpenSerpProvider.isAvailable(openSerpEndpoint)))) {
+  rejectBrowserSearchInMcp(env, forced);
+  if (
+    forced === "openserp"
+    || (!forced && !isMcpStdio(env) && (await OpenSerpProvider.isAvailable(openSerpEndpoint)))
+  ) {
     log.info(`search provider: openserp (${engine}) via ${openSerpEndpoint}`);
     return new OpenSerpProvider(openSerpEndpoint, engine);
   }
-  if (forced === "chrome" || (!forced && (await ChromeProvider.isAvailable(endpoint)))) {
+  if (
+    forced === "chrome"
+    || (!forced && shouldAutoDetectChromeCdp(env) && (await ChromeProvider.isAvailable(endpoint)))
+  ) {
     log.info(`search provider: chrome (${engine}) via ${endpoint}`);
     return new ChromeProvider(endpoint, engine);
   }
