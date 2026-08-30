@@ -50,6 +50,35 @@ test("rejects symlink escape from report root", () => {
   }
 });
 
+test("allows a relative path under the report root", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-report-")));
+  const prev = process.env.BJS_REPORT_DIR;
+  process.env.BJS_REPORT_DIR = dir;
+  delete process.env.BJS_REPORT_ALLOW_ARBITRARY;
+  try {
+    const path = resolveReportPath("nested/out.html", undefined);
+    assert.ok(path.includes("nested"));
+    assert.ok(path.endsWith("out.html"));
+    assert.ok(path.startsWith(dir) || path.startsWith("/private" + dir));
+  } finally {
+    if (prev === undefined) delete process.env.BJS_REPORT_DIR;
+    else process.env.BJS_REPORT_DIR = prev;
+  }
+});
+
+test("slugifies empty titles to jobs", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-report-")));
+  const prev = process.env.BJS_REPORT_DIR;
+  process.env.BJS_REPORT_DIR = dir;
+  try {
+    const path = resolveReportPath(undefined, "!!!");
+    assert.match(path, /bjs-jobs-/);
+  } finally {
+    if (prev === undefined) delete process.env.BJS_REPORT_DIR;
+    else process.env.BJS_REPORT_DIR = prev;
+  }
+});
+
 test("allows arbitrary paths when opted in", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-arb-")));
   const prevAllow = process.env.BJS_REPORT_ALLOW_ARBITRARY;

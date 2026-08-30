@@ -27,6 +27,13 @@ export class RateLimitError extends Error {
   }
 }
 
+/** Test seam for token refill behaviour. */
+let nowMs: () => number = () => Date.now();
+
+export function setNowForTests(fn: (() => number) | null): void {
+  nowMs = fn ?? (() => Date.now());
+}
+
 /** Test seam. */
 export function resetRateLimits(): void {
   buckets.clear();
@@ -36,7 +43,7 @@ export function resetRateLimits(): void {
 export function checkRateLimit(tool: string, cost = 1): void {
   const limit = LIMITS[tool];
   if (!limit) return;
-  const now = Date.now();
+  const now = nowMs();
   const state = buckets.get(tool) ?? { tokens: limit.burst, updated: now };
   const elapsed = Math.max(0, now - state.updated);
   state.tokens = Math.min(limit.burst, state.tokens + elapsed * limit.rate);
