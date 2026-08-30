@@ -1,3 +1,4 @@
+import type { Job } from "../core/types.js";
 import type { SweepView } from "../core/sweepJobs.js";
 import { errorResult, jsonByteSize, structuredResult } from "./toolResult.js";
 
@@ -6,6 +7,17 @@ export interface SweepResultsStructuredOptions {
   next_step: string;
   /** Test seam — default reads BJS_MAX_TOOL_RESULT_BYTES. */
   max_bytes?: number;
+}
+
+function buildPayload(
+  view: SweepView,
+  jobs: Job[],
+  next_step: string,
+  baseSince: number,
+): SweepView & { next_step: string } {
+  const paginated = jobs.length < view.jobs.length;
+  const next_cursor = paginated ? baseSince + jobs.length : view.next_cursor;
+  return { ...view, jobs, next_cursor, next_step };
 }
 
 /** Build a schema-valid sweep_results payload that fits under the byte cap. */
@@ -19,17 +31,21 @@ export function sweepResultsStructured(
   let next_step = opts.next_step;
 
   while (jobs.length > 0) {
-    const payload = { ...view, jobs, next_step };
+    const payload = buildPayload(view, jobs, next_step, baseSince);
     if (jsonByteSize(payload) <= limit) {
-      return structuredResult(payload as Record<string, unknown>);
+      return structuredResult(payload as unknown as Record<string, unknown>);
     }
-    jobs = jobs.slice(0, Math.max(1, Math.floor(jobs.length / 2)));
+    if (jobs.length === 1) {
+      jobs = [];
+      break;
+    }
+    jobs = jobs.slice(0, Math.floor(jobs.length / 2));
     next_step =
       `${opts.next_step} Showing ${jobs.length} of ${view.jobs.length} new job(s) in this page; ` +
       `call again with since: ${baseSince + jobs.length} for the rest.`;
   }
 
-  const minimal = { ...view, jobs: [] as SweepView["jobs"], next_step: opts.next_step };
+  const minimal = buildPayload(view, [], opts.next_step, baseSince);
   if (jsonByteSize(minimal) <= limit) {
     return structuredResult({
       ...minimal,
