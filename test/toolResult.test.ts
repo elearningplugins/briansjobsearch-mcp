@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { errorResult, MAX_TOOL_RESULT_BYTES, textResult } from "../src/mcp/toolResult.js";
+import { errorResult, MAX_TOOL_RESULT_BYTES, structuredResult, textResult } from "../src/mcp/toolResult.js";
 
 test("textResult serialises payloads as JSON text content", () => {
   const out = textResult({ ok: true, n: 1 });
@@ -16,6 +16,14 @@ test("textResult truncates oversized payloads with a structured error note", () 
   assert.equal(parsed.error, "tool result truncated");
   assert.equal(parsed.max_bytes, MAX_TOOL_RESULT_BYTES);
   assert.match(parsed.hint, /Narrow filters/);
+});
+
+test("structuredResult includes structuredContent matching the JSON text", () => {
+  const out = structuredResult({ ok: true });
+  assert.equal(out.content[0]?.type, "text");
+  assert.ok("structuredContent" in out);
+  assert.deepEqual(out.structuredContent, { ok: true });
+  assert.equal(out.content[0]?.text, JSON.stringify({ ok: true }, null, 2));
 });
 
 test("errorResult marks isError and returns the message as text", () => {

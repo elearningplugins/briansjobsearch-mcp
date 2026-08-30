@@ -296,7 +296,9 @@ Once the repo is public, `"command": "npx"` with
 ### Cursor
 
 `.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` globally — same
-shape as the Claude Desktop snippet above.
+shape as the Claude Desktop snippet above. See
+[docs/mcp-stdio-config.example.json](docs/mcp-stdio-config.example.json) for an
+`npx` + npm package example once published.
 
 Restart the client, then ask it to list its tools. All six should appear:
 `find_jobs`, `plan_search`, `verify_jobs`, `expand_boards`, `list_sources` and
@@ -1009,6 +1011,17 @@ Unit tests for the deduper, freshness filter, and liveness check:
 ```bash
 npm test
 ```
+
+## Distribution and security
+
+- [CHANGELOG.md](CHANGELOG.md) — release notes
+- [SECURITY.md](SECURITY.md) — vulnerability reporting and local threat model
+- [RELEASING.md](RELEASING.md) — npm and MCP Registry publish steps
+- [server.json](server.json) — MCP Registry metadata (stdio npm package)
+- [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — future hosted HTTP/OAuth plan (not shipped yet)
+- [docs/oauth-scopes.md](docs/oauth-scopes.md) — planned OAuth scopes (Tier 2)
+- [docs/data-retention.md](docs/data-retention.md) — what the server stores and for how long
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute
 
 ## Limitations
 

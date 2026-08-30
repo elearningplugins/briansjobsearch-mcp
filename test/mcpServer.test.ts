@@ -68,6 +68,19 @@ test("the server registers every tool it documents, catalog_boards included", as
   }
 });
 
+test("core pipeline tools advertise outputSchema for structured results", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    for (const name of ["plan_search", "expand_boards", "verify_jobs", "catalog_boards"]) {
+      const tool = tools.find((t) => t.name === name);
+      assert.ok(tool?.outputSchema, `${name} should declare outputSchema`);
+    }
+  } finally {
+    await close();
+  }
+});
+
 test("catalog_boards takes no title parameter, however a caller phrases it", async () => {
   // The contract that keeps role matching where the postings are. If a title
   // ever becomes accepted here it will silently filter company names instead.

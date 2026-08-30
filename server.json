@@ -1,0 +1,77 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.elearningplugins/briansjobsearch-mcp",
+  "title": "Brian's Job Search",
+  "description": "Find fresh job postings from company ATS platforms with authoritative timestamps.",
+  "repository": {
+    "url": "https://github.com/elearningplugins/briansjobsearch-mcp",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "briansjobsearch-mcp",
+      "version": "0.2.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "BRAVE_API_KEY",
+          "description": "Brave Search API key (optional; improves find_jobs / sweeps)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "SERPER_API_KEY",
+          "description": "serper.dev API key (optional search provider)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "BJS_SEARCH_PROVIDER",
+          "description": "Force provider: brave-api|searxng|serper|scrape (stdio MCP never uses chrome/openserp)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_LEARNED_BOARDS",
+          "description": "Path to learned-boards JSONL (written at runtime); set off to disable",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_REPORT_DIR",
+          "description": "Sandbox base directory for render_report HTML output",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_REPORT_ALLOW_ARBITRARY",
+          "description": "Set to 1 to allow explicit report paths outside the sandbox (not recommended)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_SWEEP_TTL_MS",
+          "description": "Milliseconds before completed sweeps expire from memory (default 86400000)",
+          "isRequired": false,
+          "format": "number",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_MAX_TOOL_RESULT_BYTES",
+          "description": "Maximum JSON size for a single MCP tool result (default 2097152)",
+          "isRequired": false,
+          "format": "number",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

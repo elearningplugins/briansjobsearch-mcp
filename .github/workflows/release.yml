@@ -1,0 +1,21 @@
+name: release
+
+# Runs the full test suite when a version tag is pushed. npm publish and MCP
+# registry upload stay manual — see RELEASING.md.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
