@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
+  reordered by boards the family memory has matched, then by the industries a
+  role family concentrates in (`src/core/roleIndustries.ts`), then by platforms
+  whose boards have carried the family most often per board catalogued. Always a
+  permutation of the same slice — no source or board is dropped, and an
+  exhaustive sweep returns the same postings it did before.
+- `sweep_results` returns `warnings`, and sweeps raise them as they happen
+  rather than only in the final result. A crawl that runs for an hour behind a
+  poll can now say what went wrong while it is still going wrong.
+- `familyMemory.sourceCountsForFamily`, `catalog.catalogSliceRows` and
+  `catalog.boardCountsBySource`.
+
+### Fixed
+
+- A failing cross-company index leg is now a warning instead of a `log.debug`
+  line. `vendorSearch` does not throw when a platform refuses it — it returns
+  the failure as a warning and an empty list, and `createSweepRunner` was
+  discarding those, so losing the one leg that makes a sweep feel fast was
+  invisible to anyone watching a status bar.
+- A sweep for a role that matches no known family now says so. It previously
+  fell back to raw catalog order in silence, which is the difference between a
+  first result in seconds and one an hour later.
+- `bench:order` no longer writes to the family memory while measuring it.
+  Strategies ran back to back against the same draw, so the first strategy
+  recorded the boards it matched and later ones read them back as things they
+  already knew — inflating exactly the comparison the benchmark exists to make.
+  The memory is now read once per family and held for the whole run.
+- `npm test` runs with `BJS_FAMILY_MEMORY=off`, so tests no longer read the
+  developer's own accumulated memory.
+
 ### Changed
 
 - README install section: private-repo clone + build is the only working path

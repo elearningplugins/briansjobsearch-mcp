@@ -1,7 +1,9 @@
-import { catalogSlice, loadCatalog } from "./catalog.js";
+import { boardCountsBySource, catalogSliceRows, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
-import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
+import { boardsForFamily, recordFamilyMatches, sourceCountsForFamily } from "./familyMemory.js";
+import { industriesForFamily } from "./roleIndustries.js";
+import { orderSweepSlice, sourceRankFromMemory, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
 import { withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
@@ -93,6 +95,17 @@ export interface CatalogSweepDeps {
   onJob?: (job: Job) => void;
   /** Called after each page, for progress. */
   onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+  /**
+   * Called for every warning as it is raised, rather than only in the result.
+   *
+   * A background sweep hands its result back after an hour or two, which is
+   * long past the moment a warning was worth having: "the cross-company index
+   * leg failed" explains a quiet status bar while it is quiet, and explains
+   * nothing at all once the run is over.
+   */
+  onWarning?: (warning: string) => void;
+  /** Boards matched per platform for this family. Injected for tests. */
+  sourceCountsForFamily?: (family: string | null) => Map<string, number>;
   /** Notes which boards carried a role of this family. Injected for tests. */
   recordFamily?: (boards: BoardRef[], family: string | null) => void;
   /** The boards already known to carry this family. Injected for tests. */
@@ -168,6 +181,17 @@ export async function catalogSweep(
 
   const jobs: Job[] = [];
   const warnings: string[] = [];
+  /**
+   * Keeps a warning and says it out loud at the same time.
+   *
+   * A sweep of the whole catalog runs for an hour or two behind a poll, so a
+   * warning that only appears in the returned result appears long after it
+   * could have been acted on. Everything here goes both places.
+   */
+  const emit = (warning: string) => {
+    warnings.push(warning);
+    deps.onWarning?.(warning);
+  };
   let pagesRead = 0;
   let boardsRead = 0;
   let dropped = 0;
@@ -176,8 +200,6 @@ export async function catalogSweep(
   let exhausted = false;
   let stop = false;
 
-  // The whole slice up front, so several pages can be read at once and no board
-  // is handed to two workers.
   // The family a sweep is for, and the boards already known to carry it. Those
   // are read first: a sweep that stops early then stops having read the boards
   // most likely to answer, rather than an arbitrary first fifty.
@@ -198,9 +220,35 @@ export async function catalogSweep(
   // time was 967 filters and 42 seconds — spent before a single board was read,
   // and charged to the same budget, which then stopped the sweep at zero pages
   // and reported the slice as empty.
-  const everyBoard = catalogSlice(filter, catalog);
+  const everyBoard = catalogSliceRows(filter, catalog);
   const total = everyBoard.length;
-  const sweepOrder = orderByKnown(everyBoard, known);
+
+  // Three signals, none of them a filter: boards this family has been seen on,
+  // the industries it concentrates in, and the platforms whose boards have
+  // carried it most often per board catalogued. See sweepOrder.ts.
+  const industries = industriesForFamily(family);
+  const observed = family
+    ? (deps.sourceCountsForFamily ?? ((f: string | null) => sourceCountsForFamily(f)))(family)
+    : new Map<string, number>();
+  const sweepOrder = toBoardRefs(
+    orderSweepSlice(everyBoard, {
+      known,
+      industries,
+      sourceRank: sourceRankFromMemory(observed, boardCountsBySource(catalog)),
+    }),
+  );
+
+  // Said out loud, because it is the difference between a sweep that finds
+  // something in seconds and one that reads for an hour first, and nothing else
+  // in the run reveals which happened. An unrecognised title is not an error —
+  // every board is still read — but the caller can fix it in a way we cannot.
+  if (!family && total) {
+    emit(
+      `"${input.roles[0] ?? ""}" did not match a known role family, so the catalog is being read in its ` +
+        "shipped order rather than most-likely-first. Every board is still read; the first match just " +
+        "takes longer to reach. A more conventional title for the same work orders the slice.",
+    );
+  }
 
   const pages: BoardRef[][] = [];
   for (let at = Math.max(0, input.start_offset ?? 0); at < sweepOrder.length; at += CATALOG_SWEEP_PAGE) {
@@ -249,11 +297,11 @@ export async function catalogSweep(
             dropped++;
             continue;
           }
-          warnings.push(warning);
+          emit(warning);
         }
       } catch (error) {
         // One bad page is not a reason to abandon the pages behind it.
-          warnings.push(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
+        emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
       }
       pagesRead++;
       boardsRead += ordered.length;
@@ -286,7 +334,7 @@ export async function catalogSweep(
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
   if (!total) {
-    warnings.push(
+    emit(
       "The board catalog holds nothing matching that filter, so this run depends entirely on search. " +
         "The catalog is a partial list of employers; that is not evidence nobody is hiring.",
     );
@@ -295,13 +343,13 @@ export async function catalogSweep(
     // visible: a run that spent its whole budget before reading a board
     // reported the catalog as empty, which is a claim about the world rather
     // than about this run, and the opposite of true.
-    warnings.push(
+    emit(
       `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
         "Nothing here is evidence about those boards — pass exhaustive: true to read the whole " +
         "slice with no clock, or raise budget_ms, or narrow the slice.",
     );
   } else if (!exhausted) {
-    warnings.push(
+    emit(
       `Read ${boardsRead} of ${total} catalogued board(s) before the budget ran out. ` +
         "The rest were not looked at — this is a sample of the catalog, not a search of it. " +
         "Pass exhaustive: true to read all of them; the default clock is 12s, which is two or " +
@@ -310,7 +358,7 @@ export async function catalogSweep(
   }
 
   if (dropped) {
-    warnings.push(`… and ${dropped} more warning(s) from boards that could not be read, not kept.`);
+    emit(`… and ${dropped} more warning(s) from boards that could not be read, not kept.`);
   }
 
   const elapsed = now() - started;

@@ -434,3 +434,132 @@ test("an exhaustive sweep keeps no clock, because that is what the mode is for",
   await catalogSweep({ roles: ["QA Engineer"], exhaustive: true, budget_ms: 1 }, boards(2));
   assert.equal(aborted, false, "deep_sweep exists precisely to ignore a clock");
 });
+
+// ---------------------------------------------------------------------------
+// Reading the likely boards first
+// ---------------------------------------------------------------------------
+
+/** Boards with industries and platforms of our choosing, in a fixed order. */
+function mixed(spec: Array<[CatalogRow["source"], string, string]>): CatalogRow[] {
+  return spec.map(([source, token, industry]) => ({
+    source,
+    token,
+    name: token,
+    industry,
+    country: "united states",
+  }));
+}
+
+/** Ordering-only deps: nothing read from the developer's own family memory. */
+const noMemory = {
+  knownForFamily: () => new Set<string>(),
+  sourceCountsForFamily: () => new Map<string, number>(),
+};
+
+test("the industries a role concentrates in are read before the ones it does not", async () => {
+  // The catalog's one field that bears on the question. A software engineering
+  // role is likelier to sit on a software company's board than a dental
+  // practice's, so the software companies are read first — and the dental
+  // practice is still read, immediately afterwards, in catalog order.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["Software Engineer"], exhaustive: true },
+    mixed([
+      ["ashby", "dentist", "medical practice"],
+      ["ashby", "haulage", "transportation/trucking/railroad"],
+      ["ashby", "saas", "computer software"],
+      ["ashby", "unrecorded", ""],
+      ["ashby", "webco", "internet"],
+    ]),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.deepEqual(seen, ["saas", "webco", "dentist", "haulage", "unrecorded"]);
+});
+
+test("a nurse search is not ordered by a software family's industries", async () => {
+  // The hazard of a single global order: 13 of the 15 titles anyone benchmarks
+  // are white-collar, and a tech-weighted order applied to a clinical search
+  // makes that search worse than catalog order would have.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["Registered Nurse"], exhaustive: true },
+    mixed([
+      ["ashby", "saas", "computer software"],
+      ["ashby", "clinic", "medical practice"],
+      ["ashby", "hospital", "hospital & health care"],
+    ]),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.deepEqual(seen, ["clinic", "hospital", "saas"]);
+});
+
+test("a platform whose boards have carried the family is read before one that has not", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    mixed([
+      ["greenhouse", "gh-1", "computer software"],
+      ["lever", "lv-1", "computer software"],
+      ["greenhouse", "gh-2", "computer software"],
+      ["lever", "lv-2", "computer software"],
+    ]),
+    {
+      expand,
+      now: () => clock.now,
+      knownForFamily: () => new Set<string>(),
+      // Two boards catalogued each, five QA matches remembered on lever.
+      sourceCountsForFamily: () => new Map([["lever", 5]]),
+    },
+  );
+  assert.deepEqual(seen, ["lv-1", "lv-2", "gh-1", "gh-2"]);
+});
+
+test("a role with no known family says so, instead of reading quietly for an hour", async () => {
+  // The failure this exists to explain: a sweep with no ordering signal reads
+  // 126,000 boards in shipped order, and nothing anywhere said why the first
+  // result took an hour to arrive.
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["Underwater Basket Weaver"], exhaustive: true },
+    boards(10),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.match(result.warnings.join(" "), /did not match a known role family/);
+});
+
+test("a recognised role is not warned about", async () => {
+  const clock = { now: 0 };
+  const { expand } = fakeExpander(10, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(10),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.equal(/did not match a known role family/.test(result.warnings.join(" ")), false);
+});
+
+test("warnings are raised while the sweep runs, not only when it ends", async () => {
+  // A background sweep hands its result back after an hour or two, which is
+  // long past the moment a warning was worth having.
+  const clock = { now: 0 };
+  const streamed: string[] = [];
+  let seenByPageTwo = -1;
+  let page = 0;
+  const expand = async () => {
+    page++;
+    if (page === 2) seenByPageTwo = streamed.length;
+    clock.now += 10;
+    return { jobs: [], warnings: [`page ${page} had an unreachable board`] };
+  };
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    boards(150),
+    { expand, now: () => clock.now, onWarning: (w) => streamed.push(w), ...noMemory },
+  );
+  assert.ok(seenByPageTwo >= 1, `page one's warning had not been delivered by page two (${seenByPageTwo})`);
+  assert.deepEqual(streamed, result.warnings);
+});

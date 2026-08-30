@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getSweep, listSweeps, resetSweeps, startSweep, findEquivalentRunningSweep } from "../src/core/sweepJobs.js";
+import {
+  MAX_SWEEP_VIEW_WARNINGS,
+  findEquivalentRunningSweep,
+  getSweep,
+  listSweeps,
+  resetSweeps,
+  startSweep,
+} from "../src/core/sweepJobs.js";
 import type { Job } from "../src/core/types.js";
 
 function job(company: string): Job {
@@ -176,4 +183,41 @@ test("a third distinct running sweep is rejected at the concurrency cap", async 
   assert.deepEqual(third.active_sweeps, [second.id, first.id]);
   release1();
   release2();
+});
+
+test("a warning raised mid-sweep is readable while the sweep is still running", async () => {
+  // `error` is the sweep dying; a warning is what it survived. The one that
+  // matters most — the fast cross-company leg failed, so this will be slow —
+  // is worth nothing if it only arrives with the result an hour later.
+  resetSweeps();
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((resolve) => (release = resolve));
+  const handle = startSweep({ roles: ["QA"] }, async ({ onWarning }) => {
+    onWarning?.("the cross-company index leg failed");
+    await blocked;
+    return { boards_read: 1, slice_total: 1 };
+  });
+
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(getSweep(handle.id)!.warnings, ["the cross-company index leg failed"]);
+  assert.equal(getSweep(handle.id)!.status, "running");
+
+  release();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(getSweep(handle.id)!.warnings, ["the cross-company index leg failed"]);
+});
+
+test("warnings do not grow without bound over a crawl of thousands of pages", async () => {
+  // A sweep of the whole catalog is 2,500 pages and most of them have something
+  // to say about an unreachable board. Holding all of them for a day is a leak,
+  // and returning them is a payload nobody reads.
+  resetSweeps();
+  const handle = startSweep({ roles: ["QA"] }, async ({ onWarning }) => {
+    for (let i = 0; i < MAX_SWEEP_VIEW_WARNINGS + 25; i++) onWarning?.(`board ${i} could not be read`);
+    return { boards_read: 1, slice_total: 1 };
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  const view = getSweep(handle.id)!;
+  assert.equal(view.warnings.length, MAX_SWEEP_VIEW_WARNINGS + 1, "the cap, plus one line saying what was dropped");
+  assert.match(view.warnings.at(-1)!, /25 more warning\(s\), not kept/);
 });

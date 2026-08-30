@@ -264,6 +264,9 @@ async function main() {
           const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
           process.stderr.write(`  … ${boards_read}/${slice_total} boards, ${jobs} found, ${secs}s, ${Math.round(boards_read / secs)}/s\n`);
         },
+        // Live, for the same reason the jobs are. A warning that explains a
+        // quiet hour is worth having during the hour.
+        onWarning: (warning) => process.stderr.write(`  ! ${warning}\n`),
       },
     );
     const m = result.meta;
@@ -271,7 +274,7 @@ async function main() {
       `read ${m.boards_read} of ${m.slice_total} board(s) in ${Math.round(m.elapsed_ms / 1000)}s — ` +
         `${result.jobs.length} match(es)${m.exhausted ? ", slice exhausted" : ", stopped early"}\n`,
     );
-    for (const w of result.warnings.slice(0, 5)) process.stderr.write(`  ! ${w}\n`);
+    // Warnings are printed by onWarning as they happen, not replayed here.
     return;
   }
 

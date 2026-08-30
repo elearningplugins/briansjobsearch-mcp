@@ -49,3 +49,36 @@ test("createSweepRunner returns catalog sweep board counts", async () => {
   assert.equal(typeof result.boards_read, "number");
   assert.equal(typeof result.slice_total, "number");
 });
+
+test("a failed cross-company index leg is a warning, not silence", async (t) => {
+  // This is the leg that makes a sweep feel fast: two platforms answering for
+  // every company on them in one request. When it fails the run does not fail —
+  // it goes quiet for as long as the catalog takes to reach a match, which is
+  // the "ran for two hours and found nothing" report this answers. Logged at
+  // debug, the one observable difference between "working" and "the fast path
+  // is gone" was invisible to everyone watching.
+  const realFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  globalThis.fetch = (async () => {
+    throw new Error("smartrecruiters said no");
+  }) as unknown as typeof fetch;
+
+  const runner = createSweepRunner({
+    roles: ["QA Engineer"],
+    sources: ["smartrecruiters"],
+    budget_ms: 1,
+    limit: 1,
+  });
+  const warnings: string[] = [];
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: (w) => warnings.push(w) });
+
+  const text = warnings.join(" ");
+  // vendorSearch does not throw when a platform refuses it: it returns the
+  // failure as a warning and an empty list. Both halves have to reach the
+  // caller — the platform's own message, and what losing it costs.
+  assert.match(text, /SmartRecruiters search for .* failed/);
+  assert.match(text, /cross-company index leg \(smartrecruiters\) returned nothing/);
+  assert.match(text, /first result to take much longer/);
+});

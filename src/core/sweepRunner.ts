@@ -9,9 +9,17 @@ import type { FindJobsInput } from "./types.js";
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
 export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
-  return async ({ onJob, onProgress, signal }) => {
+  return async ({ onJob, onProgress, onWarning, signal }) => {
     if (signal?.aborted) throw signal.reason;
-    if (vendorPlatformsForSources(input.sources).length) {
+    const platforms = vendorPlatformsForSources(input.sources);
+    /** Says what a lost fast path costs, in the terms someone watching feels it. */
+    const quiet = (what: string) =>
+      onWarning?.(
+        `The cross-company index leg (${platforms.join(", ")}) ${what}. ` +
+          "The sweep continues on the catalog alone, which reads boards one at a time — " +
+          "expect the first result to take much longer than usual.",
+      );
+    if (platforms.length) {
       try {
         const vendor = await vendorSearch({
           roles: input.roles,
@@ -23,12 +31,28 @@ export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
           limit: 200,
         });
         for (const job of vendor.jobs) onJob(job);
+        // vendorSearch does not throw when a platform refuses it — it returns
+        // the failure as a warning and an empty list, and every one of those
+        // warnings was being dropped on the floor here. That, and not the catch
+        // below, is the path a real outage takes.
+        for (const warning of vendor.warnings) onWarning?.(warning);
+        if (vendor.warnings.length && !vendor.jobs.length) quiet("returned nothing");
       } catch (error) {
-        log.debug("vendor leg of sweep failed", { error: String(error) });
+        // This is the leg that makes a sweep feel fast. SmartRecruiters and
+        // Workable answer for every company on them in one request, which is
+        // why the first job usually arrives in seconds rather than minutes —
+        // and the catalog leg behind it is 126,000 boards read one at a time.
+        //
+        // So when this fails the run does not fail; it goes quiet, for as long
+        // as the catalog takes to reach a match. Logging that at debug meant
+        // the one observable difference between "working" and "the fast path
+        // is gone" was invisible to everyone watching a status bar.
+        log.warn("vendor leg of sweep failed", { error: String(error) });
+        quiet(`failed: ${String(error)}`);
       }
     }
 
-    const result = await catalogSweep(input, undefined, { onJob, onProgress });
+    const result = await catalogSweep(input, undefined, { onJob, onProgress, onWarning });
     return { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
   };
 }

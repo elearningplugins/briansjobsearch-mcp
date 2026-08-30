@@ -206,6 +206,24 @@ a different role filters what is already in memory. Measured over one slice of
 `expand_boards` never uses that cache — it answers "what went up today" and
 fetches live.
 
+**The order boards are read in is a permutation, never a filter.** A sweep is
+126,000 boards, almost none of which will ever carry the role being looked for,
+so the order decides whether the first result arrives in seconds or in an hour.
+Three signals reorder the slice, in decreasing order of what they are worth:
+boards a past sweep actually matched for this kind of role; boards whose
+catalogued industry is one the role concentrates in; and platforms whose boards
+have carried the role most often per board catalogued. Every other board is
+still read, immediately afterwards, in its original catalog order — so a board
+whose industry the dataset never recorded, or that nothing has ever been seen on,
+costs a later read and never a missed job. An exhaustive sweep returns the same
+set of postings whatever order it read them in.
+
+Roles the server does not recognise get no ordering at all, and it says so in
+`warnings` rather than reading quietly for an hour. Only families that genuinely
+concentrate in a few industries carry an industry hint: every company on earth
+employs an accountant and a recruiter, so a hint for those would push real
+answers back as often as forward.
+
 **`expand_boards` is the step it is tempting to skip, and the one that costs the
 most to skip.** Search engines rank on accumulated links, so a job posted today
 is effectively invisible to them — while the company that posted it ranks fine.

@@ -4,7 +4,7 @@ import type { Job } from "./types.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
-import { SWEEP_TTL_MS } from "./sweepJobs.js";
+import { MAX_SWEEP_VIEW_WARNINGS, SWEEP_TTL_MS } from "./sweepJobs.js";
 
 interface SweepRecord {
   id: string;
@@ -13,6 +13,9 @@ interface SweepRecord {
   status: SweepStatus;
   jobs: Job[];
   error?: string;
+  warnings: string[];
+  /** Warnings raised past the cap, counted rather than kept. */
+  warnings_dropped: number;
   started_at: number;
   finished_at?: number;
   boards_read: number;
@@ -71,6 +74,9 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
     status: record.status,
     jobs: record.jobs.slice(since),
     error: record.error,
+    warnings: record.warnings_dropped
+      ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
+      : [...record.warnings],
     next_cursor: record.jobs.length,
     meta: {
       roles: record.input.roles,
@@ -128,6 +134,8 @@ export class InMemorySweepStore {
       status: "running",
       jobs: [],
       seen: new Set<string>(),
+      warnings: [],
+      warnings_dropped: 0,
       started_at: Date.now(),
       boards_read: 0,
       slice_total: 0,
@@ -156,6 +164,17 @@ export class InMemorySweepStore {
       onProgress: ({ boards_read, slice_total }) => {
         record.boards_read = boards_read;
         record.slice_total = slice_total;
+      },
+      onWarning: (warning) => {
+        if (abort.signal.aborted) return;
+        // Capped rather than unbounded: an unreachable-board-heavy crawl raises
+        // one of these per page, and 2,500 of them held for a day is a leak and
+        // a payload nobody reads.
+        if (record.warnings.length >= MAX_SWEEP_VIEW_WARNINGS) {
+          record.warnings_dropped++;
+          return;
+        }
+        record.warnings.push(warning);
       },
     })
       .then((meta) => {

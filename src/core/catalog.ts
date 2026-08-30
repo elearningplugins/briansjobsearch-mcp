@@ -409,7 +409,7 @@ function filterRows(
  * entire budget before a single board was read. The sweep wants the slice, not
  * a page, so it should ask for the slice.
  */
-export function catalogSlice(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): BoardRef[] {
+export function catalogSliceRows(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): CatalogRow[] {
   const sources = (filter.sources ?? []).map(norm).filter(Boolean);
   return filterRows(
     catalog,
@@ -420,7 +420,32 @@ export function catalogSlice(filter: CatalogFilter, catalog: CatalogRow[] = load
       keepUnknown: filter.include_unclassified ?? false,
     },
     () => {},
-  ).map(({ source, token }) => ({ source, token }));
+  );
+}
+
+/**
+ * The same slice as board identities alone.
+ *
+ * A caller that means to *order* the slice wants the rows, because the industry
+ * is on the row and nowhere else — dropping it here and looking it up again
+ * later would mean a second pass over 126,000 rows to recover a field this
+ * function was already holding.
+ */
+export function catalogSlice(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): BoardRef[] {
+  return catalogSliceRows(filter, catalog).map(({ source, token }) => ({ source, token }));
+}
+
+/**
+ * How many boards the catalog holds for each platform.
+ *
+ * The denominator for any per-source rate. Without it, "lever matched 40 boards
+ * and join matched 60" reads as a fact about the platforms when it is a fact
+ * about the catalog: join ships nine times as many boards as lever.
+ */
+export function boardCountsBySource(catalog: CatalogRow[] = loadCatalog()): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of catalog) counts.set(row.source, (counts.get(row.source) ?? 0) + 1);
+  return counts;
 }
 
 export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): CatalogResult {

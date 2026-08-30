@@ -164,6 +164,30 @@ export function boardsForFamily(family: string | null, opts: { path?: string } =
 }
 
 /**
+ * How many boards on each platform have carried this family.
+ *
+ * The same records `boardsForFamily` returns, counted by source rather than
+ * listed. A per-board hint answers "read this board first"; this answers "read
+ * this *platform* first", which is the only thing that helps on the boards the
+ * memory has never seen — and on a first sweep that is all of them but a few
+ * thousand.
+ *
+ * Counts only. Turning them into an order needs the catalog's own board counts
+ * to divide by, which live in catalog.ts; see `sourceRankFromMemory`.
+ */
+export function sourceCountsForFamily(family: string | null, opts: { path?: string } = {}): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!family) return counts;
+  if (!opts.path && !enabled()) return counts;
+  const index = load(opts.path ?? memoryPath());
+  for (const record of index.values()) {
+    if (record.family !== family) continue;
+    counts.set(record.source, (counts.get(record.source) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
  * The same boards, with the ones known for this family first.
  *
  * A permutation and never a filter: every board is still read, because a board

@@ -10,6 +10,7 @@ import {
   boardsForFamily,
   orderByFamily,
   recordFamilyMatches,
+  sourceCountsForFamily,
   resetFamilyMemory,
 } from "../src/core/familyMemory.js";
 import type { BoardRef } from "../src/core/expandBoards.js";
@@ -138,4 +139,51 @@ test("property: ordering is a permutation, never a filter", () => {
       assert.deepEqual([...ordered].map((b) => b.token).sort(), slice.map((b) => b.token).sort());
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// The same records, counted by platform
+// ---------------------------------------------------------------------------
+
+test("matches are countable per platform, so a source order can be derived", () => {
+  // A per-board hint says "read this board first". It says nothing at all about
+  // the boards nobody has ever read — which, on a first sweep, is all of them.
+  // Counting the same records by platform is what generalises to those.
+  const path = fresh();
+  recordFamilyMatches(
+    [
+      { source: "lever", token: "a" },
+      { source: "lever", token: "b" },
+      { source: "greenhouse", token: "c" },
+    ],
+    "qa",
+    { path, now: T1 },
+  );
+  const counts = sourceCountsForFamily("qa", { path });
+  assert.equal(counts.get("lever"), 2);
+  assert.equal(counts.get("greenhouse"), 1);
+});
+
+test("counting one family does not count another's boards", () => {
+  const path = fresh();
+  recordFamilyMatches([{ source: "lever", token: "a" }], "qa", { path, now: T1 });
+  recordFamilyMatches([{ source: "lever", token: "b" }], "nurse", { path, now: T1 });
+  assert.equal(sourceCountsForFamily("qa", { path }).get("lever"), 1);
+  assert.equal(sourceCountsForFamily("nurse", { path }).get("lever"), 1);
+});
+
+test("a board recorded twice is counted once, not twice", () => {
+  // Records are keyed by family, source and token, so a board matched on every
+  // sweep for a year is one observation and not three hundred.
+  const path = fresh();
+  recordFamilyMatches([{ source: "lever", token: "a" }], "qa", { path, now: T1 });
+  recordFamilyMatches([{ source: "lever", token: "a" }], "qa", { path, now: T2 });
+  assert.equal(sourceCountsForFamily("qa", { path }).get("lever"), 1);
+});
+
+test("an unrecognised family counts nothing rather than guessing", () => {
+  const path = fresh();
+  recordFamilyMatches([{ source: "lever", token: "a" }], "qa", { path, now: T1 });
+  assert.equal(sourceCountsForFamily(null, { path }).size, 0);
+  assert.equal(sourceCountsForFamily("underwater basket weaver", { path }).size, 0);
 });

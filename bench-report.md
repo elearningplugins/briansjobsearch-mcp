@@ -67,6 +67,17 @@ rather than the company dataset — so `industry: "internet"` meant "internet
 none of them. Unknown is now treated as unknown rather than as different, and
 the baseline strategy went from 29 jobs to 126 on the strength of that alone.
 
+> **The numbers above were measured with a benchmark that wrote to the memory it
+> was measuring.** Every strategy ran against the same draw back to back, and
+> only the *reads* were suppressed for the cold strategies — so "catalog order"
+> recorded the boards it matched, and "known boards first", running third and
+> fifth in the same trial, read them back as boards it already knew. The
+> comparison that bug inflates (135 → 178 jobs, 2.4s → 2.2s) is the one this
+> table exists to make, so treat that row as an upper bound rather than a
+> measurement. `bench:order` no longer writes at all, and reads the memory once
+> per family and holds it; a rerun is needed before these numbers can be
+> compared with anything measured after that fix.
+
 A caveat on reading the two runs against each other: the second had both warm
 memory *and* that fix, so the cold-to-warm difference is not a measure of the
 memory. Only the within-run pairs above are.
