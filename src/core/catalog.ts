@@ -435,19 +435,6 @@ export function catalogSlice(filter: CatalogFilter, catalog: CatalogRow[] = load
   return catalogSliceRows(filter, catalog).map(({ source, token }) => ({ source, token }));
 }
 
-/**
- * How many boards the catalog holds for each platform.
- *
- * The denominator for any per-source rate. Without it, "lever matched 40 boards
- * and join matched 60" reads as a fact about the platforms when it is a fact
- * about the catalog: join ships nine times as many boards as lever.
- */
-export function boardCountsBySource(catalog: CatalogRow[] = loadCatalog()): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const row of catalog) counts.set(row.source, (counts.get(row.source) ?? 0) + 1);
-  return counts;
-}
-
 export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loadCatalog()): CatalogResult {
   const warnings: string[] = [];
   // 0 means the whole slice. The page cap is a convenience for a caller who

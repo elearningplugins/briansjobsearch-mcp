@@ -1,9 +1,9 @@
-import { boardCountsBySource, catalogSliceRows, loadCatalog } from "./catalog.js";
+import { catalogSliceRows, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
-import { boardsForFamily, recordFamilyMatches, sourceCountsForFamily } from "./familyMemory.js";
+import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
-import { orderSweepSlice, sourceRankFromMemory, toBoardRefs } from "./sweepOrder.js";
+import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
 import { withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
@@ -104,8 +104,12 @@ export interface CatalogSweepDeps {
    * nothing at all once the run is over.
    */
   onWarning?: (warning: string) => void;
-  /** Boards matched per platform for this family. Injected for tests. */
-  sourceCountsForFamily?: (family: string | null) => Map<string, number>;
+  /**
+   * The industries this family concentrates in. Injected for tests, and for the
+   * benchmark: turning one signal off is the only way to measure what it is
+   * worth, and the default is a pure function with no seam of its own.
+   */
+  industriesForFamily?: (family: string | null) => Set<string>;
   /** Notes which boards carried a role of this family. Injected for tests. */
   recordFamily?: (boards: BoardRef[], family: string | null) => void;
   /** The boards already known to carry this family. Injected for tests. */
@@ -223,20 +227,11 @@ export async function catalogSweep(
   const everyBoard = catalogSliceRows(filter, catalog);
   const total = everyBoard.length;
 
-  // Three signals, none of them a filter: boards this family has been seen on,
-  // the industries it concentrates in, and the platforms whose boards have
-  // carried it most often per board catalogued. See sweepOrder.ts.
-  const industries = industriesForFamily(family);
-  const observed = family
-    ? (deps.sourceCountsForFamily ?? ((f: string | null) => sourceCountsForFamily(f)))(family)
-    : new Map<string, number>();
-  const sweepOrder = toBoardRefs(
-    orderSweepSlice(everyBoard, {
-      known,
-      industries,
-      sourceRank: sourceRankFromMemory(observed, boardCountsBySource(catalog)),
-    }),
-  );
+  // Two signals, neither of them a filter: boards this family has been seen on,
+  // and the industries it concentrates in. See sweepOrder.ts for the third that
+  // was measured and removed.
+  const industries = (deps.industriesForFamily ?? industriesForFamily)(family);
+  const sweepOrder = toBoardRefs(orderSweepSlice(everyBoard, { known, industries }));
 
   // Said out loud, because it is the difference between a sweep that finds
   // something in seconds and one that reads for an hour first, and nothing else

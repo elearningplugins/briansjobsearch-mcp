@@ -19,6 +19,20 @@ export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
           "The sweep continues on the catalog alone, which reads boards one at a time — " +
           "expect the first result to take much longer than usual.",
       );
+    // A source filter that names no index platform removes the fast path
+    // entirely — silently, because there is no failure to report. Asking for
+    // "greenhouse, lever, ashby", which is the most natural request a job
+    // seeker makes, costs the two platforms that answer for every company on
+    // them in one request, and the run is a cold catalog crawl from the first
+    // second. That is a legitimate thing to ask for; it is not a legitimate
+    // thing to discover from a status bar that sits empty.
+    if (!platforms.length && input.sources?.length) {
+      onWarning?.(
+        `No cross-company index covers ${input.sources.join(", ")}, so this sweep has no fast leg: ` +
+          "it reads catalogued boards one at a time from the first second. Add smartrecruiters or " +
+          "workable to `sources`, or drop the filter, for results in seconds rather than minutes.",
+      );
+    }
     if (platforms.length) {
       try {
         const vendor = await vendorSearch({

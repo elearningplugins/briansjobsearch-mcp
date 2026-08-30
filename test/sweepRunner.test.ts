@@ -82,3 +82,35 @@ test("a failed cross-company index leg is a warning, not silence", async (t) => 
   assert.match(text, /cross-company index leg \(smartrecruiters\) returned nothing/);
   assert.match(text, /first result to take much longer/);
 });
+
+test("a source filter that covers no index platform says the fast leg is gone", async () => {
+  // "greenhouse, lever, ashby" is the most natural request a job seeker makes,
+  // and it silently removes the two platforms that answer for every company on
+  // them in one request. There is no failure to report, which is exactly why
+  // it needed saying: the run is a cold catalog crawl from the first second.
+  const runner = createSweepRunner({
+    roles: ["QA Engineer"],
+    sources: ["greenhouse", "lever", "ashby"],
+    budget_ms: 1,
+    limit: 1,
+  });
+  const warnings: string[] = [];
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: (w) => warnings.push(w) });
+  assert.match(warnings.join(" "), /No cross-company index covers greenhouse, lever, ashby/);
+});
+
+test("no such warning when the caller named no sources at all", async (t) => {
+  // The default covers both index platforms, so there is nothing to say.
+  const realFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
+  globalThis.fetch = (async () => {
+    throw new Error("offline");
+  }) as unknown as typeof fetch;
+
+  const runner = createSweepRunner({ roles: ["QA Engineer"], budget_ms: 1, limit: 1 });
+  const warnings: string[] = [];
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: (w) => warnings.push(w) });
+  assert.equal(/No cross-company index covers/.test(warnings.join(" ")), false);
+});

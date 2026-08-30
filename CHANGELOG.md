@@ -10,15 +10,34 @@ All notable changes to this project are documented here. The format follows
 
 - Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
   reordered by boards the family memory has matched, then by the industries a
-  role family concentrates in (`src/core/roleIndustries.ts`), then by platforms
-  whose boards have carried the family most often per board catalogued. Always a
+  role family concentrates in (`src/core/roleIndustries.ts`). Always a
   permutation of the same slice — no source or board is dropped, and an
-  exhaustive sweep returns the same postings it did before.
+  exhaustive sweep returns the same postings it did before. Measured live:
+  early yield improved in 8 of 8 paired trials across four role families.
+- `npm run bench:sources` — a stratified survey of how often each platform's
+  boards actually carry a role, conditioned on industry. Manual, one pass,
+  roughly `per × sources` requests; never scheduled and never in CI.
+- `AI Engineer`, `AI/ML`, `generative AI` and `LLM` titles now reach the data
+  family. "AI Engineer" is among the most-searched titles and previously matched
+  nothing, so it got no role widening and no ordering at all.
 - `sweep_results` returns `warnings`, and sweeps raise them as they happen
   rather than only in the final result. A crawl that runs for an hour behind a
   poll can now say what went wrong while it is still going wrong.
-- `familyMemory.sourceCountsForFamily`, `catalog.catalogSliceRows` and
-  `catalog.boardCountsBySource`.
+- `catalog.catalogSliceRows`.
+
+### Removed
+
+- Source ranking from the sweep ordering, before it ever shipped in a release.
+  Ordering platforms by matches-per-board-catalogued sorted the slice into
+  contiguous blocks, so the first thousand boards became a single ATS: two live
+  Data Engineer trials found zero jobs where the same sweep without it found
+  thirteen, and a simulation on the real catalog puts the chance of a zero-yield
+  opening at 100% whenever that one platform is quiet. A stratified survey also
+  showed the estimate was biased — family-memory density is density of boards
+  *read* — and ranked Lever last of the three platforms a random sample puts
+  first. Source does carry real signal beyond industry (22.7% of Lever's
+  software boards versus 2.0% of Join's), so this is worth redoing from measured
+  rates and interleaved rather than blocked; `bench:sources` is the calibration.
 
 ### Fixed
 

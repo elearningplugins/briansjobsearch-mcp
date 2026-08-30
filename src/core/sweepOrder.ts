@@ -19,12 +19,24 @@ import type { BoardRef } from "./expandBoards.js";
  *   2. **Industry** — the catalog says this board belongs to an industry the
  *      family concentrates in. Cheap, static, and already shipped; see
  *      roleIndustries.ts for why only concentrated families get one.
- *   3. **Source rank** — platforms whose boards have carried this family more
- *      often, per board catalogued, are read before platforms that have not.
- *      Derived from the same memory as (1); see `sourceRankFromMemory`.
  *
- * Ties fall back to catalog order at every level, so a sweep stays reproducible
- * and `start_offset` still means what it said last time.
+ * There was a third — platforms ranked by how often their boards had carried
+ * the family, per board catalogued — and measuring it is why it is not here.
+ * Block-sorting a slice by source does not reorder a sweep so much as spend it:
+ * the first thousand boards became 100% Ashby, and two live trials for Data
+ * Engineer found *zero* jobs while the same sweep without the rank found
+ * thirteen. A stratified survey then showed the rank was also estimating the
+ * wrong thing — density in the family memory is density of boards *read*, and
+ * ranked Lever last of the three platforms a random sample puts first.
+ *
+ * Source does carry real signal beyond industry (22.7% of Lever's software
+ * boards carry a match against 2.0% of Join's), so this is worth redoing from
+ * measured rates, interleaved rather than blocked. `npm run bench:sources` is
+ * the survey that would calibrate it. It is not worth shipping from a biased
+ * estimate that concentrates a whole sweep on one platform.
+ *
+ * Ties fall back to catalog order, so a sweep stays reproducible and
+ * `start_offset` still means what it said last time.
  */
 
 /** Anything with a board identity and, where the catalog knew one, an industry. */
@@ -39,55 +51,6 @@ export interface SweepOrderSignals {
   known?: Set<string>;
   /** Catalog industries this family concentrates in. Empty means no hint. */
   industries?: Set<string>;
-  /** source -> rank; lower is read earlier. A missing source is unranked. */
-  sourceRank?: Map<string, number>;
-}
-
-/**
- * Boards that must be observed for a family before a source may be ranked by it.
- *
- * Ranking on one remembered board would be ranking on an accident. This is not
- * a confidence interval and does not pretend to be — it is the threshold below
- * which the honest answer is "no opinion", and a source with no opinion keeps
- * its catalog position rather than being pushed to the back.
- */
-export const MIN_SOURCE_OBSERVATIONS = 5;
-
-/**
- * A source order for a family, from what past sweeps actually matched.
- *
- * Density, not count: `join` catalogues 23,823 boards and `lever` 2,611, so
- * ranking on raw matches would rank on catalog size and put the largest
- * platform first for every family alike. Dividing by the boards catalogued for
- * that source asks the question that matters — of the boards we could read
- * here, what share have ever carried this role?
- *
- * **The known bias, stated rather than hidden:** matches can only be recorded
- * for boards that were read, and boards are read in catalog order, so a source
- * that has historically been read early accumulates more observations than one
- * that has not. This ordering therefore has a mild tendency to keep whatever it
- * already prefers. Two things bound it: the observation floor keeps a single
- * lucky read from creating a rank at all, and — because this only ever reorders
- * — an exhaustive sweep still reaches every board and records matches on the
- * boards the ordering deprioritised. It is a hint that improves as it is used,
- * not a decision that closes over itself.
- */
-export function sourceRankFromMemory(
-  observed: Map<string, number>,
-  catalogued: Map<string, number>,
-  minObservations = MIN_SOURCE_OBSERVATIONS,
-): Map<string, number> {
-  const scored: Array<{ source: string; density: number }> = [];
-  for (const [source, count] of observed) {
-    if (count < minObservations) continue;
-    const total = catalogued.get(source) ?? 0;
-    if (total <= 0) continue;
-    scored.push({ source, density: count / total });
-  }
-  // Highest density first; equal densities keep a stable, name-ordered rank so
-  // two runs of the same memory produce the same sweep.
-  scored.sort((a, b) => b.density - a.density || a.source.localeCompare(b.source));
-  return new Map(scored.map((entry, rank) => [entry.source, rank]));
 }
 
 /**
@@ -101,11 +64,10 @@ export function sourceRankFromMemory(
 export function orderSweepSlice<T extends OrderableRow>(rows: T[], signals: SweepOrderSignals = {}): T[] {
   const known = signals.known ?? new Set<string>();
   const industries = signals.industries ?? new Set<string>();
-  const sourceRank = signals.sourceRank ?? new Map<string, number>();
   // Nothing to say about any row: hand the slice back untouched. Cheap, but
   // mostly it is a promise — an unrecognised role is swept in catalog order,
   // not in some other family's idea of a good order.
-  if (!known.size && !industries.size && !sourceRank.size) return rows;
+  if (!known.size && !industries.size) return rows;
 
   const ranked = rows.map((row, at) => {
     const tier = known.has(`${row.source}:${row.token}`)
@@ -113,11 +75,7 @@ export function orderSweepSlice<T extends OrderableRow>(rows: T[], signals: Swee
       : industries.size && row.industry && industries.has(row.industry)
         ? 1
         : 2;
-    // Known boards keep catalog order among themselves. They are already the
-    // strongest signal there is, and a platform average has no business
-    // reordering per-board evidence.
-    const rank = tier === 0 ? 0 : (sourceRank.get(row.source) ?? Number.MAX_SAFE_INTEGER);
-    return { row, at, tier, rank };
+    return { row, at, tier };
   });
 
   // The `at` tiebreak is belt and braces: Array.prototype.sort has been stable
@@ -127,7 +85,7 @@ export function orderSweepSlice<T extends OrderableRow>(rows: T[], signals: Swee
   // or `start_offset` means nothing — and an implicit dependency on a language
   // guarantee is worth one explicit line. A mutant here survives for the same
   // reason: there is no input that distinguishes it.
-  ranked.sort((a, b) => a.tier - b.tier || a.rank - b.rank || a.at - b.at);
+  ranked.sort((a, b) => a.tier - b.tier || a.at - b.at);
   return ranked.map((entry) => entry.row);
 }
 

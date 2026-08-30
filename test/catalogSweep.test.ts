@@ -453,7 +453,6 @@ function mixed(spec: Array<[CatalogRow["source"], string, string]>): CatalogRow[
 /** Ordering-only deps: nothing read from the developer's own family memory. */
 const noMemory = {
   knownForFamily: () => new Set<string>(),
-  sourceCountsForFamily: () => new Map<string, number>(),
 };
 
 test("the industries a role concentrates in are read before the ones it does not", async () => {
@@ -493,28 +492,6 @@ test("a nurse search is not ordered by a software family's industries", async ()
     { expand, now: () => clock.now, ...noMemory },
   );
   assert.deepEqual(seen, ["clinic", "hospital", "saas"]);
-});
-
-test("a platform whose boards have carried the family is read before one that has not", async () => {
-  const clock = { now: 0 };
-  const { seen, expand } = fakeExpander(10, () => false, clock);
-  await catalogSweep(
-    { roles: ["QA Engineer"], exhaustive: true },
-    mixed([
-      ["greenhouse", "gh-1", "computer software"],
-      ["lever", "lv-1", "computer software"],
-      ["greenhouse", "gh-2", "computer software"],
-      ["lever", "lv-2", "computer software"],
-    ]),
-    {
-      expand,
-      now: () => clock.now,
-      knownForFamily: () => new Set<string>(),
-      // Two boards catalogued each, five QA matches remembered on lever.
-      sourceCountsForFamily: () => new Map([["lever", 5]]),
-    },
-  );
-  assert.deepEqual(seen, ["lv-1", "lv-2", "gh-1", "gh-2"]);
 });
 
 test("a role with no known family says so, instead of reading quietly for an hour", async () => {
