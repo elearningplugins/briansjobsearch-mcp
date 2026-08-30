@@ -29,6 +29,8 @@
     "SECURITY.md",
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
+    "THIRD_PARTY_NOTICES.md",
+    "TRADEMARKS.md",
     "LICENSE"
   ],
   "scripts": {

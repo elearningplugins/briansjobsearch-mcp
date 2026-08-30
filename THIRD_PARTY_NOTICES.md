@@ -1,0 +1,72 @@
+# Third-Party Notices
+
+Brian's Job Search MCP includes data derived from the projects listed below.
+Each source is licensed under the MIT License. These notices apply to the
+respective third-party material; the project as a whole remains licensed under
+the MIT License in [LICENSE](LICENSE).
+
+## Invicto69/Job-dataset-samples
+
+Source: <https://huggingface.co/datasets/Invicto69/Job-dataset-samples>
+
+Used for company profile metadata in `data/catalog/boards-v1.json.gz`.
+The dataset card identifies the dataset's license as MIT. The source does not
+publish a separate copyright or permission notice, so there is no additional
+notice to reproduce here.
+
+## kalil0321/ats-scrapers
+
+Source: <https://github.com/kalil0321/ats-scrapers>
+
+Used for per-platform ATS board lists in `data/catalog/boards-v1.json.gz`.
+
+MIT License
+
+Copyright (c) 2026 Kalil Bouzigues
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## colophon-group/jobseek
+
+Source: <https://github.com/colophon-group/jobseek>
+
+Used for ATS board entries from `boards.csv` in
+`data/catalog/boards-v1.json.gz`.
+
+MIT License
+
+Copyright (c) 2025 Viktor Shcherbakov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

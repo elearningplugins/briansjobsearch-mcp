@@ -1103,7 +1103,11 @@ packages it for AI assistants; the site is the original and the authority.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Third-party material and its required
+attributions are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The MIT License does not grant rights to the "Brian's Job Search" name, logo,
+or branding. See [TRADEMARKS.md](TRADEMARKS.md) for permitted trademark uses.
 
 ### The shipped catalog
 
