@@ -68,6 +68,19 @@ test("the server registers every tool it documents, catalog_boards included", as
   }
 });
 
+test("every tool advertises outputSchema for structured results", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, 16);
+    for (const tool of tools) {
+      assert.ok(tool.outputSchema, `${tool.name} should declare outputSchema`);
+    }
+  } finally {
+    await close();
+  }
+});
+
 test("core pipeline tools advertise outputSchema for structured results", async () => {
   const { client, close } = await connect();
   try {

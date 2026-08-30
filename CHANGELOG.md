@@ -12,8 +12,7 @@ All notable changes to this project are documented here. The format follows
   `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub templates, Dependabot.
 - Tier 2 prep: `SweepStore` wiring, `registerTools()` extraction, OAuth scope and
   data-retention docs.
-- MCP `outputSchema` + `structuredContent` on `plan_search`, `expand_boards`,
-  `verify_jobs`, and `catalog_boards` (0.4.0).
+- MCP `outputSchema` + `structuredContent` on all 16 tools (0.4.0).
 
 ## [0.2.0] - 2026-08-30
 
