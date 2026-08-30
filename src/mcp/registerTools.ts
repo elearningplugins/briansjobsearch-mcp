@@ -26,11 +26,23 @@ import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
 import { TOOL_ANNOTATIONS } from "./annotations.js";
 import { guarded } from "./guard.js";
-import { errorResult, textResult } from "./toolResult.js";
+import { errorResult, structuredResult } from "./toolResult.js";
 import {
   catalogBoardsOutputSchema,
+  deepSweepOutputSchema,
+  discoverBlueskyOutputSchema,
+  discoverHackerNewsOutputSchema,
+  discoverWellfoundOutputSchema,
   expandBoardsOutputSchema,
+  expandCareerPageOutputSchema,
+  findJobsOutputSchema,
+  listSourcesOutputSchema,
   planSearchOutputSchema,
+  refineSearchOutputSchema,
+  renderReportOutputSchema,
+  scanSiteOutputSchema,
+  sweepResultsOutputSchema,
+  vendorSearchOutputSchema,
   verifyJobsOutputSchema,
 } from "./outputSchemas.js";
 
@@ -298,10 +310,12 @@ export function registerTools(server: McpServer): void {
       description: FIND_JOBS_DESCRIPTION,
       annotations: TOOL_ANNOTATIONS.find_jobs,
       inputSchema: findJobsShape,
+      outputSchema: findJobsOutputSchema,
     },
     async (args, extra) =>
       guarded("find_jobs", extra, () => findJobs(args), {
         signal: true,
+        structured: true,
         progress: { start: "Searching ATS platforms…", done: "Search complete." },
       }),
   );
@@ -403,6 +417,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.render_report,
       description: RENDER_REPORT_DESCRIPTION,
       inputSchema: renderReportShape,
+      outputSchema: renderReportOutputSchema,
     },
     async (args) => {
       try {
@@ -425,7 +440,7 @@ export function registerTools(server: McpServer): void {
           ? { opened: false, reason: "open: false was passed" }
           : openInBrowser(path);
 
-        return textResult({
+        return structuredResult({
           path,
           jobs: jobs.length,
           opened: opened.opened,
@@ -448,6 +463,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.discover_wellfound,
       description: DISCOVER_WELLFOUND_DESCRIPTION,
       inputSchema: discoverWellfoundShape,
+      outputSchema: discoverWellfoundOutputSchema,
     },
     async (args) =>
       guarded("discover_wellfound", undefined, async () => {
@@ -458,7 +474,7 @@ export function registerTools(server: McpServer): void {
           pages: result.pages,
           next_step: "Pass these to verify_jobs for dates, pay and liveness.",
         };
-      }),
+      }, { structured: true }),
   );
 
   server.registerTool(
@@ -469,6 +485,7 @@ export function registerTools(server: McpServer): void {
       description:
         "List the ATS platforms find_jobs can search, their slugs, and which ones expose an authoritative posted timestamp. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
       inputSchema: z.object({}).strict(),
+      outputSchema: listSourcesOutputSchema,
     },
     async () =>
       guarded("list_sources", undefined, async () => ({
@@ -489,7 +506,7 @@ export function registerTools(server: McpServer): void {
         // different backend. It also constructed a provider as a side effect of
         // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
-      })),
+      }), { structured: true }),
   );
 
   server.registerTool(
@@ -562,6 +579,7 @@ export function registerTools(server: McpServer): void {
       title: "Find a company's ATS from its website",
       annotations: TOOL_ANNOTATIONS.scan_site,
       description: SCAN_SITE_DESCRIPTION,
+      outputSchema: scanSiteOutputSchema,
       inputSchema: {
         sites: z.array(z.string()).min(1).max(20)
           .describe('Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.'),
@@ -579,7 +597,7 @@ export function registerTools(server: McpServer): void {
             ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
             : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
         };
-      }),
+      }, { structured: true }),
   );
 
   server.registerTool(
@@ -588,6 +606,7 @@ export function registerTools(server: McpServer): void {
       title: "Read an employer's own careers page",
       annotations: TOOL_ANNOTATIONS.expand_career_page,
       description: CAREER_PAGE_DESCRIPTION,
+      outputSchema: expandCareerPageOutputSchema,
       inputSchema: {
         urls: z.array(z.string()).min(1).max(10)
           .describe("Careers page or job posting URLs, e.g. [\"https://careers.deliveryhero.com/jobs\"]."),
@@ -624,7 +643,7 @@ export function registerTools(server: McpServer): void {
             ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
             : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
         };
-      }),
+      }, { structured: true }),
   );
 
   server.registerTool(
@@ -633,6 +652,7 @@ export function registerTools(server: McpServer): void {
       title: "Search whole ATS platforms at once",
       annotations: TOOL_ANNOTATIONS.vendor_search,
       description: VENDOR_SEARCH_DESCRIPTION,
+      outputSchema: vendorSearchOutputSchema,
       inputSchema: {
         roles: z.array(z.string()).min(1)
           .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
@@ -661,6 +681,7 @@ export function registerTools(server: McpServer): void {
         },
         {
           signal: true,
+          structured: true,
           progress: { start: "Searching platform indexes…", done: "Platform search complete." },
         },
       ),
@@ -672,6 +693,7 @@ export function registerTools(server: McpServer): void {
       title: "Sweep every catalogued board (long-running)",
       annotations: TOOL_ANNOTATIONS.deep_sweep,
       description: DEEP_SWEEP_DESCRIPTION,
+      outputSchema: deepSweepOutputSchema,
       inputSchema: {
         roles: z.array(z.string()).min(1).describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
         sources: z.array(z.string()).optional().describe("Limit to these platforms. Omit for every platform in the catalog."),
@@ -720,7 +742,7 @@ export function registerTools(server: McpServer): void {
             `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
             "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
         };
-      }),
+      }, { structured: true }),
   );
 
   server.registerTool(
@@ -728,6 +750,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "Read what a sweep has found so far",
       annotations: TOOL_ANNOTATIONS.sweep_results,
+      outputSchema: sweepResultsOutputSchema,
       description:
         "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` documents what the sweep honored (roles, freshness, sources, catalog filters) vs plan fields left to web searches (keywords, location, seniority). plan_search starts a sweep by default and returns sweep_id. Sweeps expire from memory after 24 hours (configurable via BJS_SWEEP_TTL_MS).",
       inputSchema: {
@@ -745,7 +768,7 @@ export function registerTools(server: McpServer): void {
           return errorResult(`No sweep with id "${sweep_id}" in this session. Start one with plan_search (default) or deep_sweep.`);
         }
         const shown = lookup.view;
-        return textResult({
+        return structuredResult({
           ...shown,
           next_step:
             shown.status === "running"
@@ -762,7 +785,7 @@ export function registerTools(server: McpServer): void {
       if (shown.kind !== "found") {
         return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
       }
-      return textResult({
+      return structuredResult({
         ...shown.view,
         next_step:
           shown.view.status === "running"
@@ -796,6 +819,7 @@ export function registerTools(server: McpServer): void {
         validate: z.boolean().optional()
           .describe("Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever."),
       },
+      outputSchema: discoverHackerNewsOutputSchema,
     },
     async (args) =>
       guarded("discover_hacker_news", undefined, async () => {
@@ -810,7 +834,7 @@ export function registerTools(server: McpServer): void {
             ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
             : "No board links in those comments.",
         };
-      }),
+      }, { structured: true }),
   );
 
   server.registerTool(
@@ -830,6 +854,7 @@ export function registerTools(server: McpServer): void {
           .describe("Feed URIs (at://…/app.bsky.feed.generator/…). Omit for the curated set. Find more with app.bsky.unspecced.getPopularFeedGenerators?query=jobs, which needs no account either."),
         max_pages: z.number().int().positive().max(20).optional().describe("Pages read per feed, 100 posts each. Default 5."),
       },
+      outputSchema: discoverBlueskyOutputSchema,
     },
     async (args) =>
       guarded("discover_bluesky", undefined, async () => {
@@ -840,7 +865,7 @@ export function registerTools(server: McpServer): void {
             ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
             : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
         };
-      }),
+      }, { structured: true }),
   );
 
   server.registerTool(
@@ -850,6 +875,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.refine_search,
       description:
         'Take the input you passed to find_jobs and a directive ("broaden", "narrow", or "more_recent") and get back an adjusted input to run again. Use it when the first pass returned too few or too many jobs. It does not search — call find_jobs with the returned input.',
+      outputSchema: refineSearchOutputSchema,
       inputSchema: {
         previous_input: z.object(findJobsShape).describe("The exact input object from the previous find_jobs call."),
         directive: z.enum(["broaden", "narrow", "more_recent"])
@@ -864,6 +890,6 @@ export function registerTools(server: McpServer): void {
           changes: refined.changes,
           next_step: "Call find_jobs with the `input` object above.",
         };
-      }),
+      }, { structured: true }),
   );
 }

@@ -15,6 +15,45 @@ export const jobOutputShape = {
   salary: z.string().nullable(),
 };
 
+const jobSchema = z.object(jobOutputShape).passthrough();
+
+const boardRefShape = {
+  source: z.string(),
+  token: z.string(),
+};
+
+const findJobsMetaShape = {
+  queried_sources: z.array(z.string()),
+  provider: z.string(),
+  counts: z.object({
+    raw_hits: z.number(),
+    after_dedupe: z.number(),
+    after_freshness: z.number(),
+    after_liveness: z.number(),
+    returned: z.number(),
+  }),
+  elapsed_ms: z.number(),
+  vendor: z.object({
+    queries: z.number(),
+    platforms: z.array(z.string()),
+    elapsed_ms: z.number(),
+    exhausted: z.boolean(),
+    jobs_found: z.number(),
+  }).optional(),
+  catalog: z.object({
+    boards_read: z.number(),
+    slice_total: z.number(),
+    pages: z.number(),
+    exhausted: z.boolean(),
+    jobs_found: z.number(),
+    elapsed_ms: z.number(),
+  }).optional(),
+  sweep: z.object({
+    id: z.string(),
+    status: z.string(),
+  }).optional(),
+};
+
 const plannedSearchShape = {
   query: z.string(),
   allowed_domains: z.array(z.string()).optional(),
@@ -114,4 +153,140 @@ export const catalogBoardsOutputSchema = {
   complete: z.boolean().optional(),
   catalog_version: z.string().optional(),
   next_step: z.string().optional(),
+};
+
+export const findJobsOutputSchema = {
+  jobs: z.array(jobSchema),
+  warnings: z.array(z.string()),
+  meta: z.object(findJobsMetaShape).passthrough(),
+};
+
+export const renderReportOutputSchema = {
+  path: z.string(),
+  jobs: z.number(),
+  opened: z.boolean(),
+  open_skipped_because: z.string().optional(),
+  note: z.string(),
+};
+
+export const discoverWellfoundOutputSchema = {
+  urls: z.array(z.string()),
+  count: z.number(),
+  pages: z.array(z.object({
+    url: z.string(),
+    status: z.number(),
+    postings: z.number(),
+    kept: z.number(),
+  })),
+  next_step: z.string(),
+};
+
+export const listSourcesOutputSchema = {
+  sources: z.array(z.object({
+    slug: z.string(),
+    label: z.string(),
+    searched_by_default: z.boolean(),
+    authoritative_timestamp: z.boolean(),
+    aggregator: z.boolean(),
+  })),
+  default_sources: z.array(z.string()),
+  note: z.string(),
+};
+
+export const scanSiteOutputSchema = {
+  sites: z.array(z.object({
+    site: z.string(),
+    boards: z.array(z.object(boardRefShape)),
+    pages_read: z.number().optional(),
+    scripts_read: z.number().optional(),
+    elapsed_ms: z.number().optional(),
+  }).passthrough()),
+  boards: z.array(z.object(boardRefShape)),
+  warnings: z.array(z.string()),
+  next_step: z.string(),
+};
+
+export const expandCareerPageOutputSchema = {
+  jobs: z.array(jobSchema),
+  warnings: z.array(z.string()),
+  meta: z.array(z.object({
+    url: z.string(),
+    postings_seen: z.number(),
+    returned: z.number(),
+    pages_followed: z.number(),
+    elapsed_ms: z.number(),
+  })),
+  next_step: z.string(),
+};
+
+export const vendorSearchOutputSchema = {
+  jobs: z.array(jobSchema),
+  boards: z.array(z.object(boardRefShape)),
+  warnings: z.array(z.string()),
+  meta: z.object({
+    queries: z.number(),
+    platforms: z.array(z.string()),
+    elapsed_ms: z.number(),
+    exhausted: z.boolean(),
+  }),
+  next_step: z.string(),
+};
+
+export const deepSweepOutputSchema = {
+  status: z.string(),
+  sweep_id: z.string().optional(),
+  rejection_reason: z.string().optional(),
+  active_sweeps: z.array(z.string()).optional(),
+  next_step: z.string().optional(),
+};
+
+const sweepViewMetaShape = {
+  roles: z.array(z.string()),
+  boards_read: z.number(),
+  slice_total: z.number(),
+  found: z.number(),
+  elapsed_ms: z.number(),
+  exhaustive: z.boolean(),
+  filter_contract: z.record(z.unknown()).optional(),
+};
+
+export const sweepResultsOutputSchema = {
+  id: z.string(),
+  status: z.string(),
+  jobs: z.array(jobSchema),
+  error: z.string().optional(),
+  next_cursor: z.number(),
+  meta: z.object(sweepViewMetaShape),
+  next_step: z.string(),
+};
+
+export const discoverHackerNewsOutputSchema = {
+  boards: z.array(z.object(boardRefShape)),
+  warnings: z.array(z.string()),
+  meta: z.object({
+    queries: z.number(),
+    comments: z.number(),
+    candidates: z.number(),
+    rejected: z.number(),
+    elapsed_ms: z.number(),
+  }),
+  next_step: z.string(),
+};
+
+export const discoverBlueskyOutputSchema = {
+  boards: z.array(z.object(boardRefShape)),
+  warnings: z.array(z.string()),
+  meta: z.object({
+    feeds: z.number(),
+    requests: z.number(),
+    posts: z.number(),
+    elapsed_ms: z.number(),
+  }),
+  next_step: z.string(),
+};
+
+export const refineSearchOutputSchema = {
+  input: z.record(z.unknown()),
+  changes: z.array(z.string()),
+  next_step: z.string(),
 };
