@@ -120,6 +120,13 @@ export function orderSweepSlice<T extends OrderableRow>(rows: T[], signals: Swee
     return { row, at, tier, rank };
   });
 
+  // The `at` tiebreak is belt and braces: Array.prototype.sort has been stable
+  // since ES2019, and ties are already in `at` order, so it can never change
+  // the result. It is kept because the guarantee it restates is the one this
+  // whole module is for — the same memory must sweep in the same order twice,
+  // or `start_offset` means nothing — and an implicit dependency on a language
+  // guarantee is worth one explicit line. A mutant here survives for the same
+  // reason: there is no input that distinguishes it.
   ranked.sort((a, b) => a.tier - b.tier || a.rank - b.rank || a.at - b.at);
   return ranked.map((entry) => entry.row);
 }

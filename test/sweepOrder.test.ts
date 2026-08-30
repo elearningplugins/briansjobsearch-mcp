@@ -222,3 +222,28 @@ test("the shipped catalog has boards for every source it counts", () => {
   assert.ok(counts.size > 0);
   for (const [source, count] of counts) assert.ok(count > 0, source);
 });
+
+test("known boards keep catalog order even when their platforms rank differently", () => {
+  // Rank is a platform average; family memory is evidence about this board. A
+  // known board must not be reshuffled by its platform's rate — and since rank
+  // is only ever compared inside a tier, getting this wrong is invisible unless
+  // two known boards sit on differently ranked platforms.
+  const rows = [row("join", "k1"), row("ashby", "k2"), row("lever", "x")];
+  const ordered = orderSweepSlice(rows, {
+    known: new Set(["join:k1", "ashby:k2"]),
+    sourceRank: new Map([
+      ["ashby", 0],
+      ["join", 1],
+    ]),
+  });
+  assert.deepEqual(tokens(ordered), ["k1", "k2", "x"]);
+});
+
+test("a whole page of equally ranked boards keeps catalog order, not just a handful", () => {
+  // Three elements can survive a broken tiebreak by luck: the sort barely moves
+  // them. A page is fifty, and `start_offset` only means anything if the order
+  // is the same next time.
+  const rows = Array.from({ length: 50 }, (_, i) => row("ashby", `b${String(i).padStart(2, "0")}`));
+  const ordered = orderSweepSlice(rows, { sourceRank: new Map([["ashby", 0]]) });
+  assert.deepEqual(tokens(ordered), tokens(rows));
+});
