@@ -9,8 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - README install section: private-repo clone + build is the only working path
-  today; MCP config examples use `cwd` + `npm start`; split local vs npm config
-  examples; note that `server.json` describes an unpublished npm package.
+  today; MCP config examples lead with direct `node` path (byte-clean stdout);
+  `npm start --silent` documented as a Cursor convenience alternative; note
+  that `server.json` describes an unpublished npm package.
 - MCP stdio server exits quietly on `EPIPE` when the host closes its pipe.
 - Release steps moved from `RELEASING.md` into `CONTRIBUTING.md`.
 - MCP tool annotations: `render_report` is a local, non-destructive side effect

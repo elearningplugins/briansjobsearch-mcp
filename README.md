@@ -274,13 +274,14 @@ npm install
 ### Claude Code
 
 ```bash
-claude mcp add briansjobsearch -- npm start --prefix "$PWD"
+claude mcp add briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
 ```
 
-Or, equivalently:
+Convenience alternative (requires `npm` on your `PATH`; add `--silent` so npm
+does not write its lifecycle banner to stdout — the MCP transport channel):
 
 ```bash
-claude mcp add briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
+claude mcp add briansjobsearch -- npm start --silent --prefix "$PWD"
 ```
 
 Remove it again with `claude mcp remove briansjobsearch`. No API key is required
@@ -290,22 +291,41 @@ for the default delegated workflow (`plan_search` + your host's web search).
 
 `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
 `%APPDATA%\Claude\claude_desktop_config.json` on Windows, or `.cursor/mcp.json`
-/ `~/.cursor/mcp.json` for Cursor. Set **`cwd`** to your clone and run
-**`npm start`** — you only replace the one directory path:
+/ `~/.cursor/mcp.json` for Cursor. Point at the built server with an **absolute
+path** to `dist/src/mcp/index.js` — byte-clean stdout, no dependency on
+`npm` being on the GUI app's `PATH`:
 
 ```json
 {
   "mcpServers": {
     "briansjobsearch": {
-      "command": "npm",
-      "args": ["start"],
-      "cwd": "/path/to/briansjobsearch-mcp"
+      "command": "node",
+      "args": ["/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"]
     }
   }
 }
 ```
 
 See [docs/mcp-stdio-config.local.example.json](docs/mcp-stdio-config.local.example.json).
+
+**Alternative (Cursor):** if `npm` resolves in your environment, you can set
+`cwd` to the clone and run `npm start --silent` — the `--silent` flag keeps
+npm's lifecycle banner off stdout. Cursor honors `cwd`; Claude Desktop may not,
+so prefer the direct `node` form above for Desktop especially on macOS (minimal
+`PATH`) and Windows (`npm.cmd` vs `npm`).
+
+```json
+{
+  "mcpServers": {
+    "briansjobsearch": {
+      "command": "npm",
+      "args": ["start", "--silent"],
+      "cwd": "/path/to/briansjobsearch-mcp"
+    }
+  }
+}
+```
+
 A published-npm example lives in
 [docs/mcp-stdio-config.npm.example.json](docs/mcp-stdio-config.npm.example.json)
 for after release.
@@ -326,7 +346,7 @@ claude mcp add briansjobsearch -- npx -y github:elearningplugins/briansjobsearch
 
 Claude Desktop / Cursor can use `"command": "npx"` with
 `"args": ["-y", "github:elearningplugins/briansjobsearch-mcp"]` instead of the
-local `cwd` block above.
+local `node` path above.
 
 ### Once the package is on npm
 
