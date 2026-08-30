@@ -38,3 +38,13 @@ jobs:
       # the tests actually run against.
       - run: npm ci
       - run: npm test
+      # Keep all development tools through the build and test, then prove the
+      # compiled server still works after the runtime tree is stripped down.
+      # Local development is unchanged: Stryker and fast-check are removed
+      # only from this disposable CI installation after their work is done.
+      - name: Prune development dependencies
+        run: npm prune --omit=dev
+      - name: Verify production dependency tree
+        run: npm ls --omit=dev
+      - name: Smoke-test MCP server after prune
+        run: node --test dist/test/mcpServer.test.js
