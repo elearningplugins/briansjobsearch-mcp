@@ -47,7 +47,10 @@ const WORKABLE_PAGE = {
       created: "2026-08-26T09:00:00.000Z",
       updated: "2026-08-26T09:00:00.000Z",
       company: { id: "1b8a", title: "PeopleCert", website: "https://peoplecert.org" },
-      location: { city: "Athens", country: "Greece" },
+      // The real payload's shape: `subregion` and `countryName`, never
+      // `region`/`country`. The fixture used to invent the latter, which is
+      // exactly why the parser could read keys that never arrive.
+      location: { city: "Athens", subregion: "Attica", countryName: "Greece" },
       workplace: "hybrid",
       url: "https://jobs.workable.com/view/abc/senior-dynamics-365",
       description: "<p>Lead the technical development of our ERP platform.</p>",
@@ -60,6 +63,19 @@ const WORKABLE_PAGE = {
       created: "2026-08-26T10:00:00.000Z",
       company: { id: "x", title: "Acme" },
       url: "https://jobs.workable.com/view/x/not-yet-live",
+    },
+    {
+      // A remote posting carries no city — only the country places it.
+      id: "remote1",
+      title: "Senior QA Engineer",
+      state: "published",
+      created: "2026-08-27T09:00:00.000Z",
+      company: { id: "2c9b", title: "Treatwell" },
+      locations: ["TELECOMMUTE", "Spain"],
+      location: { city: "", subregion: null, countryName: "Spain" },
+      workplace: "remote",
+      url: "https://jobs.workable.com/view/def/remote-senior-qa-engineer-in-spain-at-treatwell",
+      description: "<p>Own quality across the platform.</p>",
     },
   ],
 };
@@ -120,7 +136,7 @@ test("a SmartRecruiters entry with no apply URL is not a job", () => {
 
 test("a Workable result becomes a job with its created date", () => {
   const { jobs } = parseWorkable(WORKABLE_PAGE);
-  assert.equal(jobs.length, 1, "the draft is not a job");
+  assert.equal(jobs.length, 2, "the draft is not a job");
   const [job] = jobs;
   assert.equal(job!.title, "Senior Dynamics 365 Finance & Operations Developer");
   assert.equal(job!.company, "PeopleCert");
@@ -500,4 +516,14 @@ test("a budget ends a request already in flight, not just the next one", async (
   // hunting a SmartRecruiters outage that never happened.
   assert.equal(result.warnings.some((w) => /failed/.test(w)), false, JSON.stringify(result.warnings));
   assert.ok(result.warnings.some((w) => /budget/.test(w)));
+});
+
+test("a Workable location keeps its region and country, remote ones included", () => {
+  // The parser read `region`/`country`, which Workable never sends, so every
+  // location shrank to its city and the remote postings — which have no city —
+  // arrived with no location at all.
+  const [onsite, remote] = parseWorkable(WORKABLE_PAGE).jobs;
+  assert.equal(onsite!.location, "Athens, Attica, Greece");
+  assert.equal(remote!.location, "Spain");
+  assert.equal(remote!.remote, true);
 });

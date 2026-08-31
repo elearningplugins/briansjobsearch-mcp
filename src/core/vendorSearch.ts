@@ -140,7 +140,11 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
     if (!url || !raw?.title || (raw.state && raw.state !== "published")) continue;
 
     const posted = typeof raw?.created === "string" ? raw.created : null;
-    const location = [raw?.location?.city, raw?.location?.region, raw?.location?.country]
+    // Workable's fields are `subregion` and `countryName`. Reading `region`
+    // and `country` — keys it never sends — quietly reduced every location to
+    // its city, and left the remote postings, which carry no city, with no
+    // location at all.
+    const location = [raw?.location?.city, raw?.location?.subregion, raw?.location?.countryName]
       .filter((p) => typeof p === "string" && p)
       .join(", ");
 
