@@ -96,6 +96,9 @@ const COUNTRIES = new Map<string, string>([
   ["bd", "Bangladesh"], ["bangladesh", "Bangladesh"],
   ["lk", "Sri Lanka"], ["sri lanka", "Sri Lanka"],
   ["tw", "Taiwan"], ["taiwan", "Taiwan"],
+  // Boards spell this with a space as often as without.
+  ["viet nam", "Vietnam"],
+  ["np", "Nepal"], ["nepal", "Nepal"],
   ["hk", "Hong Kong"], ["hong kong", "Hong Kong"],
 ]);
 
@@ -147,7 +150,7 @@ const COUNTRY_CODES = new Map<string, string>([
   ["Cyprus", "CY"], ["Armenia", "AM"], ["Slovakia", "SK"], ["Slovenia", "SI"],
   ["Dominican Republic", "DO"], ["Uruguay", "UY"], ["Ecuador", "EC"],
   ["Guatemala", "GT"], ["Bangladesh", "BD"], ["Sri Lanka", "LK"],
-  ["Taiwan", "TW"], ["Hong Kong", "HK"], ["Georgia", "GE"],
+  ["Taiwan", "TW"], ["Hong Kong", "HK"], ["Georgia", "GE"], ["Nepal", "NP"],
 ]);
 
 /**
@@ -157,6 +160,14 @@ const COUNTRY_CODES = new Map<string, string>([
  * regional indicator symbols (U+1F1E6 is A), so this cannot drift out of step
  * with the country list the way a second table would.
  */
+/** The country an ISO alpha-2 code names, for platforms that publish one. */
+export function countryFromAlpha2(code: string | null | undefined): string | null {
+  const wanted = String(code ?? "").trim().toUpperCase();
+  if (wanted.length !== 2) return null;
+  for (const [name, iso] of COUNTRY_CODES) if (iso === wanted) return name;
+  return null;
+}
+
 export function flagFor(country: string | null | undefined): string {
   const code = country ? COUNTRY_CODES.get(country) : undefined;
   if (!code) return "";
@@ -379,6 +390,16 @@ function parseLocationSegment(original: string): ParsedLocation {
     return "";
   });
 
+  // A trailing postal code is not a place: "Fort Worth, TX, USA, 76177" ended
+  // on the ZIP, so the country segment was never the last one and went unread.
+  rest = rest.replace(/\s*,\s*\d{4,5}(?:-\d{4})?\s*$/, "");
+
+  // "Wichita, KS USA" separates the country with a space rather than a comma,
+  // so the segment read as the region was "KS USA" and matched nothing.
+  rest = rest.replace(/\s+([A-Za-z.]{2,14})\s*$/, (whole, tail: string) =>
+    COUNTRIES.has(tail.trim().toLowerCase()) ? `, ${tail.trim()}` : whole,
+  );
+
   const parts = rest.split(/\s*,\s*/).map((p) => p.trim()).filter(Boolean);
   let country: string | null = null;
   let region: string | null = null;
@@ -441,6 +462,9 @@ function parseLocationSegment(original: string): ParsedLocation {
   // Last resort: a city whose country is not in doubt. Only ever fills a gap,
   // never overrides something the posting actually said.
   if (!country && city) country = CITY_COUNTRIES.get(city.toLowerCase()) ?? null;
+  // "Guindy, Chennai" names a neighbourhood before its city, so the part read
+  // as the region is the one the gazetteer knows.
+  if (!country && region) country = CITY_COUNTRIES.get(region.toLowerCase()) ?? null;
 
   // City and country, plus the US state because American readers expect it.
   // Regions elsewhere are the main reason the same place reads three ways —

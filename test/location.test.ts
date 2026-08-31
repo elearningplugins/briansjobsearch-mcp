@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseLocation, locationLabel, flagFor, classifyWorkplace } from "../src/core/location.js";
+import { parseLocation, locationLabel, flagFor, classifyWorkplace, countryFromAlpha2 } from "../src/core/location.js";
 
 /**
  * A sweep of 391 QA postings produced 253 distinct location strings. Every case
@@ -218,4 +218,41 @@ test("an unstated workplace is read from the text, and silence stays silent", ()
   assert.equal(classifyWorkplace(null, "Sydney Office"), null, "most boards publish no field");
   assert.equal(classifyWorkplace(null, "Remote - United States"), "remote");
   assert.equal(classifyWorkplace(null, "Chicago (Hybrid)"), "hybrid");
+});
+test("a lower-case country code is not read as a US state", () => {
+  // "id" is Indonesia and Idaho, "ca" is Canada and California. Case decides:
+  // American boards capitalise the state, and the boards that append an ISO
+  // country code do not. Every one of these used to come back United States,
+  // putting a US flag on a job in Jakarta.
+  assert.equal(locationLabel("Jakarta, id"), "🇮🇩 Jakarta, Indonesia");
+  assert.equal(locationLabel("Toronto, ca"), "🇨🇦 Toronto, Canada");
+  assert.equal(locationLabel("Berlin, de"), "🇩🇪 Berlin, Germany");
+  assert.equal(locationLabel("Delhi, in"), "🇮🇳 Delhi, India");
+});
+
+test("a capitalised state code still reads as American", () => {
+  assert.equal(locationLabel("Palo Alto, CA"), "🇺🇸 Palo Alto, CA, United States");
+  assert.equal(locationLabel("Boise, ID"), "🇺🇸 Boise, ID, United States");
+  // An all-lower-case string gives no signal at all, so the American reading
+  // stays: the board has simply lower-cased everything.
+  assert.equal(locationLabel("sacramento, ca"), "🇺🇸 Sacramento, CA, United States");
+});
+
+test("the location gaps a live report exposed", () => {
+  // Each of these lost the country from the printed text as well as the flag.
+  assert.equal(locationLabel("Ho Chi Minh, Viet Nam"), "🇻🇳 Ho Chi Minh, Vietnam");
+  assert.equal(locationLabel("Kathmandu, Bagmati Province, Nepal"), "🇳🇵 Kathmandu, Nepal");
+  // A trailing ZIP meant the country was never the last segment.
+  assert.equal(locationLabel("Fort Worth, TX, USA, 76177"), "🇺🇸 Fort Worth, TX, United States");
+  // The country separated by a space rather than a comma.
+  assert.equal(locationLabel("Wichita, KS USA"), "🇺🇸 Wichita, KS, United States");
+  // A neighbourhood before its city: the gazetteer knows the second part.
+  assert.equal(locationLabel("Guindy, Chennai"), "🇮🇳 Guindy, India");
+});
+
+test("an ISO code names a country, so a flag needs no gazetteer entry", () => {
+  assert.equal(countryFromAlpha2("AU"), "Australia");
+  assert.equal(countryFromAlpha2("us"), "United States");
+  assert.equal(countryFromAlpha2("ZZ"), null);
+  assert.equal(countryFromAlpha2(null), null);
 });

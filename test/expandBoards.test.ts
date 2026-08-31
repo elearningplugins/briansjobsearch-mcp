@@ -2011,3 +2011,83 @@ test("Ashby pay arrives with the board, not one request per posting", async () =
   assert.equal(result.jobs[0]!.salary, "$210K - $235K");
   assert.equal(result.jobs[0]!.workplace, "remote");
 });
+
+test("a board token becomes a name, or admits it is not one", async () => {
+  const { companyFromToken } = await import("../src/core/expandBoards.js");
+  // Initials read wrong in title case: ASX, not Asx.
+  assert.equal(companyFromToken("asx"), "ASX");
+  assert.equal(companyFromToken("fmr"), "FMR");
+  assert.equal(companyFromToken("3m"), "3M");
+  // Four letters is where the risk flips — these are words, not initials.
+  assert.equal(companyFromToken("sage"), "Sage");
+  assert.equal(companyFromToken("okta"), "Okta");
+  // Three-letter brands that are words are named rather than guessed at.
+  assert.equal(companyFromToken("box"), "Box");
+  // Wordmarks lower-cased on purpose keep their shape.
+  assert.equal(companyFromToken("7shifts"), "7shifts");
+  assert.equal(companyFromToken("impact.com"), "Impact.com");
+  // ADP addresses a board by a GUID and names the employer nowhere, so the
+  // honest answer is no name — not "E95460cb A685 45c6 99ea 7ca0b71dda2c".
+  assert.equal(companyFromToken("e95460cb-a685-45c6-99ea-7ca0b71dda2c"), "");
+});
+
+test("SmartRecruiters states the arrangement as booleans, and both being false is an answer", async () => {
+  const { smartRecruitersWorkplace } = await import("../src/core/expandBoards.js");
+  assert.equal(smartRecruitersWorkplace({ remote: false, hybrid: true }), "hybrid");
+  assert.equal(smartRecruitersWorkplace({ remote: true, hybrid: false }), "remote");
+  assert.equal(smartRecruitersWorkplace({ remote: false, hybrid: false }), "onsite");
+  assert.equal(smartRecruitersWorkplace(undefined), null, "no location is not onsite");
+  assert.equal(smartRecruitersWorkplace({}), null, "nothing stated is not onsite");
+});
+
+test("Greenhouse asks for descriptions when pay is wanted, and not otherwise", async () => {
+  const original = globalThis.fetch;
+  const asked: boolean[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked.push(String(input).includes("content=true"));
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    // Pay lives only in the description, and one board request beats one
+    // request per posting — but content=true turns 40KB into 2MB, so a sweep
+    // that has switched pay off must not be charged for it.
+    await expandBoards({ boards: [{ source: "greenhouse", token: "acme" }], include_salary: true });
+    assert.equal(asked.at(-1), true, "pay wanted, so the description comes too");
+    await expandBoards({ boards: [{ source: "greenhouse", token: "acme" }], include_salary: false });
+    assert.equal(asked.at(-1), false, "no pay and no keywords, so no description");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Workday's detail answers the arrangement, the place and the pay at once", async () => {
+  // The date lookup already fetches this response; it was reading only the
+  // date and a remote boolean. "2 Locations" is a placeholder that names no
+  // place, and Hybrid was flattened away.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/wday/cxs/") && url.includes("/job/")) {
+      return new Response(JSON.stringify({ jobPostingInfo: {
+        startDate: new Date().toISOString().slice(0, 10),
+        remoteType: "Hybrid",
+        location: "Allentown, Pennsylvania, US",
+        jobRequisitionLocation: { country: { alpha2Code: "US" } },
+        jobDescription: "<p>The salary range for this role is $120,000 - $150,000.</p>",
+      } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobPostings: [{
+      title: "QA Engineer", externalPath: "/job/Allentown/QA-Engineer_R1",
+      locationsText: "2 Locations", postedOn: "Posted Today",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }], include_salary: false });
+    const [job] = r.jobs;
+    assert.equal(job!.workplace, "hybrid");
+    assert.equal(job!.location, "Allentown, Pennsylvania, US", "the placeholder is replaced");
+    assert.equal(job!.salary, "$120,000 - $150,000");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

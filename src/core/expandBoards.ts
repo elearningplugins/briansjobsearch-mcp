@@ -6,7 +6,7 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
-import { classifyWorkplace } from "./location.js";
+import { classifyWorkplace, countryFromAlpha2, parseLocation } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
@@ -502,10 +502,21 @@ interface RawPosting {
  * request — no extra round trip, just a larger body — which is what makes
  * searching by skill rather than by job title affordable.
  */
-async function fetchGreenhouse(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+async function fetchGreenhouse(
+  token: string,
+  _roles?: string[],
+  wantText = false,
+  wantSalary = false,
+): Promise<RawPosting[] | null> {
+  // The list carries no description without content=true, so pay can only come
+  // from it — otherwise every posting has to be fetched separately, one request
+  // per job against one per board. But it turns a 40KB board response into 2MB,
+  // which a sweep of a hundred thousand boards cannot afford, so it is asked
+  // for only when the caller wants the text or the pay.
+  const withContent = wantText || wantSalary;
   const response = await httpFetch(
-    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs${wantText ? "?content=true" : ""}`,
-    { timeoutMs: wantText ? 30_000 : 20_000, retries: 1 },
+    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs${withContent ? "?content=true" : ""}`,
+    { timeoutMs: withContent ? 30_000 : 20_000, retries: 1 },
   );
   if (!response.ok) return null;
   const body = (await response.json()) as {
@@ -514,15 +525,22 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
       location?: { name?: string }; first_published?: string; updated_at?: string;
     }>;
   };
-  return (body.jobs ?? []).map((job) => ({
-    title: job.title ?? "",
-    company: job.company_name ?? companyFromToken(token),
-    location: job.location?.name ?? "",
-    posted_at: job.first_published ?? job.updated_at ?? null,
-    apply_url: job.absolute_url ?? "",
-    snippet: "",
-    text: wantText ? plainText(job.content ?? "") : undefined,
-  }));
+  return (body.jobs ?? []).map((job) => {
+    const description = plainText(job.content ?? "");
+    return {
+      title: job.title ?? "",
+      company: job.company_name ?? companyFromToken(token),
+      location: job.location?.name ?? "",
+      posted_at: job.first_published ?? job.updated_at ?? null,
+      apply_url: job.absolute_url ?? "",
+      snippet: description.slice(0, 300),
+      text: wantText ? description : undefined,
+      workplace: classifyWorkplace(null, `${job.location?.name ?? ""} ${job.title ?? ""}`),
+      // Read from the whole description, never the snippet: pay is stated at
+      // the bottom and the snippet is the first 300 characters.
+      salary: extractSalary(description) || null,
+    };
+  });
 }
 
 /** Board descriptions arrive as escaped HTML; keyword matching wants words. */
@@ -650,6 +668,18 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
     }));
 }
 
+/** SmartRecruiters publishes `remote` and `hybrid` as booleans on the location. */
+export function smartRecruitersWorkplace(
+  location: { remote?: boolean; hybrid?: boolean } | undefined,
+): Workplace | null {
+  if (!location) return null;
+  // Checked first: a posting flagged both is one you attend some of the time.
+  if (location.hybrid === true) return "hybrid";
+  if (location.remote === true) return "remote";
+  // Both stated and both false is a real answer, not silence.
+  return location.remote === false || location.hybrid === false ? "onsite" : null;
+}
+
 /** SmartRecruiters is the largest ATS by job count, and its board API is public. */
 async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null> {
   const response = await httpFetch(
@@ -660,7 +690,7 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null>
   const body = (await response.json()) as {
     content?: Array<{
       id?: string; name?: string; releasedDate?: string; company?: { name?: string };
-      location?: { city?: string; region?: string; country?: string; remote?: boolean };
+      location?: { city?: string; region?: string; country?: string; remote?: boolean; hybrid?: boolean };
     }>;
   };
   return (body.content ?? []).map((job) => ({
@@ -671,6 +701,9 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null>
     apply_url: job.id ? `https://jobs.smartrecruiters.com/${encodeURIComponent(token)}/${job.id}` : "",
     snippet: "",
     remote: Boolean(job.location?.remote),
+    // SmartRecruiters states both as booleans on every posting, so the
+    // arrangement is known outright rather than guessed from the location.
+    workplace: smartRecruitersWorkplace(job.location),
   }));
 }
 
@@ -1927,7 +1960,7 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
  * — six thousand roles behind a paged API — where handing the terms to its own
  * search is the difference between finding a title and never reaching it.
  */
-const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>> = {
+const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean, wantSalary?: boolean) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -1966,12 +1999,44 @@ const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?:
  * like "redcellpartners" cannot be split without guessing, and a wrong guess
  * would be worse than a lowercase name.
  */
+/**
+ * A token that is an opaque id rather than a name.
+ *
+ * ADP addresses a board by a GUID `cid`, and title-casing one produced
+ * "E95460cb A685 45c6 99ea 7ca0b71dda2c" on 38 cards — unreadable and
+ * unsearchable. ADP publishes the employer's name nowhere in its API
+ * (`organizationalUnits` comes back empty and the page title is "Recruitment"),
+ * so the honest answer is that the name is unknown.
+ */
+function isOpaqueToken(token: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token.trim());
+}
+
+/**
+ * Three-letter brands written as words rather than initials.
+ *
+ * Held to three letters deliberately. At four the risk flips — Sage, Okta,
+ * Zoom and Meta are words, not initials — and even at three a few brands are
+ * words, so those are named here rather than guessed at.
+ */
+const SHORT_NAME_EXCEPTIONS = new Set(["box", "wix", "aol", "nio", "elf"]);
+
 export function companyFromToken(token: string): string {
+  if (isOpaqueToken(token)) return "";
   return token
     .replace(/[-_]+/g, " ")
     .trim()
     .split(/\s+/)
-    .map((word) => (word.length > 3 && word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word))
+    .map((word) => {
+      if (word !== word.toLowerCase()) return word;
+      // Initials, not a word: "asx" is ASX, "fmr" is FMR, "3m" is 3M. Only up
+      // to three characters, and only letters and digits — a dot or a longer
+      // wordmark is lower-cased on purpose (impact.com, 7shifts, project44).
+      if (word.length <= 3 && /^[0-9]*[a-z]+$/.test(word) && !SHORT_NAME_EXCEPTIONS.has(word)) {
+        return word.toUpperCase();
+      }
+      return word.length > 1 ? word[0].toUpperCase() + word.slice(1) : word;
+    })
     .join(" ");
 }
 
@@ -2206,7 +2271,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const postings = await FETCHERS[board.source](board.token, roles, wantText);
+      const postings = await FETCHERS[board.source](board.token, roles, wantText, input.include_salary !== false);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) rememberPostings(cacheKey, postings);
@@ -2440,7 +2505,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   if (input.include_salary !== false && returned.length) {
     await attachSalaries(returned, boardOfJob);
   }
-  await sharpenWorkdayDates(returned);
+  await sharpenWorkdayPostings(returned);
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
 
   const undatedCount = returned.filter((job) => !job.posted_at).length;
@@ -2539,7 +2604,7 @@ function leverText(posting: any): string {
  * Done here rather than during the board read because it costs a request per
  * posting: the survivors are few, the whole board is not.
  */
-async function sharpenWorkdayDates(jobs: Job[]): Promise<void> {
+async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
   const workday = jobs.filter((job) => job.source === "workday" && job.apply_url);
   if (!workday.length) return;
 
@@ -2570,7 +2635,28 @@ async function sharpenWorkdayDates(jobs: Job[]): Promise<void> {
         }
       }
       if (typeof info.remoteType === "string" && info.remoteType) {
-        job.remote = /remote|telecommute|flexible/i.test(info.remoteType);
+        job.remote = /remote|telecommute/i.test(info.remoteType);
+        // Workday states this outright — "Hybrid" on Cisco's supply-chain role
+        // — and it was being flattened into a boolean, so hybrid was
+        // indistinguishable from five days in the office.
+        job.workplace = classifyWorkplace(info.remoteType, job.location);
+      }
+
+      // "2 Locations" is Workday's placeholder for a posting with several
+      // offices. It names no place, so the card carried no location and no
+      // flag — while this same response gives the primary office outright.
+      const stated = typeof info.location === "string" ? info.location.trim() : "";
+      if (stated && /^\d+\s+locations?$/i.test(job.location.trim())) {
+        job.location = stated;
+      }
+
+      // Where the location still resolves to no country, the requisition names
+      // one as an ISO code. That is a flag for every country at once, rather
+      // than a gazetteer entry per city.
+      const alpha2 = info.jobRequisitionLocation?.country?.alpha2Code;
+      const named = countryFromAlpha2(alpha2);
+      if (named && job.location && !parseLocation(job.location).country) {
+        job.location = `${job.location}, ${named}`;
       }
       // Pay, from the response already in hand.
       //

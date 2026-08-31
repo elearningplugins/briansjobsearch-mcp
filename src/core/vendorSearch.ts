@@ -4,7 +4,7 @@ import { classifyWorkplace } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
-import { titleMatches } from "./expandBoards.js";
+import { titleMatches, smartRecruitersWorkplace } from "./expandBoards.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -108,7 +108,7 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
       location: srLocation(raw?.location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
       remote: raw?.location?.remote === true,
-      workplace: classifyWorkplace(raw?.location?.workplaceType, srLocation(raw?.location)),
+      workplace: smartRecruitersWorkplace(raw?.location),
       posted_at: posted,
       // Straight from the platform, not a crawler's guess about when it looked.
       freshness_confidence: posted ? "high" : "low",
