@@ -18,6 +18,16 @@
  * took, and how many it found inside the budget. Time-to-first-job is the one
  * that matters — a person watching results wants the first one quickly, not a
  * complete answer eventually.
+ *
+ * **Nothing here writes to the family memory.** A sweep normally records the
+ * boards it matched, and this runs several strategies against the same draw
+ * back to back: strategy 1 would record the boards it found and strategies 3
+ * and 5 would then read them back as things they "already knew", so the memory
+ * would look most valuable in exactly the trials where it had just been handed
+ * the answer. The number that bug inflates — "known boards first" against
+ * "catalog order" — is the number this benchmark exists to produce. Every
+ * strategy therefore gets a no-op recorder, and the on-disk memory is read once
+ * per family and held, so it is identical for every strategy and every trial.
  */
 import { catalogBoards } from "../src/core/catalog.js";
 import { catalogSweep } from "../src/core/catalogSweep.js";
@@ -73,6 +83,23 @@ function drawTrial(random: () => number): Trial {
 }
 
 /**
+ * The family memory as it stood when the benchmark started, read once.
+ *
+ * Held rather than re-read so that a trial late in the run meets the same
+ * memory as the first one. Nothing in this script adds to it.
+ */
+const knownCache = new Map<string, Set<string>>();
+function knownFor(family: string | null): Set<string> {
+  if (!family) return new Set<string>();
+  let boards = knownCache.get(family);
+  if (!boards) {
+    boards = boardsForFamily(family);
+    knownCache.set(family, boards);
+  }
+  return boards;
+}
+
+/**
  * `remember: false` turns the family memory off for a run, which is the only
  * way to measure what it is worth: the sweep consults it by default, so a
  * "with memory" and a "without memory" strategy would otherwise be the same
@@ -96,7 +123,13 @@ const sweep = (
       ...extra,
     },
     undefined,
-    { onJob: note, ...(remember ? {} : { knownForFamily: () => new Set<string>() }) },
+    {
+      onJob: note,
+      // Never write. See the note at the top: a benchmark that records what it
+      // found is a benchmark that measures its own earlier strategies.
+      recordFamily: () => {},
+      knownForFamily: remember ? knownFor : () => new Set<string>(),
+    },
   ).then((r) => ({ boardsRead: r.meta.boards_read }));
 
 const STRATEGIES: Strategy[] = [

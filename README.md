@@ -206,6 +206,33 @@ a different role filters what is already in memory. Measured over one slice of
 `expand_boards` never uses that cache — it answers "what went up today" and
 fetches live.
 
+**The order boards are read in is a permutation, never a filter.** A sweep is
+126,000 boards, almost none of which will ever carry the role being looked for,
+so the order decides whether results arrive over the first minute or the ninth.
+Two signals reorder the slice: boards a past sweep actually matched for this
+kind of role, and boards whose catalogued industry is one the role concentrates
+in. Both cover every role family the search asked about, so a sweep for a
+software role and a clinical one reads the likely boards for both rather than
+ordering one behind the other. Every other board is still read, immediately afterwards, in its original
+catalog order — so a board whose industry the dataset never recorded, or that
+nothing has ever been seen on, costs a later read and never a missed job. An
+exhaustive sweep returns the same set of postings whatever order it read them in.
+
+Measured against catalog order on the live catalog, over the first 90 seconds of
+the catalog leg: early yield improved in 8 of 8 paired trials across four role
+families, and a "Registered Nurse" sweep went from 1 job to 129. A third signal —
+ordering platforms by how often their boards had carried the role — was measured
+and **removed**: block-sorting a slice by platform made the first thousand boards
+100% one ATS, which found zero jobs in two live trials where the same sweep
+without it found thirteen. `npm run bench:sources` is the unbiased survey that
+would be needed to redo it properly.
+
+Roles the server does not recognise get no ordering at all, and it says so in
+`warnings` rather than reading quietly for an hour. Only families that genuinely
+concentrate in a few industries carry an industry hint: every company on earth
+employs an accountant and a recruiter, so a hint for those would push real
+answers back as often as forward.
+
 **`expand_boards` is the step it is tempting to skip, and the one that costs the
 most to skip.** Search engines rank on accumulated links, so a job posted today
 is effectively invisible to them — while the company that posted it ranks fine.

@@ -1,7 +1,9 @@
-import { catalogSlice, loadCatalog } from "./catalog.js";
+import { catalogSliceRows, loadCatalog } from "./catalog.js";
 import { expandBoards } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
-import { boardsForFamily, orderByKnown, recordFamilyMatches } from "./familyMemory.js";
+import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
+import { industriesForFamily } from "./roleIndustries.js";
+import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
 import { withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
@@ -93,6 +95,21 @@ export interface CatalogSweepDeps {
   onJob?: (job: Job) => void;
   /** Called after each page, for progress. */
   onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+  /**
+   * Called for every warning as it is raised, rather than only in the result.
+   *
+   * A background sweep hands its result back after an hour or two, which is
+   * long past the moment a warning was worth having: "the cross-company index
+   * leg failed" explains a quiet status bar while it is quiet, and explains
+   * nothing at all once the run is over.
+   */
+  onWarning?: (warning: string) => void;
+  /**
+   * The industries this family concentrates in. Injected for tests, and for the
+   * benchmark: turning one signal off is the only way to measure what it is
+   * worth, and the default is a pure function with no seam of its own.
+   */
+  industriesForFamily?: (family: string | null) => Set<string>;
   /** Notes which boards carried a role of this family. Injected for tests. */
   recordFamily?: (boards: BoardRef[], family: string | null) => void;
   /** The boards already known to carry this family. Injected for tests. */
@@ -168,6 +185,17 @@ export async function catalogSweep(
 
   const jobs: Job[] = [];
   const warnings: string[] = [];
+  /**
+   * Keeps a warning and says it out loud at the same time.
+   *
+   * A sweep of the whole catalog runs for an hour or two behind a poll, so a
+   * warning that only appears in the returned result appears long after it
+   * could have been acted on. Everything here goes both places.
+   */
+  const emit = (warning: string) => {
+    warnings.push(warning);
+    deps.onWarning?.(warning);
+  };
   let pagesRead = 0;
   let boardsRead = 0;
   let dropped = 0;
@@ -176,16 +204,27 @@ export async function catalogSweep(
   let exhausted = false;
   let stop = false;
 
-  // The whole slice up front, so several pages can be read at once and no board
-  // is handed to two workers.
   // The family a sweep is for, and the boards already known to carry it. Those
   // are read first: a sweep that stops early then stops having read the boards
   // most likely to answer, rather than an arbitrary first fifty.
-  const family = roleFamily(input.roles[0] ?? "");
+  // Every family the caller asked about, not just the first one.
+  //
+  // A sweep is given the widened role list, and asking for a Software Engineer
+  // and a Registered Nurse together spans three families. Keying the ordering
+  // on `roles[0]` ordered the whole sweep towards one of them: measured on the
+  // shipped catalog, that pairing read *zero* healthcare boards in its first
+  // five thousand, where plain catalog order would have reached 107 in the
+  // first thousand. Ordering for one role at the expense of another is worse
+  // than not ordering at all, and this became true only when the industry hint
+  // arrived — family memory is usually empty, so keying it on one role cost
+  // nothing visible before.
+  const families = [...new Set(input.roles.map((role) => roleFamily(role)).filter((f): f is string => Boolean(f)))];
   // No family, no reordering — whatever a lookup might return. A role nothing
   // recognises has no boards known to carry it, and inventing an order from
   // some other family's memory would be worse than catalog order.
-  const known = family ? (deps.knownForFamily ?? ((f: string | null) => boardsForFamily(f)))(family) : new Set<string>();
+  const lookupKnown = deps.knownForFamily ?? ((f: string | null) => boardsForFamily(f));
+  const known = new Set<string>();
+  for (const f of families) for (const board of lookupKnown(f)) known.add(board);
   const record = deps.recordFamily ?? ((b: BoardRef[], f: string | null) => recordFamilyMatches(b, f));
 
   // The whole slice up front, in memory and off the network, so it can be put
@@ -198,9 +237,32 @@ export async function catalogSweep(
   // time was 967 filters and 42 seconds — spent before a single board was read,
   // and charged to the same budget, which then stopped the sweep at zero pages
   // and reported the slice as empty.
-  const everyBoard = catalogSlice(filter, catalog);
+  const everyBoard = catalogSliceRows(filter, catalog);
   const total = everyBoard.length;
-  const sweepOrder = orderByKnown(everyBoard, known);
+
+  // Two signals, neither of them a filter: boards this family has been seen on,
+  // and the industries it concentrates in. See sweepOrder.ts for the third that
+  // was measured and removed.
+  const lookupIndustries = deps.industriesForFamily ?? industriesForFamily;
+  // The union, so every family asked about is read early. Many unrelated
+  // families widen the tier until it says little — but a large tier is only
+  // catalog order over more boards, whereas one family's tier is the others
+  // pushed behind it.
+  const industries = new Set<string>();
+  for (const f of families) for (const industry of lookupIndustries(f)) industries.add(industry);
+  const sweepOrder = toBoardRefs(orderSweepSlice(everyBoard, { known, industries }));
+
+  // Said out loud, because it is the difference between a sweep that finds
+  // something in seconds and one that reads for an hour first, and nothing else
+  // in the run reveals which happened. An unrecognised title is not an error —
+  // every board is still read — but the caller can fix it in a way we cannot.
+  if (!families.length && total) {
+    emit(
+      `"${input.roles[0] ?? ""}" did not match a known role family, so the catalog is being read in its ` +
+        "shipped order rather than most-likely-first. Every board is still read; the first match just " +
+        "takes longer to reach. A more conventional title for the same work orders the slice.",
+    );
+  }
 
   const pages: BoardRef[][] = [];
   for (let at = Math.max(0, input.start_offset ?? 0); at < sweepOrder.length; at += CATALOG_SWEEP_PAGE) {
@@ -230,16 +292,31 @@ export async function catalogSweep(
         // A board that carried this kind of role is worth reading first next
         // time. The board, the family and the date — nothing about the posting.
         const inPage = new Set(ordered.map((b) => `${b.source}:${b.token}`));
-        const matched = new Map<string, BoardRef>();
+        // Grouped by the family of the posting that matched, not the family of
+        // the sweep. With one family those are the same thing; with several,
+        // filing every board under the first would tell a later nurse search
+        // that a software company carries nursing roles.
+        const matched = new Map<string | null, Map<string, BoardRef>>();
         for (const job of result.jobs) {
           // Read the board back out of the apply URL rather than looking for a
           // token inside it: "ashby" is a substring of every ashbyhq.com URL,
           // and matching that way credited one board with the whole platform's
           // postings.
           const ref = boardFromUrl(job.apply_url);
-          if (ref && inPage.has(`${ref.source}:${ref.token}`)) matched.set(`${ref.source}:${ref.token}`, ref);
+          if (!ref || !inPage.has(`${ref.source}:${ref.token}`)) continue;
+          // A widened sweep matches titles from its own family, so the posting
+          // names the family better than the query does. When the title is
+          // unrecognised a single-family sweep can still say which family it
+          // was looking for; a multi-family one cannot, and records nothing
+          // rather than guessing.
+          const jobFamily = roleFamily(job.title) ?? (families.length === 1 ? families[0]! : null);
+          const forFamily = matched.get(jobFamily) ?? new Map<string, BoardRef>();
+          forFamily.set(`${ref.source}:${ref.token}`, ref);
+          matched.set(jobFamily, forFamily);
         }
-        if (matched.size) record([...matched.values()], family);
+        for (const [jobFamily, boards] of matched) {
+          if (boards.size) record([...boards.values()], jobFamily);
+        }
         for (const job of result.jobs) {
           jobs.push(job);
           deps.onJob?.(job);
@@ -249,11 +326,11 @@ export async function catalogSweep(
             dropped++;
             continue;
           }
-          warnings.push(warning);
+          emit(warning);
         }
       } catch (error) {
         // One bad page is not a reason to abandon the pages behind it.
-          warnings.push(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
+        emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
       }
       pagesRead++;
       boardsRead += ordered.length;
@@ -286,7 +363,7 @@ export async function catalogSweep(
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
   if (!total) {
-    warnings.push(
+    emit(
       "The board catalog holds nothing matching that filter, so this run depends entirely on search. " +
         "The catalog is a partial list of employers; that is not evidence nobody is hiring.",
     );
@@ -295,13 +372,13 @@ export async function catalogSweep(
     // visible: a run that spent its whole budget before reading a board
     // reported the catalog as empty, which is a claim about the world rather
     // than about this run, and the opposite of true.
-    warnings.push(
+    emit(
       `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
         "Nothing here is evidence about those boards — pass exhaustive: true to read the whole " +
         "slice with no clock, or raise budget_ms, or narrow the slice.",
     );
   } else if (!exhausted) {
-    warnings.push(
+    emit(
       `Read ${boardsRead} of ${total} catalogued board(s) before the budget ran out. ` +
         "The rest were not looked at — this is a sample of the catalog, not a search of it. " +
         "Pass exhaustive: true to read all of them; the default clock is 12s, which is two or " +
@@ -310,7 +387,7 @@ export async function catalogSweep(
   }
 
   if (dropped) {
-    warnings.push(`… and ${dropped} more warning(s) from boards that could not be read, not kept.`);
+    emit(`… and ${dropped} more warning(s) from boards that could not be read, not kept.`);
   }
 
   const elapsed = now() - started;

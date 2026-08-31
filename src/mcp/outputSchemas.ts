@@ -255,6 +255,7 @@ export const sweepResultsOutputSchema = {
   status: z.string(),
   jobs: z.array(jobSchema),
   error: z.string().optional(),
+  warnings: z.array(z.string()),
   next_cursor: z.number(),
   meta: z.object(sweepViewMetaShape),
   next_step: z.string(),

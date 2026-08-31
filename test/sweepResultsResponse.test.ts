@@ -28,6 +28,7 @@ function fakeSweepView(totalJobs: number, since = 0): SweepView {
     id: "sweep-test-id",
     status: "done",
     jobs: jobs.slice(since),
+    warnings: [],
     next_cursor: totalJobs,
     meta: {
       roles: ["Engineer"],
@@ -83,6 +84,7 @@ test("one job larger than max_bytes returns empty fallback without hanging", () 
     id: "sweep-big-job",
     status: "done",
     jobs: [fakeJob(0, "x".repeat(10_000))],
+    warnings: [],
     next_cursor: 1,
     meta: {
       roles: ["Engineer"],

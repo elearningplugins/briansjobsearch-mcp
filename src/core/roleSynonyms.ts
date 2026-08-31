@@ -114,13 +114,22 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: ["data scientist", "data engineer", "analytics", "data analyst", "machine learning", "ml"],
+    // "ai engineer" is one of the most-searched titles on the site and matched
+    // nothing here, so it got no widening and no ordering at all — it fell
+    // through to a raw catalog crawl. The multi-word triggers are substring
+    // matches and the single-word ones are whole-word, so "llm" cannot fire on
+    // "html"; bare "ai" is deliberately absent for the same reason.
+    triggers: [
+      "data scientist", "data engineer", "analytics", "data analyst", "machine learning", "ml",
+      "ai engineer", "ai/ml", "artificial intelligence", "generative ai", "genai", "llm",
+    ],
     titles: [
       "Data Engineer",
       "Data Scientist",
       "Data Analyst",
       "Analytics Engineer",
       "Machine Learning Engineer",
+      "AI Engineer",
       "Research Engineer",
     ],
   },

@@ -24,10 +24,19 @@ export type SweepStatus = "running" | "done" | "failed" | "rejected" | "cancelle
 /** Default 24h; sweeps expire from memory after this unless still running. */
 export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
 
+/** Warnings kept per sweep. A crawl of 126,000 boards can raise thousands. */
+export const MAX_SWEEP_VIEW_WARNINGS = 50;
+
 export interface SweepRunner {
   (hooks: {
     onJob: (job: Job) => void;
     onProgress: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+    /**
+     * Something the caller should know now rather than at the end.
+     *
+     * Optional so a test runner can ignore it; always supplied by the store.
+     */
+    onWarning?: (warning: string) => void;
     signal?: AbortSignal;
   }): Promise<{ boards_read: number; slice_total: number }>;
 }
@@ -44,6 +53,15 @@ export interface SweepView {
   status: SweepStatus;
   jobs: Job[];
   error?: string;
+  /**
+   * What went wrong or went unread, as it happened.
+   *
+   * `error` is the sweep dying; these are the things it survived. A sweep whose
+   * cross-company index leg failed still runs for an hour and still returns
+   * jobs — it just returns the first one much later, and without this nothing
+   * anywhere says why.
+   */
+  warnings: string[];
   next_cursor: number;
   meta: {
     roles: string[];

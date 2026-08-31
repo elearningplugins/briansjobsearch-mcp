@@ -6,6 +6,69 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
+  reordered by boards the family memory has matched, then by the industries a
+  role family concentrates in (`src/core/roleIndustries.ts`). Always a
+  permutation of the same slice — no source or board is dropped, and an
+  exhaustive sweep returns the same postings it did before. Measured live:
+  early yield improved in 8 of 8 paired trials across four role families.
+  Ordering uses every role family the caller asked about, and a matched board is
+  remembered for the family of the *posting* rather than of the query.
+- `npm run bench:sources` — a stratified survey of how often each platform's
+  boards actually carry a role, conditioned on industry. Manual, one pass,
+  roughly `per × sources` requests; never scheduled and never in CI.
+- `AI Engineer`, `AI/ML`, `generative AI` and `LLM` titles now reach the data
+  family. "AI Engineer" is among the most-searched titles and previously matched
+  nothing, so it got no role widening and no ordering at all.
+- `sweep_results` returns `warnings`, and sweeps raise them as they happen
+  rather than only in the final result. A crawl that runs for an hour behind a
+  poll can now say what went wrong while it is still going wrong.
+- `catalog.catalogSliceRows`.
+
+### Removed
+
+- Source ranking from the sweep ordering, before it ever shipped in a release.
+  Ordering platforms by matches-per-board-catalogued sorted the slice into
+  contiguous blocks, so the first thousand boards became a single ATS: two live
+  Data Engineer trials found zero jobs where the same sweep without it found
+  thirteen, and a simulation on the real catalog puts the chance of a zero-yield
+  opening at 100% whenever that one platform is quiet. A stratified survey also
+  showed the estimate was biased — family-memory density is density of boards
+  *read* — and ranked Lever last of the three platforms a random sample puts
+  first. Source does carry real signal beyond industry (22.7% of Lever's
+  software boards versus 2.0% of Join's), so this is worth redoing from measured
+  rates and interleaved rather than blocked; `bench:sources` is the calibration.
+
+### Fixed
+
+- A sweep for several roles was ordered by the first one alone. Measured on the
+  shipped catalog, a Software Engineer + Registered Nurse sweep read zero
+  healthcare boards in its first five thousand — worse for the nurse half than
+  catalog order, which reaches 107 in the first thousand. Only the family
+  memory used to depend on this, and that is usually empty, so it cost nothing
+  visible until the industry hint arrived.
+- `test/sweepRunner.test.ts` swept all 7,179 Greenhouse boards exhaustively over
+  the network at concurrency 1 to assert that two values are numbers. Measured
+  at over ten minutes on a slow network; now bounded by a start offset.
+
+- A failing cross-company index leg is now a warning instead of a `log.debug`
+  line. `vendorSearch` does not throw when a platform refuses it — it returns
+  the failure as a warning and an empty list, and `createSweepRunner` was
+  discarding those, so losing the one leg that makes a sweep feel fast was
+  invisible to anyone watching a status bar.
+- A sweep for a role that matches no known family now says so. It previously
+  fell back to raw catalog order in silence, which is the difference between a
+  first result in seconds and one an hour later.
+- `bench:order` no longer writes to the family memory while measuring it.
+  Strategies ran back to back against the same draw, so the first strategy
+  recorded the boards it matched and later ones read them back as things they
+  already knew — inflating exactly the comparison the benchmark exists to make.
+  The memory is now read once per family and held for the whole run.
+- `npm test` runs with `BJS_FAMILY_MEMORY=off`, so tests no longer read the
+  developer's own accumulated memory.
+
 ### Changed
 
 - README install section: private-repo clone + build is the only working path
