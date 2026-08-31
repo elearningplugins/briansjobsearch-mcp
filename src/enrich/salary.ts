@@ -8,8 +8,25 @@
  * preferred failure.
  */
 
+/**
+ * Currency codes an employer writes beside the figures.
+ *
+ * The list used to stop at six, which is a list of the places pay is quoted in
+ * English. Half the postings that state pay without a symbol are European:
+ * AirHelp writes "16,500 - 22,500 PLN gross/month" and OBDeleven "3600 - 6000
+ * EUR/Month", and both were reported as bare numbers that read as dollars.
+ */
+const CURRENCY_CODES = [
+  "USD", "CAD", "AUD", "NZD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "ISK",
+  "PLN", "CZK", "HUF", "RON", "BGN", "UAH", "RSD", "TRY", "ILS", "AED", "SAR",
+  "INR", "PKR", "LKR", "SGD", "MYR", "THB", "IDR", "PHP", "VND", "HKD", "TWD",
+  "JPY", "KRW", "CNY", "ZAR", "NGN", "KES", "EGP", "MAD", "BRL", "MXN", "ARS",
+  "CLP", "COP", "PEN", "UYU", "DOP", "CRC", "GTQ",
+];
+const CURRENCY_CODES_ALT = CURRENCY_CODES.join("|");
+
 /** Currency symbols and codes seen on ATS postings. */
-const CURRENCY = "\\$|US\\$|USD|CAD|AUD|C\\$|A\\$|€|EUR|£|GBP";
+const CURRENCY = "\\$|US\\$|USD|CAD|AUD|C\\$|A\\$|€|EUR|£|GBP|" + CURRENCY_CODES_ALT;
 
 /** 120,000 · 120000 · 120k · 120.5 — the shapes pay is written in. */
 const NUMBER = "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{2,3}(?:\\.\\d+)?\\s?[kK]|\\d{4,7}(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d+)?";
@@ -152,12 +169,21 @@ function hasPayContext(normalized: string, index: number | undefined): boolean {
  * currency named elsewhere in a long description cannot be attached to them.
  */
 function withTrailingCurrency(matched: string, source: string): string {
-  if (/\b(USD|CAD|AUD|EUR|GBP|NZD)\b/i.test(matched)) return matched;
+  // Only an explicit code counts as already-named. A "$" does not: "$158,200
+  // to $217,600 CAD" is the whole reason this function exists, and treating the
+  // dollar sign as an answer would report Canadian pay as American.
+  const anyCode = new RegExp(`\\b(${CURRENCY_CODES_ALT})\\b`, "i");
+  if (anyCode.test(matched)) return matched;
   const index = source.indexOf(matched);
   if (index < 0) return matched;
+  // Room for a symbol or a three-letter code, and nothing else: the code has to
+  // sit against the figures, or a currency named elsewhere on a long page would
+  // be attached to a number it has nothing to do with.
   const after = source.slice(index + matched.length, index + matched.length + 6);
-  const code = after.match(/^\s*(USD|CAD|AUD|EUR|GBP|NZD)\b/i);
-  return code ? `${matched} ${code[1].toUpperCase()}` : matched;
+  const code = after.match(new RegExp(`^\\s*(${CURRENCY_CODES_ALT})\\b`, "i"));
+  if (code) return `${matched} ${code[1].toUpperCase()}`;
+  const symbol = after.match(/^\s*([€£¥₹])/);
+  return symbol ? `${matched} ${symbol[1]}` : matched;
 }
 
 /**
@@ -186,7 +212,9 @@ function extractUncurrenciedSalary(normalized: string): string {
     if (new RegExp(`${escapeForRegExp(match[0])}\\s*%`).test(window)) continue;
     if (!bigEnough(match[1]) || !bigEnough(match[2])) continue;
     PAY_CONTEXT.lastIndex = 0;
-    return match[0].trim().replace(/\s+/g, " ");
+    // The trailing code was only ever looked for on the symbol path — which is
+    // the one path that already had a currency. Here is where it was needed.
+    return withTrailingCurrency(match[0].trim().replace(/\s+/g, " "), normalized);
   }
   return "";
 }
