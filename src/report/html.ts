@@ -90,6 +90,21 @@ export function snapWindow(requested: string | undefined): ReportWindow | undefi
 }
 
 /** How many of these jobs fall inside a window. */
+/**
+ * A posting's age in hours, at the one precision both the count and the page
+ * agree on.
+ *
+ * The dropdown counted on the exact age while the row carried `toFixed(1)`, so
+ * a posting 1.04 hours old was excluded from "past hour" (1.04 > 1) and shown
+ * by it (rounds to "1.0", which is <= 1). Every row inside that rounding band
+ * appeared without being counted — a list of six under a heading saying four.
+ * One rounding, used by both, cannot disagree with itself.
+ */
+export function ageInHours(postedAt: string | null, now: number): number {
+  const age = (now - Date.parse(postedAt ?? "")) / 3_600_000;
+  return Number.isFinite(age) ? Number(age.toFixed(3)) : Number.NaN;
+}
+
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
   if (w === "all") return jobs.length;
   const olderThan = OLDER_THAN_HOURS[w];
@@ -97,7 +112,7 @@ export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number
 
   return jobs.filter((job) => {
     if (!job.posted_at) return false;
-    const age = (now - Date.parse(job.posted_at)) / 3_600_000;
+    const age = ageInHours(job.posted_at, now);
     if (!Number.isFinite(age)) return false;
     return olderThan ? age >= hours : age <= hours;
   }).length;
@@ -241,7 +256,7 @@ export function engagementLabel(title: string): string | null {
 
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
-  const ageHours = job.posted_at ? (now - Date.parse(job.posted_at)) / 3_600_000 : Number.NaN;
+  const ageHours = job.posted_at ? ageInHours(job.posted_at, now) : Number.NaN;
   // "hybrid" sits beside "remote" and reads the same way, because it answers
   // the same question. It is only ever shown where the platform stated it —
   // never guessed from a location — so a card carrying it can be trusted.
@@ -280,7 +295,7 @@ function jobRow(job: Job, now: number): string {
     ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>`
     : "";
 
-  return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? ageHours.toFixed(1) : ""}">
+  return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? String(ageHours) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>

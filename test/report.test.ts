@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow, engagementLabel } from "../src/report/html.js";
+import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow, engagementLabel, countInWindow } from "../src/report/html.js";
 import type { Job } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-08-24T12:00:00Z");
@@ -490,4 +490,20 @@ test("an onsite or unstated posting carries no arrangement badge", () => {
     assert.doesNotMatch(html, /badge hybrid/);
     assert.doesNotMatch(html, />remote</);
   }
+});
+
+test("the dropdown's count and the rows it shows are the same set", () => {
+  // The count used the exact age and the row carried toFixed(1), so a posting
+  // 1.04 hours old was excluded from "past hour" and displayed by it: a list
+  // of six under a heading saying four.
+  const jobs = [
+    job({ id: "a", apply_url: "https://x/a", posted_at: new Date(NOW - 1.04 * 3_600_000).toISOString() }),
+    job({ id: "b", apply_url: "https://x/b", posted_at: new Date(NOW - 0.5 * 3_600_000).toISOString() }),
+  ];
+  assert.equal(countInWindow(jobs, "1", NOW), 1, "only the half-hour-old posting is inside the hour");
+
+  const html = renderReport({ jobs, now: NOW, window: "1" });
+  const ages = [...html.matchAll(/data-age="([^"]+)"/g)].map((m) => Number(m[1]));
+  // The page filters on `age <= 1`, so no row may round its way under the line.
+  assert.equal(ages.filter((a) => a <= 1).length, 1, "the page shows exactly what the count promised");
 });

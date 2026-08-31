@@ -1,5 +1,5 @@
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
-import { expandBoards } from "./expandBoards.js";
+import { expandBoards, attachSalaries } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
 import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
@@ -45,6 +45,13 @@ export const MAX_SWEEP_WARNINGS = 50;
 
 export interface CatalogSweepInput {
   roles: string[];
+  /**
+   * Fetch pay for the postings that survive the whole sweep. Default true.
+   *
+   * Never asked per page — most of a page's finds are discarded — so this is
+   * one request per returned job, once, at the end.
+   */
+  include_salary?: boolean;
   /**
    * Read every board in the slice, ignoring the time budget and the job count.
    *
@@ -179,9 +186,9 @@ export async function catalogSweep(
         // each page of fifty boards at fifty jobs and dropped the rest without
         // a word — the sweep's own ceiling, invisible beneath expand_boards'.
         limit: input.exhaustive ? 0 : Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
-        // Pay costs one request per surviving job, and a sweep's currency is
-        // requests. The postings it finds still go through the caller's own
-        // enrichment, which reads the page anyway.
+        // Not per page: most of what a page finds is discarded by the next
+        // one's ranking, so paying for its pay would buy answers about jobs
+        // nobody sees. The survivors are enriched once, at the end.
         include_salary: false,
       });
       return { jobs: result.jobs, warnings: result.warnings, throttled: result.meta.boards_throttled };
@@ -417,6 +424,19 @@ export async function catalogSweep(
         "Those boards are fine — this run asked too fast — but their postings are missing here. " +
         "Treat those platforms as sampled rather than read, and sweep them again after a pause.",
     );
+  }
+
+  // The last-mile pay pass the per-page call deliberately skipped.
+  //
+  // Switching it off per page was right; never switching it back on was not.
+  // The comment there promised the survivors would be enriched by "the
+  // caller's own enrichment", but a caller that renders straight from these
+  // results — sweep_results into render_report, which is the common path — has
+  // no such step, so every posting came back "salary not stated" however
+  // plainly it stated one. It runs on the survivors only, which is what the
+  // flag always meant.
+  if (input.include_salary !== false && jobs.length) {
+    await attachSalaries(jobs);
   }
 
   const elapsed = now() - started;

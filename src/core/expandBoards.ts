@@ -2677,7 +2677,7 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
   });
 }
 
-async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
+export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
 
   await mapLimit(jobs, 5, async (job) => {
     if (job.salary) return;
