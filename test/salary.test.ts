@@ -167,3 +167,14 @@ test("a lone currency figure needs pay wording to be read as pay", () => {
   assert.equal(extractSalary("$45/hour"), "$45/hour");
   assert.equal(extractSalary("$120,000 - $150,000"), "$120,000 - $150,000");
 });
+
+test("an invalid large figure does not hide a later genuine salary", () => {
+  assert.equal(
+    extractSalary("Managed a $2,000,000 annual budget. Base salary: $185,000."),
+    "$185,000",
+  );
+  assert.equal(
+    extractSalary("Project value: $500,000. Compensation is 120,000 - 150,000."),
+    "120,000 - 150,000",
+  );
+});

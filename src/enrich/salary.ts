@@ -78,6 +78,13 @@ function bestCurrencyMatch(normalized: string): RegExpMatchArray | null {
   let bestScore = -1;
   for (const candidate of all) {
     const isRange = Boolean(candidate[2]);
+    const hasPer = /(?:\/|per\s)/i.test(candidate[0]);
+    // Reject weak candidates before ranking them. Otherwise a large budget can
+    // win the ranking, fail the context check later, and hide a smaller genuine
+    // salary elsewhere in the same description.
+    if (!isRange && !hasPer && (!bigEnough(candidate[1]) || !hasPayContext(normalized, candidate.index))) {
+      continue;
+    }
     const low = parseFloat(String(candidate[1] ?? "").replace(/[,kK]/g, "")) || 0;
     const magnitude = /[kK]/.test(candidate[1] ?? "") ? low * 1000 : low;
     // A range is far stronger evidence than a lone figure, so it outranks any
