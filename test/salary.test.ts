@@ -148,3 +148,22 @@ test("a currency code after the figures is kept", () => {
 test("a currency named away from the figures is not attached to them", () => {
   assert.equal(extractSalary("We pay in USD and the range is $100,000 to $120,000"), "$100,000 to $120,000");
 });
+
+test("a lone currency figure needs pay wording to be read as pay", () => {
+  // Adient's automation engineer was reported at $500,000 off a requirement
+  // line. Budgets, contract values and fees all outsize a salary on a job
+  // page, so a bare amount cannot be taken on its size alone.
+  assert.equal(
+    extractSalary(
+      "Demonstrated experience leading automation capital projects valued at $500,000 or more, including technical scope, supplier management, schedule, budget, commissioning, and acceptance.",
+    ),
+    "",
+  );
+  assert.equal(extractSalary("Managed a $2,000,000 annual budget"), "");
+  // Wording still lets a genuine lone figure through, and a range or a
+  // per-unit figure states its own shape and never needed the wording.
+  assert.equal(extractSalary("Base salary: $185,000"), "$185,000");
+  assert.equal(extractSalary("The rate of pay is $52.50 per hour"), "$52.50 per hour");
+  assert.equal(extractSalary("$45/hour"), "$45/hour");
+  assert.equal(extractSalary("$120,000 - $150,000"), "$120,000 - $150,000");
+});

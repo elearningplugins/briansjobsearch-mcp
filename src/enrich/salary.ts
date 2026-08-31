@@ -104,8 +104,32 @@ export function extractSalary(text: string | null | undefined): string {
   const isRange = Boolean(match[2]);
   const hasPer = /(\/|per\s)/i.test(whole);
   if (!isRange && !hasPer && !bigEnough(match[1])) return "";
+  // A lone figure was held to nothing but its own size, so any big number
+  // wearing a currency mark became the salary. Adient's automation engineer
+  // came back at $500,000 off "leading automation capital projects valued at
+  // $500,000 or more" — a requirement, not pay. A range or a per-unit figure
+  // ("$45/hour") states its own shape; a bare amount does not, so it has to
+  // earn the reading the same way an uncurrencied one does, from the wording
+  // around it. Budgets, contract values, revenue targets and fees all outsize
+  // a salary on a job page, so size is the one thing that cannot settle this.
+  if (!isRange && !hasPer && !hasPayContext(normalized, match.index)) return "";
 
   return withTrailingCurrency(whole.replace(/\s+/g, " "), normalized);
+}
+
+/**
+ * Whether pay wording sits close enough before a figure to be about it.
+ *
+ * Same window and same vocabulary the uncurrencied path uses, so both paths
+ * agree on what counts as the text calling a number pay.
+ */
+function hasPayContext(normalized: string, index: number | undefined): boolean {
+  if (index === undefined) return false;
+  const before = normalized.slice(Math.max(0, index - CONTEXT_WINDOW), index);
+  PAY_CONTEXT.lastIndex = 0;
+  const found = PAY_CONTEXT.test(before);
+  PAY_CONTEXT.lastIndex = 0;
+  return found;
 }
 
 /**
