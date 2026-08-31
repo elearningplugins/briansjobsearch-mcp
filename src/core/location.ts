@@ -75,6 +75,28 @@ const COUNTRIES = new Map<string, string>([
   ["gi", "Gibraltar"], ["gibraltar", "Gibraltar"],
   ["pk", "Pakistan"], ["per", "Pakistan"], ["pakistan", "Pakistan"],
   ["rs", "Serbia"], ["serbia", "Serbia"],
+  // Seen on live boards but previously unmapped, so their postings showed no
+  // flag and, where the country was the last segment, lost it from the display.
+  ["sa", "Saudi Arabia"], ["saudi arabia", "Saudi Arabia"],
+  ["mt", "Malta"], ["malta", "Malta"],
+  ["hr", "Croatia"], ["croatia", "Croatia"],
+  ["ma", "Morocco"], ["morocco", "Morocco"],
+  ["lt", "Lithuania"], ["lithuania", "Lithuania"],
+  ["lv", "Latvia"], ["latvia", "Latvia"],
+  ["ee", "Estonia"], ["estonia", "Estonia"],
+  ["me", "Montenegro"], ["montenegro", "Montenegro"],
+  ["cy", "Cyprus"], ["cyprus", "Cyprus"],
+  ["am", "Armenia"], ["armenia", "Armenia"],
+  ["ge", "Georgia"], ["sk", "Slovakia"], ["slovakia", "Slovakia"],
+  ["si", "Slovenia"], ["slovenia", "Slovenia"],
+  ["do", "Dominican Republic"], ["dominican republic", "Dominican Republic"],
+  ["uy", "Uruguay"], ["uruguay", "Uruguay"],
+  ["ec", "Ecuador"], ["ecuador", "Ecuador"],
+  ["gt", "Guatemala"], ["guatemala", "Guatemala"],
+  ["bd", "Bangladesh"], ["bangladesh", "Bangladesh"],
+  ["lk", "Sri Lanka"], ["sri lanka", "Sri Lanka"],
+  ["tw", "Taiwan"], ["taiwan", "Taiwan"],
+  ["hk", "Hong Kong"], ["hong kong", "Hong Kong"],
 ]);
 
 /** US states, so "Virginia" and "VA" sort together. */
@@ -120,6 +142,12 @@ const COUNTRY_CODES = new Map<string, string>([
   ["Belgium", "BE"], ["Denmark", "DK"], ["Norway", "NO"], ["Finland", "FI"],
   ["Czechia", "CZ"], ["Greece", "GR"], ["Hungary", "HU"], ["Gibraltar", "GI"],
   ["Pakistan", "PK"], ["Serbia", "RS"],
+  ["Saudi Arabia", "SA"], ["Malta", "MT"], ["Croatia", "HR"], ["Morocco", "MA"],
+  ["Lithuania", "LT"], ["Latvia", "LV"], ["Estonia", "EE"], ["Montenegro", "ME"],
+  ["Cyprus", "CY"], ["Armenia", "AM"], ["Slovakia", "SK"], ["Slovenia", "SI"],
+  ["Dominican Republic", "DO"], ["Uruguay", "UY"], ["Ecuador", "EC"],
+  ["Guatemala", "GT"], ["Bangladesh", "BD"], ["Sri Lanka", "LK"],
+  ["Taiwan", "TW"], ["Hong Kong", "HK"],
 ]);
 
 /**
@@ -332,7 +360,31 @@ function parseLocationSegment(original: string): ParsedLocation {
     const ambiguous = parts.length === 2 && last.length === 2 && US_STATES.has(last);
     if (COUNTRIES.has(last) && !ambiguous) { country = COUNTRIES.get(last)!; parts.pop(); }
   }
-  if (parts.length > 1) {
+  // Workday writes its locations largest-first — "US, Texas, Angleton",
+  // "United States, Ohio, Holland" — the reverse of the city-first order every
+  // other board uses. Read from the tail, the country was never found, the last
+  // segment became the region and was then dropped from the display: the
+  // Angleton posting printed as "US, Texas" with no flag, having been handed
+  // both the country and the city.
+  //
+  // A code that is also a state ("IN", "CA", "DE") is left alone: leading it is
+  // rarer than the American convention it would break.
+  let countryFirst = false;
+  if (!country && parts.length > 1) {
+    const head = parts[0]!.toLowerCase();
+    if (COUNTRIES.has(head) && !US_STATES.has(head)) {
+      country = COUNTRIES.get(head)!;
+      parts.shift();
+      countryFirst = true;
+    }
+  }
+  if (countryFirst && parts.length > 1) {
+    const head = parts.shift()!;
+    region = country === "United States" && US_STATES.has(head.toLowerCase())
+      ? US_STATES.get(head.toLowerCase())!
+      : title(head);
+  }
+  if (!countryFirst && parts.length > 1) {
     const mid = parts[parts.length - 1]!.toLowerCase();
     if (country === "United States" && US_STATES.has(mid)) { region = US_STATES.get(mid)!; parts.pop(); }
     else if (!country && US_STATES.has(mid) && parts.length === 2) {
