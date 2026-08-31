@@ -221,6 +221,19 @@ test("a day-resolution source is reported as medium confidence, not high", async
   assert.equal(result.jobs[0].freshness_confidence, "medium");
 });
 
+test("a Workday board names its company the way every other source does", async () => {
+  // The tenant went through raw, so the report read "adient" and "ecolab"
+  // beside "Adient"-cased names from every other platform.
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({ jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Riverside MO", postedOn: "Posted Today" }] }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+
+  const result = await expandBoards({ boards: [{ source: "workday", token: "adient.wd3/external" }] });
+  assert.equal(result.jobs[0].company, "Adient");
+});
+
 test("a Workday posting URL yields its tenant and site", () => {
   assert.deepEqual(
     boardFromUrl("https://aderant.wd5.myworkdayjobs.com/en-US/aderant_external_careers/job/Auckland/Engineer_REQ-1"),
