@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   permutation of the same slice — no source or board is dropped, and an
   exhaustive sweep returns the same postings it did before. Measured live:
   early yield improved in 8 of 8 paired trials across four role families.
+  Ordering uses every role family the caller asked about, and a matched board is
+  remembered for the family of the *posting* rather than of the query.
 - `npm run bench:sources` — a stratified survey of how often each platform's
   boards actually carry a role, conditioned on industry. Manual, one pass,
   roughly `per × sources` requests; never scheduled and never in CI.
@@ -40,6 +42,16 @@ All notable changes to this project are documented here. The format follows
   rates and interleaved rather than blocked; `bench:sources` is the calibration.
 
 ### Fixed
+
+- A sweep for several roles was ordered by the first one alone. Measured on the
+  shipped catalog, a Software Engineer + Registered Nurse sweep read zero
+  healthcare boards in its first five thousand — worse for the nurse half than
+  catalog order, which reaches 107 in the first thousand. Only the family
+  memory used to depend on this, and that is usually empty, so it cost nothing
+  visible until the industry hint arrived.
+- `test/sweepRunner.test.ts` swept all 7,179 Greenhouse boards exhaustively over
+  the network at concurrency 1 to assert that two values are numbers. Measured
+  at over ten minutes on a slow network; now bounded by a start offset.
 
 - A failing cross-company index leg is now a warning instead of a `log.debug`
   line. `vendorSearch` does not throw when a platform refuses it — it returns

@@ -211,7 +211,9 @@ fetches live.
 so the order decides whether results arrive over the first minute or the ninth.
 Two signals reorder the slice: boards a past sweep actually matched for this
 kind of role, and boards whose catalogued industry is one the role concentrates
-in. Every other board is still read, immediately afterwards, in its original
+in. Both cover every role family the search asked about, so a sweep for a
+software role and a clinical one reads the likely boards for both rather than
+ordering one behind the other. Every other board is still read, immediately afterwards, in its original
 catalog order — so a board whose industry the dataset never recorded, or that
 nothing has ever been seen on, costs a later read and never a missed job. An
 exhaustive sweep returns the same set of postings whatever order it read them in.
