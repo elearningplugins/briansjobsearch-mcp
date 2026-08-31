@@ -590,6 +590,12 @@ async function fetchLever(token: string, _roles?: string[], wantText = false): P
     posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? "",
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+    // The snippet is the first 300 characters and pay is stated at the end, so
+    // reading the snippet for it found nothing — while the whole description
+    // sat right here in the same response, already paid for.
+    salary: extractSalary(
+      [posting.descriptionPlain ?? "", posting.additionalPlain ?? ""].join(" ").replace(/\s+/g, " "),
+    ) || null,
     text: wantText
       ? plainText([
           posting.descriptionPlain ?? "",

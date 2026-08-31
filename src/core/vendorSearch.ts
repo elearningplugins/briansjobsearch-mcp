@@ -1,6 +1,7 @@
 import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { classifyWorkplace } from "./location.js";
+import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
 import { titleMatches } from "./expandBoards.js";
@@ -121,6 +122,12 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
 }
 
 /** Strips markup and squeezes whitespace, so a snippet reads as a sentence. */
+/** The whole description as words, for the salary reader. */
+function fullText(html: unknown): string {
+  if (typeof html !== "string") return "";
+  return html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+
 function snippetFrom(html: unknown): string {
   if (typeof html !== "string") return "";
   return html
@@ -164,7 +171,10 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
       source: "workable",
       apply_url: url,
       snippet: snippetFrom(raw?.description),
-      salary: null,
+      // `snippetFrom` keeps the first 400 characters — the "About us" opening —
+      // and pay is stated at the bottom of a description. The full text is in
+      // this same payload, so reading it costs nothing.
+      salary: extractSalary(fullText(raw?.description)) || null,
     });
   }
 
