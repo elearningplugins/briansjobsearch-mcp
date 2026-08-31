@@ -218,8 +218,6 @@ async function main() {
       // Snapped rather than trusted: an off-list value used to select nothing.
       window: typeof flags.window === "string" ? snapWindow(flags.window) : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
-      analytics: !flags["no-analytics"],
-      analyticsHostname: typeof flags["analytics-hostname"] === "string" ? flags["analytics-hostname"] : undefined,
       sponsors: typeof flags.sponsors === "string"
         ? JSON.parse(readFileSync(flags.sponsors, "utf8"))
         : undefined,

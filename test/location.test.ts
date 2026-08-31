@@ -256,3 +256,14 @@ test("an ISO code names a country, so a flag needs no gazetteer entry", () => {
   assert.equal(countryFromAlpha2("ZZ"), null);
   assert.equal(countryFromAlpha2(null), null);
 });
+
+test("remoteness is said once, not twice", () => {
+  // SmartRecruiters gave BlueAlly's posting the city "Remote, REMOTE, us".
+  // Only the first word was stripped, so "REMOTE" survived as the city and the
+  // card read "Remote · REMOTE, United States".
+  assert.equal(locationLabel("Remote, REMOTE, us"), "Remote · 🇺🇸 United States");
+  assert.equal(locationLabel("REMOTE, United States"), "Remote · 🇺🇸 United States");
+  // A real place beside the word still survives it.
+  assert.equal(locationLabel("Remote, Bengaluru, in"), "Remote · 🇮🇳 Bengaluru, India");
+  assert.equal(locationLabel("Remote"), "Remote");
+});

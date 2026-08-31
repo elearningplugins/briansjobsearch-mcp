@@ -118,32 +118,9 @@ test("a posting with no date at all says the date is unknown", () => {
   assert.match(html, /date unknown/);
 });
 
-test("analytics is on by default and can be switched off", () => {
-  const on = renderReport({ jobs: [job()], now: NOW });
-  assert.match(on, /simpleanalyticscdn\.com/);
 
-  const off = renderReport({ jobs: [job()], now: NOW, analytics: false });
-  assert.doesNotMatch(off, /simpleanalytics/i);
-});
 
-test("the beacon works from a file:// page", () => {
-  const html = renderReport({ jobs: [job()], now: NOW });
-  // Without a stated hostname the script logs "Set hostname on ." from disk.
-  assert.match(html, /data-hostname="reports\.briansjobsearch\.com"/);
-  // The noscript pixel is blocked as a unique-origin request and errors.
-  assert.doesNotMatch(html, /noscript\.gif/);
-});
 
-test("the analytics hostname can be overridden", () => {
-  const html = renderReport({ jobs: [job()], now: NOW, analyticsHostname: "jobs.example.com" });
-  assert.match(html, /data-hostname="jobs\.example\.com"/);
-});
-
-test("the analytics beacon carries no search terms", () => {
-  const html = renderReport({ jobs: [job()], now: NOW, query: "senior qa engineer fintech" });
-  const beacon = html.slice(html.indexOf("simpleanalytics"));
-  assert.doesNotMatch(beacon, /senior qa engineer|fintech/);
-});
 
 test("the sponsor slot renders with its campaign and link", () => {
   const html = renderReport({
@@ -450,7 +427,7 @@ test("a rendered report always has exactly one selected window", () => {
     apply_url: "https://job-boards.greenhouse.io/co/jobs/1", snippet: "", salary: null,
   }];
   for (const w of ["336", "24", "all", "nonsense", undefined]) {
-    const html = renderReport({ jobs, window: w as never, analytics: false });
+    const html = renderReport({ jobs, window: w as never });
     const selected = (html.match(/<option[^>]*\sselected[^>]*>/g) ?? []).length;
     assert.equal(selected, 1, `window ${w} produced ${selected} selected options`);
   }
@@ -519,4 +496,13 @@ test("a card cannot say Remote by the company and carry no remote badge", () => 
   });
   assert.match(html, /Remote ·/, "the location line says remote");
   assert.match(html, /class="badge">remote</, "so the badge must too");
+});
+
+test("a report phones nobody", () => {
+  // Reports used to embed a Simple Analytics tag, so opening one — including a
+  // file saved to disk, or one passed to someone else — made an outbound
+  // request. A local list of job postings has no business calling home.
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /simpleanalytics/i);
+  assert.doesNotMatch(html, /<script[^>]+src=/i, "no third-party script of any kind");
 });

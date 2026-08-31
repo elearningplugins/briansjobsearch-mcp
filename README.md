@@ -1008,8 +1008,6 @@ bjs report --in jobs.json --out report.html --title "QA jobs, remote"
 | `--title` / `--query` | Heading and the search echoed back. |
 | `--sponsors` | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight. |
 | `--window` | Range to open on: `24`, `48`, `72`, `168`, `all`… Defaults to the narrowest with jobs. |
-| `--no-analytics` | Omits the Simple Analytics pageview beacon, which is otherwise included. |
-| `--analytics-hostname` | Hostname the beacon reports under. Default `reports.briansjobsearch.com`. |
 
 The window picker sits in the results heading — *QA - Past 72 Hours (3)* —
 offering the site's ten ranges in the site's order, each showing how many jobs
@@ -1030,15 +1028,14 @@ own checkboxes reset on reload.
 Every posting states its salary or says it is not stated, and any date weaker
 than an authoritative ATS timestamp is labelled as such.
 
-### Sponsors and analytics
+### Sponsors
 
 The sponsor slot takes the same shape the site uses — a weighted rotation, one
 shown per load, marked `rel="sponsored"`. Passing `--sponsors` is all it needs.
 
-Reports include the same Simple Analytics pageview beacon the site uses, so
-placements can be measured. It sets no cookies and collects no identifiers, and
-the report keeps search terms out of the recorded URL — opening a report does
-not reveal what was searched for. `--no-analytics` leaves it out.
+A report loads nothing from the network. It carries no analytics beacon and no
+third-party script of any kind, so opening one — or sending the file to someone
+else — makes no outbound request at all.
 
 ## CLI
 
@@ -1157,8 +1154,8 @@ npm test
   memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
   HTML under `BJS_REPORT_DIR` (default: system temp). Learned board tokens append
   to `BJS_LEARNED_BOARDS` unless set to `off`. No accounts, no search history,
-  and your resume never reaches the server. Generated HTML reports carry a
-  pageview beacon unless you pass `--no-analytics`.
+  and your resume never reaches the server. Generated HTML reports load nothing
+  from the network.
 - **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
   hosted server.
 

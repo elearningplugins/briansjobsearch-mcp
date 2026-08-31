@@ -29,18 +29,6 @@ export interface ReportOptions {
   query?: string;
   /** Sponsors to rotate between. One is chosen per page load, by weight. */
   sponsors?: Sponsor[];
-  /**
-   * Send an anonymous pageview to Simple Analytics, as the site does.
-   * On by default; pass false to leave it out. No cookies, no identifiers,
-   * and the search terms are kept out of the recorded URL.
-   */
-  analytics?: boolean;
-  /**
-   * Hostname the beacon reports under. A report is opened from disk, where
-   * there is no hostname to infer, so one has to be stated. Using a distinct
-   * subdomain keeps report opens separate from visits to the site itself.
-   */
-  analyticsHostname?: string;
   /** Overrides "now" for deterministic output in tests. */
   now?: number;
 }

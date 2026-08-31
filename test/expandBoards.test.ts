@@ -2110,3 +2110,30 @@ test("a calendar date does not become an hours-old claim", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("a description already fetched for pay is kept as the snippet", async () => {
+  // Workday publishes no description in its board listing, so its cards had no
+  // snippet — while the pay lookup fetched each posting, read the salary out of
+  // the description and dropped the rest.
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/wday/cxs/") && url.includes("/job/")) {
+      return new Response(JSON.stringify({ jobPostingInfo: {
+        startDate: new Date().toISOString().slice(0, 10),
+        jobDescription: "<p>We are looking for a QA Engineer to own quality across the platform.</p>",
+      } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobPostings: [{
+      title: "QA Engineer", externalPath: "/job/x/QA-Engineer_R1",
+      locationsText: "Austin, TX", postedOn: "Posted Today",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
+    assert.match(r.jobs[0]!.snippet, /own quality across the platform/);
+    assert.ok(r.jobs[0]!.snippet.length <= 300, "kept short, like every other snippet");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

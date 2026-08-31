@@ -429,7 +429,6 @@ export function registerTools(server: McpServer): void {
           query: args.query,
           // A report opened from disk has no hostname to report under, and a
           // local file is not a site visit. Off unless asked for.
-          analytics: false,
         });
 
         const path = resolveReportPath(args.path, args.title);

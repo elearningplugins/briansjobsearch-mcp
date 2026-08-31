@@ -371,10 +371,6 @@ ${undated.map((job) => jobRow(job, now)).join("\n")}
   // no hostname to infer and the script logs "Set hostname on ." without it.
   // The noscript pixel is omitted deliberately — a file:// page is a unique
   // origin, so the browser blocks that request and reports it as an error.
-  const analyticsHost = input.analyticsHostname ?? "reports.briansjobsearch.com";
-  const analytics = input.analytics !== false
-    ? `  <script async data-hostname="${esc(analyticsHost)}" src="https://scripts.simpleanalyticscdn.com/latest.js"></script>\n`
-    : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -470,7 +466,7 @@ ${sponsorHtml}${sections}
   applyFilters();
 })();
 </script>
-${analytics}</body>
+</body>
 </html>
 `;
 }

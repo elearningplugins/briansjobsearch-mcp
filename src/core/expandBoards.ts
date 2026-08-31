@@ -2680,13 +2680,30 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
       //
       // Read here rather than in attachSalaries because there is no second
       // request to pay for: the date lookup already fetched it.
-      if (!job.salary && typeof info.jobDescription === "string") {
-        job.salary = extractSalary(plainText(info.jobDescription)) || null;
+      if (typeof info.jobDescription === "string") {
+        const description = plainText(info.jobDescription);
+        if (!job.salary) job.salary = extractSalary(description) || null;
+        fillSnippet(job, description);
       }
     } catch {
       // The relative date already in place is good enough to fall back on.
     }
   });
+}
+
+/**
+ * Keep a description we have already paid for.
+ *
+ * Workday and SmartRecruiters publish no description in their board listings,
+ * so 532 of 920 cards on one report carried no snippet — while the pay lookup
+ * was fetching each of those postings, reading the salary out of the
+ * description and dropping the rest on the floor. The text is in hand; keeping
+ * the opening of it costs nothing.
+ */
+function fillSnippet(job: Job, text: string): void {
+  if (job.snippet && job.snippet.trim()) return;
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (cleaned) job.snippet = cleaned.slice(0, 300);
 }
 
 export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
@@ -2777,7 +2794,9 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         const text = Object.values(sections)
           .map((section: any) => `${section?.title ?? ""} ${section?.text ?? ""}`)
           .join(" ");
-        job.salary = extractSalary(plainText(text)) || null;
+        const description = plainText(text);
+        job.salary = extractSalary(description) || null;
+        fillSnippet(job, description);
         return;
       }
 
@@ -2798,6 +2817,7 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         // separate figures and only the top one was read.
         const content = plainText(String(((await r.json()) as any).content ?? ""));
         job.salary = extractSalary(content) || null;
+        fillSnippet(job, content);
       }
     } catch {
       // Pay is a bonus; never fail a run over it.

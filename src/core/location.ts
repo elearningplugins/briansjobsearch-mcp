@@ -262,6 +262,20 @@ const CITY_COUNTRIES = new Map<string, string>([
 const REMOTE_WORDS = /\b(remote|work from home|wfh|telecommute|distributed|anywhere|virtual)\b/i;
 
 /**
+ * The same words, every occurrence.
+ *
+ * Its own regex rather than a `g` flag on the one above: `test` on a global
+ * regex carries `lastIndex` between calls and starts returning false on strings
+ * it already matched, which is a bug waiting on whoever reuses it next.
+ *
+ * Needed because boards write remoteness more than once — SmartRecruiters gave
+ * BlueAlly's posting the city "Remote, REMOTE, us". Stripping only the first
+ * left "REMOTE" behind as the city, and the card read
+ * "Remote · REMOTE, United States", saying it twice.
+ */
+const REMOTE_WORDS_ALL = new RegExp(REMOTE_WORDS.source, "gi");
+
+/**
  * How a job is worked, from a platform's own field or from the location text.
  *
  * Most ATSs publish this as a three-way value — Workday's `remoteType`,
@@ -367,7 +381,7 @@ function parseLocationSegment(original: string): ParsedLocation {
     .replace(/\s+(office|hq|headquarters|campus|site)\b\.?$/i, "")
     .replace(/\bremote\s*[-–—:]\s*/gi, "")
     .replace(/[-–—/|]\s*remote\b/gi, "")
-    .replace(REMOTE_WORDS, "")
+    .replace(REMOTE_WORDS_ALL, "")
     .replace(/\s*[,/|]\s*$/g, "")
     .replace(/^\s*[,/|-]\s*/g, "")
     .replace(/\s{2,}/g, " ")
