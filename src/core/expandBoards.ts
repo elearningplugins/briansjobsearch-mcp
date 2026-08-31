@@ -726,7 +726,10 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
 
   return collected.map((job) => ({
     title: job.title ?? "",
-    company: tenant.replace(/[-_]/g, " "),
+    // Every other platform routes its token through companyFromToken; these
+    // two used the raw tenant, so a Workday board came back as "adient" and a
+    // UKG one as "ecolab" while the rest of the report read "Adient".
+    company: companyFromToken(tenant),
     location: job.locationsText ?? "",
     posted_at: parseWorkdayPostedOn(job.postedOn),
     apply_url: job.externalPath ? `${base}/en-US/${site}${job.externalPath}` : "",
@@ -917,7 +920,7 @@ async function fetchUltipro(token: string): Promise<RawPosting[] | null> {
     const location = job.Locations?.map((l) => l.LocalizedDescription).filter(Boolean).join("; ") ?? "";
     return {
       title: job.Title ?? "",
-      company: tenant,
+      company: companyFromToken(tenant),
       location,
       posted_at: job.PostedDate ? new Date(job.PostedDate).toISOString() : null,
       apply_url: job.Id ? `${base}/OpportunityDetail?opportunityId=${job.Id}` : "",
