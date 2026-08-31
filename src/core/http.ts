@@ -175,14 +175,14 @@ const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
  * sampled. The difference is that the other twenty-five platforms keep moving.
  */
 const hostWaitCapMs = () => millis("BJS_HOST_MAX_WAIT_MS", 10_000);
-const hostCooloff = new Map<string, { until: number; strikes: number }>();
+const hostCooloff = new Map<string, { until: number; strikes: number; at: number }>();
 
 /** Test seam, and a way for a long-lived process to forget an old sulk. */
 export function resetHostCooloff(): void {
   hostCooloff.clear();
 }
 
-export function hostCooloffState(host: string): { until: number; strikes: number } | undefined {
+export function hostCooloffState(host: string): { until: number; strikes: number; at: number } | undefined {
   return hostCooloff.get(host);
 }
 
@@ -206,13 +206,29 @@ export function noteHostThrottled(url: string, now = Date.now()): void {
   const stale = previous ? now - previous.until > cooloffMaxMs() : false;
   const strikes = stale ? 1 : (previous?.strikes ?? 0) + 1;
   const base = cooloffBaseMs();
-  if (base <= 0) { hostCooloff.set(host, { until: 0, strikes }); return; }
+  if (base <= 0) { hostCooloff.set(host, { until: 0, strikes, at: now }); return; }
   const wait = Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
-  hostCooloff.set(host, { until: now + wait, strikes });
+  hostCooloff.set(host, { until: now + wait, strikes, at: now });
 }
 
-export function noteHostOk(url: string): void {
+/**
+ * Notes a clean response, and clears the host's cooloff — but only if this
+ * request is *evidence about the present*.
+ *
+ * Sixteen requests can be in flight at once, so a request that started before
+ * a refusal can easily finish after it. Clearing unconditionally made the state
+ * last-response-wins: one in-flight 200 wiped a cooloff a 429 had just
+ * established, and the queue behind it resumed at full speed into a host that
+ * had asked us to stop. So a success only counts against a cooloff it could
+ * actually have observed — one established before the request began.
+ *
+ * @param startedAt When this request was sent. A success from before the
+ *   current cooloff was set says nothing about whether the host is still busy.
+ */
+export function noteHostOk(url: string, startedAt = Date.now()): void {
   const host = hostOf(url);
+  const cooloff = hostCooloff.get(host);
+  if (cooloff && startedAt < cooloff.at) return;
   hostCooloff.delete(host);
   // Additive increase, and slowly: the cost of asking for one slot too many is
   // a 429 and a halving, so recovery should be much cheaper to get wrong than
@@ -302,8 +318,21 @@ interface Waiter {
 interface HostGate {
   active: number;
   queue: Waiter[];
-  /** Earliest the next request to this host may start. */
-  nextSlot: number;
+  /**
+   * Start times handed out but not yet reached, and the last one actually
+   * reached. Spacing has to be computed from both: from the pending ones so
+   * concurrent acquirers take *different* slots rather than all taking this
+   * one, and from the last real start so a request arriving after the queue
+   * drains is still spaced from the one before it.
+   *
+   * Pending reservations are removed when they are consumed *and* when they are
+   * cancelled, which is the whole point of holding them as a list. A single
+   * "next slot" cursor could only ever give back the most recent reservation,
+   * so an aborted sweep left the rest of its pacing behind for whatever asked
+   * that host next.
+   */
+  pending: number[];
+  lastStart: number;
 }
 
 const hostGates = new Map<string, HostGate>();
@@ -332,7 +361,7 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
   const host = hostOf(url);
   let gate = hostGates.get(host);
   if (!gate) {
-    gate = { active: 0, queue: [], nextSlot: 0 };
+    gate = { active: 0, queue: [], pending: [], lastStart: 0 };
     hostGates.set(host, gate);
   }
 
@@ -367,14 +396,29 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
     // once — the thundering herd that earns the next 429 and doubles the wait
     // again, which is exactly how a single refusal escalates into a minute.
     const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
-    const readyAt = Math.max(Date.now(), state?.until ?? 0, gate.nextSlot);
+    const behind = spacing
+      ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing
+      : 0;
+    const readyAt = Math.max(Date.now(), state?.until ?? 0, behind);
     const wait = readyAt - Date.now();
     // Waiting a minute for one board, while holding a slot, is never the best
     // use of a worker that has 126,000 other boards to read.
     const cap = hostWaitCapMs();
     if (wait > cap) throw new RateLimitedError(url);
-    gate.nextSlot = readyAt + spacing;
-    if (wait > 0) await sleep(wait, signal);
+
+    if (wait > 0) {
+      gate.pending.push(readyAt);
+      try {
+        await sleep(wait, signal);
+      } finally {
+        // Removed whether the wait finished or was cancelled. A cancelled one
+        // leaves nothing behind: `lastStart` only moves for a request that
+        // actually started, so an aborted sweep cannot pace an unrelated one.
+        const at = gate.pending.indexOf(readyAt);
+        if (at >= 0) gate.pending.splice(at, 1);
+      }
+    }
+    gate.lastStart = Math.max(gate.lastStart, readyAt);
   } catch (error) {
     release();
     throw error;
@@ -423,7 +467,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
           }
           guardBody(response, signal);
           if (response.status === 429) noteHostThrottled(nextUrl);
-          else if (response.ok) noteHostOk(nextUrl);
+          else if (response.ok) noteHostOk(nextUrl, started);
           if (response.status === 429 || response.status >= 500) {
             if (attempt < retries) break;
             if (response.status === 429) throw new RateLimitedError(nextUrl);

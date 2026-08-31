@@ -79,6 +79,15 @@ All notable changes to this project are documented here. The format follows
   The memory is now read once per family and held for the whole run.
 - `npm test` runs with `BJS_FAMILY_MEMORY=off`, so tests no longer read the
   developer's own accumulated memory.
+- A host's cooloff was last-response-wins: with many requests in flight, a 200
+  that *started* before a 429 could finish after it and clear the refusal the
+  429 had just established, releasing the queue into a host asking us to stop.
+  A success now only clears a cooloff established before that request began.
+- A cancelled sweep left its pacing behind. Spacing reservations were tracked as
+  a single "next slot" cursor, so an aborted request could only give back the
+  most recent one; the rest kept delaying whatever asked that host next, in a
+  long-lived server across unrelated sweeps. Reservations are now held as a
+  cancellable list, and only a request that actually started paces the next one.
 - Non-numeric values for the host limit and cooloff variables silently disabled
   those limits rather than falling back to the default: `Number("nonsense")` is
   `NaN` and every comparison against `NaN` is false, so the guard never fired.

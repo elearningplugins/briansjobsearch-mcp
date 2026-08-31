@@ -9,6 +9,7 @@ import { httpFetch, httpText, isAbortError, mapLimit,
   hostGateState,
   hostLimitState,
   noteHostThrottled,
+  noteHostOk,
 } from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
 
@@ -744,4 +745,133 @@ test("a refusal long after the last one starts the backoff again, not where it l
   const later = t0 + 20 + 4000 + 60_001;
   noteHostThrottled("https://spiky.example/a", later);
   assert.equal(hostCooloffState("spiky.example")!.strikes, 1, "and does not inherit the old burst");
+});
+
+// ---------------------------------------------------------------------------
+// Host state must not be last-response-wins
+// ---------------------------------------------------------------------------
+
+test("a success that started before a refusal does not clear that refusal", async (t) => {
+  // Sixteen requests can be in flight, so one that started before a 429 can
+  // easily finish after it. Clearing unconditionally made the cooloff
+  // last-response-wins: an in-flight 200 wiped a refusal that had just landed
+  // and the queue behind it resumed at full speed into a host asking us to stop.
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  resetHostCooloff();
+
+  const beganEarly = 1_000_000;
+  // The refusal lands after that request began.
+  noteHostThrottled("https://overlap.example/a", beganEarly + 50);
+  const set = hostCooloffState("overlap.example");
+  assert.ok(set, "the refusal established a cooloff");
+
+  // The stale 200 arrives afterwards, but it is evidence about an earlier moment.
+  noteHostOk("https://overlap.example/b", beganEarly);
+  assert.deepEqual(hostCooloffState("overlap.example"), set, "the cooloff survived the stale success");
+});
+
+test("a success that started after the refusal does clear it", async (t) => {
+  // The other half: this is how a host is allowed to recover.
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  resetHostCooloff();
+
+  const t0 = 2_000_000;
+  noteHostThrottled("https://recovers.example/a", t0);
+  noteHostOk("https://recovers.example/b", t0 + 1);
+  assert.equal(hostCooloffState("recovers.example"), undefined, "a fresh success clears it");
+});
+
+test("an overlapping 200 does not release the queue a 429 just paused", async (t) => {
+  // The same defect through the real request path rather than the bookkeeping.
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "400";
+  resetHostCooloff();
+  resetHostGates();
+
+  // The slow request starts first and returns 200 last; the quick one is refused.
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("/slow")) {
+      await new Promise((r) => setTimeout(r, 80));
+      return new Response("ok", { status: 200 });
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    return new Response("slow down", { status: 429 });
+  }) as typeof fetch;
+
+  await Promise.all([
+    httpFetch("https://mixed.example/slow", { retries: 0 }).catch(() => {}),
+    httpFetch("https://mixed.example/quick", { retries: 0 }).catch(() => {}),
+  ]);
+
+  const state = hostCooloffState("mixed.example");
+  assert.ok(state, "the host is still known to be throttled");
+  assert.ok(state!.until > Date.now(), "and the pause is still in force");
+});
+
+// ---------------------------------------------------------------------------
+// Cancelled work must not leave its pacing behind
+// ---------------------------------------------------------------------------
+
+test("aborted paced requests do not delay a later unrelated one", async (t) => {
+  // The reservation is taken before the wait, which is what spaces concurrent
+  // acquirers. If the sweep's deadline cancels the wait, that reservation was
+  // never used — and in a long-lived MCP process the next request to that host
+  // inherited it, waiting out, or being failed by the wait cap for, slots
+  // nothing had ever consumed.
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "300";
+  process.env.BJS_HOST_MAX_WAIT_MS = "10000";
+  resetHostCooloff();
+  resetHostGates();
+
+  let refuse = true;
+  globalThis.fetch = (async () =>
+    refuse ? new Response("no", { status: 429 }) : new Response("ok", { status: 200 })) as typeof fetch;
+
+  // One refusal puts the host on strikes, so later requests are spaced by 300ms.
+  await httpFetch("https://cancelled.example/a", { retries: 0 }).catch(() => {});
+
+  // A cancelled sweep: several paced requests, all abandoned mid-wait.
+  const ac = new AbortController();
+  const abandoned = Array.from({ length: 6 }, (_, i) =>
+    httpFetch(`https://cancelled.example/b${i}`, { retries: 0, signal: ac.signal }).catch(() => {}),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  ac.abort(new Error("sweep cancelled"));
+  await Promise.all(abandoned);
+
+  // Six abandoned reservations at 300ms each would push the next start ~1.8s out.
+  refuse = false;
+  await new Promise((r) => setTimeout(r, 350));
+  const started = Date.now();
+  const response = await httpFetch("https://cancelled.example/after", { retries: 0 });
+  const waited = Date.now() - started;
+  assert.equal(response.status, 200);
+  assert.ok(waited < 400, `the next request did not inherit the abandoned pacing (${waited}ms)`);
 });
