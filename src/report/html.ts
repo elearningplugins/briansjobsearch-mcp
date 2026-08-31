@@ -245,15 +245,17 @@ function jobRow(job: Job, now: number): string {
   // to a 5-month contract thinking it is a staff job wastes everybody's time.
   const engagement = engagementLabel(job.title);
   const engagementBadge = engagement ? `<span class="badge engagement">${esc(engagement)}</span>` : "";
+  // Only a missing date earns a badge. "dated to the day" marked the ordinary
+  // case — most platforms publish a day, not a minute — so it appeared on a
+  // large share of the cards while telling the reader nothing they would act
+  // on: a day's imprecision does not change whether the job is worth opening.
+  // "low confidence" told a reader nothing either. Those are the platforms
+  // that publish no date at all, so the honest label is that the date is
+  // unknown — not that we are unsure about one.
   const confidence =
-    job.freshness_confidence === "high"
-      ? ""
-      : job.freshness_confidence === "low"
-        // "low confidence" told a reader nothing they could act on. These are
-        // the platforms that publish no date at all, so the honest label is
-        // that the date is unknown — not that we are unsure about one.
-        ? '<span class="badge medium" title="This platform publishes no posting date. The role is real; its age is unknown.">date unknown</span>'
-        : '<span class="badge medium" title="This platform dates postings by day, not by the minute — so the age is accurate to within a day.">dated to the day</span>';
+    job.freshness_confidence === "low"
+      ? '<span class="badge medium" title="This platform publishes no posting date. The role is real; its age is unknown.">date unknown</span>'
+      : "";
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`
     : `<span class="meta">salary not stated</span>`;

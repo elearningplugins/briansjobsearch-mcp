@@ -102,11 +102,12 @@ test("a missing salary is stated rather than left blank", () => {
   assert.match(html, /salary not stated/);
 });
 
-test("a date the platform states loosely says what it is", () => {
-  // "medium confidence" named our certainty rather than the reader's problem.
-  // These platforms date by the day, so the age is good to within a day.
+test("a date that is good to the day carries no badge", () => {
+  // Most platforms date by the day, so this is the ordinary case, not a
+  // caveat: badging it put a label on a large share of the cards that no
+  // reader would act on.
   const html = renderReport({ jobs: [job({ freshness_confidence: "medium" })], now: NOW });
-  assert.match(html, /dated to the day/);
+  assert.doesNotMatch(html, /dated to the day/);
   assert.doesNotMatch(html, /medium confidence/, "the old wording told a reader nothing");
 });
 
