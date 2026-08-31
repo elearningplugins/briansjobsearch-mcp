@@ -429,7 +429,13 @@ export async function catalogSweep(
   // plainly it stated one. It runs on the survivors only, which is what the
   // flag always meant.
   if (jobs.length) {
-    await attachSalaries(jobs);
+    // Under a clock of its own. The board loop's deadline has already passed
+    // by here, and this is one request per returned job — on an exhaustive
+    // sweep that is tens of thousands of them, which without a bound would run
+    // for hours after the sweep itself had finished. Each lookup catches its
+    // own failure, so a deadline reached mid-pass costs the pay of the jobs not
+    // yet reached, never the jobs themselves.
+    await withDeadline(budget, () => attachSalaries(jobs)).catch(() => undefined);
   }
 
   const elapsed = now() - started;
