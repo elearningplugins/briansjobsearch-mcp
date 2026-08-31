@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseLocation, locationLabel, flagFor } from "../src/core/location.js";
+import { parseLocation, locationLabel, flagFor, classifyWorkplace } from "../src/core/location.js";
 
 /**
  * A sweep of 391 QA postings produced 253 distinct location strings. Every case
@@ -200,4 +200,22 @@ test("Georgia the country is distinguished from the US state", () => {
   assert.equal(locationLabel("Tbilisi, Georgia"), "🇬🇪 Tbilisi, Georgia");
   assert.equal(locationLabel("Georgia, Tbilisi"), "🇬🇪 Tbilisi, Georgia");
   assert.equal(locationLabel("Atlanta, Georgia"), "🇺🇸 Atlanta, GA, United States");
+});
+
+test("a stated workplace type is believed, and hybrid is not remote", () => {
+  // Every reader collapsed this to a boolean, so "Hybrid" was indistinguishable
+  // from five days in the office — and the readers disagreed, two of them
+  // counting hybrid as remote and the rest not.
+  assert.equal(classifyWorkplace("Hybrid"), "hybrid");
+  assert.equal(classifyWorkplace("Remote"), "remote");
+  assert.equal(classifyWorkplace("onsite"), "onsite");
+  assert.equal(classifyWorkplace("ON_SITE"), "onsite");
+  // Boards write this exact phrase, and it means hybrid.
+  assert.equal(classifyWorkplace("Hybrid Remote"), "hybrid");
+});
+
+test("an unstated workplace is read from the text, and silence stays silent", () => {
+  assert.equal(classifyWorkplace(null, "Sydney Office"), null, "most boards publish no field");
+  assert.equal(classifyWorkplace(null, "Remote - United States"), "remote");
+  assert.equal(classifyWorkplace(null, "Chicago (Hybrid)"), "hybrid");
 });

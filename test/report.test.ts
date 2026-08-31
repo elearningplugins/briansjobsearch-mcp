@@ -474,3 +474,20 @@ test("a permanent role gets no badge, and neither does a false positive", () => 
   assert.equal(engagementLabel("Contracts Manager, Legal"), null, "\"contracts\" is not \"contract\"");
   assert.equal(engagementLabel("Internal Tools Engineer"), null, "\"internal\" is not \"intern\"");
 });
+
+test("a hybrid posting is badged like a remote one", () => {
+  // Hybrid answers the same question remote does, so it reads the same way.
+  const html = renderReport({ jobs: [job({ remote: false, workplace: "hybrid" })], now: NOW });
+  assert.match(html, /badge hybrid">hybrid</);
+  assert.doesNotMatch(html, />remote</, "it is not both");
+});
+
+test("an onsite or unstated posting carries no arrangement badge", () => {
+  // Silence is not onsite: most boards publish no workplace field at all, and
+  // a badge on every card would say nothing.
+  for (const workplace of ["onsite", null, undefined] as const) {
+    const html = renderReport({ jobs: [job({ remote: false, workplace })], now: NOW });
+    assert.doesNotMatch(html, /badge hybrid/);
+    assert.doesNotMatch(html, />remote</);
+  }
+});

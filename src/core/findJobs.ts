@@ -17,6 +17,7 @@ import type { SweepHandle } from "./sweepJobs.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
+import { classifyWorkplace } from "./location.js";
 
 export const MAX_LIMIT = 50;
 /**
@@ -346,6 +347,7 @@ async function runPipeline(
       company: fields.company,
       location: fields.location,
       remote: fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
+      workplace: classifyWorkplace(null, `${fields.location} ${fields.title}`),
       posted_at: fields.posted_at,
       freshness_confidence: fields.freshness_confidence,
       source: fields.source || sourceForUrl(fields.apply_url),

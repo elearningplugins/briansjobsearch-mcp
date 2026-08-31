@@ -183,7 +183,11 @@ a.title:hover { text-decoration: underline; }
   color: var(--text-light); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
 .badge.medium { background: none; border: 1px dashed var(--border); color: var(--text-light); }
 .badge.engagement { background: #FBEEDC; color: #8A4B08; }
-@media (prefers-color-scheme: dark) { .badge.engagement { background: #33240F; color: #F0B462; } }
+.badge.hybrid { background: #E3EDFB; color: #1B4B8F; }
+@media (prefers-color-scheme: dark) {
+  .badge.engagement { background: #33240F; color: #F0B462; }
+  .badge.hybrid { background: #16283F; color: #7FB0EE; }
+}
 .job-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between;
   height: 100%; gap: 12px; text-align: right; }
 .salary { font-weight: 700; white-space: nowrap; }
@@ -238,7 +242,15 @@ export function engagementLabel(title: string): string | null {
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
   const ageHours = job.posted_at ? (now - Date.parse(job.posted_at)) / 3_600_000 : Number.NaN;
-  const remote = job.remote ? '<span class="badge">remote</span>' : "";
+  // "hybrid" sits beside "remote" and reads the same way, because it answers
+  // the same question. It is only ever shown where the platform stated it —
+  // never guessed from a location — so a card carrying it can be trusted.
+  const arrangement =
+    job.workplace === "hybrid"
+      ? '<span class="badge hybrid">hybrid</span>'
+      : job.remote || job.workplace === "remote"
+        ? '<span class="badge">remote</span>'
+        : "";
   // Contract, temporary and internship postings sit in the same list as
   // permanent roles and read identically until you open them. The employer
   // almost always says which in the title, so it is worth surfacing: applying
@@ -274,7 +286,7 @@ function jobRow(job: Job, now: number): string {
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
           <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
           ${snippet}
-          <div class="tag-row">${remote}${engagementBadge}${confidence}</div>
+          <div class="tag-row">${arrangement}${engagementBadge}${confidence}</div>
         </div>
         <div class="job-side">
           ${salary}

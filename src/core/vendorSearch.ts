@@ -1,5 +1,6 @@
 import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
+import { classifyWorkplace } from "./location.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
 import { titleMatches } from "./expandBoards.js";
@@ -106,6 +107,7 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
       location: srLocation(raw?.location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
       remote: raw?.location?.remote === true,
+      workplace: classifyWorkplace(raw?.location?.workplaceType, srLocation(raw?.location)),
       posted_at: posted,
       // Straight from the platform, not a crawler's guess about when it looked.
       freshness_confidence: posted ? "high" : "low",
@@ -154,6 +156,9 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
       company: String(raw?.company?.title ?? ""),
       location,
       remote: raw?.workplace === "remote",
+      // Workable publishes this three ways — "remote", "hybrid", "on_site" —
+      // and only the first survived the boolean.
+      workplace: classifyWorkplace(raw?.workplace, location),
       posted_at: posted,
       freshness_confidence: posted ? "high" : "low",
       source: "workable",

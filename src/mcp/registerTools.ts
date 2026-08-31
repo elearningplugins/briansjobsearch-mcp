@@ -231,6 +231,7 @@ const jobShape = z.object({
   company: z.string(),
   location: z.string().optional(),
   remote: z.boolean().optional(),
+  workplace: z.enum(["remote", "hybrid", "onsite"]).nullable().optional(),
   posted_at: z.string().nullable().optional(),
   freshness_confidence: z.enum(["high", "medium", "low"]).optional(),
   source: z.string().optional(),

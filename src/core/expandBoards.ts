@@ -6,6 +6,7 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
+import { classifyWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
@@ -19,7 +20,7 @@ import {
   zohoPublishedJobs,
   zohoTitleSlug,
 } from "./zoho.js";
-import type { Job } from "./types.js";
+import type { Job, Workplace } from "./types.js";
 
 /**
  * The ATS platforms that publish a whole board *with a publish timestamp*. The
@@ -479,6 +480,8 @@ interface RawPosting {
    * gives one; otherwise the location and title are read for the word.
    */
   remote?: boolean;
+  /** How the job is worked, where the platform states it outright. */
+  workplace?: Workplace | null;
   /** Pay text, where the platform states it outright. */
   salary?: string | null;
   /** True when the platform dates postings by day, not by timestamp. */
@@ -595,6 +598,7 @@ async function fetchLever(token: string, _roles?: string[], wantText = false): P
         ].join(" "))
       : undefined,
     remote: /remote/i.test(`${posting.workplaceType ?? ""} ${posting.categories?.location ?? ""}`),
+    workplace: classifyWorkplace(posting.workplaceType, posting.categories?.location),
   }));
 }
 
@@ -886,6 +890,7 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
       apply_url: job.idParam ? `https://join.com/companies/${token}/${job.idParam}` : "",
       snippet: "",
       remote: String(job.workplaceType ?? "").toUpperCase() === "REMOTE",
+      workplace: classifyWorkplace(job.workplaceType, location),
     };
   });
 }
@@ -1098,6 +1103,10 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
     // "ORA_REMOTE" / "ORA_HYBRID" / "ORA_ONSITE" or a readable equivalent. It
     // beats reading the location text, which names a city even for remote work.
     remote: oracleRemote(job.WorkplaceTypeCode, job.WorkplaceType, job.PrimaryLocation),
+    workplace: classifyWorkplace(
+      `${String(job.WorkplaceTypeCode ?? "")} ${String(job.WorkplaceType ?? "")}`,
+      String(job.PrimaryLocation ?? ""),
+    ),
     dayResolutionOnly: true,
   }));
 }
@@ -1421,8 +1430,9 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
       // workplaceType is stated on most postings but not all; where it says
       // nothing, fall back to the words rather than calling the job onsite.
       remote: workplace
-        ? /remote|hybrid/i.test(workplace)
+        ? /remote/i.test(workplace)
         : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${title}`),
+      workplace: classifyWorkplace(workplace, `${location} ${title}`),
       salary: applicantProPay(job),
       dayResolutionOnly: true,
     };
@@ -1585,7 +1595,8 @@ async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
       apply_url: String(job.url ?? ""),
       snippet: "",
       // The platform states this outright, so it is not guessed at.
-      remote: workplace ? /remote|hybrid/i.test(workplace) : false,
+      remote: workplace ? /remote/i.test(workplace) : false,
+      workplace: classifyWorkplace(workplace, location),
       salary: pinpointPay(job) ?? salaryFromLd(ld?.baseSalary),
     };
   });
@@ -2293,6 +2304,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       const remote = posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`);
+      // A platform that states the arrangement is believed; otherwise the
+      // location and title are read, and silence stays silent.
+      const workplace =
+        posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
       // `remote` reads both ways. It used to only exclude: `true` was the
       // default and did nothing, so a caller who wanted remote work had no way
       // to say so and had to filter the results themselves.
@@ -2314,6 +2329,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         company: posting.company,
         location: posting.location,
         remote,
+        workplace,
         // Never report a posting as published in the future: a day-resolution
         // stamp can legitimately sit ahead of `now` (see the skew note above),
         // and "posted in two hours" is not an answer a caller can use.

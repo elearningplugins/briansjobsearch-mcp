@@ -249,6 +249,39 @@ const CITY_COUNTRIES = new Map<string, string>([
 ]);
 
 const REMOTE_WORDS = /\b(remote|work from home|wfh|telecommute|distributed|anywhere|virtual)\b/i;
+
+/**
+ * How a job is worked, from a platform's own field or from the location text.
+ *
+ * Most ATSs publish this as a three-way value — Workday's `remoteType`,
+ * Ashby's `workplaceType`, Workable's `workplace`, Pinpoint's
+ * `workplace_type` — and every reader here collapsed it to a boolean, so
+ * "Hybrid" became indistinguishable from five days in the office. Worse, the
+ * readers disagreed about which way it collapsed: two of them counted hybrid
+ * as remote and the rest did not.
+ *
+ * `stated` is the platform's value and is believed outright. `text` is the
+ * location and title, read only when the platform said nothing, and only for
+ * an explicit word — silence means unknown, not onsite, because most boards
+ * simply do not publish the field.
+ */
+export function classifyWorkplace(
+  stated: string | null | undefined,
+  text: string | null | undefined = "",
+): "remote" | "hybrid" | "onsite" | null {
+  const said = String(stated ?? "").trim();
+  if (said) {
+    // Checked before remote: "Hybrid Remote" is hybrid, and several boards
+    // write it exactly that way.
+    if (/hybrid|flex(ible)?\s*(work|place)?/i.test(said)) return "hybrid";
+    if (/remote|telecommut|work\s*from\s*home|wfh|anywhere/i.test(said)) return "remote";
+    if (/on-?\s?site|in-?\s?office|in-?\s?person|onpremise|on_site/i.test(said)) return "onsite";
+  }
+  const words = String(text ?? "");
+  if (/\bhybrid\b/i.test(words)) return "hybrid";
+  if (REMOTE_WORDS.test(words)) return "remote";
+  return null;
+}
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
 /** Several offices in one string — semicolons or "or" between alternatives. */
