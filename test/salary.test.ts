@@ -206,3 +206,13 @@ test("a wider currency list does not make non-pay figures into pay", () => {
     "$120,000 - $150,000",
   );
 });
+
+test("a currency code inside a word is not a currency", () => {
+  // Widening the code list turned "years 6-8" into ARS 6-8 — an experience
+  // range reported as Argentine pesos. Symbols never collide with English this
+  // way, which is why the boundaries only started mattering here.
+  assert.equal(extractSalary("Requires 6-8 years of experience in test automation"), "");
+  assert.equal(extractSalary("You have 5-10 years and strong compensation expectations"), "");
+  // The codes still work where they are actually words on their own.
+  assert.equal(extractSalary("Salary: 55,000 - 70,000 CHF per year"), "55,000 - 70,000 CHF");
+});

@@ -26,7 +26,11 @@ const CURRENCY_CODES = [
 const CURRENCY_CODES_ALT = CURRENCY_CODES.join("|");
 
 /** Currency symbols and codes seen on ATS postings. */
-const CURRENCY = "\\$|US\\$|USD|CAD|AUD|C\\$|A\\$|€|EUR|£|GBP|" + CURRENCY_CODES_ALT;
+// The codes carry word boundaries; the symbols cannot and do not need them.
+// Without them "years 6-8" matched as ARS 6-8 — a currency inside a word, and
+// an experience range read as pay. Symbols never collide with English that way,
+// which is why this only became a problem when the code list grew.
+const CURRENCY = `\\$|US\\$|C\\$|A\\$|€|£|¥|₹|\\b(?:${CURRENCY_CODES_ALT})\\b`;
 
 /** 120,000 · 120000 · 120k · 120.5 — the shapes pay is written in. */
 const NUMBER = "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{2,3}(?:\\.\\d+)?\\s?[kK]|\\d{4,7}(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d+)?";
