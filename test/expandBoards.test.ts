@@ -2072,3 +2072,41 @@ test("Greenhouse always brings its descriptions, because pay is always sought", 
       globalThis.fetch = original;
     });
 });
+
+test("an address that says REMOTE beats a checkbox nobody ticked", async () => {
+  const { smartRecruitersWorkplace } = await import("../src/core/expandBoards.js");
+  // BlueAlly's Network Automation Engineer: both flags false, city "Remote,
+  // REMOTE, us". The card said "Remote" beside the company and carried no
+  // remote badge, because the words and the flags were read by different code.
+  assert.equal(smartRecruitersWorkplace({ remote: false, hybrid: false, city: "Remote", region: "REMOTE" }), "remote");
+  // A real address with both flags false is still onsite.
+  assert.equal(smartRecruitersWorkplace({ remote: false, hybrid: false, city: "Bangalore" }), "onsite");
+  // A flag that is set is believed over anything the address says.
+  assert.equal(smartRecruitersWorkplace({ remote: true, hybrid: false, city: "Austin" }), "remote");
+  assert.equal(smartRecruitersWorkplace({ remote: false, hybrid: true, city: "Remote" }), "hybrid");
+});
+
+test("a calendar date does not become an hours-old claim", async () => {
+  // Workday's detail states startDate, a day with no time, filled in as
+  // midnight. That is better than "Posted 2 Days Ago" and worth taking — but
+  // "high" means a stated timestamp, and a date cannot support one.
+  const original = globalThis.fetch;
+  const today = new Date().toISOString().slice(0, 10);
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/wday/cxs/") && url.includes("/job/")) {
+      return new Response(JSON.stringify({ jobPostingInfo: { startDate: today } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobPostings: [{
+      title: "QA Engineer", externalPath: "/job/x/QA-Engineer_R1",
+      locationsText: "Austin, TX", postedOn: "Posted Today",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
+    assert.equal(r.jobs[0]!.posted_at, `${today}T00:00:00.000Z`, "the sharper date is still taken");
+    assert.equal(r.jobs[0]!.freshness_confidence, "medium", "but only to the day");
+  } finally {
+    globalThis.fetch = original;
+  }
+});

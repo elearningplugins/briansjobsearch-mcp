@@ -108,7 +108,7 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
       company: String(raw?.company?.name ?? token ?? ""),
       location: srLocation(raw?.location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
-      remote: raw?.location?.remote === true,
+      remote: smartRecruitersWorkplace(raw?.location) === "remote",
       workplace: smartRecruitersWorkplace(raw?.location),
       posted_at: posted,
       // Straight from the platform, not a crawler's guess about when it looked.

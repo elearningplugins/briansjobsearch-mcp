@@ -486,7 +486,9 @@ test("an onsite or unstated posting carries no arrangement badge", () => {
   // Silence is not onsite: most boards publish no workplace field at all, and
   // a badge on every card would say nothing.
   for (const workplace of ["onsite", null, undefined] as const) {
-    const html = renderReport({ jobs: [job({ remote: false, workplace })], now: NOW });
+    // A real address: the default fixture location is "Remote", which now
+    // earns the badge on its own and would be testing the opposite thing.
+    const html = renderReport({ jobs: [job({ remote: false, workplace, location: "Austin, TX" })], now: NOW });
     assert.doesNotMatch(html, /badge hybrid/);
     assert.doesNotMatch(html, />remote</);
   }
@@ -506,4 +508,15 @@ test("the dropdown's count and the rows it shows are the same set", () => {
   const ages = [...html.matchAll(/data-age="([^"]+)"/g)].map((m) => Number(m[1]));
   // The page filters on `age <= 1`, so no row may round its way under the line.
   assert.equal(ages.filter((a) => a <= 1).length, 1, "the page shows exactly what the count promised");
+});
+
+test("a card cannot say Remote by the company and carry no remote badge", () => {
+  // The location line prints "Remote ·" from the location text, so the badge
+  // has to read the same text or the two halves of one card disagree.
+  const html = renderReport({
+    jobs: [job({ remote: false, workplace: null, location: "Remote, REMOTE, us" })],
+    now: NOW,
+  });
+  assert.match(html, /Remote ·/, "the location line says remote");
+  assert.match(html, /class="badge">remote</, "so the badge must too");
 });

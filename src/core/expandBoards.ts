@@ -664,15 +664,26 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
     }));
 }
 
-/** SmartRecruiters publishes `remote` and `hybrid` as booleans on the location. */
+/**
+ * SmartRecruiters publishes `remote` and `hybrid` as booleans on the location.
+ *
+ * A set flag is believed. An unset one is not: BlueAlly's Network Automation
+ * Engineer has both false and a city of "Remote, REMOTE, us", which is an
+ * employer typing the arrangement into the address and never touching the
+ * checkbox. The card then said "Remote" beside the company and carried no
+ * remote badge, because the words and the flags were read by different code.
+ * A word someone typed beats a flag they left alone.
+ */
 export function smartRecruitersWorkplace(
-  location: { remote?: boolean; hybrid?: boolean } | undefined,
+  location: { remote?: boolean; hybrid?: boolean; city?: string; region?: string; country?: string } | undefined,
 ): Workplace | null {
   if (!location) return null;
   // Checked first: a posting flagged both is one you attend some of the time.
   if (location.hybrid === true) return "hybrid";
   if (location.remote === true) return "remote";
-  // Both stated and both false is a real answer, not silence.
+  const said = classifyWorkplace(null, [location.city, location.region].filter(Boolean).join(" "));
+  if (said) return said;
+  // Both stated and both false, with nothing in the address to contradict them.
   return location.remote === false || location.hybrid === false ? "onsite" : null;
 }
 
@@ -696,9 +707,8 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null>
     posted_at: job.releasedDate ?? null,
     apply_url: job.id ? `https://jobs.smartrecruiters.com/${encodeURIComponent(token)}/${job.id}` : "",
     snippet: "",
-    remote: Boolean(job.location?.remote),
-    // SmartRecruiters states both as booleans on every posting, so the
-    // arrangement is known outright rather than guessed from the location.
+    // One decision, so the badge and the location line cannot disagree.
+    remote: smartRecruitersWorkplace(job.location) === "remote",
     workplace: smartRecruitersWorkplace(job.location),
   }));
 }
@@ -2627,7 +2637,13 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
         const tomorrow = Date.now() + 36 * 3_600_000;
         if (Number.isFinite(exact.getTime()) && exact.getTime() <= tomorrow) {
           job.posted_at = exact.toISOString();
-          job.freshness_confidence = "high";
+          // A calendar day, not a timestamp — `slice(0, 10)` is the proof, and
+          // the missing time is filled in as midnight. It is a real improvement
+          // on "Posted 2 Days Ago" and worth keeping, but it cannot support an
+          // hours-old claim, which is exactly what "high" promises. Calling it
+          // high put 197 Workday postings on one report at the confidence
+          // reserved for a stated timestamp, all of them dated midnight.
+          job.freshness_confidence = "medium";
         }
       }
       if (typeof info.remoteType === "string" && info.remoteType) {

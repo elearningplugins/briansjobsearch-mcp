@@ -1,7 +1,7 @@
 import type { Job } from "../core/types.js";
 import { SITE_CSS } from "./siteCss.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
-import { locationLabel } from "../core/location.js";
+import { locationLabel, parseLocation } from "../core/location.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
@@ -260,10 +260,15 @@ function jobRow(job: Job, now: number): string {
   // "hybrid" sits beside "remote" and reads the same way, because it answers
   // the same question. It is only ever shown where the platform stated it —
   // never guessed from a location — so a card carrying it can be trusted.
+  // The location line prints "Remote ·" whenever the location text says so, so
+  // the badge reads the same text. Otherwise one card could say Remote beside
+  // the company and carry no remote badge, which is what BlueAlly's Network
+  // Automation Engineer did.
+  const saysRemote = job.remote || job.workplace === "remote" || parseLocation(job.location).remote;
   const arrangement =
     job.workplace === "hybrid"
       ? '<span class="badge hybrid">hybrid</span>'
-      : job.remote || job.workplace === "remote"
+      : saysRemote
         ? '<span class="badge">remote</span>'
         : "";
   // Contract, temporary and internship postings sit in the same list as
