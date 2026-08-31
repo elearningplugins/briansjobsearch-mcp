@@ -87,7 +87,7 @@ const COUNTRIES = new Map<string, string>([
   ["me", "Montenegro"], ["montenegro", "Montenegro"],
   ["cy", "Cyprus"], ["cyprus", "Cyprus"],
   ["am", "Armenia"], ["armenia", "Armenia"],
-  ["ge", "Georgia"], ["sk", "Slovakia"], ["slovakia", "Slovakia"],
+  ["ge", "Georgia"], ["georgia", "Georgia"], ["sk", "Slovakia"], ["slovakia", "Slovakia"],
   ["si", "Slovenia"], ["slovenia", "Slovenia"],
   ["do", "Dominican Republic"], ["dominican republic", "Dominican Republic"],
   ["uy", "Uruguay"], ["uruguay", "Uruguay"],
@@ -147,7 +147,7 @@ const COUNTRY_CODES = new Map<string, string>([
   ["Cyprus", "CY"], ["Armenia", "AM"], ["Slovakia", "SK"], ["Slovenia", "SI"],
   ["Dominican Republic", "DO"], ["Uruguay", "UY"], ["Ecuador", "EC"],
   ["Guatemala", "GT"], ["Bangladesh", "BD"], ["Sri Lanka", "LK"],
-  ["Taiwan", "TW"], ["Hong Kong", "HK"],
+  ["Taiwan", "TW"], ["Hong Kong", "HK"], ["Georgia", "GE"],
 ]);
 
 /**
@@ -208,6 +208,7 @@ const CITY_COUNTRIES = new Map<string, string>([
   ["kyiv", "Ukraine"], ["lviv", "Ukraine"], ["kharkiv", "Ukraine"], ["odesa", "Ukraine"],
   ["vinnytsia", "Ukraine"], ["zhytomyr", "Ukraine"], ["chernivtsi", "Ukraine"],
   ["ivano-frankivsk", "Ukraine"], ["dnipro", "Ukraine"],
+  ["tbilisi", "Georgia"],
   ["são paulo", "Brazil"], ["sao paulo", "Brazil"], ["rio de janeiro", "Brazil"],
   ["belo horizonte", "Brazil"], ["curitiba", "Brazil"], ["porto alegre", "Brazil"],
   ["sofia", "Bulgaria"], ["plovdiv", "Bulgaria"],
@@ -357,8 +358,13 @@ function parseLocationSegment(original: string): ParsedLocation {
   // into a Canadian one.
   if (parts.length) {
     const last = parts[parts.length - 1]!.toLowerCase();
-    const ambiguous = parts.length === 2 && last.length === 2 && US_STATES.has(last);
-    if (COUNTRIES.has(last) && !ambiguous) { country = COUNTRIES.get(last)!; parts.pop(); }
+    const namedCountry = COUNTRIES.get(last);
+    const cityCountry = parts.length === 2 ? CITY_COUNTRIES.get(parts[0]!.toLowerCase()) : undefined;
+    // Georgia is both a country and a US state, just like two-letter CA/IN/DE.
+    // A city that unambiguously belongs to the country settles the collision;
+    // otherwise retain the established American-address reading.
+    const ambiguous = parts.length === 2 && US_STATES.has(last) && cityCountry !== namedCountry;
+    if (namedCountry && !ambiguous) { country = namedCountry; parts.pop(); }
   }
   // Workday writes its locations largest-first — "US, Texas, Angleton",
   // "United States, Ohio, Holland" — the reverse of the city-first order every
@@ -372,8 +378,10 @@ function parseLocationSegment(original: string): ParsedLocation {
   let countryFirst = false;
   if (!country && parts.length > 1) {
     const head = parts[0]!.toLowerCase();
-    if (COUNTRIES.has(head) && !US_STATES.has(head)) {
-      country = COUNTRIES.get(head)!;
+    const namedCountry = COUNTRIES.get(head);
+    const cityCountry = CITY_COUNTRIES.get(parts[parts.length - 1]!.toLowerCase());
+    if (namedCountry && (!US_STATES.has(head) || cityCountry === namedCountry)) {
+      country = namedCountry;
       parts.shift();
       countryFirst = true;
     }

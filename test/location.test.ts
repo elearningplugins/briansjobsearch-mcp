@@ -195,3 +195,9 @@ test("countries seen on live boards carry their flag", () => {
   assert.equal(locationLabel("Marsa, Malta"), "🇲🇹 Marsa, Malta");
   assert.equal(locationLabel("Zagreb, Croatia"), "🇭🇷 Zagreb, Croatia");
 });
+
+test("Georgia the country is distinguished from the US state", () => {
+  assert.equal(locationLabel("Tbilisi, Georgia"), "🇬🇪 Tbilisi, Georgia");
+  assert.equal(locationLabel("Georgia, Tbilisi"), "🇬🇪 Tbilisi, Georgia");
+  assert.equal(locationLabel("Atlanta, Georgia"), "🇺🇸 Atlanta, GA, United States");
+});
