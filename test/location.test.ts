@@ -167,3 +167,37 @@ test("a remote alternative does not print Remote twice", () => {
     "remote-only segments stay out of mixed-country fallbacks too",
   );
 });
+
+test("a location written country-first is read that way", () => {
+  // Workday orders its locations largest-first, the reverse of every other
+  // board. Read from the tail, the country was never found and the city became
+  // the region and was then dropped: "US, Texas, Angleton" printed as
+  // "US, Texas", with the city and the flag both thrown away.
+  assert.equal(locationLabel("US, Texas, Angleton"), "🇺🇸 Angleton, TX, United States");
+  assert.equal(locationLabel("United States, Ohio, Holland"), "🇺🇸 Holland, OH, United States");
+  assert.equal(locationLabel("United States, Arizona, Yuma"), "🇺🇸 Yuma, AZ, United States");
+});
+
+test("city-first locations are unchanged by the country-first path", () => {
+  // A leading code that is also a state is left alone: "CA" and "IN" lead far
+  // more American addresses than they do Canadian or Indian ones.
+  assert.equal(locationLabel("Austin, TX"), "🇺🇸 Austin, TX, United States");
+  assert.equal(locationLabel("Palo Alto, CA"), "🇺🇸 Palo Alto, CA, United States");
+  assert.equal(locationLabel("Ontario, CA"), "🇺🇸 Ontario, CA, United States");
+  assert.equal(locationLabel("Bengaluru, KA, in"), "🇮🇳 Bengaluru, India");
+  assert.equal(locationLabel("IN - Bangalore, India"), "🇮🇳 Bengaluru, India");
+});
+
+test("countries seen on live boards carry their flag", () => {
+  // Unmapped, these lost the country from the display as well as the flag:
+  // "Marsa, Malta" printed as "Marsa".
+  assert.equal(locationLabel("Riyadh, Riyadh, Saudi Arabia"), "🇸🇦 Riyadh, Saudi Arabia");
+  assert.equal(locationLabel("Marsa, Malta"), "🇲🇹 Marsa, Malta");
+  assert.equal(locationLabel("Zagreb, Croatia"), "🇭🇷 Zagreb, Croatia");
+});
+
+test("Georgia the country is distinguished from the US state", () => {
+  assert.equal(locationLabel("Tbilisi, Georgia"), "🇬🇪 Tbilisi, Georgia");
+  assert.equal(locationLabel("Georgia, Tbilisi"), "🇬🇪 Tbilisi, Georgia");
+  assert.equal(locationLabel("Atlanta, Georgia"), "🇺🇸 Atlanta, GA, United States");
+});
