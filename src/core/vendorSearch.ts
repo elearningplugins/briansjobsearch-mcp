@@ -85,6 +85,11 @@ function srLocation(location: Record<string, unknown> | undefined): string {
   return [location?.city, location?.region, location?.country].filter((p) => typeof p === "string" && p).join(", ");
 }
 
+/** ".../<token>/<id>-<title-slug>" and ".../<token>/<id>" name one posting. */
+export function canonicalSmartRecruitersUrl(url: string): string {
+  return url.replace(/^(https:\/\/jobs\.smartrecruiters\.com\/[^/]+\/\d+)-[^/?#]*/, "$1");
+}
+
 export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPage {
   const content = Array.isArray(payload?.content) ? (payload.content as Array<Record<string, any>>) : [];
   const jobs: Job[] = [];
@@ -92,7 +97,7 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
   const seenBoards = new Set<string>();
 
   for (const raw of content) {
-    const applyUrl = typeof raw?.applyUrl === "string" ? raw.applyUrl : "";
+    const applyUrl = canonicalSmartRecruitersUrl(typeof raw?.applyUrl === "string" ? raw.applyUrl : "");
     if (!applyUrl || !raw?.name) continue;
 
     const token = typeof raw?.company?.identifier === "string" ? raw.company.identifier : "";

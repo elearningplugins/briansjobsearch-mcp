@@ -5,6 +5,7 @@ import fc from "fast-check";
 import {
   MAX_VENDOR_PAGES,
   MAX_VENDOR_QUERIES,
+  canonicalSmartRecruitersUrl,
   parseSmartRecruiters,
   parseWorkable,
   vendorPlatformsForSources,
@@ -94,7 +95,9 @@ test("a SmartRecruiters result becomes a job with an authoritative date", () => 
   // The date is the platform's own, not a search engine's crawl guess.
   assert.equal(first!.freshness_confidence, "high");
   assert.equal(first!.source, "smartrecruiters");
-  assert.equal(first!.apply_url, "https://jobs.smartrecruiters.com/Bet3651/744000145748289-software-tester-pay");
+  // The title slug is dropped so the vendor and board readers produce the same
+  // URL and therefore the same posting id.
+  assert.equal(first!.apply_url, "https://jobs.smartrecruiters.com/Bet3651/744000145748289");
   assert.equal(first!.salary, null, "pay is never inferred");
 });
 

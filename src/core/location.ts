@@ -219,7 +219,8 @@ const CITY_COUNTRIES = new Map<string, string>([
   ["kyiv", "Ukraine"], ["lviv", "Ukraine"], ["kharkiv", "Ukraine"], ["odesa", "Ukraine"],
   ["vinnytsia", "Ukraine"], ["zhytomyr", "Ukraine"], ["chernivtsi", "Ukraine"],
   ["ivano-frankivsk", "Ukraine"], ["dnipro", "Ukraine"],
-  ["tbilisi", "Georgia"],
+  ["tbilisi", "Georgia"], ["batumi", "Georgia"], ["kutaisi", "Georgia"],
+  ["rustavi", "Georgia"], ["gori", "Georgia"], ["zugdidi", "Georgia"], ["poti", "Georgia"],
   ["são paulo", "Brazil"], ["sao paulo", "Brazil"], ["rio de janeiro", "Brazil"],
   ["belo horizonte", "Brazil"], ["curitiba", "Brazil"], ["porto alegre", "Brazil"],
   ["sofia", "Bulgaria"], ["plovdiv", "Bulgaria"],
@@ -425,13 +426,18 @@ function parseLocationSegment(original: string): ParsedLocation {
   // in" puts the country third. Reading CA as Canada turned a Palo Alto office
   // into a Canadian one.
   if (parts.length) {
-    const last = parts[parts.length - 1]!.toLowerCase();
+    const raw = parts[parts.length - 1]!;
+    const last = raw.toLowerCase();
     const namedCountry = COUNTRIES.get(last);
     const cityCountry = parts.length === 2 ? CITY_COUNTRIES.get(parts[0]!.toLowerCase()) : undefined;
-    // Georgia is both a country and a US state, just like two-letter CA/IN/DE.
-    // A city that unambiguously belongs to the country settles the collision;
-    // otherwise retain the established American-address reading.
-    const ambiguous = parts.length === 2 && US_STATES.has(last) && cityCountry !== namedCountry;
+    // Lower-case ISO codes on otherwise cased addresses are countries; upper-
+    // case codes retain the American state convention. Full-name collisions
+    // such as Georgia need an unambiguous city to settle them.
+    const looksIsoCode =
+      raw.length === 2 && raw === last && parts.slice(0, -1).some((part) => /[A-Z]/.test(part));
+    const confirmedNamedCountry = last.length > 2 && cityCountry === namedCountry;
+    const ambiguous =
+      parts.length === 2 && US_STATES.has(last) && !looksIsoCode && !confirmedNamedCountry;
     if (namedCountry && !ambiguous) { country = namedCountry; parts.pop(); }
   }
   // Workday writes its locations largest-first — "US, Texas, Angleton",
@@ -448,7 +454,10 @@ function parseLocationSegment(original: string): ParsedLocation {
     const head = parts[0]!.toLowerCase();
     const namedCountry = COUNTRIES.get(head);
     const cityCountry = CITY_COUNTRIES.get(parts[parts.length - 1]!.toLowerCase());
-    if (namedCountry && (!US_STATES.has(head) || cityCountry === namedCountry)) {
+    // A full country name in the country-first position is explicit enough on
+    // its own. Only short codes such as CA/IN/DE still need city evidence when
+    // they collide with a state abbreviation.
+    if (namedCountry && (head.length > 2 || !US_STATES.has(head) || cityCountry === namedCountry)) {
       country = namedCountry;
       parts.shift();
       countryFirst = true;

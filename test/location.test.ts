@@ -199,7 +199,12 @@ test("countries seen on live boards carry their flag", () => {
 test("Georgia the country is distinguished from the US state", () => {
   assert.equal(locationLabel("Tbilisi, Georgia"), "🇬🇪 Tbilisi, Georgia");
   assert.equal(locationLabel("Georgia, Tbilisi"), "🇬🇪 Tbilisi, Georgia");
+  assert.equal(locationLabel("Batumi, Georgia"), "🇬🇪 Batumi, Georgia");
+  assert.equal(locationLabel("Georgia, Batumi"), "🇬🇪 Batumi, Georgia");
+  assert.equal(locationLabel("Kutaisi, Georgia"), "🇬🇪 Kutaisi, Georgia");
+  assert.equal(locationLabel("Georgia, Kutaisi"), "🇬🇪 Kutaisi, Georgia");
   assert.equal(locationLabel("Atlanta, Georgia"), "🇺🇸 Atlanta, GA, United States");
+  assert.equal(locationLabel("United States, Georgia, Atlanta"), "🇺🇸 Atlanta, GA, United States");
 });
 
 test("a stated workplace type is believed, and hybrid is not remote", () => {
