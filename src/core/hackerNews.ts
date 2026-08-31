@@ -96,7 +96,7 @@ async function probeBoards(boards: BoardRef[]): Promise<BoardRef[]> {
     // than whether it is hiring today.
     freshness_hours: 24 * 365 * 5,
     include_undated: true,
-    include_salary: false,
+    defer_salary: true,
     limit: 1,
   });
   const live = new Set(result.meta.boards.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`));

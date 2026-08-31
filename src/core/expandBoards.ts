@@ -215,13 +215,16 @@ export interface ExpandBoardsInput {
    */
   include_undated?: boolean;
   /**
-   * Fetch pay for the postings that survive filtering. Board listings rarely
-   * carry salary even when the posting states it, so without this most results
-   * come back saying "not stated" when they do in fact state it. Costs one
-   * request per returned job, which is why it runs last and only on the
-   * survivors. Default true.
+   * Internal. Skip the pay lookup here because the caller will run it later.
+   *
+   * Not a way to turn pay off — there is none, and there should not be: a
+   * posting that states its salary and reports none is simply wrong. It exists
+   * for the catalog sweep, which reads a page of boards, discards most of what
+   * it finds against the next page, and so would be buying pay for jobs nobody
+   * will ever see. A caller that sets this owes the survivors an
+   * `attachSalaries` pass of its own; the sweep does exactly that at the end.
    */
-  include_salary?: boolean;
+  defer_salary?: boolean;
   /**
    * How stale a board's postings may be before it is fetched again.
    *
@@ -502,21 +505,14 @@ interface RawPosting {
  * request — no extra round trip, just a larger body — which is what makes
  * searching by skill rather than by job title affordable.
  */
-async function fetchGreenhouse(
-  token: string,
-  _roles?: string[],
-  wantText = false,
-  wantSalary = false,
-): Promise<RawPosting[] | null> {
-  // The list carries no description without content=true, so pay can only come
-  // from it — otherwise every posting has to be fetched separately, one request
-  // per job against one per board. But it turns a 40KB board response into 2MB,
-  // which a sweep of a hundred thousand boards cannot afford, so it is asked
-  // for only when the caller wants the text or the pay.
-  const withContent = wantText || wantSalary;
+async function fetchGreenhouse(token: string, _roles?: string[], _wantText = false): Promise<RawPosting[] | null> {
+  // Always with the descriptions. Greenhouse's list carries none without this,
+  // and pay is only ever stated in one — so the alternative is a request per
+  // posting rather than this one per board. It costs bytes, not requests, and
+  // it means the salary pass has nothing left to fetch for Greenhouse at all.
   const response = await httpFetch(
-    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs${withContent ? "?content=true" : ""}`,
-    { timeoutMs: withContent ? 30_000 : 20_000, retries: 1 },
+    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs?content=true`,
+    { timeoutMs: 30_000, retries: 1 },
   );
   if (!response.ok) return null;
   const body = (await response.json()) as {
@@ -534,7 +530,7 @@ async function fetchGreenhouse(
       posted_at: job.first_published ?? job.updated_at ?? null,
       apply_url: job.absolute_url ?? "",
       snippet: description.slice(0, 300),
-      text: wantText ? description : undefined,
+        text: _wantText ? description : undefined,
       workplace: classifyWorkplace(null, `${job.location?.name ?? ""} ${job.title ?? ""}`),
       // Read from the whole description, never the snippet: pay is stated at
       // the bottom and the snippet is the first 300 characters.
@@ -1960,7 +1956,7 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
  * — six thousand roles behind a paged API — where handing the terms to its own
  * search is the difference between finding a title and never reaching it.
  */
-const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean, wantSalary?: boolean) => Promise<RawPosting[] | null>> = {
+const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -2271,7 +2267,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const postings = await FETCHERS[board.source](board.token, roles, wantText, input.include_salary !== false);
+      const postings = await FETCHERS[board.source](board.token, roles, wantText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) rememberPostings(cacheKey, postings);
@@ -2502,7 +2498,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   kept.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
   const returned = kept.slice(0, limit);
 
-  if (input.include_salary !== false && returned.length) {
+  if (!input.defer_salary && returned.length) {
     await attachSalaries(returned, boardOfJob);
   }
   await sharpenWorkdayPostings(returned);

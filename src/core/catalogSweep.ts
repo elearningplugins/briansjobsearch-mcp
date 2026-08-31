@@ -46,13 +46,6 @@ export const MAX_SWEEP_WARNINGS = 50;
 export interface CatalogSweepInput {
   roles: string[];
   /**
-   * Fetch pay for the postings that survive the whole sweep. Default true.
-   *
-   * Never asked per page — most of a page's finds are discarded — so this is
-   * one request per returned job, once, at the end.
-   */
-  include_salary?: boolean;
-  /**
    * Read every board in the slice, ignoring the time budget and the job count.
    *
    * The budgeted sweep is a sample, and says so. This is the other mode: the
@@ -186,10 +179,10 @@ export async function catalogSweep(
         // each page of fifty boards at fifty jobs and dropped the rest without
         // a word — the sweep's own ceiling, invisible beneath expand_boards'.
         limit: input.exhaustive ? 0 : Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
-        // Not per page: most of what a page finds is discarded by the next
-        // one's ranking, so paying for its pay would buy answers about jobs
-        // nobody sees. The survivors are enriched once, at the end.
-        include_salary: false,
+        // Deferred, not skipped: most of what a page finds is discarded by
+        // the next one's ranking, so buying its pay would answer for jobs
+        // nobody sees. The survivors are enriched below, once.
+        defer_salary: true,
       });
       return { jobs: result.jobs, warnings: result.warnings, throttled: result.meta.boards_throttled };
     });
@@ -435,7 +428,7 @@ export async function catalogSweep(
   // no such step, so every posting came back "salary not stated" however
   // plainly it stated one. It runs on the survivors only, which is what the
   // flag always meant.
-  if (input.include_salary !== false && jobs.length) {
+  if (jobs.length) {
     await attachSalaries(jobs);
   }
 

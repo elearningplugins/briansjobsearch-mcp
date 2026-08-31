@@ -526,14 +526,16 @@ ranking never surfaces them.
 | `urls` | required | Search results. Greenhouse/Lever/Ashby URLs identify boards; others are ignored. Stale URLs are fine. |
 | `freshness_hours` | `24` | Only return postings published inside this window. |
 | `roles` | — | Keep titles containing all the words of one term, e.g. `["Product Manager"]`. |
-| `include_salary` | `true` | Fetch pay for the postings that pass the filters. |
 | `exclude` / `remote` / `limit` | — | As elsewhere; `limit` defaults to 50. |
 
-**Salary needs a second request, and it is worth it.** Board listings almost
-never carry pay even when the posting states it, so `include_salary` opens each
-surviving posting — Ashby states compensation as a field, the rest bury it in
-the description. Across a real run of 37 remote QA jobs this took salary
-coverage from 0 to 17.
+**Pay is always looked for, and there is no switch to stop it.** A posting that
+states its salary and is reported as stating none is simply wrong, so this is
+not a preference. Board listings mostly do not carry pay, so each surviving
+posting is opened — though several platforms now hand it over with the board
+itself and cost nothing extra: Ashby states compensation as a field,
+SmartRecruiters and Greenhouse answer for a whole board in one request, and
+Workday's pay comes from the same response its date already needed. Across a
+real run of 37 remote QA jobs this took salary coverage from 0 to 17.
 
 The extractor is deliberately strict about what counts as pay: three of those
 postings mentioned money that it refused — "$10M Series A", "$42 billion in
