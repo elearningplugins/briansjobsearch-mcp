@@ -217,11 +217,24 @@ export async function catalogSweep(
   // The family a sweep is for, and the boards already known to carry it. Those
   // are read first: a sweep that stops early then stops having read the boards
   // most likely to answer, rather than an arbitrary first fifty.
-  const family = roleFamily(input.roles[0] ?? "");
+  // Every family the caller asked about, not just the first one.
+  //
+  // A sweep is given the widened role list, and asking for a Software Engineer
+  // and a Registered Nurse together spans three families. Keying the ordering
+  // on `roles[0]` ordered the whole sweep towards one of them: measured on the
+  // shipped catalog, that pairing read *zero* healthcare boards in its first
+  // five thousand, where plain catalog order would have reached 107 in the
+  // first thousand. Ordering for one role at the expense of another is worse
+  // than not ordering at all, and this became true only when the industry hint
+  // arrived — family memory is usually empty, so keying it on one role cost
+  // nothing visible before.
+  const families = [...new Set(input.roles.map((role) => roleFamily(role)).filter((f): f is string => Boolean(f)))];
   // No family, no reordering — whatever a lookup might return. A role nothing
   // recognises has no boards known to carry it, and inventing an order from
   // some other family's memory would be worse than catalog order.
-  const known = family ? (deps.knownForFamily ?? ((f: string | null) => boardsForFamily(f)))(family) : new Set<string>();
+  const lookupKnown = deps.knownForFamily ?? ((f: string | null) => boardsForFamily(f));
+  const known = new Set<string>();
+  for (const f of families) for (const board of lookupKnown(f)) known.add(board);
   const record = deps.recordFamily ?? ((b: BoardRef[], f: string | null) => recordFamilyMatches(b, f));
 
   // The whole slice up front, in memory and off the network, so it can be put
@@ -240,14 +253,20 @@ export async function catalogSweep(
   // Two signals, neither of them a filter: boards this family has been seen on,
   // and the industries it concentrates in. See sweepOrder.ts for the third that
   // was measured and removed.
-  const industries = (deps.industriesForFamily ?? industriesForFamily)(family);
+  const lookupIndustries = deps.industriesForFamily ?? industriesForFamily;
+  // The union, so every family asked about is read early. Many unrelated
+  // families widen the tier until it says little — but a large tier is only
+  // catalog order over more boards, whereas one family's tier is the others
+  // pushed behind it.
+  const industries = new Set<string>();
+  for (const f of families) for (const industry of lookupIndustries(f)) industries.add(industry);
   const sweepOrder = toBoardRefs(orderSweepSlice(everyBoard, { known, industries }));
 
   // Said out loud, because it is the difference between a sweep that finds
   // something in seconds and one that reads for an hour first, and nothing else
   // in the run reveals which happened. An unrecognised title is not an error —
   // every board is still read — but the caller can fix it in a way we cannot.
-  if (!family && total) {
+  if (!families.length && total) {
     emit(
       `"${input.roles[0] ?? ""}" did not match a known role family, so the catalog is being read in its ` +
         "shipped order rather than most-likely-first. Every board is still read; the first match just " +
@@ -286,16 +305,31 @@ export async function catalogSweep(
         // A board that carried this kind of role is worth reading first next
         // time. The board, the family and the date — nothing about the posting.
         const inPage = new Set(ordered.map((b) => `${b.source}:${b.token}`));
-        const matched = new Map<string, BoardRef>();
+        // Grouped by the family of the posting that matched, not the family of
+        // the sweep. With one family those are the same thing; with several,
+        // filing every board under the first would tell a later nurse search
+        // that a software company carries nursing roles.
+        const matched = new Map<string | null, Map<string, BoardRef>>();
         for (const job of result.jobs) {
           // Read the board back out of the apply URL rather than looking for a
           // token inside it: "ashby" is a substring of every ashbyhq.com URL,
           // and matching that way credited one board with the whole platform's
           // postings.
           const ref = boardFromUrl(job.apply_url);
-          if (ref && inPage.has(`${ref.source}:${ref.token}`)) matched.set(`${ref.source}:${ref.token}`, ref);
+          if (!ref || !inPage.has(`${ref.source}:${ref.token}`)) continue;
+          // A widened sweep matches titles from its own family, so the posting
+          // names the family better than the query does. When the title is
+          // unrecognised a single-family sweep can still say which family it
+          // was looking for; a multi-family one cannot, and records nothing
+          // rather than guessing.
+          const jobFamily = roleFamily(job.title) ?? (families.length === 1 ? families[0]! : null);
+          const forFamily = matched.get(jobFamily) ?? new Map<string, BoardRef>();
+          forFamily.set(`${ref.source}:${ref.token}`, ref);
+          matched.set(jobFamily, forFamily);
         }
-        if (matched.size) record([...matched.values()], family);
+        for (const [jobFamily, boards] of matched) {
+          if (boards.size) record([...boards.values()], jobFamily);
+        }
         for (const job of result.jobs) {
           jobs.push(job);
           deps.onJob?.(job);

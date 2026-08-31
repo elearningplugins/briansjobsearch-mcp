@@ -595,3 +595,96 @@ test("refusals from several platforms are reported per platform, worst first", a
   assert.deepEqual(result.meta.throttled, { lever: 3, ashby: 40 });
   assert.match(result.warnings.join(" "), /ashby 40, lever 3/);
 });
+
+test("every family the caller asked about is read early, not just the first", async () => {
+  // Keying the ordering on roles[0] ordered a whole sweep towards one role at
+  // the expense of the others. Measured on the shipped catalog, a Software
+  // Engineer + Registered Nurse sweep read zero healthcare boards in its first
+  // five thousand — worse for the nurse half than no ordering at all.
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["Software Engineer", "Registered Nurse"], exhaustive: true },
+    mixed([
+      ["ashby", "haulage", "transportation/trucking/railroad"],
+      ["ashby", "clinic", "medical practice"],
+      ["ashby", "saas", "computer software"],
+    ]),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.deepEqual(seen.slice(0, 2).sort(), ["clinic", "saas"], "both families come before the unrelated board");
+  assert.equal(seen[2], "haulage");
+});
+
+test("boards known for any of the asked-about families are read first", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  await catalogSweep(
+    { roles: ["Software Engineer", "Registered Nurse"], exhaustive: true },
+    mixed([
+      ["ashby", "a", ""],
+      ["ashby", "b", ""],
+      ["ashby", "c", ""],
+    ]),
+    {
+      expand,
+      now: () => clock.now,
+      // Each family remembers a different board; both must be promoted.
+      knownForFamily: (family) =>
+        family === "software engineer" ? new Set(["ashby:c"]) : family === "nurse" ? new Set(["ashby:b"]) : new Set<string>(),
+    },
+  );
+  assert.deepEqual(seen.slice(0, 2).sort(), ["b", "c"]);
+});
+
+test("a board is remembered for the family of the posting, not of the query", async () => {
+  // Filing every board under the first family would tell a later nurse search
+  // that a software company carries nursing roles.
+  const clock = { now: 0 };
+  const recorded: Array<{ tokens: string[]; family: string | null }> = [];
+  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => {
+    clock.now += 10;
+    return {
+      jobs: refs.map((r) => ({
+        ...job(r.token),
+        title: r.token === "clinic" ? "Registered Nurse" : "Software Engineer",
+      })),
+      warnings: [],
+    };
+  };
+  await catalogSweep(
+    { roles: ["Software Engineer", "Registered Nurse"], exhaustive: true },
+    mixed([
+      ["ashby", "clinic", "medical practice"],
+      ["ashby", "saas", "computer software"],
+    ]),
+    {
+      expand,
+      now: () => clock.now,
+      knownForFamily: () => new Set<string>(),
+      recordFamily: (boards, family) => recorded.push({ tokens: boards.map((b) => b.token), family }),
+    },
+  );
+  const byFamily = Object.fromEntries(recorded.map((r) => [r.family, r.tokens]));
+  assert.deepEqual(byFamily["nurse"], ["clinic"]);
+  assert.deepEqual(byFamily["software engineer"], ["saas"]);
+});
+
+test("one recognised role among several unrecognised ones still orders the sweep", async () => {
+  const clock = { now: 0 };
+  const { seen, expand } = fakeExpander(10, () => false, clock);
+  const result = await catalogSweep(
+    { roles: ["Underwater Basket Weaver", "Registered Nurse"], exhaustive: true },
+    mixed([
+      ["ashby", "saas", "computer software"],
+      ["ashby", "clinic", "medical practice"],
+    ]),
+    { expand, now: () => clock.now, ...noMemory },
+  );
+  assert.equal(seen[0], "clinic");
+  assert.equal(
+    /did not match a known role family/.test(result.warnings.join(" ")),
+    false,
+    "one recognised role is enough — the sweep is ordered, so there is nothing to warn about",
+  );
+});

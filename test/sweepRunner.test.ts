@@ -40,7 +40,17 @@ test("createSweepRunner throws when the abort signal is already set", async () =
 });
 
 test("createSweepRunner returns catalog sweep board counts", async () => {
-  const runner = createSweepRunner({ roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: true });
+  // Bounded on purpose. This reads real boards over the network, and it used to
+  // sweep all 7,179 Greenhouse boards exhaustively at concurrency 1 — which is
+  // minutes on a good day and was measured at over ten on a bad one, for an
+  // assertion about two numbers being numbers. Starting near the end of the
+  // slice keeps the exhaustive path under test and the board count small.
+  const runner = createSweepRunner({
+    roles: ["QA Engineer"],
+    sources: ["greenhouse"],
+    exhaustive: true,
+    start_offset: 7_100,
+  });
   const result = await runner({
     onJob: () => {},
     onProgress: () => {},
