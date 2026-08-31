@@ -611,7 +611,11 @@ async function fetchLever(token: string, _roles?: string[], wantText = false): P
 /** Ashby also returns descriptionPlain in the board listing — no extra call. */
 async function fetchAshby(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const response = await httpFetch(
-    `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`,
+    // includeCompensation costs nothing — same request, one query parameter —
+    // and Ashby states pay in a `compensation` object rather than in the
+    // description, so without it every Ashby posting arrived with no pay and
+    // the salary pass had to re-fetch this very board once per job.
+    `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`,
     { timeoutMs: 20_000, retries: 1 },
   );
   if (!response.ok) return null;
@@ -619,6 +623,8 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
     jobs?: Array<{
       title?: string; location?: string; publishedAt?: string; isListed?: boolean;
       isRemote?: boolean; jobUrl?: string; applyUrl?: string; descriptionPlain?: string;
+      workplaceType?: string;
+      compensation?: { scrapeableCompensationSalarySummary?: string; compensationTierSummary?: string };
     }>;
   };
   return (body.jobs ?? [])
@@ -633,6 +639,14 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
       snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
       text: wantText ? plainText(job.descriptionPlain ?? "") : undefined,
       remote: Boolean(job.isRemote),
+      workplace: classifyWorkplace(job.workplaceType, job.location),
+      // Ashby states pay in `compensation`, so it arrives with the board rather
+      // than costing a request per posting.
+      salary:
+        job.compensation?.scrapeableCompensationSalarySummary ||
+        extractSalary(job.compensation?.compensationTierSummary) ||
+        extractSalary(job.descriptionPlain) ||
+        null,
     }));
 }
 

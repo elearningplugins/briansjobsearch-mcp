@@ -1980,3 +1980,34 @@ test("pay is found on a board fronted by the employer's own domain", async () =>
     globalThis.fetch = original;
   }
 });
+
+test("Ashby pay arrives with the board, not one request per posting", async () => {
+  // Ashby states pay in a `compensation` object, so reading the description
+  // found nothing and the salary pass re-fetched this same board once per job.
+  // A single query parameter on the request already being made returns it.
+  let asked = "";
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked = input.toString();
+    return {
+      status: 200, ok: true, url: asked,
+      json: async () => ({ jobs: [{
+        title: "QA Engineer", location: "Remote", publishedAt: new Date().toISOString(),
+        jobUrl: "https://jobs.ashbyhq.com/acme/1", isRemote: true, workplaceType: "Remote",
+        descriptionPlain: "We are hiring.",
+        compensation: { scrapeableCompensationSalarySummary: "$210K - $235K" },
+      }] }),
+      text: async () => "",
+    } as Response;
+  }) as typeof fetch;
+
+  // include_salary:false is what the catalog sweep passes: it means "make no
+  // extra requests for pay", not "discard pay the board already handed over".
+  const result = await expandBoards({
+    boards: [{ source: "ashby", token: "acme" }],
+    include_salary: false,
+    freshness_hours: 24 * 365,
+  });
+  assert.match(asked, /includeCompensation=true/);
+  assert.equal(result.jobs[0]!.salary, "$210K - $235K");
+  assert.equal(result.jobs[0]!.workplace, "remote");
+});
