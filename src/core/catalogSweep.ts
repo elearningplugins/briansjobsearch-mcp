@@ -5,7 +5,7 @@ import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
-import { withDeadline } from "./deadline.js";
+import { currentDeadline, withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
 import { boardFromUrl } from "./expandBoards.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -435,7 +435,22 @@ export async function catalogSweep(
     // for hours after the sweep itself had finished. Each lookup catches its
     // own failure, so a deadline reached mid-pass costs the pay of the jobs not
     // yet reached, never the jobs themselves.
-    await withDeadline(budget, () => attachSalaries(jobs)).catch(() => undefined);
+    const remaining = input.exhaustive ? undefined : Math.max(0, started + budget - now());
+    if (remaining === 0) {
+      emit(
+        "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
+      );
+    } else {
+      const enrichmentTimedOut = await withDeadline(remaining, async () => {
+        await attachSalaries(jobs);
+        return currentDeadline()?.aborted === true;
+      }).catch(() => true);
+      if (enrichmentTimedOut) {
+        emit(
+          "The time budget ended during salary enrichment. Returned postings were kept, but salary may not have been checked for every posting.",
+        );
+      }
+    }
   }
 
   const elapsed = now() - started;

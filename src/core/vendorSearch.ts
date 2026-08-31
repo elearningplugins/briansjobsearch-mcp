@@ -5,7 +5,7 @@ import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
 import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
-import { withDeadline } from "./deadline.js";
+import { currentDeadline, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -412,9 +412,6 @@ export async function vendorSearch(
 
   const unique = dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
-  const elapsed = Date.now() - started;
-  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
-
   // Pay, for the postings actually returned.
   //
   // This leg never looked. SmartRecruiters' search payload carries no
@@ -427,8 +424,28 @@ export async function vendorSearch(
   // deadline reached mid-pass costs pay, never postings.
   const returned = unique.slice(0, limit);
   if (returned.length) {
-    await withDeadline(input.budget_ms, () => attachSalaries(returned)).catch(() => undefined);
+    const remaining = input.budget_ms === undefined
+      ? undefined
+      : Math.max(0, clockStart + input.budget_ms - now());
+    if (remaining === 0) {
+      warnings.push(
+        "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
+      );
+    } else {
+      const enrichmentTimedOut = await withDeadline(remaining, async () => {
+        await attachSalaries(returned);
+        return currentDeadline()?.aborted === true;
+      }).catch(() => true);
+      if (enrichmentTimedOut) {
+        warnings.push(
+          "The time budget ended during salary enrichment. Returned postings were kept, but salary may not have been checked for every posting.",
+        );
+      }
+    }
   }
+
+  const elapsed = Date.now() - started;
+  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
 
   return {
     jobs: returned,

@@ -725,14 +725,11 @@ test("a sweep enriches the postings it returns with pay, once, at the end", asyn
   }
 });
 
-test("the pay pass runs under a clock, so it cannot outlive the sweep", async () => {
-  // It runs after the board loop's deadline has passed, and costs one request
-  // per returned job — tens of thousands on an exhaustive sweep. Unbounded,
-  // that runs for hours after the sweep itself has finished.
+test("the pay pass shares the sweep clock, except when exhaustive mode removes it", async () => {
+  // A fresh copy of `budget` here doubled the documented run time. It also
+  // imposed the default twelve-second clock on exhaustive sweeps and silently
+  // left most of their postings unenriched.
   const source = readFileSync(resolve(process.cwd(), "src/core/catalogSweep.ts"), "utf8");
-  assert.match(
-    source,
-    /withDeadline\([^)]*budget[^)]*,\s*\(\)\s*=>\s*attachSalaries\(jobs\)\)/,
-    "attachSalaries must be wrapped in a deadline",
-  );
+  assert.match(source, /input\.exhaustive\s*\?\s*undefined\s*:\s*Math\.max\(0,\s*started\s*\+\s*budget\s*-\s*now\(\)\)/);
+  assert.doesNotMatch(source, /withDeadline\(budget,\s*\(\)\s*=>\s*attachSalaries\(jobs\)\)/);
 });
