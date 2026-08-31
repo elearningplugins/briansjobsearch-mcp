@@ -246,6 +246,15 @@ export interface ExpandBoardsResult {
     roles_matched?: string[];
     /** Boards answered from memory rather than fetched again. */
     boards_cached?: number;
+    /**
+     * Boards a platform refused with HTTP 429, per platform.
+     *
+     * Separate from `boards`, and separate from unreachable, because it is a
+     * fact about this run rather than about those boards: they are fine and we
+     * asked too fast. It is reported as a count so a caller can say "this is a
+     * sample of Workable" instead of "this is Workable".
+     */
+    boards_throttled?: Record<string, number>;
     boards_expanded: number;
     postings_seen: number;
     fresh: number;
@@ -2193,6 +2202,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     }
   });
 
+  const throttledBySource = (keys: Set<string>): Record<string, number> | undefined => {
+    if (!keys.size) return undefined;
+    const counts: Record<string, number> = {};
+    for (const key of keys) {
+      const source = key.split(":")[0]!;
+      counts[source] = (counts[source] ?? 0) + 1;
+    }
+    return counts;
+  };
+
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
   const boardOfJob = new Map<string, BoardRef>();
 
@@ -2420,6 +2439,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       boards: boardStats,
       ...(roles.length ? { roles_matched: roles } : {}),
       boards_cached: servedFromCache || undefined,
+      boards_throttled: throttledBySource(throttled),
       boards_expanded: boards.length,
       postings_seen: seen,
       fresh: unique.length,

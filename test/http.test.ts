@@ -5,6 +5,11 @@ import { getEventListeners } from "node:events";
 import { httpFetch, httpText, isAbortError, mapLimit,
   resetHostCooloff,
   hostCooloffState,
+  resetHostGates,
+  hostGateState,
+  hostLimitState,
+  noteHostThrottled,
+  noteHostOk,
 } from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
 
@@ -418,4 +423,455 @@ test("a successful response clears the host's cool-off", async () => {
     if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
   }
+});
+
+// ---------------------------------------------------------------------------
+// Not causing the 429 in the first place
+// ---------------------------------------------------------------------------
+
+/** Stubs fetch and records how many requests were in flight at once, per host. */
+function concurrencyRecorder(delayMs = 20) {
+  const inFlight = new Map<string, number>();
+  const peak = new Map<string, number>();
+  const stub = (async (input: RequestInfo | URL) => {
+    const host = new URL(String(input)).hostname;
+    const now = (inFlight.get(host) ?? 0) + 1;
+    inFlight.set(host, now);
+    peak.set(host, Math.max(peak.get(host) ?? 0, now));
+    await new Promise((r) => setTimeout(r, delayMs));
+    inFlight.set(host, (inFlight.get(host) ?? 1) - 1);
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  return { stub, peak };
+}
+
+async function withHostLimit<T>(limit: string, run: () => Promise<T>): Promise<T> {
+  const prev = process.env.BJS_HOST_MAX_CONCURRENT;
+  process.env.BJS_HOST_MAX_CONCURRENT = limit;
+  resetHostGates();
+  resetHostCooloff();
+  try {
+    return await run();
+  } finally {
+    if (prev === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT;
+    else process.env.BJS_HOST_MAX_CONCURRENT = prev;
+    resetHostGates();
+    resetHostCooloff();
+  }
+}
+
+test("no more than the configured number of requests reach one host at a time", async (t) => {
+  // The gap the cooloff never covered: it does nothing until a host has already
+  // refused us, and nothing was preventing the burst that earns the first 429.
+  // A page of boards is read four at a time and eight pages run at once, so a
+  // slice dominated by one platform could aim thirty-two concurrent reads at it.
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const { stub, peak } = concurrencyRecorder();
+  globalThis.fetch = stub;
+
+  await withHostLimit("3", async () => {
+    await Promise.all(
+      Array.from({ length: 24 }, () => httpFetch("https://busy.example/board", { retries: 0 })),
+    );
+  });
+  assert.ok(peak.get("busy.example")! <= 3, `peaked at ${peak.get("busy.example")} concurrent`);
+  assert.ok(peak.get("busy.example")! >= 2, "and still used the slots it was given");
+});
+
+test("a slow host does not hold up a different one", async (t) => {
+  // Per host, or one sluggish platform serialises a sweep that touches twenty.
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const { stub, peak } = concurrencyRecorder(30);
+  globalThis.fetch = stub;
+
+  await withHostLimit("1", async () => {
+    const started = Date.now();
+    await Promise.all([
+      httpFetch("https://one.example/a", { retries: 0 }),
+      httpFetch("https://two.example/a", { retries: 0 }),
+      httpFetch("https://three.example/a", { retries: 0 }),
+    ]);
+    // Serialised these would cost 90ms; in parallel across hosts, about 30.
+    assert.ok(Date.now() - started < 75, `three hosts ran concurrently (${Date.now() - started}ms)`);
+  });
+  for (const host of ["one.example", "two.example", "three.example"]) {
+    assert.equal(peak.get(host), 1, host);
+  }
+});
+
+test("a request that throws still gives its slot back", async (t) => {
+  // A leaked slot is worse than no limit at all: the host runs out of slots and
+  // every later request to it waits forever, which looks exactly like a hang.
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls <= 3) throw new Error("connection reset");
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+
+  await withHostLimit("1", async () => {
+    for (let i = 0; i < 3; i++) {
+      await httpFetch("https://flaky.example/a", { retries: 0 }).catch(() => {});
+    }
+    const ok = await httpFetch("https://flaky.example/a", { retries: 0 });
+    assert.equal(ok.status, 200, "the fourth request was not stuck behind three lost slots");
+    assert.equal(hostGateState("flaky.example")?.active, 0, "no slot was leaked");
+  });
+});
+
+test("after a 429 the waiting requests are spaced, not released in a herd", async (t) => {
+  // The escalation path. Every queued slot waits on the same cooloff and then
+  // fires at once, all of them are refused again, strikes double the wait, and
+  // one refusal becomes a minute of standing still.
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "60";
+  const arrivals: number[] = [];
+  globalThis.fetch = (async () => {
+    arrivals.push(Date.now());
+    return new Response("slow down", { status: 429 });
+  }) as typeof fetch;
+
+  await withHostLimit("4", async () => {
+    process.env.BJS_HOST_COOLOFF_MS = "60";
+    // The first refusal puts the host on strikes.
+    await httpFetch("https://herd.example/a", { retries: 0 }).catch(() => {});
+    arrivals.length = 0;
+    await Promise.all(
+      Array.from({ length: 4 }, () => httpFetch("https://herd.example/a", { retries: 0 }).catch(() => {})),
+    );
+  });
+
+  assert.equal(arrivals.length, 4);
+  const gaps = arrivals.slice(1).map((t, i) => t - arrivals[i]!);
+  // Four requests released together would arrive within a millisecond or two.
+  assert.ok(
+    gaps.every((g) => g >= 30),
+    `each request was spaced from the last (gaps: ${gaps.join(", ")}ms)`,
+  );
+});
+
+test("a host that refuses us has its concurrency halved, down to a floor", async (t) => {
+  // Multiplicative decrease. A 429 is the only direct evidence we get about
+  // what a host tolerates, so it is worth reacting to sharply.
+  const original = globalThis.fetch;
+  const prevMax = process.env.BJS_HOST_MAX_CONCURRENT;
+  const prevMin = process.env.BJS_HOST_MIN_CONCURRENT;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevMax === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT; else process.env.BJS_HOST_MAX_CONCURRENT = prevMax;
+    if (prevMin === undefined) delete process.env.BJS_HOST_MIN_CONCURRENT; else process.env.BJS_HOST_MIN_CONCURRENT = prevMin;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    resetHostGates();
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_MAX_CONCURRENT = "16";
+  process.env.BJS_HOST_MIN_CONCURRENT = "2";
+  process.env.BJS_HOST_COOLOFF_MS = "1";
+  resetHostGates();
+  resetHostCooloff();
+  globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as typeof fetch;
+
+  const seen: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    await httpFetch("https://strict.example/a", { retries: 0 }).catch(() => {});
+    seen.push(hostLimitState("strict.example")!.limit);
+  }
+  assert.deepEqual(seen, [8, 4, 2, 2, 2], "halved each time, then held at the floor");
+});
+
+test("a tolerant host is left at the ceiling", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch;
+  await withHostLimit("16", async () => {
+    for (let i = 0; i < 5; i++) await httpFetch("https://easy.example/a", { retries: 0 });
+    assert.equal(hostLimitState("easy.example")!.limit, 16, "never punished for answering");
+  });
+});
+
+test("a host that recovers earns its slots back, one at a time", async (t) => {
+  // Additive increase. Asking for one slot too many costs a 429 and a halving,
+  // so recovery has to be much cheaper to get wrong than the backoff was.
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "1";
+  let refuse = true;
+  globalThis.fetch = (async () =>
+    refuse ? new Response("no", { status: 429 }) : new Response("ok", { status: 200 })) as typeof fetch;
+
+  await withHostLimit("16", async () => {
+    await httpFetch("https://recovering.example/a", { retries: 0 }).catch(() => {});
+    assert.equal(hostLimitState("recovering.example")!.limit, 8, "halved on the refusal");
+    refuse = false;
+    // Nineteen clean responses are not yet enough for another slot.
+    for (let i = 0; i < 19; i++) await httpFetch("https://recovering.example/a", { retries: 0 });
+    assert.equal(hostLimitState("recovering.example")!.limit, 8, "recovery is not instant");
+    await httpFetch("https://recovering.example/a", { retries: 0 });
+    assert.equal(hostLimitState("recovering.example")!.limit, 9, "and then one slot back");
+  });
+});
+
+test("a nonsense limit falls back to the default instead of removing the limit", async (t) => {
+  // Number("nonsense") is NaN and every comparison against NaN is false, so a
+  // mis-set variable did not fail loudly — it turned the limiter off and let a
+  // sweep run unbounded. Found by setting one of these to a file path.
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_MAX_CONCURRENT;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT; else process.env.BJS_HOST_MAX_CONCURRENT = prev;
+    resetHostGates();
+  });
+  const { stub, peak } = concurrencyRecorder(10);
+  globalThis.fetch = stub;
+
+  for (const nonsense of ["/usr/local/bin/node", "", "-4", "NaN"]) {
+    process.env.BJS_HOST_MAX_CONCURRENT = nonsense;
+    resetHostGates();
+    await Promise.all(
+      Array.from({ length: 40 }, () => httpFetch("https://guarded.example/a", { retries: 0 })),
+    );
+    assert.ok(
+      peak.get("guarded.example")! <= 16,
+      `"${nonsense}" fell back to the default ceiling, not to no limit (peaked at ${peak.get("guarded.example")})`,
+    );
+    peak.clear();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// A host having a bad day must not stall a sweep of everything else
+// ---------------------------------------------------------------------------
+
+test("a request gives up on a long cooloff instead of holding a slot through it", async (t) => {
+  // Consecutive refusals double the wait to a minute. Backing off that hard is
+  // right; blocking on it is not — a sweep holds several slots per host, and
+  // each of them would sit for a minute to learn nothing while 126,000 other
+  // boards went unread.
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  // A five-second cooloff against a 200ms patience.
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  process.env.BJS_HOST_MAX_WAIT_MS = "200";
+  resetHostCooloff();
+  resetHostGates();
+  globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as typeof fetch;
+
+  await httpFetch("https://sulking.example/a", { retries: 0 }).catch(() => {});
+  const started = Date.now();
+  await assert.rejects(
+    () => httpFetch("https://sulking.example/b", { retries: 0 }),
+    (error: Error) => error.name === "RateLimitedError",
+    "the second request is refused rather than parked",
+  );
+  assert.ok(Date.now() - started < 500, `and refused immediately (${Date.now() - started}ms)`);
+});
+
+test("a short cooloff is still waited out, because that one is worth waiting for", async (t) => {
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "80";
+  process.env.BJS_HOST_MAX_WAIT_MS = "10000";
+  resetHostCooloff();
+  resetHostGates();
+  let refuse = true;
+  globalThis.fetch = (async () =>
+    refuse ? new Response("no", { status: 429 }) : new Response("ok", { status: 200 })) as typeof fetch;
+
+  await httpFetch("https://brief.example/a", { retries: 0 }).catch(() => {});
+  refuse = false;
+  const started = Date.now();
+  const response = await httpFetch("https://brief.example/b", { retries: 0 });
+  assert.equal(response.status, 200, "it waited and then succeeded");
+  assert.ok(Date.now() - started >= 40, `having actually waited (${Date.now() - started}ms)`);
+});
+
+test("a refusal long after the last one starts the backoff again, not where it left off", async (t) => {
+  // Strikes used to clear only on a success, and a host deep in cooloff is
+  // barely asked — so it could not earn one, and a burst ten minutes ago still
+  // counted against it for the rest of the process.
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevMax = process.env.BJS_HOST_COOLOFF_MAX_MS;
+  t.after(() => {
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevMax === undefined) delete process.env.BJS_HOST_COOLOFF_MAX_MS; else process.env.BJS_HOST_COOLOFF_MAX_MS = prevMax;
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "1000";
+  process.env.BJS_HOST_COOLOFF_MAX_MS = "60000";
+  resetHostCooloff();
+
+  const t0 = 1_000_000;
+  noteHostThrottled("https://spiky.example/a", t0);
+  noteHostThrottled("https://spiky.example/a", t0 + 10);
+  noteHostThrottled("https://spiky.example/a", t0 + 20);
+  assert.equal(hostCooloffState("spiky.example")!.strikes, 3, "a burst escalates");
+
+  // Long after that cooloff expired, a fresh refusal is a fresh problem.
+  const later = t0 + 20 + 4000 + 60_001;
+  noteHostThrottled("https://spiky.example/a", later);
+  assert.equal(hostCooloffState("spiky.example")!.strikes, 1, "and does not inherit the old burst");
+});
+
+// ---------------------------------------------------------------------------
+// Host state must not be last-response-wins
+// ---------------------------------------------------------------------------
+
+test("a success that started before a refusal does not clear that refusal", async (t) => {
+  // Sixteen requests can be in flight, so one that started before a 429 can
+  // easily finish after it. Clearing unconditionally made the cooloff
+  // last-response-wins: an in-flight 200 wiped a refusal that had just landed
+  // and the queue behind it resumed at full speed into a host asking us to stop.
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  resetHostCooloff();
+
+  const beganEarly = 1_000_000;
+  // The refusal lands after that request began.
+  noteHostThrottled("https://overlap.example/a", beganEarly + 50);
+  const set = hostCooloffState("overlap.example");
+  assert.ok(set, "the refusal established a cooloff");
+
+  // The stale 200 arrives afterwards, but it is evidence about an earlier moment.
+  noteHostOk("https://overlap.example/b", beganEarly);
+  assert.deepEqual(hostCooloffState("overlap.example"), set, "the cooloff survived the stale success");
+});
+
+test("a success that started after the refusal does clear it", async (t) => {
+  // The other half: this is how a host is allowed to recover.
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  resetHostCooloff();
+
+  const t0 = 2_000_000;
+  noteHostThrottled("https://recovers.example/a", t0);
+  noteHostOk("https://recovers.example/b", t0 + 1);
+  assert.equal(hostCooloffState("recovers.example"), undefined, "a fresh success clears it");
+});
+
+test("an overlapping 200 does not release the queue a 429 just paused", async (t) => {
+  // The same defect through the real request path rather than the bookkeeping.
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "400";
+  resetHostCooloff();
+  resetHostGates();
+
+  // The slow request starts first and returns 200 last; the quick one is refused.
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("/slow")) {
+      await new Promise((r) => setTimeout(r, 80));
+      return new Response("ok", { status: 200 });
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    return new Response("slow down", { status: 429 });
+  }) as typeof fetch;
+
+  await Promise.all([
+    httpFetch("https://mixed.example/slow", { retries: 0 }).catch(() => {}),
+    httpFetch("https://mixed.example/quick", { retries: 0 }).catch(() => {}),
+  ]);
+
+  const state = hostCooloffState("mixed.example");
+  assert.ok(state, "the host is still known to be throttled");
+  assert.ok(state!.until > Date.now(), "and the pause is still in force");
+});
+
+// ---------------------------------------------------------------------------
+// Cancelled work must not leave its pacing behind
+// ---------------------------------------------------------------------------
+
+test("aborted paced requests do not delay a later unrelated one", async (t) => {
+  // The reservation is taken before the wait, which is what spaces concurrent
+  // acquirers. If the sweep's deadline cancels the wait, that reservation was
+  // never used — and in a long-lived MCP process the next request to that host
+  // inherited it, waiting out, or being failed by the wait cap for, slots
+  // nothing had ever consumed.
+  const original = globalThis.fetch;
+  const prevCool = process.env.BJS_HOST_COOLOFF_MS;
+  const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
+  t.after(() => {
+    globalThis.fetch = original;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    resetHostCooloff();
+    resetHostGates();
+  });
+  process.env.BJS_HOST_COOLOFF_MS = "300";
+  process.env.BJS_HOST_MAX_WAIT_MS = "10000";
+  resetHostCooloff();
+  resetHostGates();
+
+  let refuse = true;
+  globalThis.fetch = (async () =>
+    refuse ? new Response("no", { status: 429 }) : new Response("ok", { status: 200 })) as typeof fetch;
+
+  // One refusal puts the host on strikes, so later requests are spaced by 300ms.
+  await httpFetch("https://cancelled.example/a", { retries: 0 }).catch(() => {});
+
+  // A cancelled sweep: several paced requests, all abandoned mid-wait.
+  const ac = new AbortController();
+  const abandoned = Array.from({ length: 6 }, (_, i) =>
+    httpFetch(`https://cancelled.example/b${i}`, { retries: 0, signal: ac.signal }).catch(() => {}),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  ac.abort(new Error("sweep cancelled"));
+  await Promise.all(abandoned);
+
+  // Six abandoned reservations at 300ms each would push the next start ~1.8s out.
+  refuse = false;
+  await new Promise((r) => setTimeout(r, 350));
+  const started = Date.now();
+  const response = await httpFetch("https://cancelled.example/after", { retries: 0 });
+  const waited = Date.now() - started;
+  assert.equal(response.status, 200);
+  assert.ok(waited < 400, `the next request did not inherit the abandoned pacing (${waited}ms)`);
 });

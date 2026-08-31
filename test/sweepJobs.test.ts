@@ -221,3 +221,25 @@ test("warnings do not grow without bound over a crawl of thousands of pages", as
   assert.equal(view.warnings.length, MAX_SWEEP_VIEW_WARNINGS + 1, "the cap, plus one line saying what was dropped");
   assert.match(view.warnings.at(-1)!, /25 more warning\(s\), not kept/);
 });
+
+test("a sweep that was throttled says so in its meta, not only in prose", async () => {
+  // So a caller can decide programmatically that "we read Workable" is really
+  // "we sampled 12% of Workable" — the distinction the whole tool rests on.
+  resetSweeps();
+  const handle = startSweep({ roles: ["QA"] }, async () => ({
+    boards_read: 500,
+    slice_total: 7544,
+    throttled: { workable: 421 },
+  }));
+  await new Promise((r) => setTimeout(r, 5));
+  const view = getSweep(handle.id)!;
+  assert.equal(view.status, "done");
+  assert.deepEqual(view.meta.throttled, { workable: 421 });
+});
+
+test("a clean sweep carries no throttle field at all", async () => {
+  resetSweeps();
+  const handle = startSweep({ roles: ["QA"] }, async () => ({ boards_read: 10, slice_total: 10 }));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(getSweep(handle.id)!.meta.throttled, undefined);
+});
