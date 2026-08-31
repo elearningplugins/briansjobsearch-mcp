@@ -78,6 +78,13 @@ function bestCurrencyMatch(normalized: string): RegExpMatchArray | null {
   let bestScore = -1;
   for (const candidate of all) {
     const isRange = Boolean(candidate[2]);
+    const hasPer = /(?:\/|per\s)/i.test(candidate[0]);
+    // Reject weak candidates before ranking them. Otherwise a large budget can
+    // win the ranking, fail the context check later, and hide a smaller genuine
+    // salary elsewhere in the same description.
+    if (!isRange && !hasPer && (!bigEnough(candidate[1]) || !hasPayContext(normalized, candidate.index))) {
+      continue;
+    }
     const low = parseFloat(String(candidate[1] ?? "").replace(/[,kK]/g, "")) || 0;
     const magnitude = /[kK]/.test(candidate[1] ?? "") ? low * 1000 : low;
     // A range is far stronger evidence than a lone figure, so it outranks any
@@ -104,8 +111,32 @@ export function extractSalary(text: string | null | undefined): string {
   const isRange = Boolean(match[2]);
   const hasPer = /(\/|per\s)/i.test(whole);
   if (!isRange && !hasPer && !bigEnough(match[1])) return "";
+  // A lone figure was held to nothing but its own size, so any big number
+  // wearing a currency mark became the salary. Adient's automation engineer
+  // came back at $500,000 off "leading automation capital projects valued at
+  // $500,000 or more" — a requirement, not pay. A range or a per-unit figure
+  // ("$45/hour") states its own shape; a bare amount does not, so it has to
+  // earn the reading the same way an uncurrencied one does, from the wording
+  // around it. Budgets, contract values, revenue targets and fees all outsize
+  // a salary on a job page, so size is the one thing that cannot settle this.
+  if (!isRange && !hasPer && !hasPayContext(normalized, match.index)) return "";
 
   return withTrailingCurrency(whole.replace(/\s+/g, " "), normalized);
+}
+
+/**
+ * Whether pay wording sits close enough before a figure to be about it.
+ *
+ * Same window and same vocabulary the uncurrencied path uses, so both paths
+ * agree on what counts as the text calling a number pay.
+ */
+function hasPayContext(normalized: string, index: number | undefined): boolean {
+  if (index === undefined) return false;
+  const before = normalized.slice(Math.max(0, index - CONTEXT_WINDOW), index);
+  PAY_CONTEXT.lastIndex = 0;
+  const found = PAY_CONTEXT.test(before);
+  PAY_CONTEXT.lastIndex = 0;
+  return found;
 }
 
 /**
