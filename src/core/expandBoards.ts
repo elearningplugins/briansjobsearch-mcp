@@ -2692,6 +2692,60 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
 }
 
 /**
+ * The employer a posting names in its own description.
+ *
+ * Only for boards that publish no employer at all. ADP addresses a board by a
+ * GUID and returns no name, no URL and no email domain anywhere in its API —
+ * `organizationalUnits`, `links` and `postingInstructions` all come back empty
+ * — so 38 cards on one report read "Employer not named". The description is the
+ * one place the company appears, because the employer wrote it there.
+ *
+ * Reading a name someone wrote is not the same as inventing one, but it is
+ * still prose, so two things keep it honest: the name must sit in a phrase that
+ * is about the employer rather than anywhere capitalised, and it must appear at
+ * least twice in the description. A company names itself more than once; a
+ * customer, a certification or a city mentioned in passing does not.
+ */
+// `(AC)` after a name is the employer abbreviating itself, not the end of the
+// sentence, so it is stepped over rather than treated as a full stop.
+const NAME = "([A-Z][\\w&.'’-]*(?:\\s+[A-Z][\\w&.'’-]*){0,4})(?:\\s*\\([A-Z]{2,6}\\))?";
+const EMPLOYER_PHRASES = [
+  new RegExp(`^\\s*${NAME}\\s+(?:is|has|seeks|provides|designs|makes)\\b`),
+  new RegExp(`\\b(?:Join|About|Why)\\s+${NAME}\\b`),
+  new RegExp(`\\bAt\\s+${NAME},`),
+  new RegExp(`\\b${NAME}\\s+(?:is\\s+(?:seeking|looking|hiring|a|an|the)|seeks|has an? )\\b`),
+];
+
+/**
+ * Words a company name never starts or ends with.
+ *
+ * Trimmed from the front rather than used to reject the whole match: postings
+ * open with "Summary Core Molding Technologies is seeking…" and "About the Role
+ * Diodes Incorporated seeks…", where the name is real and simply has a heading
+ * in front of it.
+ */
+const NOT_A_NAME = /^(?:the|we|our|this|job|role|position|summary|location|who|what|why|about|join|overview|description|responsibilities|qualifications|us|you|are)$/i;
+
+export function employerFromDescription(text: string | null | undefined): string {
+  const prose = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!prose) return "";
+  for (const pattern of EMPLOYER_PHRASES) {
+    const found = prose.match(pattern)?.[1]?.replace(/[.,'’]+$/, "").trim();
+    if (!found || found.length < 3) continue;
+    const words = found.split(/\s+/);
+    while (words.length && NOT_A_NAME.test(words[0]!)) words.shift();
+    while (words.length && NOT_A_NAME.test(words[words.length - 1]!)) words.pop();
+    if (!words.length) continue;
+    const name = words.join(" ");
+    if (name.length < 3) continue;
+    // Said once, it could be anyone's name. Said twice, it is the employer's.
+    const mentions = prose.split(name).length - 1;
+    if (mentions >= 2) return name;
+  }
+  return "";
+}
+
+/**
  * Keep a description we have already paid for.
  *
  * Workday and SmartRecruiters publish no description in their board listings,
@@ -2709,7 +2763,11 @@ function fillSnippet(job: Job, text: string): void {
 export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
 
   await mapLimit(jobs, 5, async (job) => {
-    if (job.salary) return;
+    // Pay is the usual reason to open a posting, but not the only one: an ADP
+    // board names no employer at all, and the description is where the company
+    // names itself. A posting that already has its pay and its company is left
+    // alone, so this costs nothing extra for every other platform.
+    if (job.salary && job.company) return;
     try {
       // The board we actually read, where it is known, falling back to the URL.
       //
@@ -2721,6 +2779,23 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
       // expanded is the better answer whenever we have it.
       const token = boardOfJob?.get(job.apply_url)?.token ?? boardFromUrl(job.apply_url)?.token;
       if (!token) return;
+      if (job.source === "adp") {
+        // ADP's list carries no description; its detail does, and that is the
+        // only place the employer appears.
+        const cid = job.apply_url.match(/[?&]cid=([^&]+)/)?.[1];
+        const jobId = job.apply_url.match(/[?&]jobId=([^&]+)/)?.[1];
+        if (!cid || !jobId) return;
+        const payload = await cachedJson<{ requisitionDescription?: string }>(
+          `https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/${encodeURIComponent(jobId)}?cid=${encodeURIComponent(cid)}`,
+          { timeoutMs: 15_000, retries: 0 },
+        );
+        const description = plainText(String(payload?.requisitionDescription ?? ""));
+        if (!job.company) job.company = employerFromDescription(description);
+        if (!job.salary) job.salary = extractSalary(description) || null;
+        fillSnippet(job, description);
+        return;
+      }
+
       if (job.source === "ashby") {
         const payload = await cachedJson<{ jobs?: any[] }>(
           `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`,

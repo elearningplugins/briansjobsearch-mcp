@@ -2137,3 +2137,33 @@ test("a description already fetched for pay is kept as the snippet", async () =>
     globalThis.fetch = original;
   }
 });
+
+test("an employer that names itself in its description is named", async () => {
+  const { employerFromDescription } = await import("../src/core/expandBoards.js");
+  // ADP publishes no employer anywhere in its API, so the description is the
+  // only place the company appears — written there by the company.
+  assert.equal(
+    employerFromDescription("Applied Composites (AC) is seeking an Engineer. Applied Composites builds structures."),
+    "Applied Composites",
+  );
+  assert.equal(
+    employerFromDescription("Summary Core Molding Technologies is seeking a Quality Engineer. Core Molding Technologies runs plants."),
+    "Core Molding Technologies",
+    "a heading in front of the name is trimmed, not treated as part of it",
+  );
+  assert.equal(
+    employerFromDescription("Join NS2 Mission and help ensure quality. NS2 Mission supports customers."),
+    "NS2 Mission",
+  );
+});
+
+test("a name said once, or no name at all, is not guessed at", async () => {
+  const { employerFromDescription } = await import("../src/core/expandBoards.js");
+  // Repetition is the evidence. A company names itself more than once; a
+  // customer, a certification or a city mentioned in passing does not.
+  assert.equal(employerFromDescription("Acme Corp is a great client of ours. We do other work too."), "");
+  assert.equal(employerFromDescription("Location: Clifton New Jersey - Onsite Only - Monday to Friday."), "");
+  assert.equal(employerFromDescription("The Quality Engineer is responsible for military programs."), "");
+  assert.equal(employerFromDescription(""), "");
+  assert.equal(employerFromDescription(null), "");
+});
