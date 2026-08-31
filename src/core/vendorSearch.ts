@@ -4,7 +4,8 @@ import { classifyWorkplace } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
-import { titleMatches, smartRecruitersWorkplace } from "./expandBoards.js";
+import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
+import { withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -409,8 +410,23 @@ export async function vendorSearch(
   const elapsed = Date.now() - started;
   log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
 
+  // Pay, for the postings actually returned.
+  //
+  // This leg never looked. SmartRecruiters' search payload carries no
+  // description — and pay is only ever stated in one — so every posting it
+  // found reported "salary not stated" no matter what the posting said. Its
+  // own detail endpoint takes no batch and has no bulk feed, so the only route
+  // is one request per posting, and it runs on the returned slice alone.
+  //
+  // Under a clock, like the sweep's: each lookup catches its own failure, so a
+  // deadline reached mid-pass costs pay, never postings.
+  const returned = unique.slice(0, limit);
+  if (returned.length) {
+    await withDeadline(input.budget_ms, () => attachSalaries(returned)).catch(() => undefined);
+  }
+
   return {
-    jobs: unique.slice(0, limit),
+    jobs: returned,
     boards: uniqueBoards,
     warnings,
     meta: { queries, platforms: [...platforms], elapsed_ms: elapsed, exhausted },

@@ -559,3 +559,40 @@ test("pay is read from the whole description, not the snippet's opening", () => 
   assert.equal(job.salary, "$120,000 - $150,000");
   assert.ok(job.snippet.length <= 400, "the snippet itself is still short");
 });
+
+test("the vendor leg looks for pay too, on the postings it returns", async () => {
+  // It never did. SmartRecruiters' search payload carries no description, and
+  // pay is only ever stated in one, so every posting this leg found reported
+  // "salary not stated" whatever the posting said.
+  const original = globalThis.fetch;
+  const detail: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("api.smartrecruiters.com") && /postings\/\d+/.test(url)) {
+      detail.push(url);
+      return new Response(JSON.stringify({ jobAd: { sections: {
+        jobDescription: { title: "The role", text: "<p>Base salary: $140,000 - $175,000.</p>" },
+      } } }), { status: 200 });
+    }
+    if (url.includes("jobs.smartrecruiters.com/sr-jobs/search")) {
+      return new Response(JSON.stringify({ content: [{
+        id: "744000111222333", name: "QA Engineer",
+        company: { identifier: "Acme", name: "Acme" },
+        releasedDate: new Date().toISOString(),
+        location: { city: "Austin", country: "us", remote: false, hybrid: false },
+        applyUrl: "https://jobs.smartrecruiters.com/Acme/744000111222333",
+      }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await vendorSearch({ roles: ["QA Engineer"], freshness_hours: 48, limit: 10, widen_roles: false });
+    const job = r.jobs.find((j) => j.source === "smartrecruiters");
+    assert.ok(job, "the posting came back");
+    assert.equal(job!.salary, "$140,000 - $175,000");
+    assert.ok(detail.length >= 1, "its job ad was actually read");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
