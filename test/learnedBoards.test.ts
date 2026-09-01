@@ -198,8 +198,10 @@ test("reading a file that does not exist yields nothing rather than throwing", (
 
 test("an unwritable path is not an error a run should ever see", () => {
   // Learning is a side benefit; a read-only install must still work.
+  const blocker = join(mkdtempSync(join(tmpdir(), "bjs-learned-blocked-")), "file");
+  writeFileSync(blocker, "not a directory");
   assert.doesNotThrow(() =>
-    recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path: "/proc/nope/learned.jsonl", now: T2 }),
+    recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path: join(blocker, "learned.jsonl"), now: T2 }),
   );
 });
 
