@@ -28,7 +28,15 @@ async function connect() {
   const client = new Client({ name: "test", version: "0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { client, close: () => Promise.all([client.close(), server.close()]) };
+  return {
+    client,
+    close: () => {
+      // Node 20 waits for background work during server.close(), so cancel
+      // sweeps before shutdown rather than relying on afterEach to run later.
+      resetSweeps();
+      return Promise.all([client.close(), server.close()]);
+    },
+  };
 }
 
 /** Every tool answers with one JSON text block; parse it the way a host would. */
