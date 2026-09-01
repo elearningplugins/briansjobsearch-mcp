@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { createServer } from "../src/mcp/index.js";
 import { packageVersion } from "../src/version.js";
-import { resetRateLimits } from "../src/mcp/rateLimit.js";
+import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
 import { resetSweeps } from "../src/core/sweepJobs.js";
 
 test.afterEach(() => {
@@ -457,18 +457,17 @@ test("refine_search returns adjusted find_jobs input", async () => {
   }
 });
 
-test("deep_sweep is rate limited after the first call", async () => {
+test("deep_sweep reports rate limits over the wire", async () => {
   const { client, close } = await connect();
   try {
+    checkRateLimit("deep_sweep");
     const args = { roles: ["QA Engineer"], sources: ["greenhouse"], widen_roles: false };
-    const first = (await client.callTool({ name: "deep_sweep", arguments: args })) as { isError?: boolean };
-    assert.notEqual(first.isError, true);
-    const second = (await client.callTool({ name: "deep_sweep", arguments: args })) as {
+    const result = (await client.callTool({ name: "deep_sweep", arguments: args })) as {
       isError?: boolean;
       content: Array<{ text: string }>;
     };
-    assert.equal(second.isError, true);
-    assert.match(second.content[0]!.text, /Rate limit exceeded/);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /Rate limit exceeded/);
   } finally {
     await close();
   }

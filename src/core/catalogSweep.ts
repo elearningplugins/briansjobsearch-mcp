@@ -104,7 +104,7 @@ export interface CatalogSweepDeps {
    * nothing at all once the run is over.
    */
   onWarning?: (warning: string) => void;
-  /** Cancels a background sweep and every network request it has in flight. */
+  // Cancels a background sweep and every network request it has in flight.
   signal?: AbortSignal;
   /**
    * The industries this family concentrates in. Injected for tests, and for the
