@@ -2053,24 +2053,53 @@ test("Workday's detail answers the arrangement, the place and the pay at once", 
   }
 });
 
-test("Greenhouse always brings its descriptions, because pay is always sought", () => {
-  // There is no way to turn the pay lookup off, so there is no case where the
-  // description is not wanted: it is the only place Greenhouse states pay. One
-  // request per board with content beats one per posting without it, and the
-  // salary pass is then left with nothing to fetch for Greenhouse at all.
-  const original = globalThis.fetch;
+test("Greenhouse brings descriptions for salary, but not on deferred sweep pages", async () => {
+  // Ordinary expansion gets every description once per board so salary needs
+  // no per-posting request. A catalog page explicitly defers that work until
+  // after cross-page ranking and must keep the lightweight board response.
   const asked: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     asked.push(String(input));
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
   }) as typeof fetch;
-  return expandBoards({ boards: [{ source: "greenhouse", token: "acme" }] })
-    .then(() => {
-      assert.ok(asked.every((u) => u.includes("content=true")));
-    })
-    .finally(() => {
-      globalThis.fetch = original;
-    });
+
+  await expandBoards({ boards: [{ source: "greenhouse", token: "salary-now" }] });
+  await expandBoards({ boards: [{ source: "greenhouse", token: "salary-later" }], defer_salary: true });
+
+  assert.match(asked[0]!, /content=true/, "ordinary expansion fetches descriptions in bulk");
+  assert.doesNotMatch(asked[1]!, /content=true/, "deferred catalog pages keep the lightweight listing");
+});
+
+test("a deferred Greenhouse survivor keeps its board behind an employer-hosted URL", async () => {
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    asked.push(url);
+    if (/\/jobs\/123$/.test(url)) {
+      return new Response(JSON.stringify({
+        content: "<p>The salary range is $120,000 - $150,000.</p>",
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobs: [{
+      title: "QA Engineer",
+      company_name: "Acme",
+      absolute_url: "https://careers.acme.example/opening?gh_jid=123",
+      location: { name: "Remote" },
+      first_published: new Date().toISOString(),
+    }] }), { status: 200 });
+  }) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "greenhouse", token: "private-token" }],
+    defer_salary: true,
+  });
+  assert.doesNotMatch(asked[0]!, /content=true/);
+
+  const { attachSalaries } = await import("../src/core/expandBoards.js");
+  await attachSalaries(result.jobs);
+
+  assert.match(asked[1]!, /boards\/private-token\/jobs\/123$/);
+  assert.equal(result.jobs[0]!.salary, "$120,000 - $150,000");
 });
 
 test("an address that says REMOTE beats a checkbox nobody ticked", async () => {

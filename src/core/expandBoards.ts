@@ -498,6 +498,12 @@ interface RawPosting {
   text?: string;
 }
 
+// Internal provenance for enrichment that happens after expandBoards returns.
+// A posting may use the employer's own apply URL, which cannot be parsed back
+// into the Greenhouse board that produced it. Weak keys avoid changing the
+// public Job shape or retaining completed searches.
+const boardForJob = new WeakMap<Job, BoardRef>();
+
 /**
  * Greenhouse publishes `first_published` right in the board listing.
  *
@@ -505,14 +511,15 @@ interface RawPosting {
  * request — no extra round trip, just a larger body — which is what makes
  * searching by skill rather than by job title affordable.
  */
-async function fetchGreenhouse(token: string, _roles?: string[], _wantText = false): Promise<RawPosting[] | null> {
-  // Always with the descriptions. Greenhouse's list carries none without this,
-  // and pay is only ever stated in one — so the alternative is a request per
-  // posting rather than this one per board. It costs bytes, not requests, and
-  // it means the salary pass has nothing left to fetch for Greenhouse at all.
+async function fetchGreenhouse(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+  // Descriptions are worth fetching for keyword matching and when this call is
+  // responsible for salary enrichment. A catalog page defers salary until it
+  // has ranked all pages, so downloading every description there would turn a
+  // roughly 40 KB listing into roughly 2 MB for postings that are mostly
+  // discarded.
   const response = await httpFetch(
-    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs?content=true`,
-    { timeoutMs: 30_000, retries: 1 },
+    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs${wantText ? "?content=true" : ""}`,
+    { timeoutMs: wantText ? 30_000 : 20_000, retries: 1 },
   );
   if (!response.ok) return null;
   const body = (await response.json()) as {
@@ -530,7 +537,7 @@ async function fetchGreenhouse(token: string, _roles?: string[], _wantText = fal
       posted_at: job.first_published ?? job.updated_at ?? null,
       apply_url: job.absolute_url ?? "",
       snippet: description.slice(0, 300),
-        text: _wantText ? description : undefined,
+      text: wantText ? description : undefined,
       workplace: classifyWorkplace(null, `${job.location?.name ?? ""} ${job.title ?? ""}`),
       // Read from the whole description, never the snippet: pay is stated at
       // the bottom and the snippet is the first 300 characters.
@@ -2277,7 +2284,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const postings = await FETCHERS[board.source](board.token, roles, wantText);
+      // Greenhouse needs descriptions for bulk salary extraction in ordinary
+      // expansion, but not while a sweep explicitly defers salary until after
+      // cross-page ranking. Keywords always need the text regardless.
+      const fetchText = wantText || (board.source === "greenhouse" && !input.defer_salary);
+      const postings = await FETCHERS[board.source](board.token, roles, fetchText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) rememberPostings(cacheKey, postings);
@@ -2414,7 +2425,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // because a board that cannot be named cannot be asked. We already know
       // the board here: it is the one we just read.
       boardOfJob.set(posting.apply_url, board);
-      jobs.push({
+      const resultJob: Job = {
         id: jobId(posting.apply_url),
         title: posting.title,
         company: posting.company,
@@ -2434,7 +2445,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         snippet: posting.snippet,
         // Prefer what the platform states outright; fall back to reading the text.
         salary: posting.salary || extractSalary(posting.snippet) || null,
-      });
+      };
+      boardForJob.set(resultJob, board);
+      jobs.push(resultJob);
     }
     boardStats.push({ ...board, postings: postings.length, fresh, reachable });
   }
@@ -2777,7 +2790,9 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
       // below, losing pay silently. But the URL is not reliable either, because
       // employers front their board on their own domain, so the board we just
       // expanded is the better answer whenever we have it.
-      const token = boardOfJob?.get(job.apply_url)?.token ?? boardFromUrl(job.apply_url)?.token;
+      const token = boardOfJob?.get(job.apply_url)?.token
+        ?? boardForJob.get(job)?.token
+        ?? boardFromUrl(job.apply_url)?.token;
       if (!token) return;
       if (job.source === "adp") {
         // ADP's list carries no description; its detail does, and that is the
