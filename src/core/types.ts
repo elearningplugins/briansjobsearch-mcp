@@ -1,11 +1,24 @@
 export type FreshnessConfidence = "high" | "medium" | "low";
 
+/** How a job is worked, as the platform states it. */
+export type Workplace = "remote" | "hybrid" | "onsite";
+
 export interface Job {
   id: string;
   title: string;
   company: string;
   location: string;
   remote: boolean;
+  /**
+   * How the job is worked, where the platform states it outright.
+   *
+   * `remote` was a boolean, so "hybrid" — which most ATSs publish as its own
+   * value — had nowhere to go and collapsed into the same `false` as a
+   * five-days-in-the-office job. Null when the posting does not say; never
+   * inferred from anything but the platform's own field or an explicit word in
+   * the location text.
+   */
+  workplace?: Workplace | null;
   posted_at: string | null;
   freshness_confidence: FreshnessConfidence;
   /** Slug of the ATS the posting lives on, e.g. "greenhouse", "lever", "web". */

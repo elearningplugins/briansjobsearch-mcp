@@ -1,7 +1,7 @@
 import type { Job } from "../core/types.js";
 import { SITE_CSS } from "./siteCss.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
-import { locationLabel } from "../core/location.js";
+import { locationLabel, parseLocation } from "../core/location.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
@@ -90,6 +90,21 @@ export function snapWindow(requested: string | undefined): ReportWindow | undefi
 }
 
 /** How many of these jobs fall inside a window. */
+/**
+ * A posting's age in hours, at the one precision both the count and the page
+ * agree on.
+ *
+ * The dropdown counted on the exact age while the row carried `toFixed(1)`, so
+ * a posting 1.04 hours old was excluded from "past hour" (1.04 > 1) and shown
+ * by it (rounds to "1.0", which is <= 1). Every row inside that rounding band
+ * appeared without being counted — a list of six under a heading saying four.
+ * One rounding, used by both, cannot disagree with itself.
+ */
+export function ageInHours(postedAt: string | null, now: number): number {
+  const age = (now - Date.parse(postedAt ?? "")) / 3_600_000;
+  return Number.isFinite(age) ? Number(age.toFixed(3)) : Number.NaN;
+}
+
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
   if (w === "all") return jobs.length;
   const olderThan = OLDER_THAN_HOURS[w];
@@ -97,7 +112,7 @@ export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number
 
   return jobs.filter((job) => {
     if (!job.posted_at) return false;
-    const age = (now - Date.parse(job.posted_at)) / 3_600_000;
+    const age = ageInHours(job.posted_at, now);
     if (!Number.isFinite(age)) return false;
     return olderThan ? age >= hours : age <= hours;
   }).length;
@@ -183,7 +198,11 @@ a.title:hover { text-decoration: underline; }
   color: var(--text-light); background: var(--accent-bg); border-radius: 4px; padding: 2px 7px; }
 .badge.medium { background: none; border: 1px dashed var(--border); color: var(--text-light); }
 .badge.engagement { background: #FBEEDC; color: #8A4B08; }
-@media (prefers-color-scheme: dark) { .badge.engagement { background: #33240F; color: #F0B462; } }
+.badge.hybrid { background: #E3EDFB; color: #1B4B8F; }
+@media (prefers-color-scheme: dark) {
+  .badge.engagement { background: #33240F; color: #F0B462; }
+  .badge.hybrid { background: #16283F; color: #7FB0EE; }
+}
 .job-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between;
   height: 100%; gap: 12px; text-align: right; }
 .salary { font-weight: 700; white-space: nowrap; }
@@ -237,8 +256,21 @@ export function engagementLabel(title: string): string | null {
 
 function jobRow(job: Job, now: number): string {
   // Age in hours, so the window buttons can filter without re-parsing dates.
-  const ageHours = job.posted_at ? (now - Date.parse(job.posted_at)) / 3_600_000 : Number.NaN;
-  const remote = job.remote ? '<span class="badge">remote</span>' : "";
+  const ageHours = job.posted_at ? ageInHours(job.posted_at, now) : Number.NaN;
+  // "hybrid" sits beside "remote" and reads the same way, because it answers
+  // the same question. It is only ever shown where the platform stated it —
+  // never guessed from a location — so a card carrying it can be trusted.
+  // The location line prints "Remote ·" whenever the location text says so, so
+  // the badge reads the same text. Otherwise one card could say Remote beside
+  // the company and carry no remote badge, which is what BlueAlly's Network
+  // Automation Engineer did.
+  const saysRemote = job.remote || job.workplace === "remote" || parseLocation(job.location).remote;
+  const arrangement =
+    job.workplace === "hybrid"
+      ? '<span class="badge hybrid">hybrid</span>'
+      : saysRemote
+        ? '<span class="badge">remote</span>'
+        : "";
   // Contract, temporary and internship postings sit in the same list as
   // permanent roles and read identically until you open them. The employer
   // almost always says which in the title, so it is worth surfacing: applying
@@ -268,13 +300,13 @@ function jobRow(job: Job, now: number): string {
     ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>`
     : "";
 
-  return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? ageHours.toFixed(1) : ""}">
+  return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? String(ageHours) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
-          <div class="meta"><span class="company">${esc(job.company)}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
+          <div class="meta"><span class="company">${esc(job.company || "Employer not named")}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
           ${snippet}
-          <div class="tag-row">${remote}${engagementBadge}${confidence}</div>
+          <div class="tag-row">${arrangement}${engagementBadge}${confidence}</div>
         </div>
         <div class="job-side">
           ${salary}
@@ -339,10 +371,6 @@ ${undated.map((job) => jobRow(job, now)).join("\n")}
   // no hostname to infer and the script logs "Set hostname on ." without it.
   // The noscript pixel is omitted deliberately — a file:// page is a unique
   // origin, so the browser blocks that request and reports it as an error.
-  const analyticsHost = input.analyticsHostname ?? "reports.briansjobsearch.com";
-  const analytics = input.analytics !== false
-    ? `  <script async data-hostname="${esc(analyticsHost)}" src="https://scripts.simpleanalyticscdn.com/latest.js"></script>\n`
-    : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -438,7 +466,7 @@ ${sponsorHtml}${sections}
   applyFilters();
 })();
 </script>
-${analytics}</body>
+</body>
 </html>
 `;
 }

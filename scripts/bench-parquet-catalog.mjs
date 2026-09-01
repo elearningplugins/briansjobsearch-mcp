@@ -261,7 +261,7 @@ async function main() {
           boards: page,
           roles: ROLES,
           freshness_hours: FRESHNESS,
-          include_salary: false,
+          defer_salary: true,
           limit: 100,
         });
       }),
@@ -285,7 +285,7 @@ async function main() {
             boards: page,
             roles: ROLES,
             freshness_hours: FRESHNESS,
-            include_salary: false,
+            defer_salary: true,
             limit: 200,
           });
           allJobs.push(...exp.jobs);
@@ -321,7 +321,7 @@ async function main() {
           boards: [{ source: "ashby", token: "second-nature" }],
           roles: ROLES,
           freshness_hours: FRESHNESS,
-          include_salary: false,
+          defer_salary: true,
         }),
       ),
     );
@@ -411,7 +411,7 @@ async function main() {
               boards: page,
               roles: ROLES,
               freshness_hours: FRESHNESS,
-              include_salary: false,
+              defer_salary: true,
               limit: 200,
             });
             allJobs.push(...exp.jobs);
@@ -440,7 +440,7 @@ async function main() {
         companies: ["Second Nature"],
         roles: ROLES,
         freshness_hours: FRESHNESS,
-        include_salary: false,
+        defer_salary: true,
       }),
     ),
   );

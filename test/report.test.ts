@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow, engagementLabel } from "../src/report/html.js";
+import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow, engagementLabel, countInWindow } from "../src/report/html.js";
 import type { Job } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-08-24T12:00:00Z");
@@ -118,32 +118,9 @@ test("a posting with no date at all says the date is unknown", () => {
   assert.match(html, /date unknown/);
 });
 
-test("analytics is on by default and can be switched off", () => {
-  const on = renderReport({ jobs: [job()], now: NOW });
-  assert.match(on, /simpleanalyticscdn\.com/);
 
-  const off = renderReport({ jobs: [job()], now: NOW, analytics: false });
-  assert.doesNotMatch(off, /simpleanalytics/i);
-});
 
-test("the beacon works from a file:// page", () => {
-  const html = renderReport({ jobs: [job()], now: NOW });
-  // Without a stated hostname the script logs "Set hostname on ." from disk.
-  assert.match(html, /data-hostname="reports\.briansjobsearch\.com"/);
-  // The noscript pixel is blocked as a unique-origin request and errors.
-  assert.doesNotMatch(html, /noscript\.gif/);
-});
 
-test("the analytics hostname can be overridden", () => {
-  const html = renderReport({ jobs: [job()], now: NOW, analyticsHostname: "jobs.example.com" });
-  assert.match(html, /data-hostname="jobs\.example\.com"/);
-});
-
-test("the analytics beacon carries no search terms", () => {
-  const html = renderReport({ jobs: [job()], now: NOW, query: "senior qa engineer fintech" });
-  const beacon = html.slice(html.indexOf("simpleanalytics"));
-  assert.doesNotMatch(beacon, /senior qa engineer|fintech/);
-});
 
 test("the sponsor slot renders with its campaign and link", () => {
   const html = renderReport({
@@ -450,7 +427,7 @@ test("a rendered report always has exactly one selected window", () => {
     apply_url: "https://job-boards.greenhouse.io/co/jobs/1", snippet: "", salary: null,
   }];
   for (const w of ["336", "24", "all", "nonsense", undefined]) {
-    const html = renderReport({ jobs, window: w as never, analytics: false });
+    const html = renderReport({ jobs, window: w as never });
     const selected = (html.match(/<option[^>]*\sselected[^>]*>/g) ?? []).length;
     assert.equal(selected, 1, `window ${w} produced ${selected} selected options`);
   }
@@ -473,4 +450,59 @@ test("a permanent role gets no badge, and neither does a false positive", () => 
   // and a wrong badge is worse than a missing one.
   assert.equal(engagementLabel("Contracts Manager, Legal"), null, "\"contracts\" is not \"contract\"");
   assert.equal(engagementLabel("Internal Tools Engineer"), null, "\"internal\" is not \"intern\"");
+});
+
+test("a hybrid posting is badged like a remote one", () => {
+  // Hybrid answers the same question remote does, so it reads the same way.
+  const html = renderReport({ jobs: [job({ remote: false, workplace: "hybrid" })], now: NOW });
+  assert.match(html, /badge hybrid">hybrid</);
+  assert.doesNotMatch(html, />remote</, "it is not both");
+});
+
+test("an onsite or unstated posting carries no arrangement badge", () => {
+  // Silence is not onsite: most boards publish no workplace field at all, and
+  // a badge on every card would say nothing.
+  for (const workplace of ["onsite", null, undefined] as const) {
+    // A real address: the default fixture location is "Remote", which now
+    // earns the badge on its own and would be testing the opposite thing.
+    const html = renderReport({ jobs: [job({ remote: false, workplace, location: "Austin, TX" })], now: NOW });
+    assert.doesNotMatch(html, /badge hybrid/);
+    assert.doesNotMatch(html, />remote</);
+  }
+});
+
+test("the dropdown's count and the rows it shows are the same set", () => {
+  // The count used the exact age and the row carried toFixed(1), so a posting
+  // 1.04 hours old was excluded from "past hour" and displayed by it: a list
+  // of six under a heading saying four.
+  const jobs = [
+    job({ id: "a", apply_url: "https://x/a", posted_at: new Date(NOW - 1.04 * 3_600_000).toISOString() }),
+    job({ id: "b", apply_url: "https://x/b", posted_at: new Date(NOW - 0.5 * 3_600_000).toISOString() }),
+  ];
+  assert.equal(countInWindow(jobs, "1", NOW), 1, "only the half-hour-old posting is inside the hour");
+
+  const html = renderReport({ jobs, now: NOW, window: "1" });
+  const ages = [...html.matchAll(/data-age="([^"]+)"/g)].map((m) => Number(m[1]));
+  // The page filters on `age <= 1`, so no row may round its way under the line.
+  assert.equal(ages.filter((a) => a <= 1).length, 1, "the page shows exactly what the count promised");
+});
+
+test("a card cannot say Remote by the company and carry no remote badge", () => {
+  // The location line prints "Remote ·" from the location text, so the badge
+  // has to read the same text or the two halves of one card disagree.
+  const html = renderReport({
+    jobs: [job({ remote: false, workplace: null, location: "Remote, REMOTE, us" })],
+    now: NOW,
+  });
+  assert.match(html, /Remote ·/, "the location line says remote");
+  assert.match(html, /class="badge">remote</, "so the badge must too");
+});
+
+test("a report phones nobody", () => {
+  // Reports used to embed a Simple Analytics tag, so opening one — including a
+  // file saved to disk, or one passed to someone else — made an outbound
+  // request. A local list of job postings has no business calling home.
+  const html = renderReport({ jobs: [job()], now: NOW });
+  assert.doesNotMatch(html, /simpleanalytics/i);
+  assert.doesNotMatch(html, /<script[^>]+src=/i, "no third-party script of any kind");
 });

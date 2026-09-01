@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { catalogSweep, CATALOG_SWEEP_BUDGET_MS, CATALOG_SWEEP_PAGE, MAX_SWEEP_WARNINGS } from "../src/core/catalogSweep.js";
 import type { CatalogRow } from "../src/core/catalog.js";
@@ -687,4 +689,47 @@ test("one recognised role among several unrecognised ones still orders the sweep
     false,
     "one recognised role is enough — the sweep is ordered, so there is nothing to warn about",
   );
+});
+
+test("a sweep enriches the postings it returns with pay, once, at the end", async () => {
+  // Per page, pay is skipped on purpose: most of what a page finds is
+  // discarded. The bug was never switching it back on, so a caller rendering
+  // straight from sweep results got "salary not stated" throughout.
+  const original = globalThis.fetch;
+  const detailCalls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("boards-api.greenhouse.io") && url.includes("/jobs/")) {
+      detailCalls.push(url);
+      return new Response(JSON.stringify({ content: "<p>The base salary range is $130,000 - $160,000.</p>" }), { status: 200 });
+    }
+    if (url.includes("boards-api.greenhouse.io")) {
+      return new Response(JSON.stringify({ jobs: [{
+        title: "QA Engineer", absolute_url: "https://boards.greenhouse.io/acme/jobs/77",
+        location: { name: "Austin, TX" }, first_published: new Date().toISOString(),
+      }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const result = await catalogSweep(
+      { roles: ["QA Engineer"], freshness_hours: 48, limit: 10 },
+      [{ source: "greenhouse", token: "acme" } as never],
+    );
+    assert.equal(result.jobs.length, 1);
+    assert.equal(result.jobs[0]!.salary, "$130,000 - $160,000", "the survivor was enriched");
+    assert.equal(detailCalls.length, 1, "one request, for the one job returned");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("the pay pass shares the sweep clock, except when exhaustive mode removes it", async () => {
+  // A fresh copy of `budget` here doubled the documented run time. It also
+  // imposed the default twelve-second clock on exhaustive sweeps and silently
+  // left most of their postings unenriched.
+  const source = readFileSync(resolve(process.cwd(), "src/core/catalogSweep.ts"), "utf8");
+  assert.match(source, /input\.exhaustive\s*\?\s*undefined\s*:\s*Math\.max\(0,\s*started\s*\+\s*budget\s*-\s*now\(\)\)/);
+  assert.doesNotMatch(source, /withDeadline\(budget,\s*\(\)\s*=>\s*attachSalaries\(jobs\)\)/);
 });

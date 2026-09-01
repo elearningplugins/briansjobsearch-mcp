@@ -1,11 +1,11 @@
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
-import { expandBoards } from "./expandBoards.js";
+import { expandBoards, attachSalaries } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
 import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
-import { withDeadline } from "./deadline.js";
+import { currentDeadline, withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
 import { boardFromUrl } from "./expandBoards.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -179,10 +179,10 @@ export async function catalogSweep(
         // each page of fifty boards at fifty jobs and dropped the rest without
         // a word — the sweep's own ceiling, invisible beneath expand_boards'.
         limit: input.exhaustive ? 0 : Math.max(wanted * 2, CATALOG_SWEEP_PAGE),
-        // Pay costs one request per surviving job, and a sweep's currency is
-        // requests. The postings it finds still go through the caller's own
-        // enrichment, which reads the page anyway.
-        include_salary: false,
+        // Deferred, not skipped: most of what a page finds is discarded by
+        // the next one's ranking, so buying its pay would answer for jobs
+        // nobody sees. The survivors are enriched below, once.
+        defer_salary: true,
       });
       return { jobs: result.jobs, warnings: result.warnings, throttled: result.meta.boards_throttled };
     });
@@ -417,6 +417,40 @@ export async function catalogSweep(
         "Those boards are fine — this run asked too fast — but their postings are missing here. " +
         "Treat those platforms as sampled rather than read, and sweep them again after a pause.",
     );
+  }
+
+  // The last-mile pay pass the per-page call deliberately skipped.
+  //
+  // Switching it off per page was right; never switching it back on was not.
+  // The comment there promised the survivors would be enriched by "the
+  // caller's own enrichment", but a caller that renders straight from these
+  // results — sweep_results into render_report, which is the common path — has
+  // no such step, so every posting came back "salary not stated" however
+  // plainly it stated one. It runs on the survivors only, which is what the
+  // flag always meant.
+  if (jobs.length) {
+    // Under a clock of its own. The board loop's deadline has already passed
+    // by here, and this is one request per returned job — on an exhaustive
+    // sweep that is tens of thousands of them, which without a bound would run
+    // for hours after the sweep itself had finished. Each lookup catches its
+    // own failure, so a deadline reached mid-pass costs the pay of the jobs not
+    // yet reached, never the jobs themselves.
+    const remaining = input.exhaustive ? undefined : Math.max(0, started + budget - now());
+    if (remaining === 0) {
+      emit(
+        "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
+      );
+    } else {
+      const enrichmentTimedOut = await withDeadline(remaining, async () => {
+        await attachSalaries(jobs);
+        return currentDeadline()?.aborted === true;
+      }).catch(() => true);
+      if (enrichmentTimedOut) {
+        emit(
+          "The time budget ended during salary enrichment. Returned postings were kept, but salary may not have been checked for every posting.",
+        );
+      }
+    }
   }
 
   const elapsed = now() - started;

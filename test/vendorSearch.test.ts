@@ -5,6 +5,7 @@ import fc from "fast-check";
 import {
   MAX_VENDOR_PAGES,
   MAX_VENDOR_QUERIES,
+  canonicalSmartRecruitersUrl,
   parseSmartRecruiters,
   parseWorkable,
   vendorPlatformsForSources,
@@ -94,7 +95,9 @@ test("a SmartRecruiters result becomes a job with an authoritative date", () => 
   // The date is the platform's own, not a search engine's crawl guess.
   assert.equal(first!.freshness_confidence, "high");
   assert.equal(first!.source, "smartrecruiters");
-  assert.equal(first!.apply_url, "https://jobs.smartrecruiters.com/Bet3651/744000145748289-software-tester-pay");
+  // The title slug is dropped so the vendor and board readers produce the same
+  // URL and therefore the same posting id.
+  assert.equal(first!.apply_url, "https://jobs.smartrecruiters.com/Bet3651/744000145748289");
   assert.equal(first!.salary, null, "pay is never inferred");
 });
 
@@ -526,4 +529,73 @@ test("a Workable location keeps its region and country, remote ones included", (
   assert.equal(onsite!.location, "Athens, Attica, Greece");
   assert.equal(remote!.location, "Spain");
   assert.equal(remote!.remote, true);
+});
+test("one SmartRecruiters posting is one job, whichever URL shape it arrives in", () => {
+  // The vendor index appends a title slug to the posting id; the board reader
+  // builds the bare id. jobId hashes the URL, so the same posting counted twice.
+  const slugged = "https://jobs.smartrecruiters.com/Grab/744000146294699-senior-techops-release-automation-engineer";
+  const bare = "https://jobs.smartrecruiters.com/Grab/744000146294699";
+  assert.equal(canonicalSmartRecruitersUrl(slugged), bare);
+  assert.equal(canonicalSmartRecruitersUrl(bare), bare, "already canonical");
+  // A URL that is not SmartRecruiters is left exactly as it is.
+  const other = "https://boards.greenhouse.io/acme/jobs/123-qa-engineer";
+  assert.equal(canonicalSmartRecruitersUrl(other), other);
+});
+
+test("pay is read from the whole description, not the snippet's opening", () => {
+  // The snippet keeps the first 400 characters — the "About us" paragraph —
+  // and pay is stated at the bottom. The full text is in the same payload, so
+  // reading it costs nothing and Ashby went from 0 of 70 to 63 of 70.
+  const page = {
+    jobs: [{
+      id: "pay1",
+      title: "QA Engineer",
+      state: "published",
+      created: "2026-08-26T09:00:00.000Z",
+      company: { id: "z", title: "Acme" },
+      location: { city: "Austin", subregion: "Texas", countryName: "United States" },
+      url: "https://jobs.workable.com/view/pay/qa-engineer",
+      description: `<p>${"About Acme. ".repeat(60)}</p><p>The base salary range for this role is $120,000 - $150,000.</p>`,
+    }],
+  };
+  const [job] = parseWorkable(page).jobs;
+  assert.equal(job.salary, "$120,000 - $150,000");
+  assert.ok(job.snippet.length <= 400, "the snippet itself is still short");
+});
+
+test("the vendor leg looks for pay too, on the postings it returns", async () => {
+  // It never did. SmartRecruiters' search payload carries no description, and
+  // pay is only ever stated in one, so every posting this leg found reported
+  // "salary not stated" whatever the posting said.
+  const original = globalThis.fetch;
+  const detail: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("api.smartrecruiters.com") && /postings\/\d+/.test(url)) {
+      detail.push(url);
+      return new Response(JSON.stringify({ jobAd: { sections: {
+        jobDescription: { title: "The role", text: "<p>Base salary: $140,000 - $175,000.</p>" },
+      } } }), { status: 200 });
+    }
+    if (url.includes("jobs.smartrecruiters.com/sr-jobs/search")) {
+      return new Response(JSON.stringify({ content: [{
+        id: "744000111222333", name: "QA Engineer",
+        company: { identifier: "Acme", name: "Acme" },
+        releasedDate: new Date().toISOString(),
+        location: { city: "Austin", country: "us", remote: false, hybrid: false },
+        applyUrl: "https://jobs.smartrecruiters.com/Acme/744000111222333",
+      }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const r = await vendorSearch({ roles: ["QA Engineer"], freshness_hours: 48, limit: 10, widen_roles: false });
+    const job = r.jobs.find((j) => j.source === "smartrecruiters");
+    assert.ok(job, "the posting came back");
+    assert.equal(job!.salary, "$140,000 - $175,000");
+    assert.ok(detail.length >= 1, "its job ad was actually read");
+  } finally {
+    globalThis.fetch = original;
+  }
 });

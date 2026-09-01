@@ -1,8 +1,11 @@
 import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
+import { classifyWorkplace } from "./location.js";
+import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { dedupe } from "./dedupe.js";
-import { titleMatches } from "./expandBoards.js";
+import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
+import { currentDeadline, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -82,6 +85,11 @@ function srLocation(location: Record<string, unknown> | undefined): string {
   return [location?.city, location?.region, location?.country].filter((p) => typeof p === "string" && p).join(", ");
 }
 
+/** ".../<token>/<id>-<title-slug>" and ".../<token>/<id>" name one posting. */
+export function canonicalSmartRecruitersUrl(url: string): string {
+  return url.replace(/^(https:\/\/jobs\.smartrecruiters\.com\/[^/]+\/\d+)-[^/?#]*/, "$1");
+}
+
 export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPage {
   const content = Array.isArray(payload?.content) ? (payload.content as Array<Record<string, any>>) : [];
   const jobs: Job[] = [];
@@ -89,7 +97,7 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
   const seenBoards = new Set<string>();
 
   for (const raw of content) {
-    const applyUrl = typeof raw?.applyUrl === "string" ? raw.applyUrl : "";
+    const applyUrl = canonicalSmartRecruitersUrl(typeof raw?.applyUrl === "string" ? raw.applyUrl : "");
     if (!applyUrl || !raw?.name) continue;
 
     const token = typeof raw?.company?.identifier === "string" ? raw.company.identifier : "";
@@ -105,7 +113,8 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
       company: String(raw?.company?.name ?? token ?? ""),
       location: srLocation(raw?.location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
-      remote: raw?.location?.remote === true,
+      remote: smartRecruitersWorkplace(raw?.location) === "remote",
+      workplace: smartRecruitersWorkplace(raw?.location),
       posted_at: posted,
       // Straight from the platform, not a crawler's guess about when it looked.
       freshness_confidence: posted ? "high" : "low",
@@ -119,6 +128,12 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
 }
 
 /** Strips markup and squeezes whitespace, so a snippet reads as a sentence. */
+/** The whole description as words, for the salary reader. */
+function fullText(html: unknown): string {
+  if (typeof html !== "string") return "";
+  return html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+
 function snippetFrom(html: unknown): string {
   if (typeof html !== "string") return "";
   return html
@@ -154,12 +169,18 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
       company: String(raw?.company?.title ?? ""),
       location,
       remote: raw?.workplace === "remote",
+      // Workable publishes this three ways — "remote", "hybrid", "on_site" —
+      // and only the first survived the boolean.
+      workplace: classifyWorkplace(raw?.workplace, location),
       posted_at: posted,
       freshness_confidence: posted ? "high" : "low",
       source: "workable",
       apply_url: url,
       snippet: snippetFrom(raw?.description),
-      salary: null,
+      // `snippetFrom` keeps the first 400 characters — the "About us" opening —
+      // and pay is stated at the bottom of a description. The full text is in
+      // this same payload, so reading it costs nothing.
+      salary: extractSalary(fullText(raw?.description)) || null,
     });
   }
 
@@ -391,11 +412,43 @@ export async function vendorSearch(
 
   const unique = dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+  // Pay, for the postings actually returned.
+  //
+  // This leg never looked. SmartRecruiters' search payload carries no
+  // description — and pay is only ever stated in one — so every posting it
+  // found reported "salary not stated" no matter what the posting said. Its
+  // own detail endpoint takes no batch and has no bulk feed, so the only route
+  // is one request per posting, and it runs on the returned slice alone.
+  //
+  // Under a clock, like the sweep's: each lookup catches its own failure, so a
+  // deadline reached mid-pass costs pay, never postings.
+  const returned = unique.slice(0, limit);
+  if (returned.length) {
+    const remaining = input.budget_ms === undefined
+      ? undefined
+      : Math.max(0, clockStart + input.budget_ms - now());
+    if (remaining === 0) {
+      warnings.push(
+        "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
+      );
+    } else {
+      const enrichmentTimedOut = await withDeadline(remaining, async () => {
+        await attachSalaries(returned);
+        return currentDeadline()?.aborted === true;
+      }).catch(() => true);
+      if (enrichmentTimedOut) {
+        warnings.push(
+          "The time budget ended during salary enrichment. Returned postings were kept, but salary may not have been checked for every posting.",
+        );
+      }
+    }
+  }
+
   const elapsed = Date.now() - started;
   log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
 
   return {
-    jobs: unique.slice(0, limit),
+    jobs: returned,
     boards: uniqueBoards,
     warnings,
     meta: { queries, platforms: [...platforms], elapsed_ms: elapsed, exhausted },

@@ -163,7 +163,7 @@ async function expandPage(pageRows, roles, { deadlineMs = Infinity, t0 = Date.no
       boards: ashbyLike.map((r) => ({ source: r.source, token: r.token })),
       roles,
       freshness_hours: FRESHNESS,
-      include_salary: false,
+      defer_salary: true,
       limit: 200,
     });
     jobs.push(...exp.jobs);
@@ -188,7 +188,7 @@ async function expandPage(pageRows, roles, { deadlineMs = Infinity, t0 = Date.no
             boards: [{ source: "zoho", token: row.token }],
             roles,
             freshness_hours: FRESHNESS,
-            include_salary: false,
+            defer_salary: true,
             limit: 50,
           });
           return { jobs: exp.jobs, warnings: exp.warnings, httpish: 1 };
@@ -434,7 +434,7 @@ async function testGold(catalog) {
         boards: [{ source: "greenhouse", token: "embrace" }],
         roles: ROLES,
         freshness_hours: FRESHNESS,
-        include_salary: false,
+        defer_salary: true,
         limit: 50,
       });
       const falseWin = exp.jobs.some(embraceMatcher);
@@ -600,7 +600,7 @@ async function testZohoConcurrency(catalog, flags) {
     boards: [{ source: "zoho", token: gold.token }],
     roles: ROLES,
     freshness_hours: FRESHNESS,
-    include_salary: false,
+    defer_salary: true,
     limit: 20,
   });
   const dms = Date.now() - t0;

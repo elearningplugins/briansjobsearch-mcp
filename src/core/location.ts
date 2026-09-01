@@ -96,6 +96,9 @@ const COUNTRIES = new Map<string, string>([
   ["bd", "Bangladesh"], ["bangladesh", "Bangladesh"],
   ["lk", "Sri Lanka"], ["sri lanka", "Sri Lanka"],
   ["tw", "Taiwan"], ["taiwan", "Taiwan"],
+  // Boards spell this with a space as often as without.
+  ["viet nam", "Vietnam"],
+  ["np", "Nepal"], ["nepal", "Nepal"],
   ["hk", "Hong Kong"], ["hong kong", "Hong Kong"],
 ]);
 
@@ -147,7 +150,7 @@ const COUNTRY_CODES = new Map<string, string>([
   ["Cyprus", "CY"], ["Armenia", "AM"], ["Slovakia", "SK"], ["Slovenia", "SI"],
   ["Dominican Republic", "DO"], ["Uruguay", "UY"], ["Ecuador", "EC"],
   ["Guatemala", "GT"], ["Bangladesh", "BD"], ["Sri Lanka", "LK"],
-  ["Taiwan", "TW"], ["Hong Kong", "HK"], ["Georgia", "GE"],
+  ["Taiwan", "TW"], ["Hong Kong", "HK"], ["Georgia", "GE"], ["Nepal", "NP"],
 ]);
 
 /**
@@ -157,6 +160,14 @@ const COUNTRY_CODES = new Map<string, string>([
  * regional indicator symbols (U+1F1E6 is A), so this cannot drift out of step
  * with the country list the way a second table would.
  */
+/** The country an ISO alpha-2 code names, for platforms that publish one. */
+export function countryFromAlpha2(code: string | null | undefined): string | null {
+  const wanted = String(code ?? "").trim().toUpperCase();
+  if (wanted.length !== 2) return null;
+  for (const [name, iso] of COUNTRY_CODES) if (iso === wanted) return name;
+  return null;
+}
+
 export function flagFor(country: string | null | undefined): string {
   const code = country ? COUNTRY_CODES.get(country) : undefined;
   if (!code) return "";
@@ -208,7 +219,8 @@ const CITY_COUNTRIES = new Map<string, string>([
   ["kyiv", "Ukraine"], ["lviv", "Ukraine"], ["kharkiv", "Ukraine"], ["odesa", "Ukraine"],
   ["vinnytsia", "Ukraine"], ["zhytomyr", "Ukraine"], ["chernivtsi", "Ukraine"],
   ["ivano-frankivsk", "Ukraine"], ["dnipro", "Ukraine"],
-  ["tbilisi", "Georgia"],
+  ["tbilisi", "Georgia"], ["batumi", "Georgia"], ["kutaisi", "Georgia"],
+  ["rustavi", "Georgia"], ["gori", "Georgia"], ["zugdidi", "Georgia"], ["poti", "Georgia"],
   ["são paulo", "Brazil"], ["sao paulo", "Brazil"], ["rio de janeiro", "Brazil"],
   ["belo horizonte", "Brazil"], ["curitiba", "Brazil"], ["porto alegre", "Brazil"],
   ["sofia", "Bulgaria"], ["plovdiv", "Bulgaria"],
@@ -249,6 +261,53 @@ const CITY_COUNTRIES = new Map<string, string>([
 ]);
 
 const REMOTE_WORDS = /\b(remote|work from home|wfh|telecommute|distributed|anywhere|virtual)\b/i;
+
+/**
+ * The same words, every occurrence.
+ *
+ * Its own regex rather than a `g` flag on the one above: `test` on a global
+ * regex carries `lastIndex` between calls and starts returning false on strings
+ * it already matched, which is a bug waiting on whoever reuses it next.
+ *
+ * Needed because boards write remoteness more than once — SmartRecruiters gave
+ * BlueAlly's posting the city "Remote, REMOTE, us". Stripping only the first
+ * left "REMOTE" behind as the city, and the card read
+ * "Remote · REMOTE, United States", saying it twice.
+ */
+const REMOTE_WORDS_ALL = new RegExp(REMOTE_WORDS.source, "gi");
+
+/**
+ * How a job is worked, from a platform's own field or from the location text.
+ *
+ * Most ATSs publish this as a three-way value — Workday's `remoteType`,
+ * Ashby's `workplaceType`, Workable's `workplace`, Pinpoint's
+ * `workplace_type` — and every reader here collapsed it to a boolean, so
+ * "Hybrid" became indistinguishable from five days in the office. Worse, the
+ * readers disagreed about which way it collapsed: two of them counted hybrid
+ * as remote and the rest did not.
+ *
+ * `stated` is the platform's value and is believed outright. `text` is the
+ * location and title, read only when the platform said nothing, and only for
+ * an explicit word — silence means unknown, not onsite, because most boards
+ * simply do not publish the field.
+ */
+export function classifyWorkplace(
+  stated: string | null | undefined,
+  text: string | null | undefined = "",
+): "remote" | "hybrid" | "onsite" | null {
+  const said = String(stated ?? "").trim();
+  if (said) {
+    // Checked before remote: "Hybrid Remote" is hybrid, and several boards
+    // write it exactly that way.
+    if (/hybrid|flex(ible)?\s*(work|place)?/i.test(said)) return "hybrid";
+    if (/remote|telecommut|work\s*from\s*home|wfh|anywhere/i.test(said)) return "remote";
+    if (/on-?\s?site|in-?\s?office|in-?\s?person|onpremise|on_site/i.test(said)) return "onsite";
+  }
+  const words = String(text ?? "");
+  if (/\bhybrid\b/i.test(words)) return "hybrid";
+  if (REMOTE_WORDS.test(words)) return "remote";
+  return null;
+}
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
 /** Several offices in one string — semicolons or "or" between alternatives. */
@@ -323,7 +382,7 @@ function parseLocationSegment(original: string): ParsedLocation {
     .replace(/\s+(office|hq|headquarters|campus|site)\b\.?$/i, "")
     .replace(/\bremote\s*[-–—:]\s*/gi, "")
     .replace(/[-–—/|]\s*remote\b/gi, "")
-    .replace(REMOTE_WORDS, "")
+    .replace(REMOTE_WORDS_ALL, "")
     .replace(/\s*[,/|]\s*$/g, "")
     .replace(/^\s*[,/|-]\s*/g, "")
     .replace(/\s{2,}/g, " ")
@@ -346,6 +405,16 @@ function parseLocationSegment(original: string): ParsedLocation {
     return "";
   });
 
+  // A trailing postal code is not a place: "Fort Worth, TX, USA, 76177" ended
+  // on the ZIP, so the country segment was never the last one and went unread.
+  rest = rest.replace(/\s*,\s*\d{4,5}(?:-\d{4})?\s*$/, "");
+
+  // "Wichita, KS USA" separates the country with a space rather than a comma,
+  // so the segment read as the region was "KS USA" and matched nothing.
+  rest = rest.replace(/\s+([A-Za-z.]{2,14})\s*$/, (whole, tail: string) =>
+    COUNTRIES.has(tail.trim().toLowerCase()) ? `, ${tail.trim()}` : whole,
+  );
+
   const parts = rest.split(/\s*,\s*/).map((p) => p.trim()).filter(Boolean);
   let country: string | null = null;
   let region: string | null = null;
@@ -357,13 +426,18 @@ function parseLocationSegment(original: string): ParsedLocation {
   // in" puts the country third. Reading CA as Canada turned a Palo Alto office
   // into a Canadian one.
   if (parts.length) {
-    const last = parts[parts.length - 1]!.toLowerCase();
+    const raw = parts[parts.length - 1]!;
+    const last = raw.toLowerCase();
     const namedCountry = COUNTRIES.get(last);
     const cityCountry = parts.length === 2 ? CITY_COUNTRIES.get(parts[0]!.toLowerCase()) : undefined;
-    // Georgia is both a country and a US state, just like two-letter CA/IN/DE.
-    // A city that unambiguously belongs to the country settles the collision;
-    // otherwise retain the established American-address reading.
-    const ambiguous = parts.length === 2 && US_STATES.has(last) && cityCountry !== namedCountry;
+    // Lower-case ISO codes on otherwise cased addresses are countries; upper-
+    // case codes retain the American state convention. Full-name collisions
+    // such as Georgia need an unambiguous city to settle them.
+    const looksIsoCode =
+      raw.length === 2 && raw === last && parts.slice(0, -1).some((part) => /[A-Z]/.test(part));
+    const confirmedNamedCountry = last.length > 2 && cityCountry === namedCountry;
+    const ambiguous =
+      parts.length === 2 && US_STATES.has(last) && !looksIsoCode && !confirmedNamedCountry;
     if (namedCountry && !ambiguous) { country = namedCountry; parts.pop(); }
   }
   // Workday writes its locations largest-first — "US, Texas, Angleton",
@@ -380,7 +454,10 @@ function parseLocationSegment(original: string): ParsedLocation {
     const head = parts[0]!.toLowerCase();
     const namedCountry = COUNTRIES.get(head);
     const cityCountry = CITY_COUNTRIES.get(parts[parts.length - 1]!.toLowerCase());
-    if (namedCountry && (!US_STATES.has(head) || cityCountry === namedCountry)) {
+    // A full country name in the country-first position is explicit enough on
+    // its own. Only short codes such as CA/IN/DE still need city evidence when
+    // they collide with a state abbreviation.
+    if (namedCountry && (head.length > 2 || !US_STATES.has(head) || cityCountry === namedCountry)) {
       country = namedCountry;
       parts.shift();
       countryFirst = true;
@@ -408,6 +485,9 @@ function parseLocationSegment(original: string): ParsedLocation {
   // Last resort: a city whose country is not in doubt. Only ever fills a gap,
   // never overrides something the posting actually said.
   if (!country && city) country = CITY_COUNTRIES.get(city.toLowerCase()) ?? null;
+  // "Guindy, Chennai" names a neighbourhood before its city, so the part read
+  // as the region is the one the gazetteer knows.
+  if (!country && region) country = CITY_COUNTRIES.get(region.toLowerCase()) ?? null;
 
   // City and country, plus the US state because American readers expect it.
   // Regions elsewhere are the main reason the same place reads three ways —

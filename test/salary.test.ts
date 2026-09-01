@@ -178,3 +178,41 @@ test("an invalid large figure does not hide a later genuine salary", () => {
     "120,000 - 150,000",
   );
 });
+
+test("a currency stated beside the figures is kept, wherever it sits", () => {
+  // Seven salaries on one report printed as bare numbers and read as dollars.
+  // Every one of them was European, and all but one stated its currency right
+  // against the figures — the code just never looked on this path.
+  assert.equal(
+    extractSalary("Salary: - If you join us as a full-time employee: 16,500 - 22,500 PLN gross/month"),
+    "16,500 - 22,500 PLN",
+  );
+  assert.equal(extractSalary("Salary range Gross salary from 3600 – 6000 EUR/Month"), "3600 – 6000 EUR");
+  // Baker Hughes puts the code in front, which needs it in the currency list.
+  assert.equal(
+    extractSalary("The initial pay range for this position will be PLN 146,000 To 270,000."),
+    "PLN 146,000 To 270,000",
+  );
+  assert.equal(extractSalary("Compensation: INR 1,800,000 - 2,400,000 per annum"), "INR 1,800,000 - 2,400,000 per annum");
+});
+
+test("a wider currency list does not make non-pay figures into pay", () => {
+  // The list grew from six codes to fifty, so the guards matter more, not less.
+  assert.equal(extractSalary("Our Series B raised PLN 200,000,000 last year"), "");
+  assert.equal(extractSalary("We serve 250,000 EUR-denominated accounts"), "");
+  // A currency named elsewhere on the page is not attached to a figure.
+  assert.equal(
+    extractSalary("The base salary range is $120,000 - $150,000. Our Warsaw office bills in PLN."),
+    "$120,000 - $150,000",
+  );
+});
+
+test("a currency code inside a word is not a currency", () => {
+  // Widening the code list turned "years 6-8" into ARS 6-8 — an experience
+  // range reported as Argentine pesos. Symbols never collide with English this
+  // way, which is why the boundaries only started mattering here.
+  assert.equal(extractSalary("Requires 6-8 years of experience in test automation"), "");
+  assert.equal(extractSalary("You have 5-10 years and strong compensation expectations"), "");
+  // The codes still work where they are actually words on their own.
+  assert.equal(extractSalary("Salary: 55,000 - 70,000 CHF per year"), "55,000 - 70,000 CHF");
+});

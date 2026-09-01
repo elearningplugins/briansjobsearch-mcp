@@ -57,7 +57,7 @@ async function check(probe: Probe): Promise<Result> {
       boards: [{ source: probe.source, token: probe.token }],
       freshness_hours: 24 * 365 * 5,
       limit: 200,
-      include_salary: false,
+      defer_salary: true,
     });
     const jobs = result.jobs;
     return {

@@ -53,7 +53,7 @@ async function main() {
     urls: siteUrls,
     freshness_hours: hours,
     limit: 500,
-    include_salary: false,
+    defer_salary: true,
   });
 
   const siteKeys = new Set(siteLive.map((j) => normalizeUrl(j.apply_url)));

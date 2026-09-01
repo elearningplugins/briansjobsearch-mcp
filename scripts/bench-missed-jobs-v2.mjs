@@ -165,7 +165,7 @@ function buildCases() {
       expandBoards({
         ...expandBase,
         boards: [{ source: "ashby", token: "second-nature" }],
-        include_salary: false,
+        defer_salary: true,
       }),
   });
   cases.push({
@@ -440,7 +440,7 @@ function buildSearchSequences() {
     name: "SN expand + zoho portal (best blind combo)",
     async fn() {
       const [sn, zo] = await Promise.all([
-        expandBoards({ companies: ["Second Nature"], freshness_hours: FRESHNESS, roles: ROLES, include_salary: false }),
+        expandBoards({ companies: ["Second Nature"], freshness_hours: FRESHNESS, roles: ROLES, defer_salary: true }),
         parseZohoPortal("embracesoftwareinc").then(({ jobs, warnings }) => ({
           jobs: filterRoles(jobs, ROLES),
           warnings,
@@ -458,7 +458,7 @@ function buildSearchSequences() {
         urls: [STALE_POINTERS.engManager],
         freshness_hours: FRESHNESS,
         roles: ROLES_WIDE,
-        include_salary: false,
+        defer_salary: true,
       });
       let emJobs = [];
       const warnings = [...sn.warnings];

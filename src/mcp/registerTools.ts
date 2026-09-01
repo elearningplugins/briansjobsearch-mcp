@@ -231,6 +231,7 @@ const jobShape = z.object({
   company: z.string(),
   location: z.string().optional(),
   remote: z.boolean().optional(),
+  workplace: z.enum(["remote", "hybrid", "onsite"]).nullable().optional(),
   posted_at: z.string().nullable().optional(),
   freshness_confidence: z.enum(["high", "medium", "low"]).optional(),
   source: z.string().optional(),
@@ -399,8 +400,6 @@ export function registerTools(server: McpServer): void {
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
           .describe("Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set."),
-        include_salary: z.boolean().optional()
-          .describe("Fetch pay for the postings that pass the filters. Board listings rarely carry salary even when the posting states it. Costs one request per returned job. Default true."),
       },
     },
     async (args, extra) =>
@@ -430,7 +429,6 @@ export function registerTools(server: McpServer): void {
           query: args.query,
           // A report opened from disk has no hostname to report under, and a
           // local file is not a site visit. Off unless asked for.
-          analytics: false,
         });
 
         const path = resolveReportPath(args.path, args.title);

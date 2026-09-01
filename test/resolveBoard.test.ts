@@ -89,7 +89,7 @@ test("Embrace Software resolves on Zoho Recruit via the Careers portal", async (
     companies: ["Embrace Software Inc."],
     roles: ["QA Automation Engineer"],
     freshness_hours: 24 * 14,
-    include_salary: false,
+    defer_salary: true,
   });
   // Default probe order still reaches Zoho after GH/Lever/Ashby/Bamboo miss.
   assert.ok(

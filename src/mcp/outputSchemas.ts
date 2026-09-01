@@ -7,6 +7,7 @@ export const jobOutputShape = {
   company: z.string(),
   location: z.string(),
   remote: z.boolean(),
+  workplace: z.enum(["remote", "hybrid", "onsite"]).nullable(),
   posted_at: z.string().nullable(),
   freshness_confidence: z.enum(["high", "medium", "low"]),
   source: z.string(),

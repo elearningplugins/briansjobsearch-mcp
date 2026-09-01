@@ -91,7 +91,7 @@ for (const source of SOURCES) {
     freshness_hours: FRESHNESS,
     role_breadth: "broad",
     limit: 0,
-    include_salary: false,
+    defer_salary: true,
     // Never reuse: a survey that answers from a cache measures the cache.
     max_age_ms: 0,
   });

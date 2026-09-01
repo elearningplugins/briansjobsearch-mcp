@@ -526,14 +526,16 @@ ranking never surfaces them.
 | `urls` | required | Search results. Greenhouse/Lever/Ashby URLs identify boards; others are ignored. Stale URLs are fine. |
 | `freshness_hours` | `24` | Only return postings published inside this window. |
 | `roles` | — | Keep titles containing all the words of one term, e.g. `["Product Manager"]`. |
-| `include_salary` | `true` | Fetch pay for the postings that pass the filters. |
 | `exclude` / `remote` / `limit` | — | As elsewhere; `limit` defaults to 50. |
 
-**Salary needs a second request, and it is worth it.** Board listings almost
-never carry pay even when the posting states it, so `include_salary` opens each
-surviving posting — Ashby states compensation as a field, the rest bury it in
-the description. Across a real run of 37 remote QA jobs this took salary
-coverage from 0 to 17.
+**Pay is always looked for, and there is no switch to stop it.** A posting that
+states its salary and is reported as stating none is simply wrong, so this is
+not a preference. Board listings mostly do not carry pay, so each surviving
+posting is opened — though several platforms now hand it over with the board
+itself and cost nothing extra: Ashby states compensation as a field,
+SmartRecruiters and Greenhouse answer for a whole board in one request, and
+Workday's pay comes from the same response its date already needed. Across a
+real run of 37 remote QA jobs this took salary coverage from 0 to 17.
 
 The extractor is deliberately strict about what counts as pay: three of those
 postings mentioned money that it refused — "$10M Series A", "$42 billion in
@@ -1006,8 +1008,6 @@ bjs report --in jobs.json --out report.html --title "QA jobs, remote"
 | `--title` / `--query` | Heading and the search echoed back. |
 | `--sponsors` | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight. |
 | `--window` | Range to open on: `24`, `48`, `72`, `168`, `all`… Defaults to the narrowest with jobs. |
-| `--no-analytics` | Omits the Simple Analytics pageview beacon, which is otherwise included. |
-| `--analytics-hostname` | Hostname the beacon reports under. Default `reports.briansjobsearch.com`. |
 
 The window picker sits in the results heading — *QA - Past 72 Hours (3)* —
 offering the site's ten ranges in the site's order, each showing how many jobs
@@ -1028,15 +1028,14 @@ own checkboxes reset on reload.
 Every posting states its salary or says it is not stated, and any date weaker
 than an authoritative ATS timestamp is labelled as such.
 
-### Sponsors and analytics
+### Sponsors
 
 The sponsor slot takes the same shape the site uses — a weighted rotation, one
 shown per load, marked `rel="sponsored"`. Passing `--sponsors` is all it needs.
 
-Reports include the same Simple Analytics pageview beacon the site uses, so
-placements can be measured. It sets no cookies and collects no identifiers, and
-the report keeps search terms out of the recorded URL — opening a report does
-not reveal what was searched for. `--no-analytics` leaves it out.
+A report loads nothing from the network. It carries no analytics beacon and no
+third-party script of any kind, so opening one — or sending the file to someone
+else — makes no outbound request at all.
 
 ## CLI
 
@@ -1155,8 +1154,8 @@ npm test
   memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
   HTML under `BJS_REPORT_DIR` (default: system temp). Learned board tokens append
   to `BJS_LEARNED_BOARDS` unless set to `off`. No accounts, no search history,
-  and your resume never reaches the server. Generated HTML reports carry a
-  pageview beacon unless you pass `--no-analytics`.
+  and your resume never reaches the server. Generated HTML reports load nothing
+  from the network.
 - **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
   hosted server.
 
