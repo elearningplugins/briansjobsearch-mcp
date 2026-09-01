@@ -872,6 +872,26 @@ export function parsePaylocityJobs(html: string): Array<Record<string, unknown>>
   }
 }
 
+/**
+ * The employer named in a Paylocity posting's title tag, which reads
+ * "Classlink Inc - Quality Engineer (IC2)". The job title is stripped from the
+ * end rather than the string split on the first dash, because employers put
+ * dashes in their own names.
+ */
+export function paylocityEmployer(html: string, title: string): string {
+  const heading = decodeEntities(html.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!heading) return "";
+  const suffix = ` - ${title.replace(/\s+/g, " ").trim()}`;
+  const name = heading.toLowerCase().endsWith(suffix.toLowerCase())
+    ? heading.slice(0, heading.length - suffix.length)
+    : heading.split(" - ")[0] ?? "";
+  const cleaned = name.replace(/[-–—\s]+$/, "").trim();
+  // A title that is only the job title tells us nothing about the employer.
+  return cleaned && cleaned.toLowerCase() !== title.trim().toLowerCase() ? cleaned : "";
+}
+
 async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
   // The company id is a UUID; the slug in the URL is ignored by Paylocity.
   const url = `https://recruiting.paylocity.com/recruiting/jobs/All/${encodeURIComponent(token)}/x/Available-Positions`;
@@ -2886,6 +2906,33 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
           .join(" ");
         const description = plainText(text);
         job.salary = extractSalary(description) || null;
+        fillSnippet(job, description);
+        return;
+      }
+
+      // Paylocity states pay only on the posting's own page, and only at the
+      // very bottom, under the heading "Salary Description". Its board JSON
+      // truncates every Description to a little over a hundred characters, so
+      // the listing can never carry it however plainly the posting states one —
+      // ClassLink's three Quality Engineer roles all came back "salary not
+      // stated" beside a printed 90,000.00-100,000.00.
+      //
+      // The employer is missing for the same shape of reason: a Paylocity token
+      // is a UUID, so companyFromToken has nothing to read, and the name appears
+      // only in the page title, as "<Employer> - <Job Title>".
+      if (job.source === "paylocity") {
+        const r = await httpFetch(job.apply_url, {
+          headers: { accept: "text/html" },
+          timeoutMs: 15_000,
+          retries: 0,
+        });
+        if (!r.ok) return;
+        const html = (await r.text()).slice(0, 400_000);
+        // Scripts first: Paylocity ships its board JSON inline, and leaving it
+        // in put a second posting's figures in this posting's text.
+        const description = plainText(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " "));
+        if (!job.company) job.company = paylocityEmployer(html, job.title);
+        if (!job.salary) job.salary = extractSalary(description) || null;
         fillSnippet(job, description);
         return;
       }

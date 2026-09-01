@@ -7,6 +7,7 @@ import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, app
   plainText,
   mentionsAny,
   workableSearchCompany,
+  paylocityEmployer,
 } from "../src/core/expandBoards.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
@@ -2215,4 +2216,79 @@ test("a name said once, or no name at all, is not guessed at", async () => {
   assert.equal(employerFromDescription("The Quality Engineer is responsible for military programs."), "");
   assert.equal(employerFromDescription(""), "");
   assert.equal(employerFromDescription(null), "");
+});
+
+// --- Paylocity pay and employer ---------------------------------------------
+// Paylocity's board JSON truncates every Description to a little over a hundred
+// characters, and its token is a UUID, so a posting came back with no pay and no
+// company however plainly its own page stated both. ClassLink's three Quality
+// Engineer roles printed "Salary Description 90,000.00-100,000.00" at the very
+// bottom of the page and were reported as stating no pay.
+
+const PAYLOCITY_BOARD = JSON.stringify({
+  Jobs: [{
+    JobId: 4468557,
+    JobTitle: "Quality Engineer (IC2)",
+    LocationName: "Remote",
+    IsRemote: true,
+    PublishedDate: new Date().toISOString(),
+    Description: "At ClassLink, we believe learning should be accessible, engaging, and empowering for every student, every educ",
+  }],
+});
+
+const PAYLOCITY_DETAIL = `<html><head><title>Classlink Inc - Quality Engineer (IC2)</title></head>
+  <body><p>We test things. Learn more at www.classlink.com.</p>
+  <div>Salary Description 90,000.00-100,000.00</div></body></html>`;
+
+function stubPaylocity(detail: string) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/recruiting/jobs/Details/")) return new Response(detail, { status: 200 });
+    return new Response(PAYLOCITY_BOARD, { status: 200 });
+  }) as typeof fetch;
+}
+
+test("Paylocity pay is read from the posting's own page", async () => {
+  stubPaylocity(PAYLOCITY_DETAIL);
+  const r = await expandBoards({
+    boards: [{ source: "paylocity", token: "13331849-87b2-4cc9-a4bf-5880f11fe8ab" }],
+    freshness_hours: 24, defer_salary: false,
+  });
+  assert.equal(r.jobs.length, 1);
+  assert.equal(r.jobs[0]!.salary, "90,000.00-100,000.00");
+});
+
+test("Paylocity names the employer its UUID token cannot", async () => {
+  stubPaylocity(PAYLOCITY_DETAIL);
+  const r = await expandBoards({
+    boards: [{ source: "paylocity", token: "13331849-87b2-4cc9-a4bf-5880f11fe8ab" }],
+    freshness_hours: 24, defer_salary: false,
+  });
+  assert.equal(r.jobs[0]!.company, "Classlink Inc");
+});
+
+test("a Paylocity page that states no pay reports none", async () => {
+  // A miss is the preferred failure: no figure must be invented from the page's
+  // other numbers.
+  stubPaylocity(`<html><head><title>Classlink Inc - Quality Engineer (IC2)</title></head>
+    <body><p>5 years of experience. Founded in 1998. Team of 200.</p></body></html>`);
+  const r = await expandBoards({
+    boards: [{ source: "paylocity", token: "13331849-87b2-4cc9-a4bf-5880f11fe8ab" }],
+    freshness_hours: 24, defer_salary: false,
+  });
+  assert.equal(r.jobs[0]!.salary, null);
+});
+
+test("paylocityEmployer strips the job title, not the first dash", () => {
+  // Employers put dashes in their own names, so splitting on the first one
+  // truncates them.
+  assert.equal(
+    paylocityEmployer("<title>Smith - Jones Inc - Senior QA Engineer</title>", "Senior QA Engineer"),
+    "Smith - Jones Inc",
+  );
+  assert.equal(paylocityEmployer("<title>Classlink Inc - QA Engineer</title>", "QA Engineer"), "Classlink Inc");
+  assert.equal(paylocityEmployer("<title>Acme &amp; Co - QA Engineer</title>", "QA Engineer"), "Acme & Co");
+  // A title tag carrying only the job title names no employer.
+  assert.equal(paylocityEmployer("<title>QA Engineer</title>", "QA Engineer"), "");
+  assert.equal(paylocityEmployer("<html>no title at all</html>", "QA Engineer"), "");
 });
