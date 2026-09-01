@@ -40,24 +40,25 @@ test("createSweepRunner throws when the abort signal is already set", async () =
 });
 
 test("createSweepRunner returns catalog sweep board counts", async () => {
-  // Bounded on purpose. This reads real boards over the network, and it used to
-  // sweep all 7,179 Greenhouse boards exhaustively at concurrency 1 — which is
-  // minutes on a good day and was measured at over ten on a bad one, for an
-  // assertion about two numbers being numbers. Starting near the end of the
-  // slice keeps the exhaustive path under test and the board count small.
+  const catalog = [
+    { source: "greenhouse" as const, token: "acme", name: "Acme", industry: "", country: "" },
+    { source: "greenhouse" as const, token: "beta", name: "Beta", industry: "", country: "" },
+  ];
   const runner = createSweepRunner({
     roles: ["QA Engineer"],
     sources: ["greenhouse"],
     exhaustive: true,
-    start_offset: 7_100,
+  }, {
+    catalog,
+    expand: async () => ({ jobs: [], warnings: [] }),
   });
   const result = await runner({
     onJob: () => {},
     onProgress: () => {},
     signal: undefined,
   });
-  assert.equal(typeof result.boards_read, "number");
-  assert.equal(typeof result.slice_total, "number");
+  assert.equal(result.boards_read, 2);
+  assert.equal(result.slice_total, 2);
 });
 
 test("a failed cross-company index leg is a warning, not silence", async (t) => {

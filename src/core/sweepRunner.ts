@@ -1,5 +1,6 @@
 import { log } from "../log.js";
-import { catalogSweep, type CatalogSweepInput } from "./catalogSweep.js";
+import { catalogSweep, type CatalogSweepDeps, type CatalogSweepInput } from "./catalogSweep.js";
+import type { CatalogRow } from "./catalog.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { buildSweepFilterContract } from "./sweepFilterContract.js";
 import { vendorSearch, vendorPlatformsForSources } from "./vendorSearch.js";
@@ -9,7 +10,10 @@ import { withAbortSignal } from "./deadline.js";
 import type { FindJobsInput } from "./types.js";
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
-export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
+export function createSweepRunner(
+  input: CatalogSweepInput,
+  deps: { catalog?: CatalogRow[]; expand?: CatalogSweepDeps["expand"] } = {},
+): SweepRunner {
   return async ({ onJob, onProgress, onWarning, signal }) => {
     if (signal?.aborted) throw signal.reason;
     const platforms = vendorPlatformsForSources(input.sources);
@@ -69,7 +73,13 @@ export function createSweepRunner(input: CatalogSweepInput): SweepRunner {
       }
     }
 
-    const result = await catalogSweep(input, undefined, { onJob, onProgress, onWarning, signal });
+    const result = await catalogSweep(input, deps.catalog, {
+      expand: deps.expand,
+      onJob,
+      onProgress,
+      onWarning,
+      signal,
+    });
     return {
       boards_read: result.meta.boards_read,
       slice_total: result.meta.slice_total,
