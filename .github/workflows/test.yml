@@ -53,4 +53,4 @@ jobs:
         run: npm ls --omit=dev
       - name: Smoke-test MCP server after prune
         if: matrix.node-version == 20
-        run: node --import ./dist/test/helpers/noNetwork.js --test dist/test/mcpServer.test.js
+        run: node --import ./dist/test/helpers/noNetwork.js --test --test-force-exit dist/test/mcpServer.test.js
