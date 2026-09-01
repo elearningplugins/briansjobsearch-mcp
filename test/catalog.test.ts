@@ -93,6 +93,7 @@ test("the dataset's ATS labels map onto MCP board sources", () => {
   assert.equal(atsToSource("AshbyHQ"), "ashby");
   assert.equal(atsToSource("greenhouse"), "greenhouse");
   assert.equal(atsToSource("zoho"), "zoho");
+  assert.equal(atsToSource("dayforce"), "dayforce");
 });
 
 test("the dataset's own label spellings map, not just the tidy ones", () => {
@@ -105,10 +106,9 @@ test("the dataset's own label spellings map, not just the tidy ones", () => {
 });
 
 test("an ATS the MCP cannot expand maps to nothing, rather than to a guess", () => {
-  // icims, paycom and dayforce are in the dataset but have no board fetcher.
+  // icims and paycom are in the dataset but have no board fetcher.
   assert.equal(atsToSource("icims"), null);
   assert.equal(atsToSource("paycom"), null);
-  assert.equal(atsToSource("dayforce"), null);
   assert.equal(atsToSource(""), null);
 });
 

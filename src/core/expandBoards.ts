@@ -132,6 +132,7 @@ export const BOARD_SOURCES = [
   "join", "ultipro", "personio", "jobvite", "adp", "oracle", "jazzhr", "isolved", "jobscore",
   "gohire", "bamboohr", "applicantpro", "trakstar", "pinpoint", "teamtailor", "recruitee",
   "workable", "jobdiva", "zoho", "apple",
+  "dayforce",
 ] as const;
 
 export type BoardSource = (typeof BOARD_SOURCES)[number];
@@ -309,6 +310,14 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
   if (host.endsWith("ashbyhq.com")) return token ? { source: "ashby", token } : null;
   if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
+  if (host === "jobs.dayforcehcm.com") {
+    // Current URLs are /<locale>/<tenant>/<board>/jobs/<id>; older links omit
+    // the locale. The board code is not needed by the anonymous tenant feed.
+    const tenant = /^[a-z]{2}-[A-Z]{2}$/.test(segments[0] ?? "") ? segments[1] : segments[0];
+    return tenant && !RESERVED_PATHS.has(tenant.toLowerCase())
+      ? { source: "dayforce", token: tenant }
+      : null;
+  }
   if (host === "ats.rippling.com") return token ? { source: "rippling", token } : null;
   // ADP serves boards from two hosts: workforcenow keys the account on a cid
   // query parameter, myjobs puts it in the path.
@@ -496,6 +505,62 @@ interface RawPosting {
    * difference between a 40 KB board response and a 2 MB one.
    */
   text?: string;
+}
+
+interface DayforcePosting {
+  Title?: string;
+  Description?: string;
+  CompanyName?: string;
+  ParentCompanyName?: string;
+  JobDetailsUrl?: string;
+  ApplyUrl?: string;
+  City?: string;
+  State?: string;
+  Country?: string;
+  DatePosted?: string;
+  MinHiringRate?: number | null;
+  MaxHiringRate?: number | null;
+  HiringRate?: number | null;
+  IsVirtualLocation?: boolean;
+}
+
+/** Formats Dayforce's numeric pay fields without inventing a currency. */
+export function dayforcePay(job: DayforcePosting): string | null {
+  const format = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const min = typeof job.MinHiringRate === "number" ? job.MinHiringRate : null;
+  const max = typeof job.MaxHiringRate === "number" ? job.MaxHiringRate : null;
+  if (min != null && max != null) return min === max ? format(min) : `${format(min)} – ${format(max)}`;
+  if (min != null) return format(min);
+  if (max != null) return format(max);
+  return typeof job.HiringRate === "number" ? format(job.HiringRate) : null;
+}
+
+/** Dayforce's anonymous tenant feed publishes the authoritative posting date. */
+async function fetchDayforce(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+  if (!/^[a-z0-9_-]+$/i.test(token)) return null;
+  const body = await cachedJson<unknown>(
+    `https://www.dayforcehcm.com/api/${encodeURIComponent(token)}/V1/JobFeeds`,
+    { timeoutMs: 20_000, retries: 1 },
+  );
+  if (!Array.isArray(body)) return null;
+  return (body as DayforcePosting[]).flatMap((job) => {
+    const title = String(job.Title ?? "").trim();
+    const applyUrl = String(job.ApplyUrl ?? job.JobDetailsUrl ?? "").trim();
+    if (!title || !applyUrl) return [];
+    const posted = Date.parse(String(job.DatePosted ?? ""));
+    const description = String(job.Description ?? "");
+    return [{
+      title,
+      company: String(job.CompanyName ?? job.ParentCompanyName ?? token).trim(),
+      location: [job.City, job.State, job.Country].filter(Boolean).join(", ") || (job.IsVirtualLocation ? "Remote" : ""),
+      posted_at: Number.isNaN(posted) ? null : new Date(posted).toISOString(),
+      apply_url: applyUrl,
+      snippet: plainText(description).slice(0, 300),
+      remote: job.IsVirtualLocation,
+      salary: dayforcePay(job),
+      text: wantText ? plainText(description) : undefined,
+    }];
+  });
 }
 
 // Internal provenance for enrichment that happens after expandBoards returns.
@@ -2001,6 +2066,7 @@ const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?:
   workable: fetchWorkable,
   jobdiva: fetchJobDiva,
   zoho: fetchZoho,
+  dayforce: fetchDayforce,
   // One employer rather than a platform, and the only way to see six thousand
   // openings that publish no markup of any kind.
   apple: (_token, roles) => fetchApple(undefined, roles),

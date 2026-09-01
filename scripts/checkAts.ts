@@ -38,6 +38,7 @@ const PROBES: Probe[] = [
   { source: "personio", token: "add2-gmbh", note: "add2 GmbH" },
   { source: "jobvite", token: "adeptgroup", note: "Adept Group" },
   { source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715", note: "ADA Bureau" },
+  { source: "dayforce", token: "acams", note: "ACAMS" },
 ];
 
 interface Result {

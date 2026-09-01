@@ -148,6 +148,7 @@ const ATS_TO_SOURCE: Record<string, BoardSource> = {
   workable: "workable",
   jobdiva: "jobdiva",
   zoho: "zoho",
+  dayforce: "dayforce",
 };
 
 /** Maps a dataset ATS label to a board source, or null when we cannot expand it. */
@@ -196,6 +197,7 @@ const CAREER_URL: Record<BoardSource, (token: string) => string> = {
     const sub = at < 0 ? t : t.slice(0, at);
     return `https://${sub}.zohorecruit.${region}/jobs/Careers`;
   },
+  dayforce: (t) => `https://jobs.dayforcehcm.com/en-US/${t}/CANDIDATEPORTAL/jobs`,
 };
 
 /** The public board URL for a row: the stored one if any, else the derived one. */
