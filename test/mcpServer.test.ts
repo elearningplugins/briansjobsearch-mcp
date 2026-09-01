@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { createServer } from "../src/mcp/index.js";
 import { packageVersion } from "../src/version.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
-import { resetSweeps } from "../src/core/sweepJobs.js";
+import { resetSweeps, startSweep } from "../src/core/sweepJobs.js";
 
 test.afterEach(() => {
   resetRateLimits();
@@ -525,6 +526,89 @@ test("sweep_results without a started sweep returns isError", async () => {
       arguments: { sweep_id: "00000000-0000-4000-8000-000000000000" },
     })) as { isError?: boolean };
     assert.equal(result.isError, true);
+  } finally {
+    await close();
+  }
+});
+
+// --- A report must not be built from an unfinished sweep --------------------
+// A sweep of the full catalog takes about an hour. Rendering at a quarter of it
+// produces a page indistinguishable from a complete one: same layout, same
+// confident list, no hint that three quarters of the catalog went unread. The
+// user asking for an early report is a good reason to do it anyway; being
+// partway through polling is not, so it is refused unless asked for.
+
+/** A sweep that starts, reports partial progress, and never finishes. */
+function startStalledSweep(boards_read = 24_400, slice_total = 93_308) {
+  return startSweep(
+    { roles: ["QA Engineer"], freshness_hours: 72 } as never,
+    async ({ onProgress }) => {
+      onProgress({ boards_read, slice_total, jobs: 0 });
+      return await new Promise(() => {});
+    },
+  );
+}
+
+const ONE_JOB = [{ title: "QA", company: "Acme", apply_url: "https://example.com/jobs/1" }];
+
+test("render_report refuses to render while a sweep is still running", async () => {
+  const { client, close } = await connect();
+  try {
+    startStalledSweep();
+    const result = (await client.callTool({
+      name: "render_report",
+      arguments: { jobs: ONE_JOB, title: "Partial", open: false },
+    })) as { isError?: boolean; content: Array<{ text: string }> };
+
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /still running/);
+    assert.match(result.content[0]!.text, /24400 of 93308/);
+    assert.match(result.content[0]!.text, /26%/, "the refusal states the coverage");
+    assert.match(result.content[0]!.text, /allow_partial/, "and how to proceed when asked to");
+  } finally {
+    await close();
+  }
+});
+
+test("allow_partial renders, and stamps the coverage on the page", async () => {
+  const { client, close } = await connect();
+  try {
+    startStalledSweep();
+    const body = await callJson(client, "render_report", {
+      jobs: ONE_JOB, title: "Partial", open: false, allow_partial: true,
+    });
+    assert.ok(body.path);
+    const html = readFileSync(body.path, "utf8");
+    assert.match(html, /Partial results/);
+    assert.match(html, /24400 of 93308 boards \(26%\)/);
+  } finally {
+    await close();
+  }
+});
+
+test("a finished sweep leaves render_report alone, and stamps nothing", async () => {
+  const { client, close } = await connect();
+  try {
+    // No sweep at all is the same case as a sweep that has finished: nothing is
+    // running, so there is nothing to warn about and nothing to stamp.
+    const body = await callJson(client, "render_report", {
+      jobs: ONE_JOB, title: "Complete", open: false,
+    });
+    const html = readFileSync(body.path, "utf8");
+    assert.doesNotMatch(html, /Partial results/);
+  } finally {
+    await close();
+  }
+});
+
+test("sweep_results tells the caller not to report a running sweep", async () => {
+  const { client, close } = await connect();
+  try {
+    const handle = startStalledSweep();
+    const view = await callJson(client, "sweep_results", { sweep_id: handle.id });
+    assert.match(view.next_step, /PARTIAL/);
+    assert.match(view.next_step, /do not call render_report yet/);
+    assert.match(view.next_step, /allow_partial/);
   } finally {
     await close();
   }

@@ -29,6 +29,13 @@ export interface ReportOptions {
   query?: string;
   /** Sponsors to rotate between. One is chosen per page load, by weight. */
   sponsors?: Sponsor[];
+  /**
+   * Says on the page that this was built from an unfinished sweep, and from how
+   * much of it. A partial report is otherwise indistinguishable from a complete
+   * one — same layout, same confident list — and the reader has no way to know
+   * that most of the catalog went unread.
+   */
+  coverage_note?: string;
   /** Overrides "now" for deterministic output in tests. */
   now?: number;
 }

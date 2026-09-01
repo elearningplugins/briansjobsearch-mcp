@@ -240,6 +240,29 @@ const jobShape = z.object({
   salary: z.string().nullable().optional(),
 }).passthrough();
 
+/** How much of a sweep's catalog slice has been read, as a whole percent. */
+function sweepPercent(meta: { boards_read: number; slice_total: number }): number {
+  if (!meta.slice_total) return 0;
+  return Math.floor((meta.boards_read / meta.slice_total) * 100);
+}
+
+/**
+ * The sweep still running in this session, if there is one.
+ *
+ * A report rendered mid-sweep is the failure this guards: it looks exactly like
+ * a finished one, so nothing on the page or in the answer says that three
+ * quarters of the catalog was never read. The sweep's salary pass runs after
+ * the board loop too, so those rows are also missing pay they would have had.
+ */
+function runningSweep(): { id: string; boards_read: number; slice_total: number } | null {
+  for (const view of listSweeps()) {
+    if (view.status === "running") {
+      return { id: view.id, boards_read: view.meta.boards_read, slice_total: view.meta.slice_total };
+    }
+  }
+  return null;
+}
+
 const renderReportShape = {
   jobs: z.array(jobShape).min(1)
     .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
@@ -253,6 +276,8 @@ const renderReportShape = {
     .describe("Where to write the file. Defaults to a timestamped file under BJS_REPORT_DIR or the system temp directory. Paths must stay under that directory unless BJS_REPORT_ALLOW_ARBITRARY is set."),
   open: z.boolean().optional()
     .describe("Open the report in the desktop's default browser. Default true. Opening is best-effort — on a headless or remote host it is skipped and the tool still succeeds, reporting `opened: false`."),
+  allow_partial: z.boolean().optional()
+    .describe("Render even though a catalog sweep is still running. Refused by default: a report built from a quarter-read sweep looks complete and silently omits most of the catalog. Pass true ONLY when the user has asked for a report before the sweep finishes — never to get past the refusal on your own judgement. The page is stamped with the coverage it was built from."),
 };
 
 const RENDER_REPORT_DESCRIPTION = [
@@ -421,12 +446,29 @@ export function registerTools(server: McpServer): void {
     },
     async (args) => {
       try {
+        const running = runningSweep();
+        // Refused, not silently stamped: the caller has to have decided to do
+        // this. The user asking for a report early is a good reason and the
+        // flag exists for it; being partway through polling is not.
+        if (running && args.allow_partial !== true) {
+          const pct = sweepPercent(running);
+          return errorResult(
+            `Sweep ${running.id} is still running — ${running.boards_read} of ${running.slice_total} boards read (${pct}%). ` +
+              `A report rendered now would omit the other ${100 - pct}% of the catalog while looking complete, and its postings ` +
+              "have not been through the sweep's salary pass. Poll sweep_results until status is no longer \"running\", then render. " +
+              "If the user has asked for a report before the sweep finishes, pass allow_partial: true and it will be rendered with its coverage stated on the page.",
+          );
+        }
+
         const jobs = args.jobs as Parameters<typeof renderReport>[0]["jobs"];
         const html = renderReport({
           jobs,
           title: args.title,
           window: snapWindow(args.window),
           query: args.query,
+          coverage_note: running
+            ? `Partial results: this was built while a catalog sweep was still running, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%). Postings on the boards not yet read are missing, and pay may not have been checked.`
+            : undefined,
           // A report opened from disk has no hostname to report under, and a
           // local file is not a site visit. Off unless asked for.
         });
@@ -771,7 +813,7 @@ export function registerTools(server: McpServer): void {
           since,
           next_step:
             shown.status === "running"
-              ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.next_cursor}.`
+              ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
               : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
         });
       }
@@ -788,7 +830,7 @@ export function registerTools(server: McpServer): void {
         since,
         next_step:
           shown.view.status === "running"
-            ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards. Show these jobs now, then call again with since: ${shown.view.next_cursor}.`
+            ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.view.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
             : `Finished: ${shown.view.meta.found} match(es) across ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards.`,
       });
     },

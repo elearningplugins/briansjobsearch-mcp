@@ -340,6 +340,10 @@ export function renderReport(input: ReportInput): string {
   <hr>\n`
     : "";
 
+  const coverageHtml = input.coverage_note
+    ? `  <p class="notice" id="coverage">${esc(input.coverage_note)}</p>\n  <hr>\n`
+    : "";
+
   // One heading, in the site's shape: "<search> - <selected window>".
   // The site builds these headings as h3 — its own h2 rule forces left-align.
   const sections = `  <h3><span id="section-theme">${esc(input.title ?? "Jobs")}</span> -
@@ -384,7 +388,7 @@ ${undated.map((job) => jobRow(job, now)).join("\n")}
 <body>
 <main>
 <h1>Brian&#39;s Job Search</h1>
-${sponsorHtml}${sections}
+${coverageHtml}${sponsorHtml}${sections}
 </main>
 <footer>
   Created by <a href="https://www.linkedin.com/posts/brianbatt_jobsearch-activity-7432771497389121536-Zt2q" target="_blank" rel="noopener">Brian Batt</a> - Copyright 2024-2026
