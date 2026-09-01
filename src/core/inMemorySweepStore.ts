@@ -220,6 +220,7 @@ export class InMemorySweepStore {
   }
 
   reset(): void {
+    for (const record of this.sweeps.values()) record.abort.abort();
     this.sweeps.clear();
   }
 }

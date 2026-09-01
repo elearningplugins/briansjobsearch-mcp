@@ -26,12 +26,18 @@ on:
 
 jobs:
   test:
+    name: test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 24]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: ${{ matrix.node-version }}
           cache: npm
       # `npm ci` runs the `prepare` script, which builds; `npm test` builds
       # again and runs the suite. Both are fast and the second build is the one
@@ -40,8 +46,11 @@ jobs:
       - run: npm test
       # Keep development tools through testing, then verify the compiled server after pruning them from disposable CI.
       - name: Prune development dependencies
+        if: matrix.node-version == 20
         run: npm prune --omit=dev
       - name: Verify production dependency tree
+        if: matrix.node-version == 20
         run: npm ls --omit=dev
       - name: Smoke-test MCP server after prune
-        run: node --test dist/test/mcpServer.test.js
+        if: matrix.node-version == 20
+        run: node --import ./dist/test/helpers/noNetwork.js --test dist/test/mcpServer.test.js

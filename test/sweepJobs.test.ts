@@ -19,6 +19,25 @@ function job(company: string): Job {
   };
 }
 
+test("reset aborts running sweeps before forgetting them", async () => {
+  resetSweeps();
+  let aborted = false;
+  startSweep({ roles: ["QA"] }, async ({ signal }) => {
+    assert.ok(signal);
+    await new Promise<void>((resolve) => {
+      signal.addEventListener("abort", () => {
+        aborted = true;
+        resolve();
+      }, { once: true });
+    });
+    return { boards_read: 0, slice_total: 1 };
+  });
+
+  resetSweeps();
+  assert.equal(aborted, true);
+  assert.deepEqual(listSweeps(), []);
+});
+
 test("a sweep starts and answers immediately, rather than blocking for an hour", async () => {
   resetSweeps();
   let release: () => void = () => {};

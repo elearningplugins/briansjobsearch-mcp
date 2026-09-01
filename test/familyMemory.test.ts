@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -111,9 +111,10 @@ test("a board is remembered again rather than duplicated", () => {
 
 test("the memory is bounded, dropping what matched longest ago", () => {
   const path = fresh();
-  for (let i = 0; i < FAMILY_MEMORY_MAX + 20; i++) {
-    recordFamilyMatches([{ source: "ashby", token: `t${i}` }], "qa", { path, now: T1 + i * 1000 });
-  }
+  const stale = Array.from({ length: 20 }, (_, i) => ({ source: "ashby" as const, token: `t${i}` }));
+  const recent = Array.from({ length: FAMILY_MEMORY_MAX }, (_, i) => ({ source: "ashby" as const, token: `t${i + 20}` }));
+  recordFamilyMatches(stale, "qa", { path, now: T1 });
+  recordFamilyMatches(recent, "qa", { path, now: T2 });
   const known = boardsForFamily("qa", { path });
   assert.ok(known.size <= FAMILY_MEMORY_MAX);
   assert.equal(known.has("ashby:t0"), false, "the stalest goes first");
@@ -122,8 +123,10 @@ test("the memory is bounded, dropping what matched longest ago", () => {
 
 test("an unwritable path costs a caller nothing", () => {
   resetFamilyMemory();
+  const blocker = join(mkdtempSync(join(tmpdir(), "bjs-family-blocked-")), "file");
+  writeFileSync(blocker, "not a directory");
   assert.doesNotThrow(() =>
-    recordFamilyMatches([{ source: "ashby", token: "acme" }], "qa", { path: "/proc/nope/x.jsonl", now: T1 }),
+    recordFamilyMatches([{ source: "ashby", token: "acme" }], "qa", { path: join(blocker, "x.jsonl"), now: T1 }),
   );
 });
 

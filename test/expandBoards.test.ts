@@ -478,7 +478,21 @@ test("find_jobs expands the boards behind its search hits", async () => {
   }) as typeof fetch;
 
   try {
-    await findJobs({ roles: ["QA Engineer"], freshness_hours: 168 }, { provider, skipLiveness: true });
+    await findJobs(
+      { roles: ["QA Engineer"], freshness_hours: 168 },
+      {
+        provider,
+        skipLiveness: true,
+        sweep: (async () => ({
+          jobs: [], warnings: [],
+          meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 },
+        })) as never,
+        vendorSearch: (async () => ({
+          jobs: [], boards: [], warnings: [],
+          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true },
+        })) as never,
+      },
+    );
   } catch {
     // The stub network makes the run itself fail; only the attempt matters.
   } finally {
@@ -922,6 +936,11 @@ test("expand_boards returns the full Zoho Careers list when undated roles are ke
 });
 
 test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requested.push(input.toString());
+    return new Response("", { status: 404 });
+  }) as typeof fetch;
   const result = await expandBoards({
     boards: [{ source: "zoho", token: "this-zoho-portal-does-not-exist-zzzx" }],
     roles: ["QA Engineer"],
@@ -929,6 +948,7 @@ test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
     defer_salary: true,
   });
   assert.equal(result.jobs.length, 0);
+  assert.deepEqual(requested, ["https://this-zoho-portal-does-not-exist-zzzx.zohorecruit.com/jobs/Careers"]);
   const board = result.meta.boards[0];
   assert.ok(
     board && (board.reachable === false || board.postings === 0),
