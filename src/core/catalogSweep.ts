@@ -5,7 +5,7 @@ import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
-import { currentDeadline, withDeadline } from "./deadline.js";
+import { currentDeadline, withAbortSignal, withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
 import { boardFromUrl } from "./expandBoards.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -104,6 +104,8 @@ export interface CatalogSweepDeps {
    * nothing at all once the run is over.
    */
   onWarning?: (warning: string) => void;
+  /** Cancels a background sweep and every network request it has in flight. */
+  signal?: AbortSignal;
   /**
    * The industries this family concentrates in. Injected for tests, and for the
    * benchmark: turning one signal off is the only way to measure what it is
@@ -282,7 +284,7 @@ export async function catalogSweep(
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
-      if (stop) return;
+      if (stop || deps.signal?.aborted) return;
       const index = nextPage++;
       if (index >= pages.length) return;
       const ordered = pages[index]!;
@@ -342,6 +344,7 @@ export async function catalogSweep(
           emit(warning);
         }
       } catch (error) {
+        if (deps.signal?.aborted) throw deps.signal.reason;
         // One bad page is not a reason to abandon the pages behind it.
         emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
       }
@@ -370,8 +373,10 @@ export async function catalogSweep(
   //
   // Ambient rather than passed, because expandBoards reaches the network
   // through forty-odd per-platform readers. See deadline.ts.
-  await withDeadline(input.exhaustive ? undefined : budget, () =>
-    Promise.all(Array.from({ length: workers }, () => worker())),
+  await withAbortSignal(deps.signal, () =>
+    withDeadline(input.exhaustive ? undefined : budget, () =>
+      Promise.all(Array.from({ length: workers }, () => worker())),
+    ),
   );
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 

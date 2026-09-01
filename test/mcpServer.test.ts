@@ -6,9 +6,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/mcp/index.js";
 import { packageVersion } from "../src/version.js";
 import { resetRateLimits } from "../src/mcp/rateLimit.js";
+import { resetSweeps } from "../src/core/sweepJobs.js";
 
 test.afterEach(() => {
   resetRateLimits();
+  resetSweeps();
 });
 
 /**

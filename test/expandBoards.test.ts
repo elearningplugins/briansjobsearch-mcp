@@ -922,6 +922,11 @@ test("expand_boards returns the full Zoho Careers list when undated roles are ke
 });
 
 test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requested.push(input.toString());
+    return new Response("", { status: 404 });
+  }) as typeof fetch;
   const result = await expandBoards({
     boards: [{ source: "zoho", token: "this-zoho-portal-does-not-exist-zzzx" }],
     roles: ["QA Engineer"],
@@ -929,6 +934,7 @@ test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
     defer_salary: true,
   });
   assert.equal(result.jobs.length, 0);
+  assert.deepEqual(requested, ["https://this-zoho-portal-does-not-exist-zzzx.zohorecruit.com/jobs/Careers"]);
   const board = result.meta.boards[0];
   assert.ok(
     board && (board.reachable === false || board.postings === 0),
