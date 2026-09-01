@@ -8,6 +8,16 @@ import { catalogSweep, CATALOG_SWEEP_BUDGET_MS, CATALOG_SWEEP_PAGE, MAX_SWEEP_WA
 import type { CatalogRow } from "../src/core/catalog.js";
 import type { Job } from "../src/core/types.js";
 
+const realFetch = globalThis.fetch;
+
+test.beforeEach(() => {
+  globalThis.fetch = (async () => new Response("", { status: 404 })) as typeof fetch;
+});
+
+test.afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
 function boards(n: number, source: CatalogRow["source"] = "ashby"): CatalogRow[] {
   return Array.from({ length: n }, (_, i) => ({
     source,

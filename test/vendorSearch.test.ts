@@ -13,6 +13,15 @@ import {
 } from "../src/core/vendorSearch.js";
 
 const NOW = Date.parse("2026-08-26T15:00:00Z");
+const realFetch = globalThis.fetch;
+
+test.beforeEach(() => {
+  globalThis.fetch = (async () => new Response("", { status: 404 })) as typeof fetch;
+});
+
+test.afterEach(() => {
+  globalThis.fetch = realFetch;
+});
 
 const SR_PAGE = {
   totalFound: 877,
