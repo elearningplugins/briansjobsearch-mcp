@@ -478,7 +478,21 @@ test("find_jobs expands the boards behind its search hits", async () => {
   }) as typeof fetch;
 
   try {
-    await findJobs({ roles: ["QA Engineer"], freshness_hours: 168 }, { provider, skipLiveness: true });
+    await findJobs(
+      { roles: ["QA Engineer"], freshness_hours: 168 },
+      {
+        provider,
+        skipLiveness: true,
+        sweep: (async () => ({
+          jobs: [], warnings: [],
+          meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 },
+        })) as never,
+        vendorSearch: (async () => ({
+          jobs: [], boards: [], warnings: [],
+          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true },
+        })) as never,
+      },
+    );
   } catch {
     // The stub network makes the run itself fail; only the attempt matters.
   } finally {
