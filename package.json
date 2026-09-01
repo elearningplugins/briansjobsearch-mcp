@@ -38,7 +38,7 @@
     "prepare": "npm run build",
     "start": "node dist/src/mcp/index.js",
     "cli": "node dist/src/cli/index.js",
-    "test": "npm run build && BJS_HOST_COOLOFF_MS=0 BJS_FAMILY_MEMORY=off BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" node --import ./dist/test/helpers/noNetwork.js --test --test-force-exit dist/test/*.test.js",
+    "test": "npm run build && BJS_HOST_COOLOFF_MS=0 BJS_FAMILY_MEMORY=off BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" sh -c 'for file in dist/test/*.test.js; do node --import ./dist/test/helpers/noNetwork.js --test --test-force-exit \"$file\" || exit $?; done'",
     "test:catalog": "npm run build && BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" node --test dist/test/catalog.test.js",
     "catalog:export": "npm run build && node dist/scripts/catalogExport.js",
     "catalog:promote": "npm run build && node dist/scripts/catalogPromote.js",
