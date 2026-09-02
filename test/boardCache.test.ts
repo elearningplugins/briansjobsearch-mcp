@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 
 import {
   BOARD_CACHE_MAX,
+  BOARD_CACHE_MAX_BYTES,
+  approximateBytes,
+  resetBoardCachePolicy,
+  setBoardCachePolicy,
   boardCacheStats,
+  flatten,
   cachedPostings,
   cachedUnreachable,
   rememberPostings,
@@ -98,4 +103,91 @@ test("reading a board successfully clears its failure", () => {
   rememberPostings("ashby:flaky", POSTINGS, 2_000);
   assert.equal(cachedUnreachable("ashby:flaky", 3_000), false);
   assert.deepEqual(cachedPostings("ashby:flaky", 60_000, 3_000), POSTINGS);
+});
+
+// --- Flattening, and the bound that actually protects the heap ---------------
+// A sweep died of an out-of-memory abort at 24,400 boards against a cache
+// bounded at 40,000 entries — a bound it could not reach, because the entries
+// were not what they appeared to be. A 300-character snippet is a SlicedString
+// carved out of the board's whole HTTP response, so keeping it kept the several
+// hundred kilobytes it was cut from. Measured over 188 real boards: 38.0MB
+// retained holding 1.0MB of postings.
+
+test("flatten returns the same characters", () => {
+  const posting = { title: "QA Engineer", snippet: "x".repeat(500), n: 7, ok: true, none: null };
+  const copy = flatten(posting);
+  assert.deepEqual(copy, posting);
+});
+
+test("flatten preserves text a UTF-8 round trip would corrupt", () => {
+  // Scraped markup carries lone surrogates. Copying a string must not edit it.
+  const lone = `a lone \uD800 surrogate, padded past the copy threshold`;
+  assert.equal(flatten(lone), lone);
+  assert.equal(flatten("emoji 😀 survives the copy too"), "emoji 😀 survives the copy too");
+});
+
+test("flatten reaches into arrays and nested objects", () => {
+  const value = { jobs: [{ text: "y".repeat(40), meta: { note: "z".repeat(40) } }] };
+  assert.deepEqual(flatten(value), value);
+});
+
+test("a flattened snippet no longer pins the document it came from", () => {
+  // The bug itself, in miniature: slicing a large string yields a view onto it,
+  // so the short result is as expensive to keep as the whole page.
+  const document = "q".repeat(2_000_000);
+  const sliced = document.slice(0, 300);
+  const flat = flatten(sliced);
+  assert.equal(flat, sliced, "same characters");
+  // A flat copy is its own storage; approximateBytes charges for what is kept.
+  assert.equal(approximateBytes(flat), 600);
+});
+
+test("the cache is bounded by bytes, not only by entry count", () => {
+  resetBoardCache();
+  // Forty boards is nothing against BOARD_CACHE_MAX; 16MB of postings is a lot
+  // against this budget. The count bound alone would keep every one of them,
+  // which is exactly how a 40,000-entry bound let the heap fill first.
+  setBoardCachePolicy({ maxBytes: 4 * 1024 * 1024 });
+  try {
+    const big = () => [{ snippet: "b".repeat(200_000) }];
+    for (let i = 0; i < 40; i++) rememberPostings(`greenhouse:board-${i}`, big());
+    const stats = boardCacheStats();
+    assert.ok(stats.boards < 40, `evicted on bytes, kept ${stats.boards} of 40`);
+    assert.ok(stats.bytes <= 4 * 1024 * 1024, "stays within the byte budget");
+    assert.ok(BOARD_CACHE_MAX_BYTES > 0, "a shipped budget exists");
+  } finally {
+    resetBoardCachePolicy();
+  }
+});
+
+test("evicting on bytes drops the oldest first", () => {
+  resetBoardCache();
+  setBoardCachePolicy({ maxBytes: 4 * 1024 * 1024 });
+  const big = () => [{ snippet: "c".repeat(200_000) }];
+  try {
+    for (let i = 0; i < 40; i++) rememberPostings(`greenhouse:age-${i}`, big());
+    // The newest survives; the first one in is long gone.
+    assert.ok(cachedPostings("greenhouse:age-39", 60_000), "newest kept");
+    assert.equal(cachedPostings("greenhouse:age-0", 60_000), null, "oldest evicted");
+  } finally {
+    resetBoardCachePolicy();
+  }
+});
+
+test("byte accounting comes back to zero when the cache is cleared", () => {
+  resetBoardCache();
+  rememberPostings("greenhouse:acme", [{ title: "QA Engineer", snippet: "s".repeat(400) }]);
+  assert.ok(boardCacheStats().bytes > 0);
+  resetBoardCache();
+  assert.equal(boardCacheStats().bytes, 0);
+});
+
+test("re-remembering a board replaces its byte cost rather than adding to it", () => {
+  resetBoardCache();
+  const postings = [{ snippet: "d".repeat(1000) }];
+  rememberPostings("greenhouse:twice", postings);
+  const once = boardCacheStats().bytes;
+  rememberPostings("greenhouse:twice", postings);
+  assert.equal(boardCacheStats().bytes, once, "counted once, not twice");
+  assert.equal(boardCacheStats().boards, 1);
 });

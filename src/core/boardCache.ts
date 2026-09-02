@@ -25,14 +25,88 @@ import { log } from "../log.js";
 /** Boards kept. Beyond this the least recently used is dropped. */
 export const BOARD_CACHE_MAX = 40_000;
 
+/**
+ * Bytes of postings kept, which is the bound that actually protects the heap.
+ *
+ * A count is the wrong unit for a cache whose entries run from a hundred bytes
+ * to a megabyte. 40,000 was chosen as "more boards than a sweep will read", and
+ * it is — but it never engages, because the heap fills first: an exhaustive
+ * sweep died of an out-of-memory abort at 24,400 boards, two fifths of the way
+ * to a bound it could not reach. Both bounds now apply, and this is the one
+ * that bites.
+ *
+ * 256MB against a default 4.5GB heap leaves the sweep itself room. Postings
+ * flattened on the way in cost about 5KB a board, so this holds roughly fifty
+ * thousand boards — more than the count bound, which is what a count bound
+ * should have meant all along.
+ */
+export const BOARD_CACHE_MAX_BYTES = Number(process.env.BJS_BOARD_CACHE_MAX_BYTES) || 256 * 1024 * 1024;
+
 interface Entry<T> {
   postings: T;
   at: number;
+  /** Approximate retained size, counted once on the way in. */
+  bytes: number;
 }
 
 const entries = new Map<string, Entry<unknown>>();
 let hits = 0;
 let misses = 0;
+let bytes = 0;
+
+/**
+ * A copy of `value` holding no string that is a view into a larger one.
+ *
+ * This is the whole reason a board cost 198KB to keep and only 5KB to hold. A
+ * 300-character snippet is carved out of the board's entire HTTP response, and
+ * V8 does not copy those characters: `slice` returns a SlicedString pointing
+ * into the parent, so retaining the snippet retains the several hundred
+ * kilobytes of HTML it was cut from. Every posting on every board pinned its
+ * source document, and the sweep accumulated megabytes of markup it had already
+ * parsed and thrown away, disguised as short strings. Measured over 188 real
+ * boards: 38.0MB retained, of which 1.0MB was the postings.
+ *
+ * Copying through a Buffer forces a fresh flat string, which lets the parent go.
+ * Same characters, same comparisons, no parent.
+ */
+export function flatten<T>(value: T): T {
+  if (typeof value === "string") {
+    // Short strings are stored inline or flat already; copying them is pure
+    // cost. V8's threshold for a SlicedString is 13 characters.
+    // utf16le, not utf8: a posting that carries a lone surrogate — scraped
+    // markup does — survives a UTF-16 round trip unchanged, where UTF-8 would
+    // silently replace it with U+FFFD. Copying a string must not edit it.
+    return (
+      value.length < 13 ? value : Buffer.from(value, "utf16le").toString("utf16le")
+    ) as unknown as T;
+  }
+  if (Array.isArray(value)) return value.map(flatten) as unknown as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(value as Record<string, unknown>)) out[key] = flatten(v);
+    return out as unknown as T;
+  }
+  return value;
+}
+
+/** Roughly what an entry retains: two bytes a character, plus per-object slack. */
+export function approximateBytes(value: unknown): number {
+  if (typeof value === "string") return value.length * 2;
+  if (typeof value === "number" || typeof value === "boolean") return 8;
+  if (Array.isArray(value)) {
+    let total = 16;
+    for (const item of value) total += approximateBytes(item);
+    return total;
+  }
+  if (value && typeof value === "object") {
+    let total = 32;
+    for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+      total += key.length * 2 + approximateBytes(v);
+    }
+    return total;
+  }
+  return 0;
+}
 
 /**
  * The postings a board served, if they are new enough for this caller.
@@ -55,16 +129,62 @@ export function cachedPostings<T>(key: string, maxAgeMs: number, now = Date.now(
   return entry.postings as T;
 }
 
+/**
+ * How much of a board is worth keeping, and in what form.
+ *
+ * Injected so the alternatives can be measured against real boards rather than
+ * argued about — see scripts/bench-board-cache-memory.mjs. Shipping behaviour is
+ * the default: flatten, keep everything the board served.
+ */
+export interface BoardCachePolicy {
+  /** Copy strings free of the documents they were parsed out of. */
+  flatten: boolean;
+  /** Narrow what is kept per board. Identity by default. */
+  keep?: <T>(postings: T) => T;
+  /** Byte budget. Defaults to BOARD_CACHE_MAX_BYTES. */
+  maxBytes: number;
+}
+
+let policy: BoardCachePolicy = { flatten: true, maxBytes: BOARD_CACHE_MAX_BYTES };
+
+export function setBoardCachePolicy(next: Partial<BoardCachePolicy>): void {
+  policy = { ...policy, ...next };
+}
+
+export function resetBoardCachePolicy(): void {
+  policy = { flatten: true, maxBytes: BOARD_CACHE_MAX_BYTES };
+}
+
 /** Keeps what a board served. An empty board is an answer worth keeping too. */
 export function rememberPostings<T>(key: string, postings: T, now = Date.now()): void {
   // A board that answers is no longer a board that failed.
   unreachable.delete(key);
-  entries.delete(key);
-  entries.set(key, { postings, at: now });
-  while (entries.size > BOARD_CACHE_MAX) {
+  const existing = entries.get(key);
+  if (existing) {
+    bytes -= existing.bytes;
+    entries.delete(key);
+  }
+  // Flattened on the way in, so what the map holds is the postings and not the
+  // documents they were parsed out of.
+  const kept = policy.keep ? policy.keep(postings) : postings;
+  const flat = policy.flatten ? flatten(kept) : kept;
+  const size = approximateBytes(flat);
+  entries.set(key, { postings: flat, at: now, bytes: size });
+  bytes += size;
+  evict();
+}
+
+/** Oldest first, until both bounds are satisfied. */
+function evict(): void {
+  while (entries.size > BOARD_CACHE_MAX || bytes > policy.maxBytes) {
     const oldest = entries.keys().next().value;
     if (oldest === undefined) break;
+    const entry = entries.get(oldest);
+    if (entry) bytes -= entry.bytes;
     entries.delete(oldest);
+    // One entry larger than the whole budget would otherwise loop forever
+    // deleting itself.
+    if (!entries.size) break;
   }
 }
 
@@ -114,8 +234,8 @@ export function rememberUnreachable(key: string, now = Date.now()): void {
   }
 }
 
-export function boardCacheStats(): { boards: number; hits: number; misses: number } {
-  return { boards: entries.size, hits, misses };
+export function boardCacheStats(): { boards: number; hits: number; misses: number; bytes: number } {
+  return { boards: entries.size, hits, misses, bytes };
 }
 
 /** Test seam, and a way for a caller to insist on a clean read of everything. */
@@ -124,5 +244,6 @@ export function resetBoardCache(): void {
   unreachable.clear();
   hits = 0;
   misses = 0;
+  bytes = 0;
   log.debug("board cache cleared");
 }

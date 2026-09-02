@@ -66,6 +66,30 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An exhaustive catalog sweep exhausted the heap and aborted at 24,400 of
+  93,308 boards. The board cache was bounded at 40,000 entries — a bound it
+  could never reach, because a cached posting retained far more than it held: a
+  300-character snippet is a V8 `SlicedString` pointing into the board's whole
+  HTTP response, so keeping the snippet kept the markup it was cut from.
+  Measured over 188 real boards, 38.0MB retained held 1.0MB of postings.
+  Postings are now flattened on the way into the cache and the cache is bounded
+  by bytes (`BJS_BOARD_CACHE_MAX_BYTES`, default 256MB) as well as by count.
+  Measured over 150 boards: 237.9KB per board to 7.1KB, a full sweep from
+  22.73GB to 0.67GB, with the second-search hit rate and the jobs found
+  unchanged.
+- Paylocity postings reported neither pay nor an employer. The board JSON
+  truncates every description to about 110 characters and its token is a UUID,
+  so `attachSalaries` — which covered ADP, Ashby, Lever, UltiPro,
+  SmartRecruiters and Greenhouse — had nothing to read and no branch to read it
+  with. Both now come from the posting page, where Paylocity states pay at the
+  bottom under "Salary Description".
+- `render_report` rendered happily while a catalog sweep was still running,
+  producing a page indistinguishable from a complete one — same layout, same
+  confident list, nothing saying most of the catalog went unread, and rows that
+  had not been through the sweep's salary pass. It is now refused, and
+  `sweep_results` no longer invites it. `allow_partial: true` still renders,
+  stamping the coverage on the page, for when a report is wanted early.
+
 - Connection pools are recycled during a long sweep. Node's `fetch` keeps an
   undici pool per origin and never evicts an idle one, and about a third of the
   catalogue is on per-employer hostnames — every Workday tenant, BambooHR, Zoho,
