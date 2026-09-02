@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError, mapLimit,
+import { httpFetch, httpText, isAbortError, mapLimit, TransientError,
   resetHostCooloff,
   hostCooloffState,
   resetHostGates,
@@ -874,4 +874,53 @@ test("aborted paced requests do not delay a later unrelated one", async (t) => {
   const waited = Date.now() - started;
   assert.equal(response.status, 200);
   assert.ok(waited < 400, `the next request did not inherit the abandoned pacing (${waited}ms)`);
+});
+
+/**
+ * A 5xx that outlives its retries is news about the server, not about the
+ * resource. Returning it made it arrive as `!response.ok` — the same shape a
+ * 404 has — so every board fetcher collapsed the two to `null` and the caller
+ * reported a failing server as a missing or private board, then skipped it for
+ * five minutes. These pin the distinction the 429 path already draws.
+ */
+function statusFetch(status: number, onCall: () => void) {
+  return (async () => {
+    onCall();
+    return { ok: false, status, text: async () => "", json: async () => ({}) } as Response;
+  }) as unknown as typeof fetch;
+}
+
+test("a 5xx that outlives its retries throws rather than posing as an answer", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = statusFetch(503, () => calls++);
+  await assert.rejects(
+    () => httpFetch("https://example.test/boards/acme", { retries: 1, timeoutMs: 1_000 }),
+    (error: unknown) => error instanceof TransientError && (error as TransientError).status === 503,
+  );
+  // Retried before giving up: the throw is the end of the attempts, not a
+  // replacement for them.
+  assert.equal(calls, 2);
+});
+
+test("a 404 still returns, because that IS an answer about the resource", async (t) => {
+  t.after(restore);
+  globalThis.fetch = statusFetch(404, () => {});
+  const response = await httpFetch("https://example.test/boards/gone", { retries: 1, timeoutMs: 1_000 });
+  assert.equal(response.ok, false);
+  assert.equal(response.status, 404);
+});
+
+test("a 5xx that recovers within its retries never surfaces as an error", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return calls === 1
+      ? ({ ok: false, status: 500, text: async () => "", json: async () => ({}) } as Response)
+      : ({ ok: true, status: 200, text: async () => "{}", json: async () => ({}) } as Response);
+  }) as unknown as typeof fetch;
+  const response = await httpFetch("https://example.test/boards/flaky", { retries: 2, timeoutMs: 1_000 });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
 });
