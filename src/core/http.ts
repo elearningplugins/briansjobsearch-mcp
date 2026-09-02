@@ -213,6 +213,173 @@ const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
 const hostWaitCapMs = () => millis("BJS_HOST_MAX_WAIT_MS", 10_000);
 const hostCooloff = new Map<string, { until: number; strikes: number; at: number }>();
 
+/**
+ * Origins whose connection pool is still held, since the last recycle.
+ *
+ * Node's `fetch` keeps an undici Pool per origin and never evicts an idle one.
+ * That is the right trade for a server talking to a handful of hosts, and the
+ * wrong one for a sweep: a third of the catalogue lives on per-employer
+ * hostnames — every Workday tenant, BambooHR, Zoho, Personio and Breezy
+ * customer is its own origin — so reading 126,623 boards accumulates tens of
+ * thousands of pools that are never used again.
+ *
+ * Measured on a full sweep: live heap grew ~15 KB for every board read and
+ * never plateaued, and a heap snapshot at 20,000 boards held 64,644 undici
+ * objects (Client, Pool, URLContext, FixedQueue, WeakSessionCache) growing in
+ * lockstep with the board count. Rotating the dispatcher reclaims 18.6 KB per
+ * board, which is that growth.
+ */
+const originsHeld = new Set<string>();
+
+/**
+ * How many distinct origins to hold before recycling the pools.
+ *
+ * The cost of recycling is reconnecting to hosts still in use, so this wants to
+ * be well above the number of origins a normal call touches and well below the
+ * number a sweep accumulates. A sweep page is 50 boards; a thousand origins is
+ * twenty pages of entirely new hosts.
+ */
+const recycleAfterOrigins = () => {
+  const raw = Number(process.env.BJS_POOL_RECYCLE_ORIGINS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 1_000;
+};
+
+/**
+ * Looked up per call, not once at import.
+ *
+ * Node installs the symbol lazily, on the first `fetch` — so at module load
+ * there is nothing to find, and capturing it there produced a constant
+ * `undefined` that turned every recycle into a silent no-op. The unit tests
+ * did not catch it because they write the slot themselves.
+ */
+type DispatcherSlot = Record<symbol, { constructor: new () => unknown; close?: () => Promise<void> } | undefined>;
+
+function dispatcherKey(): symbol | undefined {
+  return Object.getOwnPropertySymbols(globalThis).find((sym) =>
+    String(sym).includes("undici.globalDispatcher"),
+  );
+}
+
+/**
+ * Whether a dispatcher was already installed when this module loaded.
+ *
+ * If one was, the application configured it — a proxy, a client certificate, a
+ * connection budget — and it is not ours to replace. Node creates its own
+ * lazily on the first `fetch`, so the absence of one here is what tells us the
+ * dispatcher that appears later is stock.
+ */
+/**
+ * Whether the dispatcher slot was empty when this module made its first
+ * request — the only moment at which an unconfigured dispatcher can be told
+ * from a configured one.
+ *
+ * Checking at import is not enough: an application can install its own
+ * dispatcher after this module loads and before it is first used, and a
+ * configured Agent is indistinguishable from a stock one by constructor name.
+ * Rebuilding it would drop its proxy, TLS and connection options and close the
+ * original.
+ *
+ * Node creates its own only when something fetches. So if the slot is still
+ * empty immediately before our first request, whatever appears is the one that
+ * request caused, with nothing in it to lose. Anything already there belongs to
+ * somebody else, whenever it arrived.
+ *
+ * `undefined` until that first request; `false` forever after if the slot was
+ * occupied.
+ */
+let adoptable: boolean | undefined;
+
+function noteFirstRequest(): void {
+  if (adoptable !== undefined) return;
+  const key = dispatcherKey();
+  adoptable = key === undefined || (globalThis as unknown as DispatcherSlot)[key] === undefined;
+  if (!adoptable) log.debug("connection pools not recycled: a dispatcher was already installed");
+}
+
+/** The dispatcher this module installed, and the only one it will ever close. */
+let owned: { close?: () => Promise<void> } | undefined;
+
+/**
+ * Replaces the global connection pool, dropping every idle origin with it.
+ *
+ * Only ever a dispatcher this module created. The first version of this
+ * rebuilt whatever it found with `new current.constructor()`, which review
+ * caught: that discards the proxy, TLS, connection and authentication options
+ * the instance was constructed with, and then closes the original. A
+ * ProxyAgent would fail to construct at all without its URI, and a tuned Agent
+ * would come back with materially different networking and no sign that
+ * anything had changed.
+ *
+ * So the rule is ownership, not detection. If a dispatcher already existed when
+ * this module loaded, the application owns it and nothing here touches it. If
+ * one appeared afterwards it is Node's own, created lazily on first use with no
+ * configuration to lose, and this adopts it by installing a replacement it can
+ * account for. If anything later swaps that out, `owned` no longer matches and
+ * recycling stops rather than trampling the new one.
+ *
+ * There is no supported API for any of this — Node does not export undici, and
+ * closing the installed dispatcher without replacing it makes every later fetch
+ * throw. Adding the npm `undici` package would mean a second copy of the
+ * library and its own Agent class, which is a larger hazard than the symbol.
+ * Every step is guarded; a Node that shapes this differently loses the
+ * recycling, not the sweep.
+ */
+export function recycleConnectionPools(): boolean {
+  originsHeld.clear();
+  if (recyclingDisabled()) return false;
+  if (adoptable !== true) return false;
+  try {
+    const key = dispatcherKey();
+    if (key === undefined) return false;
+    const slot = globalThis as unknown as DispatcherSlot;
+    const current = slot[key];
+    if (!current || typeof current.constructor !== "function") return false;
+    // Anything but a stock Agent is carrying configuration by definition —
+    // ProxyAgent, MockAgent, EnvHttpProxyAgent, a subclass of our own making.
+    if (current.constructor.name !== "Agent") return false;
+    // And once we own one, only ours: an application that installed its own
+    // after us has taken the slot back, and keeps it.
+    if (owned !== undefined && current !== owned) {
+      adoptable = false;
+      log.debug("connection pools not recycled: the dispatcher was replaced");
+      return false;
+    }
+
+    const fresh = new current.constructor() as { close?: () => Promise<void> };
+    slot[key] = fresh as never;
+    owned = fresh;
+    // Not awaited: a drain must not sit in front of the next request. A failure
+    // leaves an old pool lingering, which is where we started.
+    void current.close?.().catch(() => {});
+    log.debug("recycled connection pools");
+    return true;
+  } catch (error) {
+    log.debug("could not recycle connection pools", { error: String(error) });
+    return false;
+  }
+}
+
+/** Test seam: forgets which dispatcher this module installed. */
+export function resetPoolRecycling(): void {
+  owned = undefined;
+  adoptable = undefined;
+  originsHeld.clear();
+}
+
+/** An explicit way out, for a host where rotating pools is the wrong trade. */
+function recyclingDisabled(): boolean {
+  return process.env.BJS_POOL_RECYCLE === "off";
+}
+
+/** Counts an origin, and recycles once too many are being held. */
+function noteOrigin(url: string): void {
+  noteFirstRequest();
+  const host = hostOf(url);
+  if (originsHeld.has(host)) return;
+  originsHeld.add(host);
+  if (originsHeld.size >= recycleAfterOrigins()) recycleConnectionPools();
+}
+
 /** Test seam, and a way for a long-lived process to forget an old sulk. */
 export function resetHostCooloff(): void {
   hostCooloff.clear();
@@ -484,6 +651,10 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         const onAbort = () => controller.abort(signal!.reason);
         signal?.addEventListener("abort", onAbort, { once: true });
         const started = Date.now();
+        // Counted here rather than at the top of the call: a redirect to a new
+        // host opens a pool for that host too, and this is the only point every
+        // origin actually contacted passes through.
+        noteOrigin(nextUrl);
         try {
           const response = await fetch(nextUrl, {
             ...rest,
