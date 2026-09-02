@@ -2272,27 +2272,47 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const throttled = new Set<string>();
 
   const perBoard = await mapLimit(boards, 4, async (board) => {
-    const cacheKey = `${board.source}:${board.token}`;
-    const remembered = cachedPostings<RawPosting[]>(cacheKey, maxAge);
+    // Greenhouse needs descriptions for bulk salary extraction in ordinary
+    // expansion, but not while a sweep explicitly defers salary until after
+    // cross-page ranking. Keywords always need the text regardless.
+    const fetchText = wantText || (board.source === "greenhouse" && !input.defer_salary);
+    /**
+     * Whether the postings carry their description text is part of what a board
+     * was read *as*, so it belongs in the key.
+     *
+     * It used to be left out, and a keyword search that ran after a sweep read
+     * the same board answered from the sweep's copy — which has no text,
+     * because a sweep has no use for it. `mentionsAny` then matched every
+     * keyword against an empty string and the search reported no results, which
+     * is the worst shape a bug can take here: a confident, complete-looking
+     * empty answer. Measured on GitLab's board, all 33 "Kubernetes" matches
+     * disappeared this way.
+     */
+    const baseKey = `${board.source}:${board.token}`;
+    const cacheKey = fetchText ? `${baseKey}:text` : baseKey;
+    // A caller that does not need text is still served by an entry that has it:
+    // richer than asked for is not wrong, and it saves a second read of the
+    // same board.
+    const remembered =
+      cachedPostings<RawPosting[]>(cacheKey, maxAge) ??
+      (fetchText ? null : cachedPostings<RawPosting[]>(`${baseKey}:text`, maxAge));
     if (remembered) {
       servedFromCache++;
       return { board, postings: remembered, reachable: true };
     }
     // A board that just refused to answer will refuse again, at full timeout.
-    if (maxAge > 0 && cachedUnreachable(cacheKey)) {
+    // Keyed on the board rather than the read: whether it answered at all does
+    // not depend on whether we asked for descriptions.
+    if (maxAge > 0 && cachedUnreachable(baseKey)) {
       servedFromCache++;
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      // Greenhouse needs descriptions for bulk salary extraction in ordinary
-      // expansion, but not while a sweep explicitly defers salary until after
-      // cross-page ranking. Keywords always need the text regardless.
-      const fetchText = wantText || (board.source === "greenhouse" && !input.defer_salary);
       const postings = await FETCHERS[board.source](board.token, roles, fetchText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) rememberPostings(cacheKey, postings);
-      else rememberUnreachable(cacheKey);
+      else rememberUnreachable(baseKey);
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
@@ -2313,7 +2333,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       log.debug("board fetch failed", { ...board, error: String(error) });
-      rememberUnreachable(cacheKey);
+      rememberUnreachable(baseKey);
       return { board, postings: [] as RawPosting[], reachable: false };
     }
   });
