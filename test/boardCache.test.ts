@@ -236,7 +236,7 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
  * objects this replaced, and invisible to every assertion that trusted
  * `byteLength`.
  *
- * Counted, not weighed. Three earlier versions of this test asked the runtime
+ * Counted, not weighed. Four earlier versions of this test asked the runtime
  * how much memory was retained — twice through
  * `process.memoryUsage().arrayBuffers`, once by comparing buffer identity — and
  * every one was a question about a particular build: the scratch is reclaimed
@@ -245,7 +245,7 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
  * from. How many distinct allocations N entries rest on is none of those
  * things. It is arithmetic, and it is the same everywhere.
  */
-test("stored entries share their backing memory instead of one scratch each", () => {
+test("a stored entry owns exactly its own bytes", () => {
   resetBoardCache();
   resetBoardCachePolicy();
   const N = 200;
@@ -257,22 +257,28 @@ test("stored entries share their backing memory instead of one scratch each", ()
     stored.push(pack(json));
   }
 
-  /** Bytes of distinct backing allocations, which is what is actually held. */
-  const backing = (bufs: Buffer[]) =>
-    [...new Set(bufs.map((b) => b.buffer))].reduce((sum, ab) => sum + ab.byteLength, 0);
+  // What zlib returns is a small view onto a much larger scratch allocation.
+  // How much larger is a property of the build, so this asserts the
+  // disproportion rather than a number.
+  assert.ok(
+    raw.some((b) => b.buffer.byteLength > b.byteLength * 10),
+    "zlib's results are views onto scratch far larger than their payload",
+  );
 
-  // Every compressed result is a small view onto a scratch allocation of its
-  // own, so keeping them keeps one scratch per entry.
-  assert.ok(
-    backing(raw) / N > 4_096,
-    `zlib's results carry a scratch allocation each (${(backing(raw) / N).toFixed(0)}B an entry)`,
-  );
-  // The copies land in a shared pool: a few allocations for all of them.
-  assert.ok(
-    backing(stored) / N < 512,
-    `stored entries share backing memory (${(backing(stored) / N).toFixed(0)}B an entry across ${new Set(stored.map((b) => b.buffer)).size} allocations)`,
-  );
-  assert.deepEqual(stored[0], raw[0], "and the bytes are unchanged");
+  // What is stored owns exactly what it holds: no scratch behind it, and no
+  // shared pool block kept alive on its behalf.
+  for (const b of stored) {
+    assert.equal(
+      b.buffer.byteLength,
+      b.byteLength,
+      `a stored entry backs ${b.byteLength}B of payload with ${b.buffer.byteLength}B of memory`,
+    );
+    assert.equal(b.byteOffset, 0, "and starts at the beginning of its own allocation");
+  }
+  assert.deepEqual(stored[0], raw[0], "the bytes are unchanged");
+
+  const backing = [...new Set(stored.map((b) => b.buffer))].reduce((sum, ab) => sum + ab.byteLength, 0);
+  assert.ok(backing / N < 512, `${(backing / N).toFixed(0)}B an entry, all of it payload`);
 });
 
 /**

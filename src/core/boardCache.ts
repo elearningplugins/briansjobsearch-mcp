@@ -134,18 +134,31 @@ const BROTLI_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } };
 export const BOARD_CACHE_ENTRY_OVERHEAD_BYTES = 2_048;
 
 /**
- * Compresses, and copies the result off the buffer zlib compressed it into.
+ * Compresses, and copies the result into memory sized for it.
  *
- * Exported so the copy can be asserted on directly. The property that matters —
- * that a stored entry does not sit on a 16,384-byte scratch allocation — is
- * visible in the buffer itself, and measuring it as retained memory instead is
- * not portable: forcing a collection frees the scratch on some Node 24 builds
- * and not others, so a test written that way passes on one runtime and fails on
- * another while the code is identical.
+ * `brotliCompressSync` returns a small view onto a scratch allocation of its
+ * own — 16KB on some Node 24 builds, 64KB on others — and keeping the view
+ * keeps the whole thing. Storing what zlib returned held about 16.6KB an entry
+ * here and 44KB on CI, which at the 40,000-entry bound is gigabytes while the
+ * byte counter reads single-digit megabytes.
+ *
+ * `Buffer.allocUnsafeSlow` rather than `Buffer.from`, which was the first fix
+ * and worked only by luck of the allocator: `Buffer.from` copies into Node's
+ * shared pool, and where zlib takes its scratch from that same pool the copy
+ * pins the whole 64KB block it landed in. It passed here and held 44KB an entry
+ * in CI. `allocUnsafeSlow` allocates exactly the bytes asked for, outside the
+ * pool, so an entry owns its own memory and nothing else — which is also the
+ * only version of this that can be asserted without asking a collector or
+ * knowing which Node is running.
  */
 export function pack(json: Buffer): Buffer {
-  return policy.compress ? Buffer.from(zlib.brotliCompressSync(json, BROTLI_OPTIONS)) : json;
+  if (!policy.compress) return json;
+  const compressed = zlib.brotliCompressSync(json, BROTLI_OPTIONS);
+  const exact = Buffer.allocUnsafeSlow(compressed.byteLength);
+  compressed.copy(exact);
+  return exact;
 }
+
 
 const entries = new Map<string, Entry>();
 let hits = 0;
