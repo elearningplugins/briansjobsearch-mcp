@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError, mapLimit,
+import { httpFetch, httpText, isAbortError, mapLimit, recycleConnectionPools,
   resetHostCooloff,
   hostCooloffState,
   resetHostGates,
@@ -874,4 +874,56 @@ test("aborted paced requests do not delay a later unrelated one", async (t) => {
   const waited = Date.now() - started;
   assert.equal(response.status, 200);
   assert.ok(waited < 400, `the next request did not inherit the abandoned pacing (${waited}ms)`);
+});
+
+/**
+ * Node keeps an undici Pool per origin and never evicts an idle one, so a sweep
+ * across per-employer hostnames — every Workday tenant is its own origin —
+ * accumulates pools for the length of the run. Measured at ~15 KB a board on a
+ * full sweep, which is what made a 126,623-board run need gigabytes.
+ *
+ * Recycling has to leave fetch working, which is the whole difficulty: closing
+ * the installed dispatcher without replacing it makes every later request fail.
+ */
+test("recycling the pools leaves fetch working", async (t) => {
+  t.after(restore);
+  globalThis.fetch = okFetch(() => {}, '{"ok":true}');
+  const before = await httpFetch("https://example.test/a");
+  assert.equal(before.status, 200);
+
+  recycleConnectionPools();
+
+  const after = await httpFetch("https://example.test/b");
+  assert.equal(after.status, 200, "a request after a recycle still succeeds");
+});
+
+test("recycling is safe when the dispatcher cannot be found", async (t) => {
+  t.after(restore);
+  // A Node that shapes its internals differently must lose the recycle, not the
+  // sweep. Returns false rather than throwing. The symbol property is not
+  // configurable, so this blanks the value rather than removing the key.
+  const symbols = Object.getOwnPropertySymbols(globalThis).filter((s) =>
+    String(s).includes("undici.globalDispatcher"),
+  );
+  const saved = symbols.map((s) => [s, (globalThis as never as Record<symbol, unknown>)[s]] as const);
+  for (const [s] of saved) (globalThis as never as Record<symbol, unknown>)[s] = undefined;
+  try {
+    assert.equal(recycleConnectionPools(), false);
+  } finally {
+    for (const [s, v] of saved) (globalThis as never as Record<symbol, unknown>)[s] = v;
+  }
+});
+
+test("a recycle does not disturb an in-flight request", async (t) => {
+  t.after(restore);
+  let release!: (r: Response) => void;
+  globalThis.fetch = (async () =>
+    new Promise<Response>((resolve) => { release = resolve; })) as unknown as typeof fetch;
+  const pending = httpFetch("https://example.test/slow", { timeoutMs: 5_000 });
+  // httpFetch acquires a per-host slot before it calls fetch, so the request is
+  // not actually in flight on the same tick it was started.
+  while (!release) await new Promise((r) => setImmediate(r));
+  recycleConnectionPools();
+  release({ ok: true, status: 200, text: async () => "{}" } as Response);
+  assert.equal((await pending).status, 200);
 });

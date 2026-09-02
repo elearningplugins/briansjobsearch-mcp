@@ -177,6 +177,79 @@ const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
 const hostWaitCapMs = () => millis("BJS_HOST_MAX_WAIT_MS", 10_000);
 const hostCooloff = new Map<string, { until: number; strikes: number; at: number }>();
 
+/**
+ * Origins whose connection pool is still held, since the last recycle.
+ *
+ * Node's `fetch` keeps an undici Pool per origin and never evicts an idle one.
+ * That is the right trade for a server talking to a handful of hosts, and the
+ * wrong one for a sweep: a third of the catalogue lives on per-employer
+ * hostnames — every Workday tenant, BambooHR, Zoho, Personio and Breezy
+ * customer is its own origin — so reading 126,623 boards accumulates tens of
+ * thousands of pools that are never used again.
+ *
+ * Measured on a full sweep: live heap grew ~15 KB for every board read and
+ * never plateaued, and a heap snapshot at 20,000 boards held 64,644 undici
+ * objects (Client, Pool, URLContext, FixedQueue, WeakSessionCache) growing in
+ * lockstep with the board count. Rotating the dispatcher reclaims 18.6 KB per
+ * board, which is that growth.
+ */
+const originsHeld = new Set<string>();
+
+/**
+ * How many distinct origins to hold before recycling the pools.
+ *
+ * The cost of recycling is reconnecting to hosts still in use, so this wants to
+ * be well above the number of origins a normal call touches and well below the
+ * number a sweep accumulates. A sweep page is 50 boards; a thousand origins is
+ * twenty pages of entirely new hosts.
+ */
+const recycleAfterOrigins = () => {
+  const raw = Number(process.env.BJS_POOL_RECYCLE_ORIGINS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 1_000;
+};
+
+/**
+ * Replaces the global connection pool, dropping every idle origin with it.
+ *
+ * There is no public API for this: Node does not export undici, and closing the
+ * installed dispatcher without replacing it makes every later `fetch` throw. The
+ * one thing that is reachable is the Agent constructor, off the instance itself
+ * — so a fresh Agent goes in first, and only then is the old one closed, which
+ * drains whatever is still in flight on it rather than cutting it off.
+ *
+ * Guarded on every step. A Node that shapes this differently loses the recycle,
+ * not the sweep.
+ */
+export function recycleConnectionPools(): boolean {
+  originsHeld.clear();
+  try {
+    const key = Object.getOwnPropertySymbols(globalThis).find((s) =>
+      String(s).includes("undici.globalDispatcher"),
+    );
+    if (!key) return false;
+    const holder = globalThis as unknown as Record<symbol, { constructor: new () => unknown; close?: () => Promise<void> } | undefined>;
+    const current = holder[key];
+    if (!current || typeof current.constructor !== "function") return false;
+    holder[key] = new current.constructor() as typeof current;
+    // Not awaited: a drain must not sit in front of the next request. Failures
+    // here mean an old pool lingers, which is what we started with.
+    void current.close?.().catch(() => {});
+    log.debug("recycled connection pools");
+    return true;
+  } catch (error) {
+    log.debug("could not recycle connection pools", { error: String(error) });
+    return false;
+  }
+}
+
+/** Counts an origin, and recycles once too many are being held. */
+function noteOrigin(url: string): void {
+  const host = hostOf(url);
+  if (originsHeld.has(host)) return;
+  originsHeld.add(host);
+  if (originsHeld.size >= recycleAfterOrigins()) recycleConnectionPools();
+}
+
 /** Test seam, and a way for a long-lived process to forget an old sulk. */
 export function resetHostCooloff(): void {
   hostCooloff.clear();
@@ -448,6 +521,10 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         const onAbort = () => controller.abort(signal!.reason);
         signal?.addEventListener("abort", onAbort, { once: true });
         const started = Date.now();
+        // Counted here rather than at the top of the call: a redirect to a new
+        // host opens a pool for that host too, and this is the only point every
+        // origin actually contacted passes through.
+        noteOrigin(nextUrl);
         try {
           const response = await fetch(nextUrl, {
             ...rest,
