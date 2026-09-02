@@ -222,3 +222,40 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
   assert.equal(boardCacheStats().bytes, once, "counted once, not twice");
   assert.equal(boardCacheStats().boards, 1);
 });
+
+/**
+ * `brotliCompressSync` returns a short Buffer that is a view onto its own
+ * 16,384-byte scratch allocation, and every call gets a fresh one. Storing the
+ * result as returned kept all 16KB per entry: 20,000 entries held 1.08MB of
+ * logical bytes on 312.51MB of ArrayBuffers, and at the 40,000-entry bound that
+ * is roughly 625MB while the byte counter read under 1MB — larger than the
+ * objects this replaced, and invisible to every assertion that trusted
+ * `byteLength`.
+ *
+ * This asserts on the allocation, not on the view, which is the only way the
+ * bug is visible at all.
+ */
+test("an entry does not retain the scratch buffer it was compressed into", () => {
+  resetBoardCache();
+  const N = 4_000;
+  const before = process.memoryUsage().arrayBuffers;
+  for (let i = 0; i < N; i++) {
+    rememberPostings(`greenhouse:board-${i}`, [{ title: "QA Engineer", company: "Acme", i }]);
+  }
+  const grew = process.memoryUsage().arrayBuffers - before;
+
+  // Uncopied, this is ~16KB an entry — 64MB at this count. Copied into the
+  // shared pool it is a few hundred bytes each.
+  assert.ok(
+    grew < N * 2_048,
+    `retained ${(grew / 1048576).toFixed(1)}MB of ArrayBuffers for ${N} entries (${(grew / N).toFixed(0)}B each)`,
+  );
+  // And the counter must not be wildly under what is actually held.
+  const counted = boardCacheStats().bytes;
+  assert.ok(counted > 0);
+  assert.ok(
+    counted >= grew / 4,
+    `the byte counter (${counted}) must not badly under-report what is retained (${grew})`,
+  );
+  resetBoardCache();
+});

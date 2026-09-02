@@ -61,8 +61,18 @@ interface Entry {
    * the cache.
    */
   packed: Buffer;
+  /**
+   * Whether `packed` is brotli or plain JSON.
+   *
+   * The policy can change between a write and a read — the benchmark does
+   * exactly that — and decompressing plain JSON throws
+   * ERR__ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET, which is an unhelpful way to
+   * learn that an entry was written under a different setting. The entry says
+   * what it is.
+   */
+  compressed: boolean;
   at: number;
-  /** Exactly what the entry retains. Not an estimate: the buffer knows. */
+  /** What the entry retains: its bytes plus the per-entry overhead above. */
   bytes: number;
 }
 
@@ -86,6 +96,18 @@ interface Entry {
  * purpose is fitting more boards in the same budget.
  */
 const BROTLI_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } };
+
+/**
+ * What an entry costs beyond its bytes: the Buffer object, the Map entry, the
+ * key, and the slack in the pool the copy lands in.
+ *
+ * Measured over 20,000 entries averaging 57 logical bytes: 239 bytes retained
+ * each, counting `arrayBuffers` and `heapUsed` together rather than the
+ * `byteLength` the buffer reports. Counting only the payload made a small entry
+ * look four times cheaper than it is, which matters here because the budget is
+ * the thing keeping a sweep inside its heap.
+ */
+const ENTRY_OVERHEAD_BYTES = 182;
 
 const entries = new Map<string, Entry>();
 let hits = 0;
@@ -166,7 +188,8 @@ export function cachedPostings<T>(key: string, maxAgeMs: number, now = Date.now(
   hits++;
   // 0.10ms a board against a fetch of hundreds: a hit is still overwhelmingly
   // cheaper than the request it saves.
-  return JSON.parse(zlib.brotliDecompressSync(entry.packed).toString("utf8")) as T;
+  const json = entry.compressed ? zlib.brotliDecompressSync(entry.packed) : entry.packed;
+  return JSON.parse(json.toString("utf8")) as T;
 }
 
 /**
@@ -213,9 +236,22 @@ export function rememberPostings<T>(key: string, postings: T, now = Date.now()):
   // documents they were parsed out of.
   const kept = policy.keep ? policy.keep(postings) : postings;
   const json = Buffer.from(JSON.stringify(kept), "utf8");
-  const packed = policy.compress ? zlib.brotliCompressSync(json, BROTLI_OPTIONS) : json;
-  const size = packed.byteLength;
-  entries.set(key, { packed, at: now, bytes: size });
+  /**
+   * Copied out of what zlib hands back, which is not the size it claims.
+   *
+   * `brotliCompressSync` returns a short Buffer that is a *view* onto its own
+   * 16,384-byte scratch allocation, and every call gets a fresh one. Keeping the
+   * result keeps all 16KB: measured over 20,000 entries, 1.08MB of logical
+   * bytes retained 312.51MB of ArrayBuffers — about 16.6KB an entry, and at the
+   * 40,000-entry bound roughly 625MB while the byte counter read under 1MB. It
+   * would have made this cache larger than the objects it replaced.
+   *
+   * `Buffer.from` copies into Node's shared pool, which brings the same 20,000
+   * entries down to 239 bytes each.
+   */
+  const packed = policy.compress ? Buffer.from(zlib.brotliCompressSync(json, BROTLI_OPTIONS)) : json;
+  const size = packed.byteLength + ENTRY_OVERHEAD_BYTES;
+  entries.set(key, { packed, compressed: policy.compress, at: now, bytes: size });
   bytes += size;
   evict();
 }
