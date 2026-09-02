@@ -249,18 +249,25 @@ test("a stored entry does not sit on the scratch buffer it was compressed into",
   resetBoardCachePolicy();
   const json = Buffer.from(JSON.stringify([{ title: "QA Engineer", company: "Acme" }]), "utf8");
 
-  // What zlib hands back: small, on a 16KB allocation of its own.
+  // What zlib hands back: a small view onto a scratch allocation of its own.
+  // How large that is depends on the runtime — 16KB on the Node 24 builds here,
+  // 64KB on the one CI runs — so the assertion is the disproportion, not a
+  // number. An earlier version pinned 16,384 and failed in CI on its own
+  // precondition, which is the same mistake in a different place.
   const raw = zlib.brotliCompressSync(json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } });
   assert.ok(raw.byteLength < 200, "the compressed payload is tiny");
-  assert.equal(raw.buffer.byteLength, 16_384, "and zlib's scratch allocation is not");
+  assert.ok(
+    raw.buffer.byteLength > raw.byteLength * 10,
+    `zlib's scratch dwarfs the payload (${raw.buffer.byteLength}B backing ${raw.byteLength}B)`,
+  );
 
-  // What the cache stores: a copy that does not carry the scratch with it.
+  // What the cache stores: the same bytes, on an allocation it owns.
   const stored = pack(json);
   assert.deepEqual(stored, raw, "same bytes");
-  assert.notEqual(stored.buffer.byteLength, 16_384, "on a different allocation than zlib's scratch");
+  assert.notEqual(stored.buffer, raw.buffer, "not a view onto zlib's scratch");
   assert.ok(
-    stored.buffer.byteLength <= 8_192,
-    `a stored entry must not carry a 16KB scratch buffer (backing ${stored.buffer.byteLength}B for ${stored.byteLength}B of payload)`,
+    stored.buffer.byteLength < raw.buffer.byteLength,
+    `stored on a smaller allocation than the scratch (${stored.buffer.byteLength}B vs ${raw.buffer.byteLength}B)`,
   );
 });
 
