@@ -104,11 +104,10 @@ Recorded here so the next person does not repeat the probing.
 | --- | ---: | --- | --- |
 | Paycom | 6,467 | nothing — the portal returned zero bytes to a plain client | Already rejected above: the API exists and its dates are empty. Volume does not rescue a platform with no timestamp. |
 | Betterteam | 3,471 | `<title>Quick security check</title>` | Behind a bot challenge. Needs a browser, which puts it in the same class as Wellfound. |
-| Dayforce | 1,887 | a client-rendered Next.js shell; its `__NEXT_DATA__` holds only translations, and `/api/jobs` guesses 404 | Reachable in principle — the UI clearly renders "Posted {{when}}" — but it needs step 4, recording the network in a headless browser. Not yet done. |
 | iCIMS | 1,741 | one 357KB catch-all page for `/jobs`, `/jobs/rss` and `/jobs/feed` alike | No feed, despite the paths answering 200. Would need per-posting parsing at best. |
 
-Dayforce is the one worth the browser session: it is the only one of the four
-that both publishes a date and does not fight a client for it.
+Dayforce is supported through its anonymous `/api/{tenant}/V1/JobFeeds` endpoint,
+which publishes `DatePosted` and does not require rendering the candidate portal.
 
 ### Then, before it counts as supported
 
