@@ -554,10 +554,11 @@ const ONE_JOB = [{ title: "QA", company: "Acme", apply_url: "https://example.com
 test("render_report refuses to render while a sweep is still running", async () => {
   const { client, close } = await connect();
   try {
-    startStalledSweep();
+    const sweep = startStalledSweep();
     const result = (await client.callTool({
       name: "render_report",
-      arguments: { jobs: ONE_JOB, title: "Partial", open: false },
+      // Declared as this sweep's jobs, which is what the guard is for.
+      arguments: { jobs: ONE_JOB, title: "Partial", open: false, sweep_id: sweep.id },
     })) as { isError?: boolean; content: Array<{ text: string }> };
 
     assert.equal(result.isError, true);
@@ -573,9 +574,9 @@ test("render_report refuses to render while a sweep is still running", async () 
 test("allow_partial renders, and stamps the coverage on the page", async () => {
   const { client, close } = await connect();
   try {
-    startStalledSweep();
+    const sweep = startStalledSweep();
     const body = await callJson(client, "render_report", {
-      jobs: ONE_JOB, title: "Partial", open: false, allow_partial: true,
+      jobs: ONE_JOB, title: "Partial", open: false, allow_partial: true, sweep_id: sweep.id,
     });
     assert.ok(body.path);
     const html = readFileSync(body.path, "utf8");
@@ -609,6 +610,44 @@ test("sweep_results tells the caller not to report a running sweep", async () =>
     assert.match(view.next_step, /PARTIAL/);
     assert.match(view.next_step, /do not call render_report yet/);
     assert.match(view.next_step, /allow_partial/);
+  } finally {
+    await close();
+  }
+});
+
+/**
+ * Ownership used to come from session-global state — the first running sweep,
+ * whatever it was searching for. A verified search with no connection to it
+ * could not be rendered at all, and allow_partial got past that by stamping the
+ * page with that sweep's coverage: numbers describing a search the reader never
+ * made, which is worse than none.
+ */
+test("an unrelated search renders while a sweep runs, and borrows none of its coverage", async () => {
+  const { client, close } = await connect();
+  try {
+    startStalledSweep();
+    // No sweep_id: these jobs are not that sweep's, and nothing here can know
+    // what coverage they had.
+    const body = await callJson(client, "render_report", {
+      jobs: ONE_JOB, title: "Unrelated", open: false,
+    });
+    assert.ok(body.path, "renders rather than being refused");
+    const html = readFileSync(body.path, "utf8");
+    assert.doesNotMatch(html, /24400 of 93308/, "does not borrow the running sweep's numbers");
+    assert.doesNotMatch(html, /Partial results/, "and claims no coverage of its own");
+  } finally {
+    await close();
+  }
+});
+
+test("naming a sweep that has finished stamps nothing and refuses nothing", async () => {
+  const { client, close } = await connect();
+  try {
+    const body = await callJson(client, "render_report", {
+      jobs: ONE_JOB, title: "Done", open: false, sweep_id: "no-such-sweep",
+    });
+    assert.ok(body.path);
+    assert.doesNotMatch(readFileSync(body.path, "utf8"), /Partial results/);
   } finally {
     await close();
   }
