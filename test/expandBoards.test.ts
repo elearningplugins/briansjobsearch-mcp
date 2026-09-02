@@ -1,5 +1,6 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { withDeadline } from "../src/core/deadline.js";
 
 import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, decodeEntities,
@@ -9,7 +10,7 @@ import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, app
   workableSearchCompany,
   paylocityEmployer,
 } from "../src/core/expandBoards.js";
-import { resetBoardCache } from "../src/core/boardCache.js";
+import { boardCacheStats, resetBoardCache } from "../src/core/boardCache.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 import { rememberPostings } from "../src/core/boardCache.js";
@@ -2390,4 +2391,53 @@ test("a successful text-bearing read clears the board's failure marker", async (
   const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: 1 });
   assert.equal(plain.jobs.length, 1, "the stale failure no longer suppresses the board");
   assert.ok(served >= 1);
+});
+
+/**
+ * Greenhouse descriptions are fetched so pay can be read out of them, and the
+ * fetcher does that as it parses — by the time the postings are returned,
+ * `salary` is set and nothing else reads `text`. Keeping it was 95% of what an
+ * expansion retained: GitLab's board cost 3,832KB cached, 3,597KB of it
+ * description, for 221 postings none of which matched.
+ *
+ * The prune is only safe because the cache key records which variant an entry
+ * is, so a keyword search can never be handed the pruned copy.
+ */
+test("descriptions are not cached when nothing asked for them", async (t) => {
+  t.after(() => { globalThis.fetch = realFetch; resetBoardCache(); });
+  resetBoardCache();
+  const MAX_AGE = 30 * 60_000;
+  const board = [{ source: "greenhouse" as const, token: "acme" }];
+  // Entries are stored compressed, so a repeated phrase would shrink to nothing
+  // and the assertion below would compare two equally tiny numbers. A hash
+  // chain is deterministic and has no structure to compress.
+  let block = createHash("sha256").update("desc").digest("hex");
+  let LONG = "";
+  while (LONG.length < 40_000) { LONG += block + " "; block = createHash("sha256").update(block).digest("hex"); }
+  LONG += " Kubernetes ";
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => ({
+    status: 200, ok: true, url: input.toString(),
+    json: async () => ({ jobs: [{
+      title: "Backend Engineer", company_name: "Acme",
+      absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+      location: { name: "Remote" }, first_published: hoursAgo(1),
+      content: `<p>${LONG} The salary is $100,000 - $120,000.</p>`,
+    }] }),
+    text: async () => "",
+  }) as Response) as typeof fetch;
+
+  // Salary is read from the description, and the description is then dropped.
+  const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, max_age_ms: MAX_AGE });
+  assert.equal(plain.jobs.length, 1);
+  assert.match(String(plain.jobs[0]!.salary), /100,000/, "pay was still read out of the description");
+  const pruned = boardCacheStats().bytes;
+
+  // A keyword search needs the text, so it is kept for that entry.
+  resetBoardCache();
+  const kw = await expandBoards({ boards: board, keywords: ["Kubernetes"], freshness_hours: 24, limit: 0, max_age_ms: MAX_AGE });
+  assert.equal(kw.jobs.length, 1, "the keyword still matches against the text");
+  const kept = boardCacheStats().bytes;
+
+  assert.ok(pruned * 4 < kept, `the pruned entry is far smaller: ${pruned}B vs ${kept}B`);
 });
