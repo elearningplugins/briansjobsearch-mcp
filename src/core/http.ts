@@ -296,6 +296,12 @@ export function recycleConnectionPools(): boolean {
   }
 }
 
+/** Test seam: forgets which dispatcher this module installed. */
+export function resetPoolRecycling(): void {
+  owned = undefined;
+  originsHeld.clear();
+}
+
 /** An explicit way out, for a host where rotating pools is the wrong trade. */
 function recyclingDisabled(): boolean {
   return process.env.BJS_POOL_RECYCLE === "off";

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError, mapLimit, recycleConnectionPools,
+import { httpFetch, httpText, isAbortError, mapLimit, recycleConnectionPools, resetPoolRecycling,
   resetHostCooloff,
   hostCooloffState,
   resetHostGates,
@@ -885,12 +885,19 @@ test("aborted paced requests do not delay a later unrelated one", async (t) => {
  * Recycling has to leave fetch working, which is the whole difficulty: closing
  * the installed dispatcher without replacing it makes every later request fail.
  */
-const DISPATCHER_SYM = Object.getOwnPropertySymbols(globalThis).find((sym) =>
-  String(sym).includes("undici.globalDispatcher"),
-);
 type Slot = Record<symbol, unknown>;
-const readDispatcher = () => (DISPATCHER_SYM ? (globalThis as unknown as Slot)[DISPATCHER_SYM] : undefined);
-const writeDispatcher = (v: unknown) => { if (DISPATCHER_SYM) (globalThis as unknown as Slot)[DISPATCHER_SYM] = v; };
+/**
+ * Looked up per call, exactly as the implementation has to: Node installs the
+ * symbol lazily on first fetch, so a helper that captures it at module load
+ * silently becomes a no-op — which is the bug this pair was written to catch,
+ * and which the first version of these helpers reproduced.
+ */
+const dispatcherSym = () =>
+  Object.getOwnPropertySymbols(globalThis).find((sym) => String(sym).includes("undici.globalDispatcher"));
+const readDispatcher = () => { const s = dispatcherSym(); return s ? (globalThis as unknown as Slot)[s] : undefined; };
+const writeDispatcher = (v: unknown) => { const s = dispatcherSym(); if (s) (globalThis as unknown as Slot)[s] = v; };
+/** Makes the slot exist so a test can then empty it. */
+const ensureSlot = () => { if (!dispatcherSym()) (globalThis as unknown as Slot)[Symbol.for("undici.globalDispatcher.1")] = undefined; };
 
 /**
  * These act on the dispatcher slot itself rather than on a stubbed `fetch`.
@@ -902,7 +909,8 @@ const writeDispatcher = (v: unknown) => { if (DISPATCHER_SYM) (globalThis as unk
 test("recycling replaces the dispatcher and reports that it did", (t) => {
   const before = readDispatcher();
   t.after(() => writeDispatcher(before));
-  if (!DISPATCHER_SYM) return; // a Node that shapes this differently
+  resetPoolRecycling();
+  ensureSlot();
   class Agent { closed = false; async close() { this.closed = true; } }
   const stock = new Agent();
   writeDispatcher(stock);
@@ -917,7 +925,8 @@ test("recycling replaces the dispatcher and reports that it did", (t) => {
 test("a configured dispatcher is never replaced", (t) => {
   const before = readDispatcher();
   t.after(() => writeDispatcher(before));
-  if (!DISPATCHER_SYM) return;
+  resetPoolRecycling();
+  ensureSlot();
   // A ProxyAgent carries a URI it cannot be rebuilt without; rebuilding it
   // would drop the proxy silently, or throw. Either way it is not ours.
   class ProxyAgent { constructor(public uri = "http://proxy.internal:8080") {} closed = false; async close() { this.closed = true; } }
@@ -932,7 +941,8 @@ test("a configured dispatcher is never replaced", (t) => {
 test("recycling stops once something else takes the dispatcher slot", (t) => {
   const before = readDispatcher();
   t.after(() => writeDispatcher(before));
-  if (!DISPATCHER_SYM) return;
+  resetPoolRecycling();
+  ensureSlot();
   class Agent { async close() {} }
   writeDispatcher(new Agent());
   assert.equal(recycleConnectionPools(), true, "adopts the stock dispatcher");
@@ -950,7 +960,8 @@ test("recycling can be turned off outright", (t) => {
   const before = readDispatcher();
   const flag = process.env.BJS_POOL_RECYCLE;
   t.after(() => { writeDispatcher(before); if (flag === undefined) delete process.env.BJS_POOL_RECYCLE; else process.env.BJS_POOL_RECYCLE = flag; });
-  if (!DISPATCHER_SYM) return;
+  resetPoolRecycling();
+  ensureSlot();
   class Agent { async close() {} }
   const stock = new Agent();
   writeDispatcher(stock);
@@ -962,8 +973,10 @@ test("recycling can be turned off outright", (t) => {
 test("recycling is safe when the dispatcher cannot be found", () => {
   const before = readDispatcher();
   try {
+    resetPoolRecycling();
+  ensureSlot();
     writeDispatcher(undefined);
-    assert.equal(recycleConnectionPools(), false);
+    assert.equal(recycleConnectionPools(), false, "an empty slot is declined, not thrown on");
   } finally {
     writeDispatcher(before);
   }
