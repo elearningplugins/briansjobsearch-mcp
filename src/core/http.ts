@@ -37,6 +37,35 @@ export class RateLimitedError extends Error {
   }
 }
 
+/**
+ * The server failed, after every retry. Nothing was learned about the resource.
+ *
+ * A 500 and a 404 are not the same finding, but they reach a caller the same
+ * way — as a response that is not `ok` — so every board fetcher collapses both
+ * to `null`, and `expandBoards` reports the pair as "the token may be wrong, or
+ * the board may not be public". That sentence is a guess about the employer
+ * made from a fact about their server, and it is wrong exactly when the board
+ * is fine.
+ *
+ * It costs recall as well as accuracy: a board recorded unreachable is skipped
+ * for five minutes, so one burst of 5xx blanks a working board for the rest of
+ * a sweep that will never come back to it. The 429 path already draws this
+ * distinction, for precisely this reason; a 5xx has the same claim to it.
+ *
+ * Thrown only once the retries are spent. Callers already handle a throw from
+ * here — an exhausted network failure has always propagated this way — so this
+ * names an error that was previously silent rather than introducing a new one.
+ */
+export class TransientError extends Error {
+  constructor(
+    public readonly url: string,
+    public readonly status: number,
+  ) {
+    super(`server error ${status}: ${url}`);
+    this.name = "TransientError";
+  }
+}
+
 /** A backoff wait that a caller's deadline can cut short. */
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -132,7 +161,14 @@ export function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Fetch with a timeout and polite backoff. Never throws on a non-2xx status.
+ * Fetch with a timeout and polite backoff.
+ *
+ * Returns non-2xx statuses rather than throwing, with two exceptions, both of
+ * them cases where the status is news about us or the server rather than about
+ * the resource: a 429 that outlived its backoff throws `RateLimitedError`, and
+ * a 5xx that outlived its retries throws `TransientError`. Returning those made
+ * them indistinguishable from a 404 to every caller that checks `response.ok`,
+ * which is how a failing server came to be reported as a missing board.
  *
  * A deadline reaches the request, its retries, the waits between them, and the
  * body — `json()` and `text()` on the response come back under the same clock,
@@ -471,6 +507,12 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
           if (response.status === 429 || response.status >= 500) {
             if (attempt < retries) break;
             if (response.status === 429) throw new RateLimitedError(nextUrl);
+            // Retries are spent and the server is still failing. Returning the
+            // 5xx here is what let a caller read it as an answer about the
+            // resource: `!response.ok` is the same shape a 404 arrives in, so
+            // the board became "wrong token or private" and was skipped for the
+            // next five minutes. Say what actually happened instead.
+            throw new TransientError(nextUrl, response.status);
           }
           return response;
         } finally {
@@ -481,7 +523,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
       }
       throw new Error(`too many redirects: ${url}`);
     } catch (error) {
-      if (error instanceof RateLimitedError) throw error;
+      if (error instanceof RateLimitedError || error instanceof TransientError) throw error;
       if (signal?.aborted) throw signal.reason;
       lastError = error;
       log.debug("fetch failed", { url: nextUrl, error: String(error) });
@@ -522,8 +564,16 @@ export async function httpText(
       const text = response.ok ? await response.text() : "";
       return { ok: response.ok, status: response.status, text };
     } catch (error) {
+      // A rate limit is a decision about us and retrying it here would spend
+      // the caller's budget arguing with a host that already said no.
       if (error instanceof RateLimitedError) throw error;
       if (signal?.aborted) throw signal.reason;
+      // A server error is worth another attempt, and this loop is where the
+      // attempts live: the inner call was given retries: 0 precisely so that
+      // one failure costs one attempt. Rethrowing here instead would have made
+      // a 5xx the only failure this loop does not retry — including for the
+      // large-board readers httpText exists to serve, where a dropped body is
+      // routine (JobDiva's 916KB feed failed about one read in six).
       lastError = error;
       log.debug("fetch body failed", { url, attempt, error: String(error) });
     }
