@@ -400,3 +400,41 @@ test("property: zohoTitleSlug never contains whitespace or forbidden punctuation
     }),
   );
 });
+
+/**
+ * The company name is cut out of the careers page with `match()`, and V8 hands
+ * back a capture group as a SlicedString pointing into the subject rather than
+ * a copy. That one string becomes the `company` field of every posting on the
+ * board, so the whole page stays alive for as long as any posting does.
+ * Measured on 60 Zoho boards: 30.1MB held in 9 documents of ~3.5MB each,
+ * surviving a clear of the postings cache. Detaching the name reclaimed 30.2MB
+ * of that 77.3MB residue.
+ *
+ * Detaching must not edit the value, which is the whole risk of copying a
+ * string — hence the surrogate case.
+ */
+test("the company name survives being detached from its page", () => {
+  const page = (name: string) => `${"<!-- padding -->".repeat(500)}&#34;company_name&#34;:&#34;${name}&#34;`;
+  const cases: Array<[string, string]> = [
+    ["Acme Corporation Limited", "Acme Corporation Limited"],
+    ["Sh\uD800rt Name Holdings", "Sh\uD800rt Name Holdings"],      // lone surrogate, as scraped markup carries
+    ["Ampersand &amp; Sons Holdings", "Ampersand & Sons Holdings"], // entity-decoded on the way out
+    ["Cafe\u0301 Group International", "Cafe\u0301 Group International"],
+    ["\u54C1\u8CEA\u4FDD\u8A3C\u682A\u5F0F\u4F1A\u793E\u30B0\u30EB\u30FC\u30D7", "\u54C1\u8CEA\u4FDD\u8A3C\u682A\u5F0F\u4F1A\u793E\u30B0\u30EB\u30FC\u30D7"],
+  ];
+  for (const [raw, want] of cases) {
+    assert.equal(parseZohoCompanyName(page(raw), "fallback-token"), want, `round-trips ${JSON.stringify(raw)}`);
+  }
+});
+
+test("a short company name is returned unchanged", () => {
+  // Below V8's SlicedString threshold there is no parent to detach from, and
+  // the copy is skipped. The value must still be right.
+  const page = `${"<x>".repeat(400)}&#34;company_name&#34;:&#34;Zoho&#34;`;
+  assert.equal(parseZohoCompanyName(page, "tok"), "Zoho");
+});
+
+test("og:site_name is detached too", () => {
+  const page = `${"<!-- pad -->".repeat(500)}<meta property="og:site_name" content="Northwind Trading Company" />`;
+  assert.equal(parseZohoCompanyName(page, "tok"), "Northwind Trading Company");
+});

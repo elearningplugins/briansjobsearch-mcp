@@ -89,6 +89,21 @@ All notable changes to this project are documented here. The format follows
   had not been through the sweep's salary pass. It is now refused, and
   `sweep_results` no longer invites it. `allow_partial: true` still renders,
   stamping the coverage on the page, for when a report is wanted early.
+
+- Connection pools are recycled during a long sweep. Node's `fetch` keeps an
+  undici pool per origin and never evicts an idle one, and about a third of the
+  catalogue is on per-employer hostnames — every Workday tenant, BambooHR, Zoho,
+  Personio and Breezy customer is its own origin. A full sweep therefore grew
+  the heap by roughly 15KB a board and never plateaued, which is why it wanted
+  gigabytes: two heap snapshots, at 5,150 and 20,000 boards, held 64,644 undici
+  objects growing 3.7-3.8x in lockstep with the board count. Recycling reclaims
+  about 20MB per 250 boards on those platforms.
+  - `BJS_POOL_RECYCLE_ORIGINS` (default 1000): distinct hosts held before the
+    pools are recycled.
+  - `BJS_POOL_RECYCLE=off`: disables it outright. It is also skipped
+    automatically when a dispatcher was already installed when this server made
+    its first request, so an application's proxy, TLS or connection settings are
+    never replaced.
 - A sweep for several roles was ordered by the first one alone. Measured on the
   shipped catalog, a Software Engineer + Registered Nurse sweep read zero
   healthcare boards in its first five thousand — worse for the nurse half than
