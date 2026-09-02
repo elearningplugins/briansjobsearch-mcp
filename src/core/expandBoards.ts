@@ -11,7 +11,7 @@ import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
-import { cachedPostings, cachedUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
+import { cachedPostings, cachedUnreachable, forgetUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
@@ -2311,8 +2311,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const postings = await FETCHERS[board.source](board.token, roles, fetchText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
-      if (postings !== null) rememberPostings(cacheKey, postings);
-      else rememberUnreachable(baseKey);
+      if (postings !== null) {
+        rememberPostings(cacheKey, postings);
+        // The board answered, so it is not unreachable — and the failure is
+        // recorded against the bare token while this may have stored under
+        // `token:text`. Clearing only the key we wrote would leave the older
+        // verdict standing over a board that has just demonstrably replied.
+        forgetUnreachable(baseKey);
+      } else rememberUnreachable(baseKey);
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
