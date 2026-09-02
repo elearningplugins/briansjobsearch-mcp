@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError, mapLimit, TransientError,
+import { httpFetch, httpText, isAbortError, mapLimit, TransientError, RateLimitedError,
   resetHostCooloff,
   hostCooloffState,
   resetHostGates,
@@ -923,4 +923,44 @@ test("a 5xx that recovers within its retries never surfaces as an error", async 
   const response = await httpFetch("https://example.test/boards/flaky", { retries: 2, timeoutMs: 1_000 });
   assert.equal(response.status, 200);
   assert.equal(calls, 2);
+});
+
+test("httpText retries a 5xx across its own attempts, then reports it", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = statusFetch(503, () => calls++);
+  await assert.rejects(
+    () => httpText("https://example.test/board", { retries: 2, timeoutMs: 1_000 }),
+    (error: unknown) => error instanceof TransientError,
+  );
+  // httpText owns the retries — the inner call is given retries: 0 — so three
+  // attempts is the configured 1 + 2, not a single pass.
+  assert.equal(calls, 3, "the 5xx was retried by httpText's own loop");
+});
+
+test("httpText stops retrying once the server recovers", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return calls < 3
+      ? ({ ok: false, status: 500, text: async () => "", json: async () => ({}) } as Response)
+      : ({ ok: true, status: 200, text: async () => "recovered", json: async () => ({}) } as Response);
+  }) as unknown as typeof fetch;
+  const out = await httpText("https://example.test/board", { retries: 3, timeoutMs: 1_000 });
+  assert.equal(out.ok, true);
+  assert.equal(out.text, "recovered");
+  assert.equal(calls, 3, "stopped as soon as it worked");
+});
+
+test("httpText still refuses to retry a rate limit", async (t) => {
+  t.after(restore);
+  let calls = 0;
+  globalThis.fetch = statusFetch(429, () => calls++);
+  await assert.rejects(
+    () => httpText("https://example.test/board", { retries: 2, timeoutMs: 1_000 }),
+    (error: unknown) => error instanceof RateLimitedError,
+  );
+  // A host that said no is not argued with on the caller's budget.
+  assert.equal(calls, 1);
 });

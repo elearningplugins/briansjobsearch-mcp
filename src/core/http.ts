@@ -564,8 +564,16 @@ export async function httpText(
       const text = response.ok ? await response.text() : "";
       return { ok: response.ok, status: response.status, text };
     } catch (error) {
-      if (error instanceof RateLimitedError || error instanceof TransientError) throw error;
+      // A rate limit is a decision about us and retrying it here would spend
+      // the caller's budget arguing with a host that already said no.
+      if (error instanceof RateLimitedError) throw error;
       if (signal?.aborted) throw signal.reason;
+      // A server error is worth another attempt, and this loop is where the
+      // attempts live: the inner call was given retries: 0 precisely so that
+      // one failure costs one attempt. Rethrowing here instead would have made
+      // a 5xx the only failure this loop does not retry — including for the
+      // large-board readers httpText exists to serve, where a dropped body is
+      // routine (JobDiva's 916KB feed failed about one read in six).
       lastError = error;
       log.debug("fetch body failed", { url, attempt, error: String(error) });
     }
