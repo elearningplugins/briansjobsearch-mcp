@@ -236,39 +236,43 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
  * objects this replaced, and invisible to every assertion that trusted
  * `byteLength`.
  *
- * Asserted on the buffer rather than on retained memory. Two earlier versions
- * of this test measured `process.memoryUsage().arrayBuffers`, first without
- * forcing collection and then with it, and both were runtime-dependent: the
- * scratch is reclaimed on the Node 24 builds here and not on the one CI runs,
- * so the same code passed locally and failed in CI. Whether the stored buffer
- * owns its bytes is a property of the buffer, and does not need a collector to
- * answer.
+ * Counted, not weighed. Three earlier versions of this test asked the runtime
+ * how much memory was retained — twice through
+ * `process.memoryUsage().arrayBuffers`, once by comparing buffer identity — and
+ * every one was a question about a particular build: the scratch is reclaimed
+ * on the Node 24 here and not on the one CI runs, it is 16KB here and 64KB
+ * there, and a copy may legitimately share a pool with the thing it was copied
+ * from. How many distinct allocations N entries rest on is none of those
+ * things. It is arithmetic, and it is the same everywhere.
  */
-test("a stored entry does not sit on the scratch buffer it was compressed into", () => {
+test("stored entries share their backing memory instead of one scratch each", () => {
   resetBoardCache();
   resetBoardCachePolicy();
-  const json = Buffer.from(JSON.stringify([{ title: "QA Engineer", company: "Acme" }]), "utf8");
+  const N = 200;
+  const raw: Buffer[] = [];
+  const stored: Buffer[] = [];
+  for (let i = 0; i < N; i++) {
+    const json = Buffer.from(JSON.stringify([{ title: "QA Engineer", company: "Acme", i }]), "utf8");
+    raw.push(zlib.brotliCompressSync(json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } }));
+    stored.push(pack(json));
+  }
 
-  // What zlib hands back: a small view onto a scratch allocation of its own.
-  // How large that is depends on the runtime — 16KB on the Node 24 builds here,
-  // 64KB on the one CI runs — so the assertion is the disproportion, not a
-  // number. An earlier version pinned 16,384 and failed in CI on its own
-  // precondition, which is the same mistake in a different place.
-  const raw = zlib.brotliCompressSync(json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } });
-  assert.ok(raw.byteLength < 200, "the compressed payload is tiny");
-  assert.ok(
-    raw.buffer.byteLength > raw.byteLength * 10,
-    `zlib's scratch dwarfs the payload (${raw.buffer.byteLength}B backing ${raw.byteLength}B)`,
-  );
+  /** Bytes of distinct backing allocations, which is what is actually held. */
+  const backing = (bufs: Buffer[]) =>
+    [...new Set(bufs.map((b) => b.buffer))].reduce((sum, ab) => sum + ab.byteLength, 0);
 
-  // What the cache stores: the same bytes, on an allocation it owns.
-  const stored = pack(json);
-  assert.deepEqual(stored, raw, "same bytes");
-  assert.notEqual(stored.buffer, raw.buffer, "not a view onto zlib's scratch");
+  // Every compressed result is a small view onto a scratch allocation of its
+  // own, so keeping them keeps one scratch per entry.
   assert.ok(
-    stored.buffer.byteLength < raw.buffer.byteLength,
-    `stored on a smaller allocation than the scratch (${stored.buffer.byteLength}B vs ${raw.buffer.byteLength}B)`,
+    backing(raw) / N > 4_096,
+    `zlib's results carry a scratch allocation each (${(backing(raw) / N).toFixed(0)}B an entry)`,
   );
+  // The copies land in a shared pool: a few allocations for all of them.
+  assert.ok(
+    backing(stored) / N < 512,
+    `stored entries share backing memory (${(backing(stored) / N).toFixed(0)}B an entry across ${new Set(stored.map((b) => b.buffer)).size} allocations)`,
+  );
+  assert.deepEqual(stored[0], raw[0], "and the bytes are unchanged");
 });
 
 /**
