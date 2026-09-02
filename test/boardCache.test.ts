@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import {
   BOARD_CACHE_MAX,
@@ -142,6 +143,36 @@ test("a flattened snippet no longer pins the document it came from", () => {
   assert.equal(approximateBytes(flat), 600);
 });
 
+
+/**
+ * A payload the cache cannot shrink.
+ *
+ * Entries are stored brotli-compressed, and a run of one repeated character
+ * compresses to almost nothing — so a fixture built from `"b".repeat(n)` no
+ * longer weighs what the test means it to weigh, and the byte bound never
+ * engages. Pseudo-random text keeps the bound under test rather than the
+ * compressor.
+ */
+function incompressible(bytes: number, seed = "1"): string {
+  // A hash chain: deterministic, so the test is repeatable, and without the
+  // structure a compressor can exploit. An LCG is not good enough here — its
+  // low bits cycle, and 204KB of it brotli'd down to 9.4KB, which quietly
+  // turned this into a test of nothing.
+  const parts: string[] = [];
+  let block = createHash("sha256").update(seed).digest("hex");
+  let total = 0;
+  while (total < bytes) {
+    parts.push(block);
+    total += block.length;
+    block = createHash("sha256").update(block).digest("hex");
+  }
+  return parts.join("").slice(0, bytes);
+}
+
+/** 400KB of it, compressing to ~200KB, so forty entries clear a 4MB budget. */
+const BULK = incompressible(400_000);
+const BULK_ALT = incompressible(400_000, "seven");
+
 test("the cache is bounded by bytes, not only by entry count", () => {
   resetBoardCache();
   // Forty boards is nothing against BOARD_CACHE_MAX; 16MB of postings is a lot
@@ -149,7 +180,7 @@ test("the cache is bounded by bytes, not only by entry count", () => {
   // which is exactly how a 40,000-entry bound let the heap fill first.
   setBoardCachePolicy({ maxBytes: 4 * 1024 * 1024 });
   try {
-    const big = () => [{ snippet: "b".repeat(200_000) }];
+    const big = () => [{ snippet: BULK }];
     for (let i = 0; i < 40; i++) rememberPostings(`greenhouse:board-${i}`, big());
     const stats = boardCacheStats();
     assert.ok(stats.boards < 40, `evicted on bytes, kept ${stats.boards} of 40`);
@@ -163,7 +194,7 @@ test("the cache is bounded by bytes, not only by entry count", () => {
 test("evicting on bytes drops the oldest first", () => {
   resetBoardCache();
   setBoardCachePolicy({ maxBytes: 4 * 1024 * 1024 });
-  const big = () => [{ snippet: "c".repeat(200_000) }];
+  const big = () => [{ snippet: BULK_ALT }];
   try {
     for (let i = 0; i < 40; i++) rememberPostings(`greenhouse:age-${i}`, big());
     // The newest survives; the first one in is long gone.
