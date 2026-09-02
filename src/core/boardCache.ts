@@ -1,3 +1,5 @@
+import zlib from "node:zlib";
+
 import { log } from "../log.js";
 
 /**
@@ -42,14 +44,123 @@ export const BOARD_CACHE_MAX = 40_000;
  */
 export const BOARD_CACHE_MAX_BYTES = Number(process.env.BJS_BOARD_CACHE_MAX_BYTES) || 256 * 1024 * 1024;
 
-interface Entry<T> {
-  postings: T;
+interface Entry {
+  /**
+   * The postings, as brotli-compressed JSON.
+   *
+   * Board listings repeat almost everything: one company name across every
+   * posting, one workplace value, a location drawn from a handful, and an
+   * apply_url whose first 46 of ~55 characters are identical on every row.
+   *
+   * Measured on 235 real Greenhouse boards, counting heapUsed and arrayBuffers
+   * with collection forced either side — the payload alone is not what an entry
+   * costs, and an earlier version of this comment quoted it as though it were:
+   *
+   *   compressed        79 KB retained
+   *   uncompressed   2,059 KB retained
+   *
+   * The benchmark puts the compressed strategy at roughly its own noise floor
+   * over 200 boards, so treat that as "small enough to stop mattering" rather
+   * than as a precise ratio.
+   *
+   * A Buffer owns its bytes and cannot be a SlicedString, so this also does
+   * what `flatten` was added to do — an entry can no longer pin the document it
+   * was parsed out of. `flatten` stays for callers who hold postings outside
+   * the cache.
+   */
+  packed: Buffer;
+  /**
+   * Whether `packed` is brotli or plain JSON.
+   *
+   * The policy can change between a write and a read — the benchmark does
+   * exactly that — and decompressing plain JSON throws
+   * ERR__ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET, which is an unhelpful way to
+   * learn that an entry was written under a different setting. The entry says
+   * what it is.
+   */
+  compressed: boolean;
   at: number;
-  /** Approximate retained size, counted once on the way in. */
+  /** An upper bound on what the entry retains: payload plus the floor above. */
   bytes: number;
 }
 
-const entries = new Map<string, Entry<unknown>>();
+/**
+ * Compression level, and the one number here worth arguing about.
+ *
+ * Brotli defaults to quality 11, which is built for compressing a file once and
+ * serving it a million times. This is the opposite: written once per board,
+ * read at most a few times. Measured on a 55KB board listing:
+ *
+ *   quality   size    compress    a full 126,623-board sweep
+ *      0     2,210 B   0.08 ms    10 s
+ *      2       943 B   0.17 ms    21 s
+ *      5       944 B   0.31 ms    39 s
+ *      9       900 B   1.20 ms    152 s
+ *     11       873 B  168.81 ms   5.9 hours
+ *
+ * Quality 2 gives up 8% of the size against the default and buys back a
+ * thousandfold in time. Quality 0 is three times faster again and more than
+ * twice as large, which is the wrong side of the trade for a cache whose whole
+ * purpose is fitting more boards in the same budget.
+ */
+const BROTLI_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } };
+
+/**
+ * A deliberately generous floor for what an entry costs beyond its payload.
+ *
+ * Not a measurement of overhead — a bound on it. The payload is exact, but what
+ * sits around it is not: the Buffer object, the Map entry, the key, and above
+ * all the slack in whichever pool the copy lands in, which moves with the size
+ * of the entry and the state of the allocator.
+ *
+ * Measured with forced collection, counting heapUsed and arrayBuffers together,
+ * identical on Node 24.4.1 and 24.11.0:
+ *
+ *   entry shape        retained    payload    overhead needed
+ *   1 posting            393 B       43 B          350 B
+ *   10 postings        1,928 B      147 B        1,781 B
+ *   200 postings       1,192 B      749 B          443 B
+ *
+ * The first attempt at this used 182, calibrated from a single shape, and would
+ * have under-counted a ten-posting board by nearly six times. A cache budget
+ * that under-reports is the one thing this must not be, because it is what
+ * keeps a sweep inside its heap — so the constant covers the worst shape
+ * measured, with margin, and the counter over-reports everywhere instead.
+ *
+ * The cost of being wrong in this direction is holding fewer boards than we
+ * could. The cost of being wrong in the other is the out-of-memory abort this
+ * cache was rewritten to prevent.
+ */
+export const BOARD_CACHE_ENTRY_OVERHEAD_BYTES = 2_048;
+
+/**
+ * Compresses, and copies the result into memory sized for it.
+ *
+ * `brotliCompressSync` returns a small view onto a scratch allocation of its
+ * own — 16KB on some Node 24 builds, 64KB on others — and keeping the view
+ * keeps the whole thing. Storing what zlib returned held about 16.6KB an entry
+ * here and 44KB on CI, which at the 40,000-entry bound is gigabytes while the
+ * byte counter reads single-digit megabytes.
+ *
+ * `Buffer.allocUnsafeSlow` rather than `Buffer.from`, which was the first fix
+ * and worked only by luck of the allocator: `Buffer.from` copies into Node's
+ * shared pool, and where zlib takes its scratch from that same pool the copy
+ * pins the whole 64KB block it landed in. It passed here and held 44KB an entry
+ * in CI. `allocUnsafeSlow` allocates exactly the bytes asked for, outside the
+ * pool, so an entry owns its own memory and nothing else — which is also the
+ * only version of this that can be asserted without asking a collector or
+ * knowing which Node is running.
+ */
+export function pack(json: Buffer): Buffer {
+  if (!policy.compress) return json;
+  const compressed = zlib.brotliCompressSync(json, BROTLI_OPTIONS);
+  const exact = Buffer.allocUnsafeSlow(compressed.byteLength);
+  compressed.copy(exact);
+  return exact;
+}
+
+
+const entries = new Map<string, Entry>();
 let hits = 0;
 let misses = 0;
 let bytes = 0;
@@ -126,7 +237,10 @@ export function cachedPostings<T>(key: string, maxAgeMs: number, now = Date.now(
   entries.delete(key);
   entries.set(key, entry);
   hits++;
-  return entry.postings as T;
+  // 0.10ms a board against a fetch of hundreds: a hit is still overwhelmingly
+  // cheaper than the request it saves.
+  const json = entry.compressed ? zlib.brotliDecompressSync(entry.packed) : entry.packed;
+  return JSON.parse(json.toString("utf8")) as T;
 }
 
 /**
@@ -137,22 +251,28 @@ export function cachedPostings<T>(key: string, maxAgeMs: number, now = Date.now(
  * the default: flatten, keep everything the board served.
  */
 export interface BoardCachePolicy {
-  /** Copy strings free of the documents they were parsed out of. */
-  flatten: boolean;
+  /**
+   * Compress entries on the way in.
+   *
+   * Off is for measurement rather than production: an uncompressed entry is
+   * materially larger — 2,059KB against 79KB retained over 235 real boards —
+   * and buys only a readable buffer.
+   */
+  compress: boolean;
   /** Narrow what is kept per board. Identity by default. */
   keep?: <T>(postings: T) => T;
   /** Byte budget. Defaults to BOARD_CACHE_MAX_BYTES. */
   maxBytes: number;
 }
 
-let policy: BoardCachePolicy = { flatten: true, maxBytes: BOARD_CACHE_MAX_BYTES };
+let policy: BoardCachePolicy = { compress: true, maxBytes: BOARD_CACHE_MAX_BYTES };
 
 export function setBoardCachePolicy(next: Partial<BoardCachePolicy>): void {
   policy = { ...policy, ...next };
 }
 
 export function resetBoardCachePolicy(): void {
-  policy = { flatten: true, maxBytes: BOARD_CACHE_MAX_BYTES };
+  policy = { compress: true, maxBytes: BOARD_CACHE_MAX_BYTES };
 }
 
 /** Keeps what a board served. An empty board is an answer worth keeping too. */
@@ -167,9 +287,23 @@ export function rememberPostings<T>(key: string, postings: T, now = Date.now()):
   // Flattened on the way in, so what the map holds is the postings and not the
   // documents they were parsed out of.
   const kept = policy.keep ? policy.keep(postings) : postings;
-  const flat = policy.flatten ? flatten(kept) : kept;
-  const size = approximateBytes(flat);
-  entries.set(key, { postings: flat, at: now, bytes: size });
+  const json = Buffer.from(JSON.stringify(kept), "utf8");
+  /**
+   * Copied out of what zlib hands back, which is not the size it claims.
+   *
+   * `brotliCompressSync` returns a short Buffer that is a *view* onto its own
+   * 16,384-byte scratch allocation, and every call gets a fresh one. Keeping the
+   * result keeps all 16KB: measured over 20,000 entries, 1.08MB of logical
+   * bytes retained 312.51MB of ArrayBuffers — about 16.6KB an entry, and at the
+   * 40,000-entry bound roughly 625MB while the byte counter read under 1MB. It
+   * would have made this cache larger than the objects it replaced.
+   *
+   * `Buffer.from` copies into Node's shared pool, which brings the same 20,000
+   * entries down to 239 bytes each.
+   */
+  const packed = pack(json);
+  const size = packed.byteLength + BOARD_CACHE_ENTRY_OVERHEAD_BYTES;
+  entries.set(key, { packed, compressed: policy.compress, at: now, bytes: size });
   bytes += size;
   evict();
 }

@@ -2318,13 +2318,13 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
      * disappeared this way.
      */
     const baseKey = `${board.source}:${board.token}`;
-    const cacheKey = fetchText ? `${baseKey}:text` : baseKey;
+    const cacheKey = wantText ? `${baseKey}:text` : baseKey;
     // A caller that does not need text is still served by an entry that has it:
     // richer than asked for is not wrong, and it saves a second read of the
     // same board.
     const remembered =
       cachedPostings<RawPosting[]>(cacheKey, maxAge) ??
-      (fetchText ? null : cachedPostings<RawPosting[]>(`${baseKey}:text`, maxAge));
+      (wantText ? null : cachedPostings<RawPosting[]>(`${baseKey}:text`, maxAge));
     if (remembered) {
       servedFromCache++;
       return { board, postings: remembered, reachable: true };
@@ -2337,7 +2337,23 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const postings = await FETCHERS[board.source](board.token, roles, fetchText);
+      const fetched = await FETCHERS[board.source](board.token, roles, fetchText);
+      /**
+       * Descriptions are dropped unless a keyword search asked for them.
+       *
+       * Greenhouse descriptions are fetched so pay can be read out of them, and
+       * the fetcher does that as it parses: by the time the postings arrive
+       * here `salary` is already set and nothing else reads `text`. Keeping it
+       * anyway was 95% of what an expansion retained — GitLab's board cost
+       * 3,832KB, of which 3,597KB was description, for 221 postings with no
+       * match among them.
+       *
+       * Only when `wantText` is false. A keyword search matches against the
+       * text, so for that reader the descriptions are the point — and the cache
+       * key says which of the two an entry is, so the pruned copy can never be
+       * served to a search that needed the full one.
+       */
+      const postings = fetched && !wantText ? fetched.map(({ text: _text, ...rest }) => rest) : fetched;
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
       if (postings !== null) {

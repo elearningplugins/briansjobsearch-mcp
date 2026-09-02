@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import zlib from "node:zlib";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 import {
   BOARD_CACHE_MAX,
@@ -14,6 +17,8 @@ import {
   rememberPostings,
   rememberUnreachable,
   resetBoardCache,
+  pack,
+  BOARD_CACHE_ENTRY_OVERHEAD_BYTES,
 } from "../src/core/boardCache.js";
 
 const POSTINGS = [{ title: "QA Engineer", company: "Acme", location: "", posted_at: null, apply_url: "https://x/1", snippet: "" }];
@@ -142,6 +147,36 @@ test("a flattened snippet no longer pins the document it came from", () => {
   assert.equal(approximateBytes(flat), 600);
 });
 
+
+/**
+ * A payload the cache cannot shrink.
+ *
+ * Entries are stored brotli-compressed, and a run of one repeated character
+ * compresses to almost nothing — so a fixture built from `"b".repeat(n)` no
+ * longer weighs what the test means it to weigh, and the byte bound never
+ * engages. Pseudo-random text keeps the bound under test rather than the
+ * compressor.
+ */
+function incompressible(bytes: number, seed = "1"): string {
+  // A hash chain: deterministic, so the test is repeatable, and without the
+  // structure a compressor can exploit. An LCG is not good enough here — its
+  // low bits cycle, and 204KB of it brotli'd down to 9.4KB, which quietly
+  // turned this into a test of nothing.
+  const parts: string[] = [];
+  let block = createHash("sha256").update(seed).digest("hex");
+  let total = 0;
+  while (total < bytes) {
+    parts.push(block);
+    total += block.length;
+    block = createHash("sha256").update(block).digest("hex");
+  }
+  return parts.join("").slice(0, bytes);
+}
+
+/** 400KB of it, compressing to ~200KB, so forty entries clear a 4MB budget. */
+const BULK = incompressible(400_000);
+const BULK_ALT = incompressible(400_000, "seven");
+
 test("the cache is bounded by bytes, not only by entry count", () => {
   resetBoardCache();
   // Forty boards is nothing against BOARD_CACHE_MAX; 16MB of postings is a lot
@@ -149,7 +184,7 @@ test("the cache is bounded by bytes, not only by entry count", () => {
   // which is exactly how a 40,000-entry bound let the heap fill first.
   setBoardCachePolicy({ maxBytes: 4 * 1024 * 1024 });
   try {
-    const big = () => [{ snippet: "b".repeat(200_000) }];
+    const big = () => [{ snippet: BULK }];
     for (let i = 0; i < 40; i++) rememberPostings(`greenhouse:board-${i}`, big());
     const stats = boardCacheStats();
     assert.ok(stats.boards < 40, `evicted on bytes, kept ${stats.boards} of 40`);
@@ -163,7 +198,7 @@ test("the cache is bounded by bytes, not only by entry count", () => {
 test("evicting on bytes drops the oldest first", () => {
   resetBoardCache();
   setBoardCachePolicy({ maxBytes: 4 * 1024 * 1024 });
-  const big = () => [{ snippet: "c".repeat(200_000) }];
+  const big = () => [{ snippet: BULK_ALT }];
   try {
     for (let i = 0; i < 40; i++) rememberPostings(`greenhouse:age-${i}`, big());
     // The newest survives; the first one in is long gone.
@@ -190,4 +225,75 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
   rememberPostings("greenhouse:twice", postings);
   assert.equal(boardCacheStats().bytes, once, "counted once, not twice");
   assert.equal(boardCacheStats().boards, 1);
+});
+
+/**
+ * `brotliCompressSync` returns a short Buffer that is a *view* onto its own
+ * 16,384-byte scratch allocation, and every call gets a fresh one. Storing the
+ * result as returned kept all 16KB per entry: 20,000 entries held 1.08MB of
+ * logical bytes on 312.51MB of ArrayBuffers, and at the 40,000-entry bound that
+ * is roughly 625MB while the byte counter read under 1MB — larger than the
+ * objects this replaced, and invisible to every assertion that trusted
+ * `byteLength`.
+ *
+ * Asserts only what `pack` promises. Earlier versions asked the runtime how
+ * much memory was retained — through `process.memoryUsage().arrayBuffers` with
+ * and without a forced collection, through zlib's scratch size, through buffer
+ * identity — and each was a question about a particular build rather than about
+ * this code. One of them went further and required zlib's temporary output to
+ * be oversized, which would have failed on a Node that stopped doing that: an
+ * upstream improvement reported as a regression here, and one that would make
+ * the copy unnecessary rather than broken.
+ *
+ * What this owns is that the bytes survive and the backing memory is the size
+ * of the payload. Storing zlib's view instead still fails it today, because
+ * today that view is oversized — and if that ever changes, the test goes on
+ * passing, correctly.
+ */
+test("a stored entry owns exactly its own bytes", () => {
+  resetBoardCache();
+  resetBoardCachePolicy();
+  const N = 200;
+  for (let i = 0; i < N; i++) {
+    const postings = [{ title: "QA Engineer", company: "Acme", i }];
+    const json = Buffer.from(JSON.stringify(postings), "utf8");
+    const stored = pack(json);
+
+    // The contract this code owns, and all of it: the bytes are unchanged, and
+    // the memory behind them is exactly the memory they need.
+    assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(stored).toString("utf8")), postings);
+    assert.equal(
+      stored.buffer.byteLength,
+      stored.byteLength,
+      `${stored.byteLength}B of payload backed by ${stored.buffer.byteLength}B of memory`,
+    );
+    assert.equal(stored.byteOffset, 0, "at the start of its own allocation");
+  }
+});
+
+/**
+ * The invariant the budget rests on: the counter may over-report, never under.
+ *
+ * A first version derived the per-entry overhead from one entry shape and
+ * under-counted a ten-posting board by nearly six times — 329 bytes claimed
+ * against 1,928 retained, measured with forced collection on two Node 24 builds
+ * — which the byte bound would have honoured right up to the abort. The
+ * constant is a deliberate floor now rather than a fitted value, and this
+ * checks the accounting applies it, which is the part that can be tested
+ * without a collector. `npm run bench:cache` measures the retention itself.
+ */
+test("every entry is charged the per-entry floor on top of its payload", () => {
+  resetBoardCache();
+  resetBoardCachePolicy();
+  const postings = [{ title: "QA Engineer", company: "Acme", location: "Remote" }];
+  const payload = pack(Buffer.from(JSON.stringify(postings), "utf8")).byteLength;
+
+  rememberPostings("greenhouse:one", postings);
+  const one = boardCacheStats().bytes;
+  assert.equal(one, payload + BOARD_CACHE_ENTRY_OVERHEAD_BYTES, "payload plus the floor");
+  assert.ok(one > payload * 2, "the floor dominates a small entry, which is the point");
+
+  rememberPostings("greenhouse:two", postings);
+  assert.equal(boardCacheStats().bytes, 2 * (payload + BOARD_CACHE_ENTRY_OVERHEAD_BYTES), "charged per entry");
+  resetBoardCache();
 });
