@@ -92,6 +92,19 @@ export function cachedUnreachable(key: string, now = Date.now()): boolean {
 }
 
 /** Notes that a board would not answer. */
+/**
+ * Forgets that a board would not answer.
+ *
+ * `rememberPostings` clears this for the key it stores under, which is not
+ * enough once one board has two keys. A read that fetched descriptions stores
+ * under `token:text`, so a failure recorded against the bare token outlives it
+ * and can still short-circuit a later cache-enabled request for the plain
+ * variant — the board having demonstrably answered in between.
+ */
+export function forgetUnreachable(key: string): void {
+  unreachable.delete(key);
+}
+
 export function rememberUnreachable(key: string, now = Date.now()): void {
   unreachable.set(key, now);
   while (unreachable.size > BOARD_CACHE_MAX) {
