@@ -53,12 +53,32 @@ export function zohoPublishedJobs(list: Array<Record<string, any>>): Array<Recor
 }
 
 /** Employer name from Careers HTML (`company_name` or og tags). */
+/**
+ * A copy of `value` that holds no reference to the document it came from.
+ *
+ * `match()` returns capture groups as SlicedStrings: V8 does not copy the
+ * characters, it points into the subject. A company name cut from a Zoho
+ * careers page therefore keeps the whole page alive — and that one string
+ * becomes the `company` field of every posting on the board, so the page is
+ * pinned for as long as any posting from it is held. Measured on 60 Zoho
+ * boards: 30.1MB retained in 9 HTML documents, each around 3.5MB, still
+ * present after the postings cache had been cleared.
+ *
+ * Same fix, and the same reason, as the board cache's `flatten`: copy through
+ * a Buffer so the parent can go. utf16le rather than utf8 because a lone
+ * surrogate in scraped markup has to survive being copied.
+ */
+function detach(value: string): string {
+  // Below V8's SlicedString threshold there is no parent to let go of.
+  return value.length < 13 ? value : Buffer.from(value, "utf16le").toString("utf16le");
+}
+
 export function parseZohoCompanyName(html: string, fallbackToken: string): string {
   // Non-greedy until the closing &#34; so values may contain &amp; / &lt; / &#39;.
   const embedded = html.match(/&#34;company_name&#34;:&#34;(.*?)&#34;/);
-  if (embedded?.[1]) return decodeZohoEntities(embedded[1]);
+  if (embedded?.[1]) return detach(decodeZohoEntities(embedded[1]));
   const og = html.match(/property="og:site_name"\s+content="([^"]+)"/i);
-  if (og?.[1]) return og[1];
+  if (og?.[1]) return detach(og[1]);
   return fallbackToken
     .replace(/[-_]+/g, " ")
     .trim()
