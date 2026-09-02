@@ -9,6 +9,7 @@ import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, app
   workableSearchCompany,
   paylocityEmployer,
 } from "../src/core/expandBoards.js";
+import { resetBoardCache } from "../src/core/boardCache.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
 import { rememberPostings } from "../src/core/boardCache.js";
@@ -2291,4 +2292,102 @@ test("paylocityEmployer strips the job title, not the first dash", () => {
   // A title tag carrying only the job title names no employer.
   assert.equal(paylocityEmployer("<title>QA Engineer</title>", "QA Engineer"), "");
   assert.equal(paylocityEmployer("<html>no title at all</html>", "QA Engineer"), "");
+});
+
+/**
+ * A sweep reads a board without descriptions, because it has no use for them.
+ * A keyword search needs them. Both used to answer from the same cache entry,
+ * so a keyword search that ran after a sweep matched every keyword against an
+ * empty string and reported no results — a confident, complete-looking empty
+ * answer, which is the worst shape this bug can take. Measured against
+ * GitLab's real board, all 33 "Kubernetes" matches disappeared.
+ */
+test("a keyword search is not answered from a sweep's text-less cache entry", async (t) => {
+  t.after(() => { globalThis.fetch = realFetch; resetBoardCache(); });
+  resetBoardCache();
+
+  let withText = 0, withoutText = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    const wantsContent = url.includes("content=true");
+    if (wantsContent) withText++; else withoutText++;
+    return {
+      status: 200, ok: true, url,
+      json: async () => ({
+        jobs: [{
+          title: "Backend Engineer",
+          company_name: "Acme",
+          absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+          location: { name: "Remote" },
+          first_published: hoursAgo(1),
+          ...(wantsContent ? { content: "We run everything on Kubernetes." } : {}),
+        }],
+      }),
+      text: async () => "",
+    } as Response;
+  }) as typeof fetch;
+
+  const board = [{ source: "greenhouse" as const, token: "acme" }];
+  const MAX_AGE = 30 * 60_000;
+
+  // The sweep: no keywords, salary deferred, so no descriptions are fetched.
+  await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: MAX_AGE });
+  assert.equal(withText, 0, "a deferred-salary read asks for no descriptions");
+
+  // The keyword search: must go back for the text rather than reuse that entry.
+  const kw = await expandBoards({ boards: board, keywords: ["Kubernetes"], freshness_hours: 24, limit: 0, max_age_ms: MAX_AGE });
+  assert.equal(withText, 1, "the keyword search fetched descriptions rather than reusing the text-less entry");
+  assert.equal(kw.jobs.length, 1, "the keyword match survives the warm cache");
+
+  // And the richer entry now serves a reader that does not need text, without
+  // a third request.
+  const before = withText + withoutText;
+  const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: MAX_AGE });
+  assert.equal(withText + withoutText, before, "a text-free read reuses the richer entry");
+  assert.equal(plain.jobs.length, 1);
+});
+
+/**
+ * A board can be recorded unreachable under its bare token and then answer a
+ * request that stores under `token:text`. Clearing only the key just written
+ * leaves the older failure standing, and it short-circuits the next
+ * cache-enabled read of the plain variant — of a board that has demonstrably
+ * just replied.
+ */
+test("a successful text-bearing read clears the board's failure marker", async (t) => {
+  t.after(() => { globalThis.fetch = realFetch; resetBoardCache(); });
+  resetBoardCache();
+  const MAX_AGE = 30 * 60_000;
+  const board = [{ source: "greenhouse" as const, token: "acme" }];
+
+  // First: the board is down. That is recorded against the bare token.
+  globalThis.fetch = (async () => ({ ok: false, status: 404, url: "", json: async () => ({}), text: async () => "" }) as Response) as typeof fetch;
+  const down = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: MAX_AGE });
+  assert.equal(down.jobs.length, 0);
+
+  // Then it recovers, and a keyword search reads it — storing under :text.
+  let served = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    served++;
+    return {
+      status: 200, ok: true, url: input.toString(),
+      json: async () => ({ jobs: [{ title: "Backend Engineer", company_name: "Acme",
+        absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1", location: { name: "Remote" },
+        first_published: hoursAgo(1), content: "We run Kubernetes." }] }),
+      text: async () => "",
+    } as Response;
+  }) as typeof fetch;
+  // max_age_ms: 0 — an uncached read, which is what skips the unreachable
+  // check. This is the path that leaves the stale marker behind.
+  const kw = await expandBoards({ boards: board, keywords: ["Kubernetes"], freshness_hours: 24, limit: 0 });
+  assert.equal(kw.jobs.length, 1, "the recovered board is read");
+
+  // Now a cache-enabled plain read, with the :text entry already too old to
+  // serve it. That is what lets the request reach the unreachable check — the
+  // superset fallback would otherwise mask the stale marker entirely, which is
+  // why this needs an expiry rather than just a second call.
+  await new Promise((r) => setTimeout(r, 5));
+  const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: 1 });
+  assert.equal(plain.jobs.length, 1, "the stale failure no longer suppresses the board");
+  assert.ok(served >= 1);
 });

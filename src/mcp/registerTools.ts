@@ -254,8 +254,9 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
  * quarters of the catalog was never read. The sweep's salary pass runs after
  * the board loop too, so those rows are also missing pay they would have had.
  */
-function runningSweep(): { id: string; boards_read: number; slice_total: number } | null {
+function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number } | null {
   for (const view of listSweeps()) {
+    if (id !== undefined && view.id !== id) continue;
     if (view.status === "running") {
       return { id: view.id, boards_read: view.meta.boards_read, slice_total: view.meta.slice_total };
     }
@@ -264,6 +265,8 @@ function runningSweep(): { id: string; boards_read: number; slice_total: number 
 }
 
 const renderReportShape = {
+  sweep_id: z.string().optional()
+    .describe("The sweep these jobs came from, when they came from one. Coverage is stamped on the page from this sweep and no other — without it, a report rendered while some unrelated sweep happens to be running would carry that sweep's numbers, which describe a search the reader never made."),
   jobs: z.array(jobShape).min(1)
     .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
   title: z.string().optional()
@@ -289,7 +292,7 @@ const RENDER_REPORT_DESCRIPTION = [
   "",
   "Set `window` to the freshness window the search actually used. The page filters client-side and defaults to 24 hours, so a 7-day search rendered without it opens on an empty list.",
   "",
-  "Returns the path plus whether the browser actually opened. Give the user the path either way — opening is best-effort and is skipped on headless hosts.",
+  "When these jobs came from a catalog sweep, pass its `sweep_id`. That is what stamps the page with the coverage it was built from, and what makes rendering mid-sweep a refusal rather than a silent half-report. Jobs that did not come from a sweep render without it, whatever else is running.\n\nReturns the path plus whether the browser actually opened. Give the user the path either way — opening is best-effort and is skipped on headless hosts.",
 ].join("\n");
 
 export const SERVER_INSTRUCTIONS = [
@@ -446,7 +449,23 @@ export function registerTools(server: McpServer): void {
     },
     async (args) => {
       try {
-        const running = runningSweep();
+        /**
+         * Only the sweep these jobs came from, never whichever one is running.
+         *
+         * Ownership used to be read from session-global state: the first
+         * running sweep, whatever it was searching for. That is wrong twice
+         * over. A verified search with no connection to a background sweep
+         * could not be rendered at all while one ran, and passing allow_partial
+         * to get past that stamped the page with that sweep's coverage —
+         * numbers describing a search the reader never made, which is worse
+         * than no numbers.
+         *
+         * So the guard applies to a sweep the caller has actually claimed.
+         * Unattributed jobs render, and say nothing about coverage, because
+         * nothing here knows what their coverage was.
+         */
+        const claimed = typeof args.sweep_id === "string" ? args.sweep_id : undefined;
+        const running = claimed === undefined ? null : runningSweep(claimed);
         // Refused, not silently stamped: the caller has to have decided to do
         // this. The user asking for a report early is a good reason and the
         // flag exists for it; being partway through polling is not.

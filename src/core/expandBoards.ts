@@ -1,7 +1,7 @@
 import { dedupe, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
-import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError } from "./http.js";
+import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
@@ -11,7 +11,7 @@ import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
-import { cachedPostings, cachedUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
+import { cachedPostings, cachedUnreachable, forgetUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
@@ -2290,29 +2290,64 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
    * against 94-100% for platforms that tolerate the same pace.
    */
   const throttled = new Set<string>();
+  /**
+   * Boards whose server failed on us — theirs, not ours, and not a verdict.
+   *
+   * Kept apart from `unreachable` because the two say different things to the
+   * reader. Unreachable means we looked and found nothing to read; this means
+   * the server broke before it could tell us either way, so the board is not
+   * blacklisted and the warning does not accuse the employer of hiding it.
+   */
+  const failed = new Set<string>();
 
   const perBoard = await mapLimit(boards, 4, async (board) => {
-    const cacheKey = `${board.source}:${board.token}`;
-    const remembered = cachedPostings<RawPosting[]>(cacheKey, maxAge);
+    // Greenhouse needs descriptions for bulk salary extraction in ordinary
+    // expansion, but not while a sweep explicitly defers salary until after
+    // cross-page ranking. Keywords always need the text regardless.
+    const fetchText = wantText || (board.source === "greenhouse" && !input.defer_salary);
+    /**
+     * Whether the postings carry their description text is part of what a board
+     * was read *as*, so it belongs in the key.
+     *
+     * It used to be left out, and a keyword search that ran after a sweep read
+     * the same board answered from the sweep's copy — which has no text,
+     * because a sweep has no use for it. `mentionsAny` then matched every
+     * keyword against an empty string and the search reported no results, which
+     * is the worst shape a bug can take here: a confident, complete-looking
+     * empty answer. Measured on GitLab's board, all 33 "Kubernetes" matches
+     * disappeared this way.
+     */
+    const baseKey = `${board.source}:${board.token}`;
+    const cacheKey = fetchText ? `${baseKey}:text` : baseKey;
+    // A caller that does not need text is still served by an entry that has it:
+    // richer than asked for is not wrong, and it saves a second read of the
+    // same board.
+    const remembered =
+      cachedPostings<RawPosting[]>(cacheKey, maxAge) ??
+      (fetchText ? null : cachedPostings<RawPosting[]>(`${baseKey}:text`, maxAge));
     if (remembered) {
       servedFromCache++;
       return { board, postings: remembered, reachable: true };
     }
     // A board that just refused to answer will refuse again, at full timeout.
-    if (maxAge > 0 && cachedUnreachable(cacheKey)) {
+    // Keyed on the board rather than the read: whether it answered at all does
+    // not depend on whether we asked for descriptions.
+    if (maxAge > 0 && cachedUnreachable(baseKey)) {
       servedFromCache++;
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      // Greenhouse needs descriptions for bulk salary extraction in ordinary
-      // expansion, but not while a sweep explicitly defers salary until after
-      // cross-page ranking. Keywords always need the text regardless.
-      const fetchText = wantText || (board.source === "greenhouse" && !input.defer_salary);
       const postings = await FETCHERS[board.source](board.token, roles, fetchText);
       // A board that answered is worth keeping. One that could not be read is
       // not: the next caller deserves a real attempt rather than the failure.
-      if (postings !== null) rememberPostings(cacheKey, postings);
-      else rememberUnreachable(cacheKey);
+      if (postings !== null) {
+        rememberPostings(cacheKey, postings);
+        // The board answered, so it is not unreachable — and the failure is
+        // recorded against the bare token while this may have stored under
+        // `token:text`. Clearing only the key we wrote would leave the older
+        // verdict standing over a board that has just demonstrably replied.
+        forgetUnreachable(baseKey);
+      } else rememberUnreachable(baseKey);
       // null means the board could not be read; [] means it has no openings.
       return { board, postings: postings ?? [], reachable: postings !== null };
     } catch (error) {
@@ -2332,8 +2367,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         throttled.add(`${board.source}:${board.token}`);
         return { board, postings: [] as RawPosting[], reachable: false };
       }
+      // A server that failed says nothing about whether the board exists. Both
+      // halves of the unreachable treatment are wrong for it: the five-minute
+      // memory skips a working board for the rest of a sweep that will not come
+      // back to it, and the warning tells the user the token may be wrong or the
+      // company private — a claim about the employer inferred from their
+      // server's bad minute. A 5xx that outlived its retries, and a network
+      // failure that outlived its own, are the same finding as a 429: we did not
+      // get to look.
+      if (error instanceof TransientError) {
+        failed.add(`${board.source}:${board.token}`);
+        log.debug("board fetch failed transiently", { ...board, error: String(error) });
+        return { board, postings: [] as RawPosting[], reachable: false };
+      }
       log.debug("board fetch failed", { ...board, error: String(error) });
-      rememberUnreachable(cacheKey);
+      rememberUnreachable(baseKey);
       return { board, postings: [] as RawPosting[], reachable: false };
     }
   });
@@ -2485,7 +2533,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.
   const unreachable = boardStats.filter(
-    (b) => !b.reachable && !unread.has(`${b.source}:${b.token}`) && !throttled.has(`${b.source}:${b.token}`),
+    (b) =>
+      !b.reachable &&
+      !unread.has(`${b.source}:${b.token}`) &&
+      !throttled.has(`${b.source}:${b.token}`) &&
+      !failed.has(`${b.source}:${b.token}`),
   );
   if (unreachable.length) {
     warnings.push(
@@ -2510,6 +2562,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       `${throttled.size} board(s) were rate-limited (HTTP 429) by ${platforms.join(", ")} and could not be read. ` +
         "Those boards are fine — this run asked too fast. Their postings are missing from these results; " +
         "sweep that platform in smaller batches, or retry after a pause, before treating this as its full contents.",
+    );
+  }
+  if (failed.size) {
+    const platforms = [...new Set([...failed].map((k) => k.split(":")[0]))].sort();
+    warnings.push(
+      `${failed.size} board(s) could not be read because ${platforms.join(", ")} returned a server error (5xx) ` +
+        "after every retry. Nothing is known about those boards either way — they are not missing or private, " +
+        "and their postings are absent from these results. Retry them before treating this as the full contents.",
     );
   }
   const empties = boardStats.filter((b) => b.reachable && b.postings === 0);
