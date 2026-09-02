@@ -209,30 +209,84 @@ const recycleAfterOrigins = () => {
 };
 
 /**
+ * Looked up per call, not once at import.
+ *
+ * Node installs the symbol lazily, on the first `fetch` — so at module load
+ * there is nothing to find, and capturing it there produced a constant
+ * `undefined` that turned every recycle into a silent no-op. The unit tests
+ * did not catch it because they write the slot themselves.
+ */
+type DispatcherSlot = Record<symbol, { constructor: new () => unknown; close?: () => Promise<void> } | undefined>;
+
+function dispatcherKey(): symbol | undefined {
+  return Object.getOwnPropertySymbols(globalThis).find((sym) =>
+    String(sym).includes("undici.globalDispatcher"),
+  );
+}
+
+/**
+ * Whether a dispatcher was already installed when this module loaded.
+ *
+ * If one was, the application configured it — a proxy, a client certificate, a
+ * connection budget — and it is not ours to replace. Node creates its own
+ * lazily on the first `fetch`, so the absence of one here is what tells us the
+ * dispatcher that appears later is stock.
+ */
+const dispatcherPreexisted = (() => {
+  const key = dispatcherKey();
+  return key !== undefined && (globalThis as unknown as DispatcherSlot)[key] !== undefined;
+})();
+
+/** The dispatcher this module installed, and the only one it will ever close. */
+let owned: { close?: () => Promise<void> } | undefined;
+
+/**
  * Replaces the global connection pool, dropping every idle origin with it.
  *
- * There is no public API for this: Node does not export undici, and closing the
- * installed dispatcher without replacing it makes every later `fetch` throw. The
- * one thing that is reachable is the Agent constructor, off the instance itself
- * — so a fresh Agent goes in first, and only then is the old one closed, which
- * drains whatever is still in flight on it rather than cutting it off.
+ * Only ever a dispatcher this module created. The first version of this
+ * rebuilt whatever it found with `new current.constructor()`, which review
+ * caught: that discards the proxy, TLS, connection and authentication options
+ * the instance was constructed with, and then closes the original. A
+ * ProxyAgent would fail to construct at all without its URI, and a tuned Agent
+ * would come back with materially different networking and no sign that
+ * anything had changed.
  *
- * Guarded on every step. A Node that shapes this differently loses the recycle,
- * not the sweep.
+ * So the rule is ownership, not detection. If a dispatcher already existed when
+ * this module loaded, the application owns it and nothing here touches it. If
+ * one appeared afterwards it is Node's own, created lazily on first use with no
+ * configuration to lose, and this adopts it by installing a replacement it can
+ * account for. If anything later swaps that out, `owned` no longer matches and
+ * recycling stops rather than trampling the new one.
+ *
+ * There is no supported API for any of this — Node does not export undici, and
+ * closing the installed dispatcher without replacing it makes every later fetch
+ * throw. Adding the npm `undici` package would mean a second copy of the
+ * library and its own Agent class, which is a larger hazard than the symbol.
+ * Every step is guarded; a Node that shapes this differently loses the
+ * recycling, not the sweep.
  */
 export function recycleConnectionPools(): boolean {
   originsHeld.clear();
+  if (recyclingDisabled()) return false;
+  if (dispatcherPreexisted) return false;
   try {
-    const key = Object.getOwnPropertySymbols(globalThis).find((s) =>
-      String(s).includes("undici.globalDispatcher"),
-    );
-    if (!key) return false;
-    const holder = globalThis as unknown as Record<symbol, { constructor: new () => unknown; close?: () => Promise<void> } | undefined>;
-    const current = holder[key];
+    const key = dispatcherKey();
+    if (key === undefined) return false;
+    const slot = globalThis as unknown as DispatcherSlot;
+    const current = slot[key];
     if (!current || typeof current.constructor !== "function") return false;
-    holder[key] = new current.constructor() as typeof current;
-    // Not awaited: a drain must not sit in front of the next request. Failures
-    // here mean an old pool lingers, which is what we started with.
+    // Anything but a stock Agent is carrying configuration by definition —
+    // ProxyAgent, MockAgent, EnvHttpProxyAgent, a subclass of our own making.
+    if (current.constructor.name !== "Agent") return false;
+    // And once we own one, only ours: an application that installed its own
+    // after us has taken the slot back.
+    if (owned !== undefined && current !== owned) return false;
+
+    const fresh = new current.constructor() as { close?: () => Promise<void> };
+    slot[key] = fresh as never;
+    owned = fresh;
+    // Not awaited: a drain must not sit in front of the next request. A failure
+    // leaves an old pool lingering, which is where we started.
     void current.close?.().catch(() => {});
     log.debug("recycled connection pools");
     return true;
@@ -240,6 +294,11 @@ export function recycleConnectionPools(): boolean {
     log.debug("could not recycle connection pools", { error: String(error) });
     return false;
   }
+}
+
+/** An explicit way out, for a host where rotating pools is the wrong trade. */
+function recyclingDisabled(): boolean {
+  return process.env.BJS_POOL_RECYCLE === "off";
 }
 
 /** Counts an origin, and recycles once too many are being held. */

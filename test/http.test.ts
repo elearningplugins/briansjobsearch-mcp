@@ -885,32 +885,87 @@ test("aborted paced requests do not delay a later unrelated one", async (t) => {
  * Recycling has to leave fetch working, which is the whole difficulty: closing
  * the installed dispatcher without replacing it makes every later request fail.
  */
-test("recycling the pools leaves fetch working", async (t) => {
-  t.after(restore);
-  globalThis.fetch = okFetch(() => {}, '{"ok":true}');
-  const before = await httpFetch("https://example.test/a");
-  assert.equal(before.status, 200);
+const DISPATCHER_SYM = Object.getOwnPropertySymbols(globalThis).find((sym) =>
+  String(sym).includes("undici.globalDispatcher"),
+);
+type Slot = Record<symbol, unknown>;
+const readDispatcher = () => (DISPATCHER_SYM ? (globalThis as unknown as Slot)[DISPATCHER_SYM] : undefined);
+const writeDispatcher = (v: unknown) => { if (DISPATCHER_SYM) (globalThis as unknown as Slot)[DISPATCHER_SYM] = v; };
 
-  recycleConnectionPools();
+/**
+ * These act on the dispatcher slot itself rather than on a stubbed `fetch`.
+ * The first version of this test stubbed `globalThis.fetch` and only asserted
+ * that a later request still worked — which it would have done had recycling
+ * been a complete no-op, because a stub never touches a pool. Review caught
+ * that; these assert the return value and the object identity instead.
+ */
+test("recycling replaces the dispatcher and reports that it did", (t) => {
+  const before = readDispatcher();
+  t.after(() => writeDispatcher(before));
+  if (!DISPATCHER_SYM) return; // a Node that shapes this differently
+  class Agent { closed = false; async close() { this.closed = true; } }
+  const stock = new Agent();
+  writeDispatcher(stock);
 
-  const after = await httpFetch("https://example.test/b");
-  assert.equal(after.status, 200, "a request after a recycle still succeeds");
+  assert.equal(recycleConnectionPools(), true, "reports that it recycled");
+  const now = readDispatcher();
+  assert.notEqual(now, stock, "a different dispatcher is installed");
+  assert.ok(now instanceof Agent, "and it is the same kind");
+  assert.equal(stock.closed, true, "the old one was closed, draining its pools");
 });
 
-test("recycling is safe when the dispatcher cannot be found", async (t) => {
-  t.after(restore);
-  // A Node that shapes its internals differently must lose the recycle, not the
-  // sweep. Returns false rather than throwing. The symbol property is not
-  // configurable, so this blanks the value rather than removing the key.
-  const symbols = Object.getOwnPropertySymbols(globalThis).filter((s) =>
-    String(s).includes("undici.globalDispatcher"),
-  );
-  const saved = symbols.map((s) => [s, (globalThis as never as Record<symbol, unknown>)[s]] as const);
-  for (const [s] of saved) (globalThis as never as Record<symbol, unknown>)[s] = undefined;
+test("a configured dispatcher is never replaced", (t) => {
+  const before = readDispatcher();
+  t.after(() => writeDispatcher(before));
+  if (!DISPATCHER_SYM) return;
+  // A ProxyAgent carries a URI it cannot be rebuilt without; rebuilding it
+  // would drop the proxy silently, or throw. Either way it is not ours.
+  class ProxyAgent { constructor(public uri = "http://proxy.internal:8080") {} closed = false; async close() { this.closed = true; } }
+  const proxied = new ProxyAgent();
+  writeDispatcher(proxied);
+
+  assert.equal(recycleConnectionPools(), false, "declines to recycle");
+  assert.equal(readDispatcher(), proxied, "the application's dispatcher is untouched");
+  assert.equal(proxied.closed, false, "and is not closed out from under it");
+});
+
+test("recycling stops once something else takes the dispatcher slot", (t) => {
+  const before = readDispatcher();
+  t.after(() => writeDispatcher(before));
+  if (!DISPATCHER_SYM) return;
+  class Agent { async close() {} }
+  writeDispatcher(new Agent());
+  assert.equal(recycleConnectionPools(), true, "adopts the stock dispatcher");
+
+  // The application installs its own afterwards. Ours is no longer in the slot.
+  class Agent2 { closed = false; async close() { this.closed = true; } }
+  const theirs = new Agent2();
+  writeDispatcher(theirs);
+  assert.equal(recycleConnectionPools(), false, "declines an unfamiliar dispatcher");
+  assert.equal(readDispatcher(), theirs);
+  assert.equal(theirs.closed, false);
+});
+
+test("recycling can be turned off outright", (t) => {
+  const before = readDispatcher();
+  const flag = process.env.BJS_POOL_RECYCLE;
+  t.after(() => { writeDispatcher(before); if (flag === undefined) delete process.env.BJS_POOL_RECYCLE; else process.env.BJS_POOL_RECYCLE = flag; });
+  if (!DISPATCHER_SYM) return;
+  class Agent { async close() {} }
+  const stock = new Agent();
+  writeDispatcher(stock);
+  process.env.BJS_POOL_RECYCLE = "off";
+  assert.equal(recycleConnectionPools(), false);
+  assert.equal(readDispatcher(), stock);
+});
+
+test("recycling is safe when the dispatcher cannot be found", () => {
+  const before = readDispatcher();
   try {
+    writeDispatcher(undefined);
     assert.equal(recycleConnectionPools(), false);
   } finally {
-    for (const [s, v] of saved) (globalThis as never as Record<symbol, unknown>)[s] = v;
+    writeDispatcher(before);
   }
 });
 
@@ -920,8 +975,6 @@ test("a recycle does not disturb an in-flight request", async (t) => {
   globalThis.fetch = (async () =>
     new Promise<Response>((resolve) => { release = resolve; })) as unknown as typeof fetch;
   const pending = httpFetch("https://example.test/slow", { timeoutMs: 5_000 });
-  // httpFetch acquires a per-host slot before it calls fetch, so the request is
-  // not actually in flight on the same tick it was started.
   while (!release) await new Promise((r) => setImmediate(r));
   recycleConnectionPools();
   release({ ok: true, status: 200, text: async () => "{}" } as Response);
