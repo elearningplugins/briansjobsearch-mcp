@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 import {
@@ -232,30 +233,94 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
  * objects this replaced, and invisible to every assertion that trusted
  * `byteLength`.
  *
- * This asserts on the allocation, not on the view, which is the only way the
- * bug is visible at all.
+ * Run in a subprocess, because the question is what is *retained* and only a
+ * forced collection can answer it. Measured in-process without one, the scratch
+ * buffers that have not been collected yet count as growth: 8.4MB for 4,000
+ * entries against the 239 bytes each that survive a GC. The first version of
+ * this test did exactly that, passed locally, and turned Node 24 CI red — a
+ * test whose result depends on when the collector last ran.
  */
 test("an entry does not retain the scratch buffer it was compressed into", () => {
-  resetBoardCache();
-  const N = 4_000;
-  const before = process.memoryUsage().arrayBuffers;
-  for (let i = 0; i < N; i++) {
-    rememberPostings(`greenhouse:board-${i}`, [{ title: "QA Engineer", company: "Acme", i }]);
-  }
-  const grew = process.memoryUsage().arrayBuffers - before;
+  const moduleUrl = new URL("../src/core/boardCache.js", import.meta.url).href;
+  const script = `
+    const { rememberPostings, boardCacheStats } = await import(${JSON.stringify(moduleUrl)});
+    const N = 4000;
+    global.gc(); global.gc();
+    const before = process.memoryUsage().arrayBuffers;
+    for (let i = 0; i < N; i++) {
+      rememberPostings("greenhouse:board-" + i, [{ title: "QA Engineer", company: "Acme", i }]);
+    }
+    global.gc(); global.gc();
+    const grew = process.memoryUsage().arrayBuffers - before;
+    process.stdout.write(JSON.stringify({ n: N, grew, counted: boardCacheStats().bytes }));
+  `;
+  const out = execFileSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  const { n, grew, counted } = JSON.parse(out) as { n: number; grew: number; counted: number };
 
-  // Uncopied, this is ~16KB an entry — 64MB at this count. Copied into the
-  // shared pool it is a few hundred bytes each.
+  // Uncopied this is ~16KB an entry, 64MB at this count. Copied into the shared
+  // pool it is a few hundred bytes, so 2KB leaves room for allocator slack
+  // without leaving room for the bug.
   assert.ok(
-    grew < N * 2_048,
-    `retained ${(grew / 1048576).toFixed(1)}MB of ArrayBuffers for ${N} entries (${(grew / N).toFixed(0)}B each)`,
+    grew < n * 2_048,
+    `retained ${(grew / 1048576).toFixed(1)}MB of ArrayBuffers for ${n} entries (${(grew / n).toFixed(0)}B each)`,
   );
-  // And the counter must not be wildly under what is actually held.
-  const counted = boardCacheStats().bytes;
+  // And the counter must not be far under what is actually held.
   assert.ok(counted > 0);
   assert.ok(
     counted >= grew / 4,
     `the byte counter (${counted}) must not badly under-report what is retained (${grew})`,
   );
-  resetBoardCache();
+});
+
+/**
+ * The invariant the budget rests on: the counter may over-report, never under.
+ *
+ * A cache bound that under-counts is the one failure mode this must not have,
+ * because the bound is what keeps a sweep inside its heap. A first version
+ * calibrated the per-entry overhead from a single entry shape and under-counted
+ * a ten-posting board by nearly six times — 329 bytes claimed against 1,928
+ * retained — which the byte bound would have honoured right up to the abort.
+ *
+ * Three shapes, because the slack moves with the size of the entry.
+ */
+test("the byte counter never claims less than an entry actually retains", () => {
+  const moduleUrl = new URL("../src/core/boardCache.js", import.meta.url).href;
+  const script = `
+    const { rememberPostings, boardCacheStats, resetBoardCache } = await import(${JSON.stringify(moduleUrl)});
+    const shapes = {
+      one:      { n: 2000, mk: (i) => [{ title: "QA", company: "A", i }] },
+      ten:      { n: 2000, mk: (i) => Array.from({ length: 10 }, (_, j) => ({ title: "QA Engineer " + j, company: "Acme Corp", location: "Remote, United States", i })) },
+      twoHundred:{ n: 300, mk: (i) => Array.from({ length: 200 }, (_, j) => ({ title: "Senior Software Engineer " + j, company: "Acme Corporation", location: "Remote, United States", apply_url: "https://job-boards.greenhouse.io/acme/jobs/" + j, i })) },
+    };
+    const out = {};
+    for (const [name, { n, mk }] of Object.entries(shapes)) {
+      resetBoardCache();
+      global.gc(); global.gc();
+      const m0 = process.memoryUsage();
+      for (let i = 0; i < n; i++) rememberPostings("greenhouse:b" + i, mk(i));
+      global.gc(); global.gc();
+      const m1 = process.memoryUsage();
+      out[name] = {
+        real: (m1.heapUsed - m0.heapUsed) + (m1.arrayBuffers - m0.arrayBuffers),
+        counted: boardCacheStats().bytes,
+      };
+    }
+    process.stdout.write(JSON.stringify(out));
+  `;
+  const measured = JSON.parse(
+    execFileSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", script], {
+      encoding: "utf8",
+      timeout: 120_000,
+    }),
+  ) as Record<string, { real: number; counted: number }>;
+
+  for (const [shape, { real, counted }] of Object.entries(measured)) {
+    assert.ok(
+      counted >= real,
+      `${shape}: counted ${counted} bytes but retained ${real} — a budget that under-counts cannot bound anything`,
+    );
+  }
 });

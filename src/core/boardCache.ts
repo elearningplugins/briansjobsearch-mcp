@@ -51,9 +51,17 @@ interface Entry {
    * Board listings repeat almost everything: one company name across every
    * posting, one workplace value, a location drawn from a handful, and an
    * apply_url whose first 46 of ~55 characters are identical on every row.
-   * Measured over 173 boards and 6,044 real postings: 395 bytes a posting held
-   * as objects, 27 compressed. The same 256MB budget therefore holds about
-   * fourteen times as many boards.
+   *
+   * Measured on 235 real Greenhouse boards, counting heapUsed and arrayBuffers
+   * with collection forced either side — the payload alone is not what an entry
+   * costs, and an earlier version of this comment quoted it as though it were:
+   *
+   *   compressed        79 KB retained
+   *   uncompressed   2,059 KB retained
+   *
+   * The benchmark puts the compressed strategy at roughly its own noise floor
+   * over 200 boards, so treat that as "small enough to stop mattering" rather
+   * than as a precise ratio.
    *
    * A Buffer owns its bytes and cannot be a SlicedString, so this also does
    * what `flatten` was added to do — an entry can no longer pin the document it
@@ -72,7 +80,7 @@ interface Entry {
    */
   compressed: boolean;
   at: number;
-  /** What the entry retains: its bytes plus the per-entry overhead above. */
+  /** An upper bound on what the entry retains: payload plus the floor above. */
   bytes: number;
 }
 
@@ -98,16 +106,32 @@ interface Entry {
 const BROTLI_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } };
 
 /**
- * What an entry costs beyond its bytes: the Buffer object, the Map entry, the
- * key, and the slack in the pool the copy lands in.
+ * A deliberately generous floor for what an entry costs beyond its payload.
  *
- * Measured over 20,000 entries averaging 57 logical bytes: 239 bytes retained
- * each, counting `arrayBuffers` and `heapUsed` together rather than the
- * `byteLength` the buffer reports. Counting only the payload made a small entry
- * look four times cheaper than it is, which matters here because the budget is
- * the thing keeping a sweep inside its heap.
+ * Not a measurement of overhead — a bound on it. The payload is exact, but what
+ * sits around it is not: the Buffer object, the Map entry, the key, and above
+ * all the slack in whichever pool the copy lands in, which moves with the size
+ * of the entry and the state of the allocator.
+ *
+ * Measured with forced collection, counting heapUsed and arrayBuffers together,
+ * identical on Node 24.4.1 and 24.11.0:
+ *
+ *   entry shape        retained    payload    overhead needed
+ *   1 posting            393 B       43 B          350 B
+ *   10 postings        1,928 B      147 B        1,781 B
+ *   200 postings       1,192 B      749 B          443 B
+ *
+ * The first attempt at this used 182, calibrated from a single shape, and would
+ * have under-counted a ten-posting board by nearly six times. A cache budget
+ * that under-reports is the one thing this must not be, because it is what
+ * keeps a sweep inside its heap — so the constant covers the worst shape
+ * measured, with margin, and the counter over-reports everywhere instead.
+ *
+ * The cost of being wrong in this direction is holding fewer boards than we
+ * could. The cost of being wrong in the other is the out-of-memory abort this
+ * cache was rewritten to prevent.
  */
-const ENTRY_OVERHEAD_BYTES = 182;
+const ENTRY_OVERHEAD_BYTES = 2_048;
 
 const entries = new Map<string, Entry>();
 let hits = 0;
@@ -204,7 +228,8 @@ export interface BoardCachePolicy {
    * Compress entries on the way in.
    *
    * Off is for measurement rather than production: an uncompressed entry is
-   * about fourteen times larger and buys only a readable buffer.
+   * materially larger — 2,059KB against 79KB retained over 235 real boards —
+   * and buys only a readable buffer.
    */
   compress: boolean;
   /** Narrow what is kept per board. Identity by default. */
