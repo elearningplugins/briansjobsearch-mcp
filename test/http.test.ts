@@ -898,6 +898,19 @@ const readDispatcher = () => { const s = dispatcherSym(); return s ? (globalThis
 const writeDispatcher = (v: unknown) => { const s = dispatcherSym(); if (s) (globalThis as unknown as Slot)[s] = v; };
 /** Makes the slot exist so a test can then empty it. */
 const ensureSlot = () => { if (!dispatcherSym()) (globalThis as unknown as Slot)[Symbol.for("undici.globalDispatcher.1")] = undefined; };
+/**
+ * Reproduces the one state in which adoption is allowed: the slot was empty
+ * when this module first made a request, so whatever is there now is the stock
+ * dispatcher that request created.
+ */
+async function asFirstRequestOnEmptySlot(install: unknown) {
+  resetPoolRecycling();
+  ensureSlot();
+  writeDispatcher(undefined);
+  globalThis.fetch = okFetch(() => {});
+  await httpFetch("https://example.test/first");
+  writeDispatcher(install);
+}
 
 /**
  * These act on the dispatcher slot itself rather than on a stubbed `fetch`.
@@ -906,14 +919,12 @@ const ensureSlot = () => { if (!dispatcherSym()) (globalThis as unknown as Slot)
  * been a complete no-op, because a stub never touches a pool. Review caught
  * that; these assert the return value and the object identity instead.
  */
-test("recycling replaces the dispatcher and reports that it did", (t) => {
+test("recycling replaces the dispatcher and reports that it did", async (t) => {
   const before = readDispatcher();
-  t.after(() => writeDispatcher(before));
-  resetPoolRecycling();
-  ensureSlot();
+  t.after(() => { writeDispatcher(before); restore(); });
   class Agent { closed = false; async close() { this.closed = true; } }
   const stock = new Agent();
-  writeDispatcher(stock);
+  await asFirstRequestOnEmptySlot(stock);
 
   assert.equal(recycleConnectionPools(), true, "reports that it recycled");
   const now = readDispatcher();
@@ -922,29 +933,27 @@ test("recycling replaces the dispatcher and reports that it did", (t) => {
   assert.equal(stock.closed, true, "the old one was closed, draining its pools");
 });
 
-test("a configured dispatcher is never replaced", (t) => {
+test("a configured dispatcher is never replaced", async (t) => {
   const before = readDispatcher();
-  t.after(() => writeDispatcher(before));
+  t.after(() => { writeDispatcher(before); restore(); });
   resetPoolRecycling();
   ensureSlot();
   // A ProxyAgent carries a URI it cannot be rebuilt without; rebuilding it
   // would drop the proxy silently, or throw. Either way it is not ours.
   class ProxyAgent { constructor(public uri = "http://proxy.internal:8080") {} closed = false; async close() { this.closed = true; } }
   const proxied = new ProxyAgent();
-  writeDispatcher(proxied);
+  await asFirstRequestOnEmptySlot(proxied);
 
   assert.equal(recycleConnectionPools(), false, "declines to recycle");
   assert.equal(readDispatcher(), proxied, "the application's dispatcher is untouched");
   assert.equal(proxied.closed, false, "and is not closed out from under it");
 });
 
-test("recycling stops once something else takes the dispatcher slot", (t) => {
+test("recycling stops once something else takes the dispatcher slot", async (t) => {
   const before = readDispatcher();
-  t.after(() => writeDispatcher(before));
-  resetPoolRecycling();
-  ensureSlot();
+  t.after(() => { writeDispatcher(before); restore(); });
   class Agent { async close() {} }
-  writeDispatcher(new Agent());
+  await asFirstRequestOnEmptySlot(new Agent());
   assert.equal(recycleConnectionPools(), true, "adopts the stock dispatcher");
 
   // The application installs its own afterwards. Ours is no longer in the slot.
@@ -956,15 +965,13 @@ test("recycling stops once something else takes the dispatcher slot", (t) => {
   assert.equal(theirs.closed, false);
 });
 
-test("recycling can be turned off outright", (t) => {
+test("recycling can be turned off outright", async (t) => {
   const before = readDispatcher();
   const flag = process.env.BJS_POOL_RECYCLE;
   t.after(() => { writeDispatcher(before); if (flag === undefined) delete process.env.BJS_POOL_RECYCLE; else process.env.BJS_POOL_RECYCLE = flag; });
-  resetPoolRecycling();
-  ensureSlot();
   class Agent { async close() {} }
   const stock = new Agent();
-  writeDispatcher(stock);
+  await asFirstRequestOnEmptySlot(stock);
   process.env.BJS_POOL_RECYCLE = "off";
   assert.equal(recycleConnectionPools(), false);
   assert.equal(readDispatcher(), stock);
@@ -992,4 +999,29 @@ test("a recycle does not disturb an in-flight request", async (t) => {
   recycleConnectionPools();
   release({ ok: true, status: 200, text: async () => "{}" } as Response);
   assert.equal((await pending).status, 200);
+});
+
+/**
+ * The window review named: an application installs its own Agent after this
+ * module loads but before it makes a request. A configured Agent has the same
+ * constructor name as a stock one, so nothing about the object distinguishes
+ * them — only whether the slot was already occupied when we first looked.
+ */
+test("an Agent installed before our first request is left alone", async (t) => {
+  const before = readDispatcher();
+  t.after(() => { writeDispatcher(before); restore(); resetPoolRecycling(); });
+  resetPoolRecycling();
+  ensureSlot();
+
+  // Configured by the application: same class name, real options inside.
+  class Agent { constructor(public opts: unknown = { connect: { ca: "corp-root" } }) {} closed = false; async close() { this.closed = true; } }
+  const configured = new Agent();
+  writeDispatcher(configured);
+
+  globalThis.fetch = okFetch(() => {});
+  await httpFetch("https://example.test/first");
+
+  assert.equal(recycleConnectionPools(), false, "never adopted, because the slot was taken");
+  assert.equal(readDispatcher(), configured, "the configured Agent is still installed");
+  assert.equal(configured.closed, false, "and was not closed");
 });

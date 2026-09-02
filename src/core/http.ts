@@ -232,10 +232,33 @@ function dispatcherKey(): symbol | undefined {
  * lazily on the first `fetch`, so the absence of one here is what tells us the
  * dispatcher that appears later is stock.
  */
-const dispatcherPreexisted = (() => {
+/**
+ * Whether the dispatcher slot was empty when this module made its first
+ * request — the only moment at which an unconfigured dispatcher can be told
+ * from a configured one.
+ *
+ * Checking at import is not enough: an application can install its own
+ * dispatcher after this module loads and before it is first used, and a
+ * configured Agent is indistinguishable from a stock one by constructor name.
+ * Rebuilding it would drop its proxy, TLS and connection options and close the
+ * original.
+ *
+ * Node creates its own only when something fetches. So if the slot is still
+ * empty immediately before our first request, whatever appears is the one that
+ * request caused, with nothing in it to lose. Anything already there belongs to
+ * somebody else, whenever it arrived.
+ *
+ * `undefined` until that first request; `false` forever after if the slot was
+ * occupied.
+ */
+let adoptable: boolean | undefined;
+
+function noteFirstRequest(): void {
+  if (adoptable !== undefined) return;
   const key = dispatcherKey();
-  return key !== undefined && (globalThis as unknown as DispatcherSlot)[key] !== undefined;
-})();
+  adoptable = key === undefined || (globalThis as unknown as DispatcherSlot)[key] === undefined;
+  if (!adoptable) log.debug("connection pools not recycled: a dispatcher was already installed");
+}
 
 /** The dispatcher this module installed, and the only one it will ever close. */
 let owned: { close?: () => Promise<void> } | undefined;
@@ -268,7 +291,7 @@ let owned: { close?: () => Promise<void> } | undefined;
 export function recycleConnectionPools(): boolean {
   originsHeld.clear();
   if (recyclingDisabled()) return false;
-  if (dispatcherPreexisted) return false;
+  if (adoptable !== true) return false;
   try {
     const key = dispatcherKey();
     if (key === undefined) return false;
@@ -279,8 +302,12 @@ export function recycleConnectionPools(): boolean {
     // ProxyAgent, MockAgent, EnvHttpProxyAgent, a subclass of our own making.
     if (current.constructor.name !== "Agent") return false;
     // And once we own one, only ours: an application that installed its own
-    // after us has taken the slot back.
-    if (owned !== undefined && current !== owned) return false;
+    // after us has taken the slot back, and keeps it.
+    if (owned !== undefined && current !== owned) {
+      adoptable = false;
+      log.debug("connection pools not recycled: the dispatcher was replaced");
+      return false;
+    }
 
     const fresh = new current.constructor() as { close?: () => Promise<void> };
     slot[key] = fresh as never;
@@ -299,6 +326,7 @@ export function recycleConnectionPools(): boolean {
 /** Test seam: forgets which dispatcher this module installed. */
 export function resetPoolRecycling(): void {
   owned = undefined;
+  adoptable = undefined;
   originsHeld.clear();
 }
 
@@ -309,6 +337,7 @@ function recyclingDisabled(): boolean {
 
 /** Counts an origin, and recycles once too many are being held. */
 function noteOrigin(url: string): void {
+  noteFirstRequest();
   const host = hostOf(url);
   if (originsHeld.has(host)) return;
   originsHeld.add(host);

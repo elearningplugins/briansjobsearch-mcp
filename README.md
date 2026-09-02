@@ -1064,6 +1064,8 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_HOST_COOLOFF_MS` | `1500` | How long a host that answered 429 is left alone, doubling per consecutive refusal up to `BJS_HOST_COOLOFF_MAX_MS`. |
 | `BJS_HOST_COOLOFF_MAX_MS` | `60000` | Ceiling on that wait. |
 | `BJS_HOST_MAX_WAIT_MS` | `10000` | The longest a request waits out a cooloff before giving up on it. Past this it is reported as throttled and the sweep moves on, rather than holding a slot. |
+| `BJS_POOL_RECYCLE_ORIGINS` | `1000` | Distinct hosts held before connection pools are recycled. Node keeps a pool per origin and never evicts an idle one; a sweep reads tens of thousands of per-employer hostnames, which grew the heap ~15KB a board. |
+| `BJS_POOL_RECYCLE` | — | `off` disables pool recycling. It is already skipped when a dispatcher was installed before this server's first request, so an application's proxy or TLS configuration is never replaced. |
 | `BJS_MCP_STDIO` | unset | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report. |
 
 `find_jobs` has its own backend settings, which nothing else needs — see

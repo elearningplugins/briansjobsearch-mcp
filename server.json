@@ -13,7 +13,9 @@
       "registryType": "npm",
       "identifier": "briansjobsearch-mcp",
       "version": "0.2.0",
-      "transport": { "type": "stdio" },
+      "transport": {
+        "type": "stdio"
+      },
       "environmentVariables": [
         {
           "name": "BRAVE_API_KEY",
@@ -76,6 +78,20 @@
           "description": "Maximum JSON size for a single MCP tool result (default 2097152)",
           "isRequired": false,
           "format": "number",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_POOL_RECYCLE_ORIGINS",
+          "description": "How many distinct hosts to hold connection pools for before recycling them (default 1000). A sweep reads tens of thousands of per-employer hostnames and Node never evicts an idle pool.",
+          "isRequired": false,
+          "format": "number",
+          "isSecret": false
+        },
+        {
+          "name": "BJS_POOL_RECYCLE",
+          "description": "Set to \"off\" to stop recycling connection pools. Recycling is skipped automatically when the application owns the dispatcher.",
+          "isRequired": false,
+          "format": "string",
           "isSecret": false
         }
       ]
