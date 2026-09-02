@@ -131,7 +131,21 @@ const BROTLI_OPTIONS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } };
  * could. The cost of being wrong in the other is the out-of-memory abort this
  * cache was rewritten to prevent.
  */
-const ENTRY_OVERHEAD_BYTES = 2_048;
+export const BOARD_CACHE_ENTRY_OVERHEAD_BYTES = 2_048;
+
+/**
+ * Compresses, and copies the result off the buffer zlib compressed it into.
+ *
+ * Exported so the copy can be asserted on directly. The property that matters —
+ * that a stored entry does not sit on a 16,384-byte scratch allocation — is
+ * visible in the buffer itself, and measuring it as retained memory instead is
+ * not portable: forcing a collection frees the scratch on some Node 24 builds
+ * and not others, so a test written that way passes on one runtime and fails on
+ * another while the code is identical.
+ */
+export function pack(json: Buffer): Buffer {
+  return policy.compress ? Buffer.from(zlib.brotliCompressSync(json, BROTLI_OPTIONS)) : json;
+}
 
 const entries = new Map<string, Entry>();
 let hits = 0;
@@ -274,8 +288,8 @@ export function rememberPostings<T>(key: string, postings: T, now = Date.now()):
    * `Buffer.from` copies into Node's shared pool, which brings the same 20,000
    * entries down to 239 bytes each.
    */
-  const packed = policy.compress ? Buffer.from(zlib.brotliCompressSync(json, BROTLI_OPTIONS)) : json;
-  const size = packed.byteLength + ENTRY_OVERHEAD_BYTES;
+  const packed = pack(json);
+  const size = packed.byteLength + BOARD_CACHE_ENTRY_OVERHEAD_BYTES;
   entries.set(key, { packed, compressed: policy.compress, at: now, bytes: size });
   bytes += size;
   evict();

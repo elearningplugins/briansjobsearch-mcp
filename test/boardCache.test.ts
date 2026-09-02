@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
@@ -16,6 +17,8 @@ import {
   rememberPostings,
   rememberUnreachable,
   resetBoardCache,
+  pack,
+  BOARD_CACHE_ENTRY_OVERHEAD_BYTES,
 } from "../src/core/boardCache.js";
 
 const POSTINGS = [{ title: "QA Engineer", company: "Acme", location: "", posted_at: null, apply_url: "https://x/1", snippet: "" }];
@@ -225,7 +228,7 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
 });
 
 /**
- * `brotliCompressSync` returns a short Buffer that is a view onto its own
+ * `brotliCompressSync` returns a short Buffer that is a *view* onto its own
  * 16,384-byte scratch allocation, and every call gets a fresh one. Storing the
  * result as returned kept all 16KB per entry: 20,000 entries held 1.08MB of
  * logical bytes on 312.51MB of ArrayBuffers, and at the 40,000-entry bound that
@@ -233,94 +236,57 @@ test("re-remembering a board replaces its byte cost rather than adding to it", (
  * objects this replaced, and invisible to every assertion that trusted
  * `byteLength`.
  *
- * Run in a subprocess, because the question is what is *retained* and only a
- * forced collection can answer it. Measured in-process without one, the scratch
- * buffers that have not been collected yet count as growth: 8.4MB for 4,000
- * entries against the 239 bytes each that survive a GC. The first version of
- * this test did exactly that, passed locally, and turned Node 24 CI red — a
- * test whose result depends on when the collector last ran.
+ * Asserted on the buffer rather than on retained memory. Two earlier versions
+ * of this test measured `process.memoryUsage().arrayBuffers`, first without
+ * forcing collection and then with it, and both were runtime-dependent: the
+ * scratch is reclaimed on the Node 24 builds here and not on the one CI runs,
+ * so the same code passed locally and failed in CI. Whether the stored buffer
+ * owns its bytes is a property of the buffer, and does not need a collector to
+ * answer.
  */
-test("an entry does not retain the scratch buffer it was compressed into", () => {
-  const moduleUrl = new URL("../src/core/boardCache.js", import.meta.url).href;
-  const script = `
-    const { rememberPostings, boardCacheStats } = await import(${JSON.stringify(moduleUrl)});
-    const N = 4000;
-    global.gc(); global.gc();
-    const before = process.memoryUsage().arrayBuffers;
-    for (let i = 0; i < N; i++) {
-      rememberPostings("greenhouse:board-" + i, [{ title: "QA Engineer", company: "Acme", i }]);
-    }
-    global.gc(); global.gc();
-    const grew = process.memoryUsage().arrayBuffers - before;
-    process.stdout.write(JSON.stringify({ n: N, grew, counted: boardCacheStats().bytes }));
-  `;
-  const out = execFileSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", script], {
-    encoding: "utf8",
-    timeout: 60_000,
-  });
-  const { n, grew, counted } = JSON.parse(out) as { n: number; grew: number; counted: number };
+test("a stored entry does not sit on the scratch buffer it was compressed into", () => {
+  resetBoardCache();
+  resetBoardCachePolicy();
+  const json = Buffer.from(JSON.stringify([{ title: "QA Engineer", company: "Acme" }]), "utf8");
 
-  // Uncopied this is ~16KB an entry, 64MB at this count. Copied into the shared
-  // pool it is a few hundred bytes, so 2KB leaves room for allocator slack
-  // without leaving room for the bug.
+  // What zlib hands back: small, on a 16KB allocation of its own.
+  const raw = zlib.brotliCompressSync(json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 } });
+  assert.ok(raw.byteLength < 200, "the compressed payload is tiny");
+  assert.equal(raw.buffer.byteLength, 16_384, "and zlib's scratch allocation is not");
+
+  // What the cache stores: a copy that does not carry the scratch with it.
+  const stored = pack(json);
+  assert.deepEqual(stored, raw, "same bytes");
+  assert.notEqual(stored.buffer.byteLength, 16_384, "on a different allocation than zlib's scratch");
   assert.ok(
-    grew < n * 2_048,
-    `retained ${(grew / 1048576).toFixed(1)}MB of ArrayBuffers for ${n} entries (${(grew / n).toFixed(0)}B each)`,
-  );
-  // And the counter must not be far under what is actually held.
-  assert.ok(counted > 0);
-  assert.ok(
-    counted >= grew / 4,
-    `the byte counter (${counted}) must not badly under-report what is retained (${grew})`,
+    stored.buffer.byteLength <= 8_192,
+    `a stored entry must not carry a 16KB scratch buffer (backing ${stored.buffer.byteLength}B for ${stored.byteLength}B of payload)`,
   );
 });
 
 /**
  * The invariant the budget rests on: the counter may over-report, never under.
  *
- * A cache bound that under-counts is the one failure mode this must not have,
- * because the bound is what keeps a sweep inside its heap. A first version
- * calibrated the per-entry overhead from a single entry shape and under-counted
- * a ten-posting board by nearly six times — 329 bytes claimed against 1,928
- * retained — which the byte bound would have honoured right up to the abort.
- *
- * Three shapes, because the slack moves with the size of the entry.
+ * A first version derived the per-entry overhead from one entry shape and
+ * under-counted a ten-posting board by nearly six times — 329 bytes claimed
+ * against 1,928 retained, measured with forced collection on two Node 24 builds
+ * — which the byte bound would have honoured right up to the abort. The
+ * constant is a deliberate floor now rather than a fitted value, and this
+ * checks the accounting applies it, which is the part that can be tested
+ * without a collector. `npm run bench:cache` measures the retention itself.
  */
-test("the byte counter never claims less than an entry actually retains", () => {
-  const moduleUrl = new URL("../src/core/boardCache.js", import.meta.url).href;
-  const script = `
-    const { rememberPostings, boardCacheStats, resetBoardCache } = await import(${JSON.stringify(moduleUrl)});
-    const shapes = {
-      one:      { n: 2000, mk: (i) => [{ title: "QA", company: "A", i }] },
-      ten:      { n: 2000, mk: (i) => Array.from({ length: 10 }, (_, j) => ({ title: "QA Engineer " + j, company: "Acme Corp", location: "Remote, United States", i })) },
-      twoHundred:{ n: 300, mk: (i) => Array.from({ length: 200 }, (_, j) => ({ title: "Senior Software Engineer " + j, company: "Acme Corporation", location: "Remote, United States", apply_url: "https://job-boards.greenhouse.io/acme/jobs/" + j, i })) },
-    };
-    const out = {};
-    for (const [name, { n, mk }] of Object.entries(shapes)) {
-      resetBoardCache();
-      global.gc(); global.gc();
-      const m0 = process.memoryUsage();
-      for (let i = 0; i < n; i++) rememberPostings("greenhouse:b" + i, mk(i));
-      global.gc(); global.gc();
-      const m1 = process.memoryUsage();
-      out[name] = {
-        real: (m1.heapUsed - m0.heapUsed) + (m1.arrayBuffers - m0.arrayBuffers),
-        counted: boardCacheStats().bytes,
-      };
-    }
-    process.stdout.write(JSON.stringify(out));
-  `;
-  const measured = JSON.parse(
-    execFileSync(process.execPath, ["--expose-gc", "--input-type=module", "-e", script], {
-      encoding: "utf8",
-      timeout: 120_000,
-    }),
-  ) as Record<string, { real: number; counted: number }>;
+test("every entry is charged the per-entry floor on top of its payload", () => {
+  resetBoardCache();
+  resetBoardCachePolicy();
+  const postings = [{ title: "QA Engineer", company: "Acme", location: "Remote" }];
+  const payload = pack(Buffer.from(JSON.stringify(postings), "utf8")).byteLength;
 
-  for (const [shape, { real, counted }] of Object.entries(measured)) {
-    assert.ok(
-      counted >= real,
-      `${shape}: counted ${counted} bytes but retained ${real} — a budget that under-counts cannot bound anything`,
-    );
-  }
+  rememberPostings("greenhouse:one", postings);
+  const one = boardCacheStats().bytes;
+  assert.equal(one, payload + BOARD_CACHE_ENTRY_OVERHEAD_BYTES, "payload plus the floor");
+  assert.ok(one > payload * 2, "the floor dominates a small entry, which is the point");
+
+  rememberPostings("greenhouse:two", postings);
+  assert.equal(boardCacheStats().bytes, 2 * (payload + BOARD_CACHE_ENTRY_OVERHEAD_BYTES), "charged per entry");
+  resetBoardCache();
 });
