@@ -535,7 +535,26 @@ export function dayforcePay(job: DayforcePosting): string | null {
   return typeof job.HiringRate === "number" ? format(job.HiringRate) : null;
 }
 
-/** Dayforce's anonymous tenant feed publishes the authoritative posting date. */
+/**
+ * Dayforce publishes a local-looking datetime with no offset or documented
+ * timezone. The calendar day is authoritative; interpreting the clock portion
+ * through `Date.parse` would make the result depend on the server's timezone.
+ */
+export function dayforcePostedAt(value: unknown): string | null {
+  const day = String(value ?? "").match(/^(\d{4})-(\d{2})-(\d{2})T/);
+  if (!day) return null;
+  const year = Number(day[1]);
+  const month = Number(day[2]);
+  const date = Number(day[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  // Date.UTC normalizes impossible dates, so require an exact round trip.
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== date) {
+    return null;
+  }
+  return parsed.toISOString();
+}
+
+/** Dayforce's anonymous tenant feed publishes an authoritative posting day. */
 async function fetchDayforce(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   if (!/^[a-z0-9_-]+$/i.test(token)) return null;
   const body = await cachedJson<unknown>(
@@ -547,13 +566,13 @@ async function fetchDayforce(token: string, _roles?: string[], wantText = false)
     const title = String(job.Title ?? "").trim();
     const applyUrl = String(job.ApplyUrl ?? job.JobDetailsUrl ?? "").trim();
     if (!title || !applyUrl) return [];
-    const posted = Date.parse(String(job.DatePosted ?? ""));
     const description = String(job.Description ?? "");
     return [{
       title,
       company: String(job.CompanyName ?? job.ParentCompanyName ?? token).trim(),
       location: [job.City, job.State, job.Country].filter(Boolean).join(", ") || (job.IsVirtualLocation ? "Remote" : ""),
-      posted_at: Number.isNaN(posted) ? null : new Date(posted).toISOString(),
+      posted_at: dayforcePostedAt(job.DatePosted),
+      dayResolutionOnly: true,
       apply_url: applyUrl,
       snippet: plainText(description).slice(0, 300),
       remote: job.IsVirtualLocation,

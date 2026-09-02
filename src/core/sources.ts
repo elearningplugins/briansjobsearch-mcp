@@ -85,7 +85,7 @@ export const SOURCES: SourceDef[] = [
   { slug: "gusto", label: "Gusto", domains: ["jobs.gusto.com"], siteClause: "site:jobs.gusto.com" },
   { slug: "talentreef", label: "TalentReef", domains: ["jobappnetwork.com"], siteClause: "site:jobappnetwork.com" },
   { slug: "trinet", label: "TriNet Hire", domains: ["trinethire.com"], siteClause: "site:trinethire.com" },
-  { slug: "dayforce", label: "Dayforce", domains: ["dayforcehcm.com"], siteClause: "site:dayforcehcm.com" },
+  { slug: "dayforce", label: "Dayforce", domains: ["dayforcehcm.com"], siteClause: "site:dayforcehcm.com", structured: true },
   { slug: "avature", label: "Avature", domains: ["avature.net"], siteClause: "site:avature.net" },
   { slug: "oracle", label: "Oracle Cloud", domains: ["oraclecloud.com"], siteClause: "site:oraclecloud.com", structured: true },
   { slug: "adp", label: "ADP", domains: ["workforcenow.adp.com", "myjobs.adp.com"], siteClause: "(site:workforcenow.adp.com OR site:myjobs.adp.com)", structured: true },

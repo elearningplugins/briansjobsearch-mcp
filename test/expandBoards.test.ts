@@ -2,7 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { withDeadline } from "../src/core/deadline.js";
 
-import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, dayforcePay, decodeEntities,
+import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, dayforcePay, dayforcePostedAt, decodeEntities,
   embeddedBoardCompanies,
   plainText,
   mentionsAny,
@@ -61,20 +61,21 @@ test("board tokens are read from posting URLs of each supported ATS", () => {
 
 test("Dayforce expands its anonymous feed with dates, pay and virtual location", async () => {
   const seen: string[] = [];
+  const postedDay = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10);
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = input.toString();
     seen.push(url);
     return new Response(JSON.stringify([{
       Title: "QA Engineer", Description: "Build reliable tests", CompanyName: "ACAMS",
       ApplyUrl: "https://jobs.dayforcehcm.com/en-US/acams/CANDIDATEPORTAL/jobs/1/apply",
-      City: "Chicago", State: "IL", Country: "US", DatePosted: hoursAgo(1),
+      City: "Chicago", State: "IL", Country: "US", DatePosted: `${postedDay}T06:00:00`,
       MinHiringRate: 95000, MaxHiringRate: 110000, IsVirtualLocation: true,
     }]), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const result = await expandBoards({ boards: [{ source: "dayforce", token: "acams" }] });
   assert.deepEqual(seen, ["https://www.dayforcehcm.com/api/acams/V1/JobFeeds"]);
-  assert.ok(result.jobs[0].posted_at);
-  assert.equal(result.jobs[0].freshness_confidence, "high");
+  assert.equal(result.jobs[0].posted_at, `${postedDay}T00:00:00.000Z`);
+  assert.equal(result.jobs[0].freshness_confidence, "medium");
   assert.equal(result.jobs[0].remote, true);
   assert.equal(result.jobs[0].salary, "95,000 – 110,000");
 });
@@ -91,6 +92,13 @@ test("Dayforce pay retains numeric rates without inventing a currency", () => {
   assert.equal(dayforcePay({ MinHiringRate: 25, MaxHiringRate: 30 }), "25 – 30");
   assert.equal(dayforcePay({ HiringRate: 27.5 }), "27.5");
   assert.equal(dayforcePay({}), null);
+});
+
+test("Dayforce posting dates retain the calendar day without guessing a timezone", () => {
+  assert.equal(dayforcePostedAt("2026-08-03T06:00:00"), "2026-08-03T00:00:00.000Z");
+  assert.equal(dayforcePostedAt("2024-02-29T23:59:59"), "2024-02-29T00:00:00.000Z");
+  assert.equal(dayforcePostedAt("2026-02-29T06:00:00"), null);
+  assert.equal(dayforcePostedAt("not-a-date"), null);
 });
 
 test("an encoded board name is decoded", () => {
