@@ -1,0 +1,39 @@
+name: refresh catalog
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: catalog-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Import maintained board registries
+        run: npm run catalog:export -- --strict-imports --ats-scrapers --boards-csv https://raw.githubusercontent.com/colophon-group/jobseek/main/apps/crawler/data/boards.csv
+      - name: Open a catalog update pull request
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
+        with:
+          branch: automation/catalog-refresh
+          delete-branch: true
+          commit-message: Refresh shipped board catalog
+          title: Refresh shipped board catalog
+          body: |
+            Automated weekly refresh of the maintained board registries.
+
+            The export retains the shipped snapshot as its baseline, applies the structural gate, and records source attribution in the catalog metadata.
