@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { SOURCES, getSource, sourceForUrl,
+import { DEFAULT_SOURCES, SOURCES, getSource, sourceForUrl,
   isExcludedBoard,
   excludedBoardReason,
   EXCLUDED_BOARDS,
@@ -38,6 +38,16 @@ test("a captured Tellent posting resolves to recruitee, not web", () => {
     "recruitee",
   );
   assert.equal(sourceForUrl("https://acme.recruitee.com/o/engineer"), "recruitee");
+});
+
+test("Notion public job documents are a default delegated-search source", () => {
+  const notion = getSource("notion");
+  assert.ok(notion);
+  assert.deepEqual(notion.domains, ["notion.site"]);
+  assert.equal(notion.siteClause, "site:notion.site");
+  assert.equal(notion.structured, undefined, "Notion documents do not promise an authoritative posted date");
+  assert.ok(DEFAULT_SOURCES.includes("notion"));
+  assert.equal(sourceForUrl("https://example.notion.site/QA-Engineer-deadbeef"), "notion");
 });
 
 // A site: clause carrying a path is only meaningful if the domain list still

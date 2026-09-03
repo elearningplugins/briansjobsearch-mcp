@@ -17,6 +17,14 @@ test("the domain restriction moves out of the query and into allowed_domains", (
   assert.equal(search.query, '"Product Manager" remote');
 });
 
+test("Notion jobs are delegated to web search without requiring a Notion API", () => {
+  const [search] = buildSearchPlan({ roles: ["QA Engineer"], sources: ["notion"] }).searches;
+  assert.equal(search.query, '"QA Engineer" remote');
+  assert.deepEqual(search.allowed_domains, ["notion.site"]);
+  assert.equal(search.site_query, '"QA Engineer" site:notion.site remote');
+  assert.equal(search.authoritative_timestamp, false);
+});
+
 test("a source spanning several domains lists them all", () => {
   const [search] = buildSearchPlan({ roles: ["PM"], sources: ["adp"] }).searches;
   assert.deepEqual(search.allowed_domains, ["workforcenow.adp.com", "myjobs.adp.com"]);
