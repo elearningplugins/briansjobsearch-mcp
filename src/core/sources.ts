@@ -97,6 +97,10 @@ export const SOURCES: SourceDef[] = [
   { slug: "rippling", label: "Rippling", domains: ["rippling.com", "rippling-ats.com"], siteClause: "(site:rippling.com OR site:rippling-ats.com)", structured: true },
   { slug: "workatastartup", label: "Y Combinator Work at a Startup", domains: ["workatastartup.com"], siteClause: "site:workatastartup.com" },
   { slug: "wellfound", label: "Wellfound", domains: ["wellfound.com"], siteClause: "site:wellfound.com" },
+  // Public Notion pages are ordinary indexed documents, not a cross-workspace
+  // Notion API. Discovery therefore stays delegated to the host's web search,
+  // exactly as it does on briansjobsearch.com; verify_jobs reads each hit.
+  { slug: "notion", label: "Notion", domains: ["notion.site"], siteClause: "site:notion.site" },
   {
     slug: "other-ats",
     label: "Other ATS platforms",

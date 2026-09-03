@@ -683,6 +683,13 @@ there yields that posting, dated and complete — what is lost is the rest of th
 board, not the job. CareerPlug is a clean example: no board feed could be found,
 but a posting page reads end to end.
 
+Public `notion.site` job documents are included in these delegated searches,
+matching briansjobsearch.com. They are discovered through the host's ordinary
+web search rather than Notion's authenticated API, which cannot search across
+unrelated public workspaces. Notion pages commonly provide no trustworthy
+posting date, so undated results remain `posted_at: null` with low freshness
+confidence instead of inheriting the search engine's crawl date.
+
 **Rejected on evidence, not assumption.** These publish no usable date, so they
 can be found but never ranked as new:
 
