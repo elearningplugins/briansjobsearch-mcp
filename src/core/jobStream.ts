@@ -29,9 +29,7 @@ export interface AddResult {
 }
 
 export class JobStream {
-  // A retired slot becomes null rather than being spliced out, because a cursor
-  // is an index into this array and removing an element would shift every job
-  // behind it into a position some caller has already read past.
+  // A retired slot becomes null rather than being spliced out, because a cursor is an index into this array and removing an element would shift every job behind it into a position some caller has already read past.
   private readonly slots: Array<Job | null> = [];
   private readonly index = new Map<string, number>();
   private supersededCount = 0;
@@ -71,9 +69,7 @@ export class JobStream {
   /** Offer a job to the stream. */
   add(job: Job): AddResult {
     const keys = jobKeys(job);
-    // Every matching slot, not the first: a record carrying URL A and identity B
-    // proves the slot holding A and the slot holding B were always one posting,
-    // and stopping at the first match left both of them published.
+    // Every matching slot, not the first: a record carrying URL A and identity B proves the slot holding A and the slot holding B were always one posting, and stopping at the first match left both of them published.
     const matched = [...new Set(keys.map((key) => this.index.get(key)).filter((at): at is number => at !== undefined))]
       .sort((a, b) => a - b);
 
@@ -87,8 +83,7 @@ export class JobStream {
 
     // The earliest slot survives, so a caller who already read it keeps the position it had.
     const surviving = matched[0]!;
-    // Starts from what is held and only moves on a strict improvement, so an
-    // identical arrival is a duplicate rather than a supersede of itself.
+    // Starts from what is held and only moves on a strict improvement, so an identical arrival is a duplicate rather than a supersede of itself.
     const heldBefore = this.slots[surviving] ?? job;
     let winner = heldBefore;
     for (const at of matched.slice(1)) {
@@ -101,8 +96,7 @@ export class JobStream {
       this.slots[at] = null;
       this.mergedCount++;
     }
-    // Every key of every merged slot now points at the survivor, or a later
-    // arrival would reopen a slot that has been retired.
+    // Every key of every merged slot now points at the survivor, or a later arrival would reopen a slot that has been retired.
     for (const [key, at] of this.index) if (matched.includes(at)) this.index.set(key, surviving);
     for (const key of keys) this.index.set(key, surviving);
 

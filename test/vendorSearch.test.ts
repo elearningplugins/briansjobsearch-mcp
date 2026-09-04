@@ -57,9 +57,7 @@ const WORKABLE_PAGE = {
       created: "2026-08-26T09:00:00.000Z",
       updated: "2026-08-26T09:00:00.000Z",
       company: { id: "1b8a", title: "PeopleCert", website: "https://peoplecert.org" },
-      // The real payload's shape: `subregion` and `countryName`, never
-      // `region`/`country`. The fixture used to invent the latter, which is
-      // exactly why the parser could read keys that never arrive.
+      // The real payload's shape: `subregion` and `countryName`, never `region`/`country`.
       location: { city: "Athens", subregion: "Attica", countryName: "Greece" },
       workplace: "hybrid",
       url: "https://jobs.workable.com/view/abc/senior-dynamics-365",
@@ -90,9 +88,9 @@ const WORKABLE_PAGE = {
   ],
 };
 
-// ---------------------------------------------------------------------------
-// SmartRecruiters
-// ---------------------------------------------------------------------------
+// --- - ---
+
+// --- SmartRecruiters ---
 
 test("a SmartRecruiters result becomes a job with an authoritative date", () => {
   const { jobs } = parseSmartRecruiters(SR_PAGE);
@@ -104,15 +102,13 @@ test("a SmartRecruiters result becomes a job with an authoritative date", () => 
   // The date is the platform's own, not a search engine's crawl guess.
   assert.equal(first!.freshness_confidence, "high");
   assert.equal(first!.source, "smartrecruiters");
-  // The title slug is dropped so the vendor and board readers produce the same
-  // URL and therefore the same posting id.
+  // The title slug is dropped so the vendor and board readers produce the same URL and therefore the same posting id.
   assert.equal(first!.apply_url, "https://jobs.smartrecruiters.com/Bet3651/744000145748289");
   assert.equal(first!.salary, null, "pay is never inferred");
 });
 
 test("a SmartRecruiters result carries the board token, which is the point", () => {
-  // Every hit names the company's board, so a keyword search doubles as board
-  // discovery — the thing no amount of Google could reliably do.
+  // Every hit names the company's board, so a keyword search doubles as board discovery — the thing no amount of Google could reliably do.
   const { boards } = parseSmartRecruiters(SR_PAGE);
   assert.deepEqual(boards, [
     { source: "smartrecruiters", token: "Bet3651" },
@@ -128,8 +124,7 @@ test("SmartRecruiters locations and remote flags survive the crossing", () => {
 });
 
 test("a SmartRecruiters posting with no date is kept, and said to have none", () => {
-  // An opening without a timestamp is still an opening. It comes back undated
-  // rather than not at all, so a caller can judge it.
+  // An opening without a timestamp is still an opening.
   const { jobs } = parseSmartRecruiters({
     content: [{ id: "1", name: "QA", company: { identifier: "acme", name: "Acme" }, applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa" }],
   });
@@ -142,9 +137,9 @@ test("a SmartRecruiters entry with no apply URL is not a job", () => {
   assert.deepEqual(jobs, []);
 });
 
-// ---------------------------------------------------------------------------
-// Workable
-// ---------------------------------------------------------------------------
+// --- - ---
+
+// --- Workable ---
 
 test("a Workable result becomes a job with its created date", () => {
   const { jobs } = parseWorkable(WORKABLE_PAGE);
@@ -166,7 +161,6 @@ test("Workable descriptions are reduced to a snippet, never carried whole", () =
 
 test("Workable hands back no board tokens, and does not pretend otherwise", () => {
   // The API names a company UUID, not the account slug a board is addressed by.
-  // Inventing one from the company title would produce boards that 404.
   const { boards } = parseWorkable(WORKABLE_PAGE);
   assert.deepEqual(boards, []);
 });
@@ -178,9 +172,9 @@ test("a page with nothing in it parses to nothing rather than throwing", () => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// The search itself
-// ---------------------------------------------------------------------------
+// --- - ---
+
+// --- The search itself ---
 
 function fakeFetcher(pages: Record<string, unknown>) {
   const asked: string[] = [];
@@ -278,8 +272,7 @@ test("paging is bounded, however many results a platform claims", async () => {
       record: () => {},
     },
   );
-  // Widening turns one role into a dozen, so the per-platform page cap is not
-  // the binding constraint — the total request budget is.
+  // Widening turns one role into a dozen, so the per-platform page cap is not the binding constraint — the total request budget is.
   assert.ok(calls <= MAX_VENDOR_QUERIES, `expected at most ${MAX_VENDOR_QUERIES} requests, made ${calls}`);
 });
 
@@ -304,9 +297,7 @@ test("property: a parsed job never invents a date or a company", () => {
 });
 
 test("a keyword match in the company name is not a match in the job", async () => {
-  // The vendor indexes search descriptions and company names alike, so a
-  // "Dynamics 365" search returned bet365's Customer Research Manager. The
-  // title is what the caller asked about.
+  // The vendor indexes search descriptions and company names alike, so a "Dynamics 365" search returned bet365's Customer Research Manager.
   const page = {
     content: [
       { id: "1", name: "Customer Research Manager", company: { identifier: "Bet3651", name: "bet365" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm" },
@@ -321,8 +312,7 @@ test("a keyword match in the company name is not a match in the job", async () =
 });
 
 test("the board is still learned from a posting whose title did not match", async () => {
-  // The job is not what was asked for; the board is still a board, and knowing
-  // it is the durable half of what a vendor search buys.
+  // The job is not what was asked for; the board is still a board, and knowing it is the durable half of what a vendor search buys.
   const page = {
     content: [{ id: "1", name: "Customer Research Manager", company: { identifier: "Bet3651", name: "bet365" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm" }],
   };
@@ -412,9 +402,9 @@ test("remote false drops remote postings from vendor indexes", async () => {
   assert.equal(result.jobs[0]!.company, "bet365");
 });
 
-// ---------------------------------------------------------------------------
-// The clock bound (#12)
-// ---------------------------------------------------------------------------
+// --- - ---
+
+// --- The clock bound (#12) ---
 
 /** A clock that only moves when a request is made, so the test is not timing-dependent. */
 function fakeClock(perRequestMs: number) {
@@ -429,8 +419,7 @@ function fakeClock(perRequestMs: number) {
 }
 
 test("no budget means no clock bound, only the request cap", async () => {
-  // vendor_search is the whole of what its caller asked for, and deep_sweep is
-  // explicitly long-running. Neither should acquire a deadline by default.
+  // vendor_search is the whole of what its caller asked for, and deep_sweep is explicitly long-running.
   const clock = fakeClock(5_000);
   const result = await vendorSearch(
     { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24 },
@@ -442,8 +431,7 @@ test("no budget means no clock bound, only the request cap", async () => {
 });
 
 test("a budget stops before the request that would overrun it", async () => {
-  // Checking the clock only afterwards means always overrunning by one, and one
-  // request here can be a 20s timeout plus a retry.
+  // Checking the clock only afterwards means always overrunning by one, and one request here can be a 20s timeout plus a retry.
   const clock = fakeClock(5_000);
   const result = await vendorSearch(
     { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
@@ -489,8 +477,7 @@ test("the request cap also leaves the run unexhausted, not just the clock", asyn
 });
 
 test("a budget bounds the work even when the platforms are the slow part", async () => {
-  // The failure this exists for: two endpoints gone slow, 24 requests at a 20s
-  // timeout with a retry each, inside a host's request deadline.
+  // The failure this exists for: two endpoints gone slow, 24 requests at a 20s timeout with a retry each, inside a host's request deadline.
   const clock = fakeClock(40_000);
   const started = clock.now();
   const result = await vendorSearch(
@@ -503,10 +490,7 @@ test("a budget bounds the work even when the platforms are the slow part", async
 });
 
 test("a budget ends a request already in flight, not just the next one", async (t) => {
-  // The gap the soft check alone leaves: an endpoint that has stopped answering
-  // altogether passes every "would the next one fit" test, because the first
-  // request never comes back to be measured. Real httpText here, so the abort
-  // is carried the whole way to the socket.
+  // The gap the soft check alone leaves: an endpoint that has stopped answering altogether passes every "would the next one fit" test, because the first request never comes back to be measured.
   const realFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = realFetch; });
   let calls = 0;
@@ -524,24 +508,20 @@ test("a budget ends a request already in flight, not just the next one", async (
   assert.equal(calls, 1, "and it did not go on to try the other platform");
   assert.equal(result.meta.exhausted, false);
   assert.deepEqual(result.jobs, []);
-  // The deadline is ours; blaming the platform for it would send the caller
-  // hunting a SmartRecruiters outage that never happened.
+  // The deadline is ours; blaming the platform for it would send the caller hunting a SmartRecruiters outage that never happened.
   assert.equal(result.warnings.some((w) => /failed/.test(w)), false, JSON.stringify(result.warnings));
   assert.ok(result.warnings.some((w) => /budget/.test(w)));
 });
 
 test("a Workable location keeps its region and country, remote ones included", () => {
-  // The parser read `region`/`country`, which Workable never sends, so every
-  // location shrank to its city and the remote postings — which have no city —
-  // arrived with no location at all.
+  // The parser read `region`/`country`, which Workable never sends, so every location shrank to its city and the remote postings — which have no city — arrived with no location at all.
   const [onsite, remote] = parseWorkable(WORKABLE_PAGE).jobs;
   assert.equal(onsite!.location, "Athens, Attica, Greece");
   assert.equal(remote!.location, "Spain");
   assert.equal(remote!.remote, true);
 });
 test("one SmartRecruiters posting is one job, whichever URL shape it arrives in", () => {
-  // The vendor index appends a title slug to the posting id; the board reader
-  // builds the bare id. jobId hashes the URL, so the same posting counted twice.
+  // The vendor index appends a title slug to the posting id; the board reader builds the bare id. jobId hashes the URL, so the same posting counted twice.
   const slugged = "https://jobs.smartrecruiters.com/Grab/744000146294699-senior-techops-release-automation-engineer";
   const bare = "https://jobs.smartrecruiters.com/Grab/744000146294699";
   assert.equal(canonicalSmartRecruitersUrl(slugged), bare);
@@ -552,9 +532,7 @@ test("one SmartRecruiters posting is one job, whichever URL shape it arrives in"
 });
 
 test("pay is read from the whole description, not the snippet's opening", () => {
-  // The snippet keeps the first 400 characters — the "About us" paragraph —
-  // and pay is stated at the bottom. The full text is in the same payload, so
-  // reading it costs nothing and Ashby went from 0 of 70 to 63 of 70.
+  // The snippet keeps the first 400 characters — the "About us" paragraph — and pay is stated at the bottom.
   const page = {
     jobs: [{
       id: "pay1",
@@ -573,9 +551,7 @@ test("pay is read from the whole description, not the snippet's opening", () => 
 });
 
 test("the vendor leg looks for pay too, on the postings it returns", async () => {
-  // It never did. SmartRecruiters' search payload carries no description, and
-  // pay is only ever stated in one, so every posting this leg found reported
-  // "salary not stated" whatever the posting said.
+  // It never did.
   const original = globalThis.fetch;
   const detail: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {

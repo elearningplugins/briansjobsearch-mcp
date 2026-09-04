@@ -65,8 +65,7 @@ export function readRefreshState(path = refreshStatePath()): RefreshState {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
-    // Every field is validated, not just the wrapper: `{"hacker-news":{}}` is
-    // valid JSON and an invalid record, and it used to reach `new Date(undefined)`.
+    // Every field is validated, not just the wrapper: `{"hacker-news":{}}` is valid JSON and an invalid record, and it used to reach `new Date(undefined)`.
     const state: RefreshState = {};
     for (const source of BOARD_SOURCE_IDS) {
       const record = (parsed as Record<string, unknown>)[source];
@@ -83,8 +82,7 @@ export function writeRefreshState(state: RefreshState, path = refreshStatePath()
   const temp = `${path}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(path), { recursive: true });
-    // Written beside the file and renamed over it, so a crash mid-write leaves
-    // the old schedule rather than a half-written one.
+    // Written beside the file and renamed over it, so a crash mid-write leaves the old schedule rather than a half-written one.
     writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
     renameSync(temp, path);
   } catch (error) {

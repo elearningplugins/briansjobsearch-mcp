@@ -152,8 +152,7 @@ test("narrowing sources narrows the per-leg contract too", () => {
   assert.ok(contract.legs.length > 0);
 });
 
-// P2 from review, reproduced: URL A in one slot, identity B in another, then a
-// record carrying both. Stopping at the first matching key left both published.
+// P2 from review, reproduced: URL A in one slot, identity B in another, then a record carrying both.
 test("a record bridging two identities merges the slots it proves are one", () => {
   const stream = new JobStream();
   // Slot 0: known only by URL — no company or title, so no fuzzy key.
@@ -169,8 +168,7 @@ test("a record bridging two identities merges the slots it proves are one", () =
   assert.equal(stream.merged, 1);
 });
 
-// A cursor is an index into the slot array, so a retired slot must not shift
-// the jobs behind it into a position the caller has already read past.
+// A cursor is an index into the slot array, so a retired slot must not shift the jobs behind it into a position the caller has already read past.
 test("merging never shifts a job into a position a cursor has passed", () => {
   const stream = new JobStream();
   stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));

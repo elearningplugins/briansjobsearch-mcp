@@ -198,8 +198,7 @@ test("a sweep starts nothing when every board source is current", async () => {
   assert.equal(started, 0);
 });
 
-// P2 from review: `{"hacker-news":{}}` is valid JSON and an invalid record, and
-// boardRefreshStatus fed its missing last_run_at to new Date(...).toISOString().
+// P2 from review: `{"hacker-news":{}}` is valid JSON and an invalid record, and boardRefreshStatus fed its missing last_run_at to new Date(...).toISOString().
 test("a structurally invalid record is discarded, not fed to new Date", () => {
   const path = statePath();
   writeFileSync(path, JSON.stringify({ "hacker-news": {}, bluesky: { last_run_at: "yesterday" } }), "utf8");

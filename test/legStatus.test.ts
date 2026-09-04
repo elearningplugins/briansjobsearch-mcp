@@ -163,10 +163,7 @@ test("the sweep view carries the leg statuses and a search_id alias", async () =
   resetSweeps();
 });
 
-// P2 from review: the runner copied one aggregate onto both platform legs, so
-// SmartRecruiters failing while Workable answered was reported as
-// SmartRecruiters complete, carrying Workable's jobs and the combined request
-// count. That defeats the point of a per-leg lifecycle.
+// P2 from review: the runner copied one aggregate onto both platform legs, so SmartRecruiters failing while Workable answered was reported as SmartRecruiters complete, carrying Workable's jobs and the combined request count.
 test("one index platform failing does not make the other's numbers its own", async () => {
   const { legs } = await runSweep(
     { roles: ["QA Engineer"], exhaustive: false },

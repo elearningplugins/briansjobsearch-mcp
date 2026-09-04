@@ -336,8 +336,7 @@ test("the sweep passes remote down to the leg", async () => {
   assert.equal(asked, true);
 });
 
-// P1 from review: discoverWellfound records a failed request as status 0 and
-// returns normally, so an outage looked exactly like a platform with no jobs.
+// P1 from review: discoverWellfound records a failed request as status 0 and returns normally, so an outage looked exactly like a platform with no jobs.
 test("browse pages that never answered are reported, not read as an empty platform", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },

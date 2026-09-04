@@ -159,9 +159,7 @@ test("the index routes still track the platform filter with cross-cutting routes
   assert.deepEqual(indexes, [], "no cross-company index covers Greenhouse");
 });
 
-// P1 from review: the registry said a caller could name these in `sources`,
-// but the sweep never ran a selected discovery route — it refreshed whatever
-// was stale. So the token promised control it did not have.
+// P1 from review: the registry said a caller could name these in `sources`, but the sweep never ran a selected discovery route — it refreshed whatever was stale.
 test("the refresh routes are cadence-only and cannot be selected by sources", () => {
   for (const id of ["hacker-news", "bluesky"]) {
     const route = routeById(id)!;
