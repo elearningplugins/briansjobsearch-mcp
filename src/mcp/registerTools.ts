@@ -106,6 +106,18 @@ const PLAN_SEARCH_DESCRIPTION = [
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
 ].join("\n");
 
+const LIST_SOURCES_DESCRIPTION = [
+  "List every route this server can search — ATS web-search domains, the cross-company indexes, the board catalog, board expansion and the discovery routes — with their slugs, the filters each one applies, its bound, and whether omitting `sources` selects it.",
+  "",
+  "Use it to reason about coverage, or to pick a `sources` subset for a narrower search. It does not search: to actually find jobs call plan_search, or find_jobs when you have no web search of your own.",
+  "",
+  "Answers from memory and a local file — no network request, and no search provider is constructed. Which backend is configured is deliberately not reported: the honest answer to a poor run is a better query, not a different backend.",
+  "",
+  "`everything_means` states exactly what omitting `sources` covers, as a bound rather than a promise, and every route that is off by default says why — the three aggregators among them. `board_refresh` reports the board-discovery cadence: which sources are stale, when each last ran, what it cost in requests, and whether it failed. Boards a refresh learns enter the next search, not the one that triggered it.",
+  "",
+  "A source unreachable during a given run is not reported here; that appears in that run's find_jobs or sweep warnings.",
+].join("\n");
+
 const EXPAND_BOARDS_DESCRIPTION = [
   "Turn search results into the *whole* job board they came from, and return only what was genuinely posted inside the freshness window. This is the most reliable way to find jobs posted today.",
   "",
@@ -542,10 +554,9 @@ export function registerTools(server: McpServer): void {
   server.registerTool(
     "list_sources",
     {
-      title: "List supported ATS platforms",
+      title: "List every route the server can search",
       annotations: TOOL_ANNOTATIONS.list_sources,
-      description:
-        "List every route this server can search — ATS web-search domains, the cross-company indexes, the board catalog, board expansion and the discovery routes — with their slugs, the filters each one applies, its bound, and whether omitting `sources` selects it. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
+      description: LIST_SOURCES_DESCRIPTION,
       inputSchema: z.object({}).strict(),
       outputSchema: listSourcesOutputSchema,
     },

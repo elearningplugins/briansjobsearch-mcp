@@ -2,6 +2,15 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
 /** Outbound fetch with no local persistence or background work. */
 const READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: true };
+/**
+ * Reads what this process already holds — a static registry, the shipped
+ * catalog, a local state file — and reaches no external service.
+ *
+ * `openWorldHint: true` on such a tool is not a harmless over-declaration: it
+ * tells an agent the answer depends on an outside world that may fail or
+ * change, when in fact the call is local, cheap and deterministic.
+ */
+const LOCAL_READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 /** Network reach plus non-destructive local side effects (sweeps, learned boards). */
 const OPEN_WORLD_SIDE_EFFECT: ToolAnnotations = {
   readOnlyHint: false,
@@ -23,7 +32,8 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   expand_boards: OPEN_WORLD_SIDE_EFFECT,
   render_report: LOCAL_SIDE_EFFECT,
   discover_wellfound: READ,
-  list_sources: READ,
+  // No network: static registries plus the board-refresh state file.
+  list_sources: LOCAL_READ,
   catalog_boards: READ,
   scan_site: OPEN_WORLD_SIDE_EFFECT,
   expand_career_page: READ,
