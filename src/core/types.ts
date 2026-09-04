@@ -114,6 +114,19 @@ export interface FindJobsMeta {
     jobs_found: number;
     elapsed_ms: number;
   };
+  /**
+   * The Wellfound role-page leg, when it ran.
+   *
+   * `rate_limited` is the one a caller must not read past: it means discovery
+   * stopped early, so what came back is partial rather than all Wellfound had.
+   */
+  wellfound?: {
+    pages_read: number;
+    urls_found: number;
+    jobs_found: number;
+    rate_limited: boolean;
+    elapsed_ms: number;
+  };
   /** When full_sweep started a background catalog read. Poll sweep_results. */
   sweep?: {
     id: string;

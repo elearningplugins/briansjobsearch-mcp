@@ -4,19 +4,43 @@ import type { CatalogRow } from "./catalog.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { buildSweepFilterContract } from "./sweepFilterContract.js";
 import { vendorSearch, vendorPlatformsForSources } from "./vendorSearch.js";
+import { wellfoundLeg } from "./wellfoundLeg.js";
+import { selectRoutes } from "./routeRegistry.js";
 import { normalizeRoles } from "./normalize.js";
 import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
 import { withAbortSignal } from "./deadline.js";
 import type { FindJobsInput } from "./types.js";
 
+export interface SweepRunnerDeps {
+  catalog?: CatalogRow[];
+  expand?: CatalogSweepDeps["expand"];
+  /**
+   * Location for the Wellfound browse leg.
+   *
+   * The catalog itself has no location filter — it slices by country — so this
+   * does not belong on CatalogSweepInput. Wellfound's `/role/l/<role>/<place>`
+   * page is the one leg in a sweep that can use a plain location term, and
+   * omitting it just means the remote list alone.
+   */
+  wellfoundLocation?: string;
+  /** Injected so the leg can be tested without touching the network. */
+  wellfound?: typeof wellfoundLeg;
+  /** Injected for the same reason: a test must not query a live index. */
+  vendorSearch?: typeof vendorSearch;
+}
+
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
 export function createSweepRunner(
   input: CatalogSweepInput,
-  deps: { catalog?: CatalogRow[]; expand?: CatalogSweepDeps["expand"] } = {},
+  deps: SweepRunnerDeps = {},
 ): SweepRunner {
   return async ({ onJob, onProgress, onWarning, signal }) => {
     if (signal?.aborted) throw signal.reason;
     const platforms = vendorPlatformsForSources(input.sources);
+    // Both Wellfound routes answer to the one selector, so excluding Wellfound
+    // from `sources` excludes the browse leg with it, and naming it enables
+    // both. That equivalence is the registry's job, not this function's.
+    const runWellfound = selectRoutes(input.sources).routes.some((route) => route.id === "wellfound-roles");
     /** Says what a lost fast path costs, in the terms someone watching feels it. */
     const quiet = (what: string) =>
       onWarning?.(
@@ -41,7 +65,7 @@ export function createSweepRunner(
     if (platforms.length) {
       try {
         const vendor = await withAbortSignal(signal, () =>
-          vendorSearch({
+          (deps.vendorSearch ?? vendorSearch)({
             roles: input.roles,
             sources: input.sources,
             freshness_hours: input.freshness_hours,
@@ -71,6 +95,25 @@ export function createSweepRunner(
         log.warn("vendor leg of sweep failed", { error: String(error) });
         quiet(`failed: ${String(error)}`);
       }
+    }
+
+    // Additive to the web `site:wellfound.com` query, not a replacement for it:
+    // this leg exists because that query missed a live posting fourteen hours
+    // old. It runs before the catalog because the catalog is the long pole, and
+    // its own pacing keeps it to about fifteen seconds either way.
+    if (runWellfound && input.roles.length) {
+      if (signal?.aborted) throw signal.reason;
+      const run = deps.wellfound ?? wellfoundLeg;
+      const wellfound = await withAbortSignal(signal, () =>
+        run({
+          roles: input.roles,
+          location: deps.wellfoundLocation,
+          freshness_hours: input.freshness_hours,
+          exclude: input.exclude,
+        }),
+      );
+      for (const job of wellfound.jobs) onJob(job);
+      for (const warning of wellfound.warnings) onWarning?.(warning);
     }
 
     const result = await catalogSweep(input, deps.catalog, {

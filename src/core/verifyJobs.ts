@@ -33,6 +33,17 @@ export interface VerifyJobsInput {
   require_live?: boolean;
   exclude?: string[];
   limit?: number;
+  /**
+   * Postings read at once. Default 6.
+   *
+   * Six is right for a mixed list of URLs, where six requests land on six
+   * different hosts. It is wrong for a list that came from one host: Wellfound
+   * answers about ninety requests before it starts refusing everything,
+   * including postings that read fine a minute earlier, so the leg that reads
+   * its browse pages one at a time must not then verify their contents six at
+   * a time. Pass 1 for a single-host list.
+   */
+  concurrency?: number;
 }
 
 export interface RejectedJob {
@@ -152,7 +163,8 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
 
   // --- enrichment ---------------------------------------------------------
   let blocked = 0;
-  const enriched = await mapLimit(examined, 6, async (candidate) => {
+  const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
+  const enriched = await mapLimit(examined, concurrency, async (candidate) => {
     let fields;
     try {
       fields = await enrich({

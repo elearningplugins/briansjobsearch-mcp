@@ -49,6 +49,13 @@ const findJobsMetaShape = {
     jobs_found: z.number(),
     elapsed_ms: z.number(),
   }).optional(),
+  wellfound: z.object({
+    pages_read: z.number(),
+    urls_found: z.number(),
+    jobs_found: z.number(),
+    rate_limited: z.boolean(),
+    elapsed_ms: z.number(),
+  }).optional(),
   sweep: z.object({
     id: z.string(),
     status: z.string(),

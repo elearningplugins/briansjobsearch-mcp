@@ -117,6 +117,16 @@ export async function discoverWellfound(input: {
   roles: string[];
   location?: string;
   limit?: number;
+  /**
+   * Browse pages to read, below the hard MAX_PAGES cap.
+   *
+   * Twelve pages at a 1.2-second gap is about fifteen seconds, which is fine
+   * for a sweep someone watches and far too long inside a request a host is
+   * holding open. A direct search asks for two or three.
+   */
+  max_pages?: number;
+  /** Stop starting new pages once this much time has passed. */
+  budget_ms?: number;
 }): Promise<WellfoundDiscovery> {
   const roles = input.roles.map((r) => r.trim()).filter(Boolean);
   if (!roles.length) return { urls: [], pages: [] };
@@ -124,11 +134,19 @@ export async function discoverWellfound(input: {
   // Widened, because a browse page is one request whatever it returns and the
   // extra role slugs cost only that.
   const widened = widenRoles(roles);
-  const urls = browseUrls(widened, input.location);
+  const capped = Math.max(1, Math.min(input.max_pages ?? MAX_PAGES, MAX_PAGES));
+  const urls = browseUrls(widened, input.location).slice(0, capped);
+  const started = Date.now();
   const found = new Map<string, string>();
   const pages: WellfoundDiscovery["pages"] = [];
 
   for (const [index, page] of urls.entries()) {
+    // Checked before the gap as well as before the request: the gap is most of
+    // what a budget is spent on here.
+    if (input.budget_ms !== undefined && Date.now() - started >= input.budget_ms) {
+      log.info("wellfound discovery hit its budget", { after: index, budget_ms: input.budget_ms });
+      break;
+    }
     if (index > 0) await sleep(PAGE_INTERVAL_MS);
     try {
       const response = await httpFetch(page, { timeoutMs: 20_000, retries: 0 });

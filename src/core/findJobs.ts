@@ -15,6 +15,8 @@ import { searchRolesForFullSweep } from "./planSearchRun.js";
 import { startFullSweep } from "./sweepRunner.js";
 import type { SweepHandle } from "./sweepJobs.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
+import { wellfoundLeg, WELLFOUND_DIRECT } from "./wellfoundLeg.js";
+import { selectRoutes } from "./routeRegistry.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 import { classifyWorkplace } from "./location.js";
@@ -49,6 +51,8 @@ export interface FindJobsDeps {
   sweep?: typeof catalogSweep;
   /** Stand in for the cross-company vendor index. Only for tests. */
   vendorSearch?: typeof vendorSearch;
+  /** Stand in for the Wellfound role-page leg. Only for tests. */
+  wellfound?: typeof wellfoundLeg;
   /** Stand in for full-sweep kickoff. Only for tests. */
   startFullSweep?: (input: FindJobsInput) => SweepHandle;
 }
@@ -295,6 +299,42 @@ async function runPipeline(
     }
   }
 
+  // --- Wellfound role pages -------------------------------------------------
+  // Additive to the site:wellfound.com query above, which is exactly the query
+  // that missed a live posting fourteen hours old. Wellfound has no per-company
+  // board API and answers 403 to anything but a browser on its company pages,
+  // so board expansion has nothing to grip and this is the only way in.
+  //
+  // Selected through the registry, so naming "wellfound" in `sources` enables
+  // this and the web query together, and leaving it out disables both.
+  let wellfoundJobs: Job[] = [];
+  let wellfoundMetaOut: FindJobsResult["meta"]["wellfound"];
+  const wellfoundAsked =
+    !backgroundSweepRunning &&
+    roles.length > 0 &&
+    selectRoutes(input.sources).routes.some((route) => route.id === "wellfound-roles");
+  if (wellfoundAsked) {
+    // wellfoundLeg never throws: a leg that fails comes back as a warning.
+    const found = await (deps.wellfound ?? wellfoundLeg)({
+      roles,
+      location: input.location,
+      freshness_hours: freshnessHours,
+      exclude: input.exclude,
+      // Bounded, because this runs inside a host's request deadline. The sweep
+      // runs the same leg unbounded; see WELLFOUND_DIRECT.
+      ...WELLFOUND_DIRECT,
+    });
+    wellfoundJobs = found.jobs;
+    warnings.push(...found.warnings);
+    wellfoundMetaOut = {
+      pages_read: found.meta.pages.length,
+      urls_found: found.meta.urls_found,
+      jobs_found: found.meta.jobs,
+      rate_limited: found.meta.rate_limited,
+      elapsed_ms: found.meta.elapsed_ms,
+    };
+  }
+
   // --- catalog sweep --------------------------------------------------------
   // The half of the run that does not depend on ranking at all. Search reveals
   // a board only when that board has an indexed posting matching the query,
@@ -328,7 +368,7 @@ async function runPipeline(
     }
   }
 
-  if (!rawHits.length && !catalogJobs.length && !vendorJobs.length) {
+  if (!rawHits.length && !catalogJobs.length && !vendorJobs.length && !wellfoundJobs.length) {
     return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
   }
 
@@ -409,7 +449,7 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs]).filter((job) => !excluded(job, input.exclude ?? []));
+  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter((job) => !excluded(job, input.exclude ?? []));
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {
@@ -446,6 +486,7 @@ async function runPipeline(
         returned: jobs.length,
       },
       vendor: vendorMetaOut,
+      wellfound: wellfoundMetaOut,
       catalog: catalogMetaOut,
       sweep: sweepMeta,
       elapsed_ms: Date.now() - started,
