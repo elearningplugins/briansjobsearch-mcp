@@ -10,7 +10,7 @@ const BASE = "https://wellfound.com";
 /** How many browse pages one call will fetch, whatever it is asked for. */
 const MAX_PAGES = 12;
 
-/** Pause between browse pages. */
+/** One at a time with a gap, because a burst of about ninety requests earned a 429 on every later call — including postings that had read fine a minute earlier. */
 const PAGE_INTERVAL_MS = 1_200;
 
 /** Wellfound's role slugs are kebab-case: "Senior QA Engineer" -> "qa-engineer". */
