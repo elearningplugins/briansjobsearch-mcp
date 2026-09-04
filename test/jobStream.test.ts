@@ -151,3 +151,61 @@ test("narrowing sources narrows the per-leg contract too", () => {
   assert.ok(contract.not_applied.includes("location"));
   assert.ok(contract.legs.length > 0);
 });
+
+// P2 from review, reproduced: URL A in one slot, identity B in another, then a
+// record carrying both. Stopping at the first matching key left both published.
+test("a record bridging two identities merges the slots it proves are one", () => {
+  const stream = new JobStream();
+  // Slot 0: known only by URL — no company or title, so no fuzzy key.
+  stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  // Slot 1: known only by identity, at a different URL.
+  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  assert.equal(stream.jobs.length, 2, "two roads, not yet known to meet");
+
+  // The bridging record: slot 0's URL and slot 1's identity.
+  const result = stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  assert.equal(result.outcome, "merged");
+  assert.equal(stream.jobs.length, 1, "one posting, once");
+  assert.equal(stream.merged, 1);
+});
+
+// A cursor is an index into the slot array, so a retired slot must not shift
+// the jobs behind it into a position the caller has already read past.
+test("merging never shifts a job into a position a cursor has passed", () => {
+  const stream = new JobStream();
+  stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  stream.add(job({ company: "Beta", title: "Dev", apply_url: "https://boards.greenhouse.io/beta/jobs/9" }));
+  const cursorAfterThree = stream.length;
+
+  stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  assert.deepEqual(stream.since(cursorAfterThree), [], "no already-read job is handed over again");
+  assert.equal(stream.length, cursorAfterThree, "a merge retires a slot, it does not add one");
+  assert.deepEqual(
+    stream.jobs.map((j) => j.company).sort(),
+    ["Acme", "Beta"],
+  );
+});
+
+test("a later arrival matching a retired slot's key lands on the survivor", () => {
+  const stream = new JobStream();
+  stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  const again = stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  assert.equal(again.index, 0, "the retired slot's keys point at the survivor");
+  assert.equal(stream.jobs.length, 1);
+});
+
+// The batch pipeline collapses this case; the streaming one has to agree.
+test("the stream and batch dedupe agree on the bridging case", async () => {
+  const { dedupe } = await import("../src/core/dedupe.js");
+  const arrivals = [
+    job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }),
+    job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }),
+    job({ apply_url: "https://acme.com/careers/qa" }),
+  ];
+  const stream = new JobStream();
+  for (const arrival of arrivals) stream.add(arrival);
+  assert.equal(stream.jobs.length, dedupe(arrivals).length);
+});

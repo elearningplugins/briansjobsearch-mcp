@@ -54,13 +54,18 @@ export function createSweepRunner(
     // Board discovery is not a leg of this sweep: what it learns lands in the catalog for the next one.
     const refreshStatus = deps.boardRefresh?.status ?? boardRefreshStatus;
     const startRefresh = deps.boardRefresh?.start ?? refreshBoardSourcesInBackground;
-    const refresh = refreshStatus();
-    if (refresh.enabled && refresh.stale.length) {
-      onWarning?.(
-        `The board sources ${refresh.stale.join(" and ")} are stale and a refresh has started in the background. ` +
-          "Boards it learns enter the next search, not this one.",
-      );
-      startRefresh();
+    // Keeping the catalog current must never fail a search, so the whole check sits inside a boundary rather than only the refresh itself.
+    try {
+      const refresh = refreshStatus();
+      if (refresh.enabled && refresh.stale.length) {
+        onWarning?.(
+          `The board sources ${refresh.stale.join(" and ")} are stale and a refresh has started in the background. ` +
+            "Boards it learns enter the next search, not this one.",
+        );
+        startRefresh();
+      }
+    } catch (error) {
+      onWarning?.(`The board-refresh schedule could not be read: ${String(error)}. The search is unaffected.`);
     }
     const platforms = vendorPlatformsForSources(input.sources);
     // Both Wellfound routes answer to one selector, so naming or omitting it moves them together.
@@ -145,15 +150,26 @@ export function createSweepRunner(
       );
       for (const job of wellfound.jobs) onJob(job);
       for (const warning of wellfound.warnings) onWarning?.(warning);
+      // Failed when no browse page answered at all, capped when some did not: "complete" on a silent outage is exactly the ambiguity the lifecycle exists to remove.
+      const wellfoundState = wellfound.meta.failed
+        ? "failed"
+        : wellfound.meta.rate_limited || wellfound.meta.unreachable > 0
+          ? "capped"
+          : "complete";
       leg("wellfound-roles", {
-        // A 429 stopped discovery early: what came back is partial, and "complete" would say the opposite.
-        state: wellfound.meta.rate_limited ? "capped" : "complete",
+        state: wellfoundState,
         requests: wellfound.meta.pages.length + wellfound.meta.urls_verified,
         candidates: wellfound.meta.urls_found,
         unit: "posting URLs",
         jobs: wellfound.meta.jobs,
         rate_limited: wellfound.meta.rate_limited,
-        ...(wellfound.meta.rate_limited ? { detail: "Wellfound rate-limited the browse pages" } : {}),
+        ...(wellfoundState === "failed"
+          ? { detail: "no Wellfound browse page could be reached" }
+          : wellfound.meta.rate_limited
+            ? { detail: "Wellfound rate-limited the browse pages" }
+            : wellfound.meta.unreachable > 0
+              ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
+              : {}),
       });
     }
 

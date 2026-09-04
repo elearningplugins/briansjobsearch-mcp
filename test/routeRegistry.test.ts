@@ -185,7 +185,7 @@ test("find_jobs says a refresh token controls nothing rather than ignoring it", 
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "bluesky"], full_sweep: false, use_catalog: false },
     { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }) },
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }) },
   );
   assert.match(result.warnings.join(" "), /cannot be selected per search/);
 });

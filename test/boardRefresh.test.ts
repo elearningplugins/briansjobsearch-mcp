@@ -168,7 +168,7 @@ test("a sweep starts a stale refresh in the background and says so", async () =>
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: ["hacker-news"] }),
         start: () => { started++; },
@@ -187,7 +187,7 @@ test("a sweep starts nothing when every board source is current", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: [] }),
         start: () => { started++; },
@@ -196,4 +196,60 @@ test("a sweep starts nothing when every board source is current", async () => {
   );
   await runner({ onJob: () => {}, onProgress: () => {}, onWarning: () => {} });
   assert.equal(started, 0);
+});
+
+// P2 from review: `{"hacker-news":{}}` is valid JSON and an invalid record, and
+// boardRefreshStatus fed its missing last_run_at to new Date(...).toISOString().
+test("a structurally invalid record is discarded, not fed to new Date", () => {
+  const path = statePath();
+  writeFileSync(path, JSON.stringify({ "hacker-news": {}, bluesky: { last_run_at: "yesterday" } }), "utf8");
+  assert.deepEqual(readRefreshState(path), {});
+  const status = boardRefreshStatus(Date.now(), path);
+  assert.deepEqual(status.stale, BOARD_SOURCE_IDS);
+  assert.equal(status.sources.every((s) => s.last_run_at === null), true);
+});
+
+test("a record with the wrong field types anywhere is discarded whole", () => {
+  const path = statePath();
+  writeFileSync(path, JSON.stringify({
+    "hacker-news": { last_run_at: Date.now(), ok: "yes", boards: 1, requests: 1, warnings: [] },
+    bluesky: { last_run_at: Date.now(), ok: true, boards: 1, requests: 1, warnings: [1, 2] },
+  }), "utf8");
+  assert.deepEqual(readRefreshState(path), {});
+});
+
+test("a valid record beside an invalid one survives", () => {
+  const path = statePath();
+  const good = { last_run_at: Date.now(), ok: true, boards: 3, requests: 144, warnings: [] };
+  writeFileSync(path, JSON.stringify({ "hacker-news": good, bluesky: null }), "utf8");
+  const state = readRefreshState(path);
+  assert.deepEqual(state["hacker-news"], good);
+  assert.equal(state.bluesky, undefined);
+});
+
+// The sweep must not die because a state file on disk is malformed.
+test("a sweep survives a refresh schedule that cannot be read", async () => {
+  const { createSweepRunner } = await import("../src/core/sweepRunner.js");
+  const warnings: string[] = [];
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
+    {
+      catalog: [],
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      boardRefresh: {
+        status: () => { throw new Error("EACCES"); },
+        start: () => {},
+      },
+    },
+  );
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: (w) => warnings.push(w) });
+  assert.match(warnings.join(" "), /schedule could not be read/);
+  assert.match(warnings.join(" "), /search is unaffected/);
+});
+
+test("the schedule is written through a temp file, leaving no partial state", () => {
+  const path = statePath();
+  writeRefreshState({ "hacker-news": { last_run_at: 1, ok: true, boards: 0, requests: 0, warnings: [] } }, path);
+  assert.equal(existsSync(path), true);
+  assert.equal(existsSync(`${path}.${process.pid}.tmp`), false, "the temp file is renamed, not left behind");
 });

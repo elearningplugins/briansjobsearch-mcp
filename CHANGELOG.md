@@ -31,6 +31,24 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A Wellfound outage is no longer reported as a completed search. A browse page
+  whose request never completed is recorded as `status: 0` and the crawl carries
+  on, so an offline platform returned zero jobs, no warning and a complete leg.
+  Unreachable pages are counted, warned about, and mark the leg failed (none
+  answered) or capped (some did not). (#73, #74)
+- A malformed board-refresh state file can no longer fail a sweep. Every
+  persisted field is validated and an invalid record discarded — `{"hacker-news":{}}`
+  is valid JSON that reached `new Date(undefined).toISOString()` — the schedule is
+  written through a temp file and renamed, and reading it sits inside a failure
+  boundary. (#75)
+- Incremental dedupe merges slots when a later record proves two published rows
+  are one posting. It stopped at the first matching key, so a record carrying
+  one row's URL and another's identity left both published where the batch
+  pipeline collapses them. A retired slot becomes a tombstone rather than being
+  removed, so cursors keep their meaning. (#76)
+- The route registry said the Wellfound leg ignores `remote`, `freshness_hours`
+  and `exclude`, which `list_sources` and `sweep_filter_contract.legs` then
+  published — the opposite of what the leg does. (#72, #73)
 - The Wellfound leg now applies `remote`. It was merged into results
   unfiltered, so `remote: false` could return remote postings and `remote:
   true` on-site ones — contradicting the sweep's own filter contract. (#73)

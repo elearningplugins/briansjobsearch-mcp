@@ -22,21 +22,40 @@ export function jobKeys(job: Job): string[] {
 }
 
 export interface AddResult {
-  /** "added" when the job is new, "superseded" when it replaced a worse copy. */
-  outcome: "added" | "superseded" | "duplicate";
+  /** "merged" when the arrival proved two published slots were one posting. */
+  outcome: "added" | "superseded" | "duplicate" | "merged";
   /** Where it sits in `jobs`. Unchanged by a supersede, which is the point. */
   index: number;
 }
 
 export class JobStream {
-  private readonly slots: Job[] = [];
+  // A retired slot becomes null rather than being spliced out, because a cursor
+  // is an index into this array and removing an element would shift every job
+  // behind it into a position some caller has already read past.
+  private readonly slots: Array<Job | null> = [];
   private readonly index = new Map<string, number>();
   private supersededCount = 0;
   private duplicateCount = 0;
+  private mergedCount = 0;
 
   /** Every logical posting, best copy of each, in the order first seen. */
   get jobs(): Job[] {
-    return this.slots;
+    return this.slots.filter((job): job is Job => job !== null);
+  }
+
+  /** Cursor space: positions handed out, retired ones included. */
+  get length(): number {
+    return this.slots.length;
+  }
+
+  /** Jobs at or after a cursor, so a caller is never handed one twice. */
+  since(cursor: number): Job[] {
+    return this.slots.slice(Math.max(0, cursor)).filter((job): job is Job => job !== null);
+  }
+
+  /** How many slots were retired because a later record proved two were one posting. */
+  get merged(): number {
+    return this.mergedCount;
   }
 
   /** How many times a better copy of an already-published posting arrived. */
@@ -52,16 +71,13 @@ export class JobStream {
   /** Offer a job to the stream. */
   add(job: Job): AddResult {
     const keys = jobKeys(job);
-    let slot: number | undefined;
-    for (const key of keys) {
-      const found = this.index.get(key);
-      if (found !== undefined) {
-        slot = found;
-        break;
-      }
-    }
+    // Every matching slot, not the first: a record carrying URL A and identity B
+    // proves the slot holding A and the slot holding B were always one posting,
+    // and stopping at the first match left both of them published.
+    const matched = [...new Set(keys.map((key) => this.index.get(key)).filter((at): at is number => at !== undefined))]
+      .sort((a, b) => a - b);
 
-    if (slot === undefined) {
+    if (!matched.length) {
       const at = this.slots.length;
       this.slots.push(job);
       // Both keys point at the slot, so the next arrival matches by whichever road it came in on.
@@ -69,15 +85,34 @@ export class JobStream {
       return { outcome: "added", index: at };
     }
 
-    // A posting can gain a key it lacked, and that key must point at the slot it already occupies.
-    for (const key of keys) if (!this.index.has(key)) this.index.set(key, slot);
+    // The earliest slot survives, so a caller who already read it keeps the position it had.
+    const surviving = matched[0]!;
+    // Starts from what is held and only moves on a strict improvement, so an
+    // identical arrival is a duplicate rather than a supersede of itself.
+    const heldBefore = this.slots[surviving] ?? job;
+    let winner = heldBefore;
+    for (const at of matched.slice(1)) {
+      const held = this.slots[at];
+      if (held && better(held, winner)) winner = held;
+    }
+    if (better(job, winner)) winner = job;
 
-    if (better(job, this.slots[slot]!)) {
-      this.slots[slot] = job;
+    for (const at of matched.slice(1)) {
+      this.slots[at] = null;
+      this.mergedCount++;
+    }
+    // Every key of every merged slot now points at the survivor, or a later
+    // arrival would reopen a slot that has been retired.
+    for (const [key, at] of this.index) if (matched.includes(at)) this.index.set(key, surviving);
+    for (const key of keys) this.index.set(key, surviving);
+
+    this.slots[surviving] = winner;
+    if (matched.length > 1) return { outcome: "merged", index: surviving };
+    if (heldBefore !== winner) {
       this.supersededCount++;
-      return { outcome: "superseded", index: slot };
+      return { outcome: "superseded", index: surviving };
     }
     this.duplicateCount++;
-    return { outcome: "duplicate", index: slot };
+    return { outcome: "duplicate", index: surviving };
   }
 }

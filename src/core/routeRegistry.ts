@@ -113,7 +113,8 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     // Shares the token with the wellfound web route so `sources: ["wellfound"]` means all of Wellfound.
     selector: "wellfound",
     default: true,
-    filters: ["roles", "location"],
+    // Discovery applies roles and location; verification applies freshness and exclude, and the leg itself applies remote.
+    filters: ["roles", "location", "freshness_hours", "exclude", "remote"],
     bounds: "One `/role/` page per role, fetched sequentially with a 1.2s gap; stops on the first rate-limited response.",
     runner: "core/wellfound.discoverWellfound",
     authoritative_timestamp: false,

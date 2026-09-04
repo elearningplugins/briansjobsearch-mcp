@@ -76,12 +76,12 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
   return {
     id: record.id,
     status: record.status,
-    jobs: record.stream.jobs.slice(since),
+    jobs: record.stream.since(since),
     error: record.error,
     warnings: record.warnings_dropped
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
       : [...record.warnings],
-    next_cursor: record.stream.jobs.length,
+    next_cursor: record.stream.length,
     meta: {
       roles: record.input.roles,
       boards_read: record.boards_read,
@@ -91,6 +91,7 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
       legs: record.legs.list(),
       superseded: record.stream.superseded,
       duplicates: record.stream.duplicates,
+      merged: record.stream.merged,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
       throttled: record.throttled,

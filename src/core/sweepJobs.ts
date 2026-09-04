@@ -53,6 +53,8 @@ export interface SweepView {
     superseded: number;
     /** Arrivals that were the same posting and no better than what was held. */
     duplicates: number;
+    /** Slots retired because a later record proved two published rows were one posting. */
+    merged: number;
     /** Each leg's own lifecycle: pending, running, complete, capped, failed or skipped, with what it spent. */
     legs: LegStatus[];
     /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */

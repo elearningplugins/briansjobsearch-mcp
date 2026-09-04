@@ -1,5 +1,5 @@
 /** Keeping the board catalog current, without anyone having to ask. */
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 
@@ -46,11 +46,33 @@ export function refreshEnabled(): boolean {
   return learnedEnabled() && process.env.BJS_BOARD_REFRESH !== "off";
 }
 
+/** A record only counts if every field is the type the rest of this module assumes. */
+function validRecord(value: unknown): value is RefreshRecord {
+  if (!value || typeof value !== "object") return false;
+  const r = value as Record<string, unknown>;
+  return (
+    typeof r.last_run_at === "number" &&
+    Number.isFinite(r.last_run_at) &&
+    typeof r.ok === "boolean" &&
+    typeof r.boards === "number" &&
+    typeof r.requests === "number" &&
+    Array.isArray(r.warnings) &&
+    r.warnings.every((w) => typeof w === "string")
+  );
+}
+
 export function readRefreshState(path = refreshStatePath()): RefreshState {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
-    return parsed as RefreshState;
+    // Every field is validated, not just the wrapper: `{"hacker-news":{}}` is
+    // valid JSON and an invalid record, and it used to reach `new Date(undefined)`.
+    const state: RefreshState = {};
+    for (const source of BOARD_SOURCE_IDS) {
+      const record = (parsed as Record<string, unknown>)[source];
+      if (validRecord(record)) state[source] = record;
+    }
+    return state;
   } catch {
     // No file yet is the normal case on a first run, and a corrupt one is not worth failing a search over — the worst case is one extra refresh.
     return {};
@@ -58,10 +80,15 @@ export function readRefreshState(path = refreshStatePath()): RefreshState {
 }
 
 export function writeRefreshState(state: RefreshState, path = refreshStatePath()): void {
+  const temp = `${path}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+    // Written beside the file and renamed over it, so a crash mid-write leaves
+    // the old schedule rather than a half-written one.
+    writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+    renameSync(temp, path);
   } catch (error) {
+    try { unlinkSync(temp); } catch { /* the temp file may never have been created */ }
     // Losing the schedule costs an extra refresh, not a search.
     log.info("could not write the board refresh schedule", { path, error: String(error) });
   }

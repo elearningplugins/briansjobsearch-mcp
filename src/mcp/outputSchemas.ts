@@ -293,6 +293,7 @@ const sweepViewMetaShape = {
   exhaustive: z.boolean(),
   superseded: z.number(),
   duplicates: z.number(),
+  merged: z.number(),
   legs: z.array(z.object({
     leg: z.string(),
     label: z.string(),

@@ -32,6 +32,10 @@ export interface WellfoundLegResult {
   jobs: Job[];
   warnings: string[];
   meta: {
+    /** Browse pages whose request never completed, as against ones that answered. */
+    unreachable: number;
+    /** True when no browse page answered, so the platform went unsearched. */
+    failed: boolean;
     /** Browse pages fetched, and how they answered. */
     pages: WellfoundDiscovery["pages"];
     /** True when a 429 cut discovery short, so coverage is partial not empty. */
@@ -62,6 +66,8 @@ export async function wellfoundLeg(
     warnings,
     meta: {
       pages,
+      unreachable: pages.filter((page) => page.status === 0).length,
+      failed: pages.length > 0 && pages.every((page) => page.status === 0),
       rate_limited: rateLimited,
       urls_found: found,
       urls_verified: 0,
@@ -89,10 +95,21 @@ export async function wellfoundLeg(
 
   // A page that answered 429 is the host refusing, not a page with no jobs.
   const rateLimited = discovered.pages.some((page) => page.status === 429);
+  // status 0 is a request that never completed — DNS, a socket hang-up, a timeout — which discoverWellfound records and carries on from.
+  const unreachable = discovered.pages.filter((page) => page.status === 0).length;
+  const allFailed = discovered.pages.length > 0 && unreachable === discovered.pages.length;
   if (rateLimited) {
     warnings.push(
       "Wellfound rate-limited the browse pages, so discovery stopped early. What it returned is partial, " +
         "not the whole of Wellfound — retry later rather than concluding there is nothing there.",
+    );
+  }
+  if (unreachable) {
+    warnings.push(
+      `${unreachable} of ${discovered.pages.length} Wellfound browse page(s) could not be reached at all. ` +
+        (allFailed
+          ? "Wellfound was not searched on this run — that is not the same as Wellfound having nothing."
+          : "What came back is partial rather than the whole of Wellfound."),
     );
   }
 
@@ -135,6 +152,8 @@ export async function wellfoundLeg(
       warnings,
       meta: {
         pages: discovered.pages,
+        unreachable,
+        failed: allFailed,
         rate_limited: rateLimited,
         urls_found: discovered.urls.length,
         urls_verified: urls.length,
