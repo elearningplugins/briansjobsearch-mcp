@@ -24,6 +24,14 @@ test.afterEach(() => {
  * These run the real server over an in-memory transport. No network: every tool
  * exercised here reads the shipped catalog or nothing at all.
  */
+/**
+ * These tests are about registration invariants — every tool's schemas,
+ * annotations and filter vocabulary — so they inspect the whole registered
+ * surface, not the shorter default listing. What a client is *offered* is
+ * budgeted in toolSurface.test.ts instead.
+ */
+process.env.BJS_ADVANCED_TOOLS = "1";
+
 async function connect() {
   const server = createServer();
   const client = new Client({ name: "test", version: "0" });
@@ -83,7 +91,7 @@ test("every tool advertises outputSchema for structured results", async () => {
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 16);
+    assert.equal(tools.length, 16, "every tool is registered; six of them are hidden from the default listing");
     for (const tool of tools) {
       assert.ok(tool.outputSchema, `${tool.name} should declare outputSchema`);
     }

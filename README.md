@@ -372,13 +372,19 @@ A published-npm example lives in
 [docs/mcp-stdio-config.npm.example.json](docs/mcp-stdio-config.npm.example.json)
 for after release.
 
-Restart the client, then ask it to list its tools. All 16 should appear:
-`catalog_boards`, `deep_sweep`, `discover_bluesky`, `discover_hacker_news`,
-`discover_wellfound`, `expand_boards`, `expand_career_page`, `find_jobs`,
-`list_sources`, `plan_search`, `refine_search`, `render_report`, `scan_site`,
-`sweep_results`, `vendor_search`, and `verify_jobs`. `plan_search` and
-`list_sources` need no network, so they are the quickest check that the server
-is wired up correctly.
+Restart the client, then ask it to list its tools. Ten should appear:
+`catalog_boards`, `expand_boards`, `expand_career_page`, `find_jobs`,
+`list_sources`, `plan_search`, `render_report`, `scan_site`, `sweep_results`,
+and `verify_jobs`. `plan_search` and `list_sources` need no network, so they
+are the quickest check that the server is wired up correctly.
+
+Six more are registered but not listed: `deep_sweep`, `discover_bluesky`,
+`discover_hacker_news`, `discover_wellfound`, `refine_search`, and
+`vendor_search`. Each is an internal leg a search now runs on its own, and
+offering them spent about eighteen thousand tokens of a client's context on
+this server's own call graph before a single search ran. **They remain callable
+by name** — hiding is not removing, and nothing that already calls one of them
+breaks. Set `BJS_ADVANCED_TOOLS=1` to list them again.
 
 ### Once the repo is public
 

@@ -6,7 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The default tool listing is ten tools rather than sixteen, and `tools/list`
+  is 54,362 bytes rather than 71,163 — about a quarter of the context a client
+  spent before its first search. `deep_sweep`, `discover_bluesky`,
+  `discover_hacker_news`, `discover_wellfound`, `refine_search` and
+  `vendor_search` are internal legs a search now runs on its own; they are
+  hidden from the listing and **remain callable by name**, so nothing that
+  already calls one of them breaks. `BJS_ADVANCED_TOOLS=1` lists them again.
+  A test budgets the tool count, the total payload and each description, so the
+  surface cannot drift back. (#77, #59)
+- `sources` is resolved through one route registry covering every way the
+  server reaches a job, not just the web-search domains. `sources:
+  ["wellfound"]` now means all of Wellfound rather than its search domain
+  alone, and naming a platform still runs the catalog and board expansion for
+  it. `list_sources` is derived from the registry and states what omitting
+  `sources` covers, including why the aggregators are left out. (#72)
+- Hacker News and Bluesky board discovery run on a refresh cadence instead of
+  once per search, and both now probe a board before learning it. The boards a
+  refresh learns enter the next search, which the run says rather than implies.
+  `BJS_BOARD_REFRESH=off` disables it; `BJS_BOARD_REFRESH_TTL_MS` sets the
+  cadence. (#75)
+
 ### Added
+
+- The Wellfound `/role/` browse crawl runs as a default leg of `find_jobs` and
+  of every sweep, additive to the `site:wellfound.com` query that missed a live
+  posting fourteen hours old. Pacing, caps and rate-limit handling are
+  preserved; a direct search runs a bounded shape of it and says what it did
+  not read. (#73)
+- Per-leg status on a long run: `pending`, `running`, `complete`, `capped`,
+  `failed` or `skipped`, with requests, candidates, jobs and rate limiting.
+  `capped` is the distinction that matters — a leg that stopped against its
+  budget is finished but not whole. A failing leg no longer fails the run.
+  `sweep_results` also returns `search_id` beside `id`. (#74)
+- Cross-leg deduplication resolves the same opening reached by several routes
+  in favour of the first-party copy, publishing each logical posting exactly
+  once so a caller polling with a cursor never receives it twice. (#76)
 
 - Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
   reordered by boards the family memory has matched, then by the industries a
