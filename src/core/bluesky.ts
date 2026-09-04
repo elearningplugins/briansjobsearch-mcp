@@ -89,16 +89,7 @@ export interface BlueskyDiscoveryInput {
   feeds?: string[];
   maxPages?: number;
   fetch?: (url: string) => Promise<FeedPage>;
-  /**
-   * Which candidates actually answer. Null skips the check, and then nothing
-   * is written down — an unverified board may be returned but is never learned.
-   *
-   * This used to be missing entirely: Bluesky recorded whatever it parsed
-   * while Hacker News probed first, so the same unreachable token was rejected
-   * from one source and learned from the other. People paste these links by
-   * hand in both places, and a board that answers nothing costs a request on
-   * every sweep for ever.
-   */
+  /** Which candidates actually answer. */
   validate?: ((boards: BoardRef[]) => Promise<BoardRef[]>) | null;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
@@ -163,9 +154,7 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
     );
   }
 
-  // A board named once is one this tool can read directly for ever after,
-  // which is worth more than the post that named it. Only what answered, and
-  // only when it was checked — same rule as Hacker News.
+  // A board named once is one this tool can read directly for ever after, which is worth more than the post that named it.
   if (validate && kept.length) record(kept.map((b) => ({ ...b, name: "" })));
 
   const elapsed = Date.now() - started;

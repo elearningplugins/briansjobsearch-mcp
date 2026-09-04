@@ -1,29 +1,4 @@
-/**
- * What each leg of a run is doing, while it is doing it.
- *
- * A complete catalog crawl is one to two hours. The sweep store could already
- * hand back jobs incrementally, but everything it said about progress was the
- * catalog's: boards read out of a slice total. The other legs — the
- * cross-company indexes, the Wellfound browse pages, the background board
- * refresh — were invisible. A run whose index leg had failed and whose catalog
- * was three minutes from its first match looked exactly like a run that was
- * working, for three minutes.
- *
- * So each leg reports its own lifecycle. The states are deliberately plain:
- *
- *   pending    registered, not started
- *   running    started, not finished
- *   complete   finished, having read everything it was going to read
- *   capped     finished early against a documented bound — a budget, a page
- *              cap, a rate limit. Not a failure, and emphatically not the same
- *              as complete: the difference is whether coverage is whole
- *   failed     did not finish. The run continues; this leg contributed nothing
- *   skipped    not selected for this run, and why
- *
- * "Complete" for a run means every enabled leg reached one of the terminal
- * states, not that everything findable was found. A run of five capped legs is
- * complete and bounded, and says so.
- */
+/** What each leg of a run is doing, while it is doing it. */
 export type LegState = "pending" | "running" | "complete" | "capped" | "failed" | "skipped";
 
 export interface LegStatus {
@@ -58,12 +33,7 @@ export function isTerminal(state: LegState): boolean {
   return TERMINAL_STATES.includes(state);
 }
 
-/**
- * The legs of one run, in registry order.
- *
- * Ordered rather than a bare map because a caller renders this as a status
- * list, and a list whose rows reorder as they finish is unreadable.
- */
+/** The legs of one run, in registry order. */
 export class LegTracker {
   private readonly legs = new Map<string, LegStatus>();
 

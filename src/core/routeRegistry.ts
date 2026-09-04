@@ -1,27 +1,4 @@
-/**
- * Every way this server can reach a job, in one list.
- *
- * Before this existed, "search all sources" could not be answered, let alone
- * tested. SOURCES enumerated web-search domains and nothing else, so the
- * Wellfound `/role/` crawl, the SmartRecruiters and Workable indexes, the
- * catalog sweep, board expansion, career-page following and the Hacker News and
- * Bluesky board discoverers were each reachable only by knowing they were
- * there. `sources: ["wellfound"]` selected the web domain and silently left the
- * specialized crawl out. DEFAULT_SOURCES quietly dropped nvoids, builtin and
- * glassdoor with no statement anywhere that "everything" excluded them.
- *
- * So a route is declared here with its kind, what it emits, which filters it
- * actually applies, the bound on the work it may do, and whether omitting
- * `sources` selects it. `list_sources` is derived from this, and the tests
- * assert the registry against the modules it describes, so the two cannot drift
- * apart quietly.
- *
- * What "everything" means, precisely: attempting every registered route whose
- * `default` is true, within each route's declared bound, and reporting any
- * route that did not complete. It does not mean exhaustive coverage of the web,
- * of any platform, or of the catalog — every route here is bounded, and a
- * bounded route that stops early is a reported partial result, not a failure.
- */
+/** Every way this server can reach a job, in one list. */
 import { SOURCES, DEFAULT_SOURCES } from "./sources.js";
 import { VENDOR_INDEX_PLATFORMS } from "./vendorSearch.js";
 import { CATALOG_SWEEP_BUDGET_MS } from "./catalogSweep.js";
@@ -62,11 +39,7 @@ export interface SearchRoute {
   label: string;
   kind: RouteKind;
   output: RouteOutput;
-  /**
-   * The `sources` token that selects this route. Usually the id; Wellfound's
-   * two routes share the token "wellfound" so one name controls both, and the
-   * index routes share the token of the platform they read.
-   */
+  /** The `sources` token that selects this route. */
   selector: string;
   /** True when omitting `sources` selects this route. */
   default: boolean;
@@ -82,33 +55,13 @@ export interface SearchRoute {
   authoritative_timestamp: boolean;
   /** True when this route's postings always lose to a first-party ATS in dedupe. */
   aggregator: boolean;
-  /**
-   * True when the route runs for whatever sources were chosen, rather than
-   * being chosen itself.
-   *
-   * The catalog sweep and board expansion are not platforms a caller picks
-   * between: `sources: ["greenhouse"]` means read Greenhouse — through search,
-   * through the catalogued Greenhouse boards, and by expanding the boards that
-   * turns up. Treating them as selectable made a Greenhouse-only search look
-   * like a run with no catalog leg, which is not what it does and not what a
-   * caller asked for.
-   */
+  /** True when the route runs for whatever sources were chosen, rather than being chosen itself. */
   cross_cutting?: boolean;
 }
 
 const WEB_FILTERS: RouteFilter[] = ["roles", "keywords", "location", "seniority", "freshness_hours"];
 
-/**
- * Aggregators are off by default and this says so out loud.
- *
- * They are indexed heavily and they do return postings, but none of the three
- * can be attributed to an employer with confidence: nvoids never names the end
- * client, and builtin and glassdoor republish a requisition that already exists
- * on the employer's own ATS. Including them by default would inflate every
- * count with copies of results the first-party routes already found. They stay
- * one `sources` entry away rather than being removed, because a caller
- * deliberately looking for staffing reqs has a real use for them.
- */
+/** Aggregators are off by default and this says so out loud. */
 const AGGREGATOR_REASON =
   "Aggregator: postings are reposts or cannot be attributed to a named employer, " +
   "so they would duplicate first-party ATS results. Name it in `sources` to include it.";
@@ -138,9 +91,7 @@ function indexRoutes(): SearchRoute[] {
     label: `${platform === "smartrecruiters" ? "SmartRecruiters" : "Workable"} cross-company index`,
     kind: "index" as const,
     output: "jobs" as const,
-    // One name controls the platform. Asking for "workable" and getting the
-    // web domain but not the index that answers for every Workable company at
-    // once is the sort of split this registry exists to remove.
+    // One name controls the platform.
     selector: platform,
     default: true,
     filters: ["roles", "remote", "exclude", "freshness_hours"],
@@ -157,9 +108,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     label: "Wellfound role-page discovery",
     kind: "discovery",
     output: "urls",
-    // Shares the token with the wellfound web route on purpose: #72 asks that
-    // `sources: ["wellfound"]` mean all of Wellfound, not the half of it that
-    // happens to be a search domain.
+    // Shares the token with the wellfound web route so `sources: ["wellfound"]` means all of Wellfound.
     selector: "wellfound",
     default: true,
     filters: ["roles", "location"],
@@ -202,8 +151,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     kind: "board",
     output: "jobs",
     selector: "career-page",
-    // Needs a URL the caller supplies, so it cannot run as part of an
-    // unqualified "search everything" — there is nothing to point it at.
+    // Needs a URL the caller supplies, so it cannot run as part of an unqualified "search everything" — there is nothing to point it at.
     default: false,
     excluded_reason: "Needs a career-page URL from the caller; there is nothing to point it at in an unqualified search.",
     filters: ["roles", "freshness_hours"],
@@ -232,9 +180,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     kind: "discovery",
     output: "boards",
     selector: "hacker-news",
-    // Emits boards, not jobs, and the boards it finds are the same ones the
-    // catalog already holds a day later. It belongs on a refresh cadence
-    // (#75), not on the critical path of a search a user is waiting on.
+    // Emits boards, not jobs, and the boards it finds are the same ones the catalog already holds a day later.
     default: false,
     excluded_reason: "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
     filters: [],
@@ -259,13 +205,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
   },
 ];
 
-/**
- * The coverage claim, in one sentence, so nothing else has to guess at it.
- *
- * Stated as a bound rather than a promise: every route here stops somewhere,
- * and a route that stopped early is a partial result the run reports, not a
- * silent gap and not a failure.
- */
+/** The coverage claim, in one sentence, so nothing else has to guess at it. */
 export const EVERYTHING_MEANS =
   "Omitting `sources` attempts every default route within its declared bound and reports any route " +
   "that did not complete. It does not mean exhaustive coverage of the web, of a platform, or of the " +
@@ -299,21 +239,13 @@ export interface RouteSelection {
   everything: boolean;
 }
 
-/**
- * Resolve a `sources` list to routes.
- *
- * Omitted or empty means every default route — the one documented meaning.
- * A named token selects every route that shares it, so "wellfound" brings both
- * Wellfound routes and "workable" brings the web domain and the index together.
- * Naming an aggregator opts it in; that is the only way it runs.
- */
+/** Resolve a `sources` list to routes. */
 export function selectRoutes(sources?: string[]): RouteSelection {
   const named = (sources ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (!named.length) return { routes: DEFAULT_ROUTES, unknown: [], everything: true };
 
   const wanted = new Set(named);
-  // A cross-cutting route runs alongside whatever was named, unless the caller
-  // named it explicitly to run it alone.
+  // A cross-cutting route runs alongside whatever was named, unless the caller named it explicitly to run it alone.
   const namedCrossCutting = ROUTES.some((r) => r.cross_cutting && wanted.has(r.selector));
   const routes = ROUTES.filter(
     (r) => wanted.has(r.selector) || (r.cross_cutting && r.default && !namedCrossCutting),

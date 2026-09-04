@@ -7,15 +7,7 @@ import { createServer } from "../src/mcp/index.js";
 import { HIDDEN_TOOLS, advancedToolsEnabled, isHidden } from "../src/mcp/toolSurface.js";
 import { resetSweeps } from "../src/core/sweepJobs.js";
 
-/**
- * Budgets, not observations.
- *
- * The audit baseline was 16 tools and 71,163 bytes of tools/list — about
- * eighteen thousand tokens a client spends before a search runs. These
- * ceilings sit above where the surface stands today and below where it was, so
- * a new tool or a description that grows without thought fails here rather
- * than in someone's context window.
- */
+/** Budgets, not observations. */
 const TOOL_COUNT_MAX = 11;
 const TOOLS_LIST_BYTES_MAX = 58_000;
 const DESCRIPTION_BYTES_MAX = 3_000;
@@ -72,8 +64,7 @@ test("the internal legs are absent from the listing", async () => {
   }
 });
 
-// The distinction the whole design rests on: hiding is not removing. A client
-// that already calls one of these by name keeps working.
+// The distinction the whole design rests on: hiding is not removing.
 test("a hidden tool still answers when called by name", async () => {
   const { client, close } = await connect();
   try {
@@ -114,15 +105,7 @@ test("the advanced flag brings the internal legs back into the listing", async (
   }
 });
 
-/**
- * Tool-selection fixtures.
- *
- * A consolidation is only safe if every job a caller actually arrives with is
- * still served by a tool they can see. These name the six shapes #77 lists and
- * assert the offered surface answers each one — so hiding a tool that turns
- * out to be the only route to a scenario fails here rather than silently
- * making that scenario unreachable.
- */
+/** Tool-selection fixtures. */
 const SELECTION_FIXTURES: Array<{ scenario: string; tool: string }> = [
   { scenario: "delegated: the host has its own web search and wants the queries", tool: "plan_search" },
   { scenario: "server-side: the host has no web search and wants the server to find jobs", tool: "find_jobs" },
@@ -148,8 +131,7 @@ test("every scenario a caller arrives with is served by an offered tool", async 
   }
 });
 
-// A caller starting a long search reaches it through plan_search, which starts
-// the sweep and returns its id — deep_sweep is not needed to get there.
+// A caller starting a long search reaches it through plan_search, which starts the sweep and returns its id — deep_sweep is not needed to get there.
 test("a long search is reachable without the tools that were hidden", async () => {
   const { client, close } = await connect();
   try {

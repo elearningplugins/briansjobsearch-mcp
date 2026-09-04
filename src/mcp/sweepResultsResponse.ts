@@ -18,8 +18,6 @@ function buildPayload(
   const paginated = jobs.length < view.jobs.length;
   const next_cursor = paginated ? baseSince + jobs.length : view.next_cursor;
   // `search_id` is the same value under the name a comprehensive run uses.
-  // Both are returned rather than one renamed, so existing sweep_id clients
-  // keep working across the release that introduces the new vocabulary.
   return { ...view, jobs, next_cursor, next_step, search_id: view.id };
 }
 

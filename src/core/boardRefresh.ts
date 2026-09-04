@@ -1,23 +1,4 @@
-/**
- * Keeping the board catalog current, without anyone having to ask.
- *
- * Hacker News and Bluesky do not answer a search. They acquire board ids —
- * role-independent, query-independent facts about which companies publish a
- * board and where — which then enter later catalog loads through the learned
- * store. Running them per search was wrong twice over: the same 144 Algolia
- * queries and 25 feed requests were repeated for every role, and the boards
- * they found could not help the run that paid for them, because a board
- * learned mid-sweep is read on the next sweep, not this one.
- *
- * So they run on a clock instead. A search checks whether the board sources are
- * stale and, if they are, starts a refresh in the background and carries on —
- * it does not wait, and it says so rather than implying the run included them.
- * What the refresh learns is in the catalog by the next search.
- *
- * Coalescing matters here more than it looks: two searches starting a second
- * apart must not both fire 169 requests at two APIs. One refresh runs, and the
- * second caller joins the one already in flight.
- */
+/** Keeping the board catalog current, without anyone having to ask. */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -31,15 +12,7 @@ export type BoardSourceId = "hacker-news" | "bluesky";
 
 export const BOARD_SOURCE_IDS: BoardSourceId[] = ["hacker-news", "bluesky"];
 
-/**
- * How long a board source stays current.
- *
- * Both are cheap to be wrong about in one direction only: a stale catalog
- * misses boards that exist, which is the failure this whole tool is about, and
- * a too-eager refresh spends 169 requests on two public APIs that owe us
- * nothing. A day is the compromise — the HN thread is monthly and gains
- * comments daily, and the Bluesky feeds turn over faster but repeat heavily.
- */
+/** How long a board source stays current. */
 export const REFRESH_TTL_MS = Number(process.env.BJS_BOARD_REFRESH_TTL_MS ?? 24 * 60 * 60 * 1000);
 
 export interface RefreshRecord {
@@ -60,12 +33,7 @@ export type RefreshState = Partial<Record<BoardSourceId, RefreshRecord>>;
 /** Warnings kept per source. A failing API can raise one per query. */
 export const MAX_RECORDED_WARNINGS = 10;
 
-/**
- * Where the schedule lives.
- *
- * Beside the learned boards, and for the same reason: the package directory may
- * be read-only, and this is state about a machine rather than about the code.
- */
+/** Where the schedule lives. */
 export function refreshStatePath(): string {
   const configured = process.env.BJS_BOARD_REFRESH_STATE;
   if (configured && configured !== "off") return configured;
@@ -73,13 +41,7 @@ export function refreshStatePath(): string {
   return join(stateHome, "briansjobsearch", "board-refresh.json");
 }
 
-/**
- * Whether refreshes may run at all.
- *
- * Tied to the learned store: with persistence off there is nowhere for a
- * discovered board to go, so a refresh would spend 169 requests to learn
- * something it must immediately forget.
- */
+/** Whether refreshes may run at all. */
 export function refreshEnabled(): boolean {
   return learnedEnabled() && process.env.BJS_BOARD_REFRESH !== "off";
 }
@@ -90,8 +52,7 @@ export function readRefreshState(path = refreshStatePath()): RefreshState {
     if (!parsed || typeof parsed !== "object") return {};
     return parsed as RefreshState;
   } catch {
-    // No file yet is the normal case on a first run, and a corrupt one is not
-    // worth failing a search over — the worst case is one extra refresh.
+    // No file yet is the normal case on a first run, and a corrupt one is not worth failing a search over — the worst case is one extra refresh.
     return {};
   }
 }
@@ -163,13 +124,7 @@ export interface RefreshResult {
   records: RefreshState;
 }
 
-/**
- * One refresh at a time, process-wide.
- *
- * Not a nicety: two searches a second apart would otherwise each fire 144
- * Algolia queries and 25 feed requests at two public APIs, and the second set
- * would learn precisely nothing the first did not.
- */
+/** One refresh at a time, process-wide. */
 let inFlight: Promise<RefreshResult> | null = null;
 
 /** The in-flight refresh, if one is running. Exposed for tests and status. */
@@ -202,8 +157,7 @@ async function runSource(
       warnings: result.warnings.slice(0, MAX_RECORDED_WARNINGS),
     };
   } catch (error) {
-    // A failed refresh still records its time, so a source that is down does
-    // not get retried on every single search.
+    // A failed refresh still records its time, so a source that is down does not get retried on every single search.
     return {
       last_run_at: now(),
       ok: false,
@@ -214,12 +168,7 @@ async function runSource(
   }
 }
 
-/**
- * Refresh whichever board sources are stale, and record what happened.
- *
- * Never throws: this runs beside a search, and a board source being down must
- * cost the catalog its freshness, not the caller their results.
- */
+/** Refresh whichever board sources are stale, and record what happened. */
 export async function refreshStaleBoardSources(deps: RefreshDeps = {}): Promise<RefreshResult> {
   if (inFlight) return inFlight;
   const path = deps.path ?? refreshStatePath();
@@ -257,14 +206,7 @@ export async function refreshStaleBoardSources(deps: RefreshDeps = {}): Promise<
   }
 }
 
-/**
- * Start a refresh if one is due, and return immediately.
- *
- * Deliberately does not wait. A board learned now is in the catalog for the
- * next search, not this one — the catalog slice for a run in progress has
- * already been chosen — so making the caller wait would buy nothing but
- * latency. The status line says which run the boards will reach.
- */
+/** Start a refresh if one is due, and return immediately. */
 export function refreshBoardSourcesInBackground(deps: RefreshDeps = {}): void {
   if (!refreshEnabled() || inFlight) return;
   void refreshStaleBoardSources(deps).catch((error) => {

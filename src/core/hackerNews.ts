@@ -5,29 +5,7 @@ import { SOURCES } from "./sources.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
 
-/**
- * Job boards named in Hacker News comments.
- *
- * The monthly "Who is hiring?" threads are twenty years of people posting where
- * to apply, and the Algolia index over them is public, keyless and dated. It is
- * the richest board source found so far by a wide margin.
- *
- * The often-quoted "fifteen requests" was an early measurement and has been
- * wrong for a long time: ATS_QUERIES is derived from the source registry, one
- * query per platform domain, so a full pass is one request per domain — 144 of
- * them at the time of writing, and it grows every time a platform is added.
- * That is the reason this belongs on a refresh cadence rather than on the path
- * of every search. See core/boardRefresh.
- *
- * The search is for the *link*, not the words. Searching "hiring" finds
- * opinions about hiring; searching "ashbyhq.com" finds boards.
- *
- * What makes it different from the other sources is that people type these by
- * hand, so a quarter of them do not resolve — `jobs.ashbyhq.com/blog` is Ashby
- * writing about itself, and plenty of companies have since closed their board.
- * Nothing is written down until it has answered: a board that answers nothing
- * looks like coverage and costs a request on every sweep for ever.
- */
+/** Job boards named in Hacker News comments. */
 
 const ALGOLIA = "https://hn.algolia.com/api/v1/search_by_date";
 

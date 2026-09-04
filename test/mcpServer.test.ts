@@ -24,12 +24,7 @@ test.afterEach(() => {
  * These run the real server over an in-memory transport. No network: every tool
  * exercised here reads the shipped catalog or nothing at all.
  */
-/**
- * These tests are about registration invariants — every tool's schemas,
- * annotations and filter vocabulary — so they inspect the whole registered
- * surface, not the shorter default listing. What a client is *offered* is
- * budgeted in toolSurface.test.ts instead.
- */
+/** These assert registration invariants, so they inspect the whole surface rather than the default listing. */
 process.env.BJS_ADVANCED_TOOLS = "1";
 
 async function connect() {

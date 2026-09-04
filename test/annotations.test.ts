@@ -29,18 +29,7 @@ const READ_ONLY_OPEN_WORLD = [
   "expand_career_page",
 ] as const;
 
-/**
- * Read-only and reaching nothing outside this process.
- *
- * `openWorldHint: true` on a purely local tool is not a harmless
- * over-declaration: it tells an agent the answer depends on an outside world
- * that may fail or change, when the call is local and deterministic.
- * All four reach nothing outside this process: list_sources reads static
- * registries and one state file, catalog_boards the shipped catalog and the
- * learned-boards store, sweep_results this process's own sweep store, and
- * refine_search computes over the input it is handed. The sweep that
- * sweep_results reports on does reach outward — reading its results does not.
- */
+/** Read-only and reaching nothing outside this process. */
 const READ_ONLY_LOCAL = ["list_sources", "catalog_boards", "sweep_results", "refine_search"] as const;
 
 const OPEN_WORLD_SIDE_EFFECT = [

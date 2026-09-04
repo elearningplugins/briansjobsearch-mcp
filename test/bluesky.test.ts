@@ -124,9 +124,7 @@ test("what it finds is remembered, so a board seen once is known for good", asyn
   assert.deepEqual(learned.map((b) => b.token), ["acme"]);
 });
 
-// Bluesky used to record whatever it parsed while Hacker News probed first, so
-// the same unreachable token was rejected from one source and learned from the
-// other. People paste these by hand in both places.
+// Bluesky used to record whatever it parsed while Hacker News probed first, so the two disagreed.
 test("a board that does not answer is neither returned nor learned", async () => {
   const learned: Array<{ token: string }> = [];
   const result = await discoverBlueskyBoards({
@@ -144,8 +142,7 @@ test("a board that does not answer is neither returned nor learned", async () =>
   assert.match(result.warnings.join(" "), /did not answer/);
 });
 
-// Skipping the check is allowed, but then nothing may be written down: an
-// unverified board costs a request on every sweep for ever.
+// Skipping the check is allowed, but then nothing may be written down: an unverified board costs a request on every sweep for ever.
 test("with validation skipped, nothing is learned", async () => {
   const learned: Array<{ token: string }> = [];
   const result = await discoverBlueskyBoards({

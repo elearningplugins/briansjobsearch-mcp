@@ -15,15 +15,7 @@ export const ALL_FILTERS: RouteFilter[] = [
   "industry",
 ];
 
-/**
- * What one leg does with the filters, rather than what the run does overall.
- *
- * The run-level contract was true and not enough. It said `location` was not
- * applied, which was right for the catalog and wrong for the Wellfound browse
- * leg, whose located page is the only place in a sweep a plain location term
- * means anything. A caller reading one line for a run of five legs cannot tell
- * which results were narrowed by what.
- */
+/** What one leg does with the filters, rather than what the run does overall. */
 export interface LegFilterContract {
   leg: string;
   label: string;
@@ -53,8 +45,7 @@ export interface SweepFilterContract {
 /** Which filters each selected leg honors, taken from the route registry. */
 export function legFilterContracts(sources?: string[]): LegFilterContract[] {
   return selectRoutes(sources).routes
-    // Discovery routes emit boards and URLs rather than jobs, so "which filters
-    // did it apply to its results" is not a question they answer.
+    // Discovery routes emit boards and URLs rather than jobs, so "which filters did it apply to its results" is not a question they answer.
     .filter((route) => route.output === "jobs" || route.id === "wellfound-roles")
     .map((route) => ({
       leg: route.id,

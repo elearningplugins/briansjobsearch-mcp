@@ -1,30 +1,4 @@
-/**
- * One logical posting, published once, whichever leg found it.
- *
- * A comprehensive run has several legs reaching the same job by different
- * roads: web search finds a Greenhouse posting, the catalog leg reads the whole
- * board it sits on, the SmartRecruiters index answers for the company, and the
- * Wellfound browse page lists it again under a different URL. The finished
- * pipeline has always known how to resolve that — `dedupe()` keeps the copy
- * with the most authority — but a *streaming* run could not use it, because
- * dedupe takes a finished array and a sweep publishes jobs as it finds them.
- *
- * So the sweep store deduplicated on `job.id || job.apply_url`, an exact match,
- * and the same opening reached by two roads was published twice.
- *
- * This applies the same authority rules incrementally. Two rules govern it:
- *
- *   - a logical posting is published exactly once, so a caller polling with a
- *     cursor never receives it twice;
- *   - when a better copy arrives later — first-party over aggregator, an
- *     authoritative timestamp over a guess — it replaces the earlier one in
- *     place rather than being appended.
- *
- * Replacing in place has one honest consequence, and it is the right trade: a
- * caller who already read the earlier copy keeps it, because republishing it
- * would break the first rule. `superseded` counts how often that happened, so
- * the run can say so rather than the caller having to wonder.
- */
+/** One logical posting, published once, whichever leg found it. */
 import { authority } from "./dedupe.js";
 import { fuzzyKey, normalizeUrl } from "./normalize.js";
 import type { Job } from "./types.js";
@@ -40,15 +14,7 @@ function better(candidate: Job, incumbent: Job): boolean {
   return candidate.snippet.length > incumbent.snippet.length;
 }
 
-/**
- * The keys under which a job is the same logical posting.
- *
- * Both, not one: the URL key collapses the same page reached twice, and the
- * fuzzy key collapses the same opening published at two URLs — an ATS posting
- * and the company's own careers-page mirror of it. Location stays in the fuzzy
- * key for the reason dedupe keeps it there: the same title in London, Toronto
- * and New York is three real jobs.
- */
+/** The keys under which a job is the same logical posting. */
 export function jobKeys(job: Job): string[] {
   const keys = [`url:${normalizeUrl(job.apply_url)}`];
   if (job.company && job.title) keys.push(`job:${fuzzyKey(job.company, job.title, job.location)}`);
@@ -83,12 +49,7 @@ export class JobStream {
     return this.duplicateCount;
   }
 
-  /**
-   * Offer a job to the stream.
-   *
-   * Returns "added" only for a posting nobody has seen, which is the one case a
-   * caller should publish.
-   */
+  /** Offer a job to the stream. */
   add(job: Job): AddResult {
     const keys = jobKeys(job);
     let slot: number | undefined;
@@ -103,15 +64,12 @@ export class JobStream {
     if (slot === undefined) {
       const at = this.slots.length;
       this.slots.push(job);
-      // Both keys point at the slot, so the next arrival matches by whichever
-      // road it came in on.
+      // Both keys point at the slot, so the next arrival matches by whichever road it came in on.
       for (const key of keys) this.index.set(key, at);
       return { outcome: "added", index: at };
     }
 
-    // A posting can gain a key it did not have — the first copy may have had no
-    // company name, so no fuzzy key — and the new key must point at the same
-    // slot or the third arrival opens a second one.
+    // A posting can gain a key it lacked, and that key must point at the slot it already occupies.
     for (const key of keys) if (!this.index.has(key)) this.index.set(key, slot);
 
     if (better(job, this.slots[slot]!)) {

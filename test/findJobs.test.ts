@@ -6,9 +6,7 @@ import type { SearchProvider } from "../src/providers/index.js";
 import { RateLimitedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
 
-// The Wellfound role-page leg is a default leg now (#73). It is real network by
-// design, so every test that is not about Wellfound stubs it out; wellfoundLeg
-// has its own tests.
+// The Wellfound role-page leg is a default leg now (#73).
 const stubWellfound = async () => ({
   jobs: [],
   warnings: [],

@@ -10,10 +10,7 @@ import { MAX_SWEEP_VIEW_WARNINGS, SWEEP_TTL_MS } from "./sweepJobs.js";
 
 interface SweepRecord {
   id: string;
-  /**
-   * Authority-aware, incremental. The exact `job.id || apply_url` set this
-   * replaced published the same opening once per leg that found it.
-   */
+  /** Authority-aware, incremental. */
   stream: JobStream;
   input: CatalogSweepInput;
   status: SweepStatus;
@@ -90,9 +87,7 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
       boards_read: record.boards_read,
       slice_total: record.slice_total,
       found: record.stream.jobs.length,
-      // Cross-leg duplicates, resolved rather than published. `superseded` is
-      // the count of postings a better copy arrived for after publication —
-      // the caller who already read the earlier one keeps it.
+      // Cross-leg duplicates, resolved rather than published.
       legs: record.legs.list(),
       superseded: record.stream.superseded,
       duplicates: record.stream.duplicates,
@@ -170,10 +165,7 @@ export class InMemorySweepStore {
       signal: abort.signal,
       onJob: (job) => {
         if (abort.signal.aborted) return;
-        // A "superseded" arrival replaces a worse copy in its existing slot, so
-        // a caller polling with a cursor is never handed the same opening
-        // twice; a caller who already read the earlier copy keeps it, and
-        // meta.superseded says how often that happened.
+        // A superseded arrival replaces a worse copy in place, so a cursor never yields the same opening twice.
         record.stream.add(job);
       },
       onProgress: ({ boards_read, slice_total }) => {

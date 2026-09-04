@@ -15,14 +15,7 @@ import type { FindJobsInput } from "./types.js";
 export interface SweepRunnerDeps {
   catalog?: CatalogRow[];
   expand?: CatalogSweepDeps["expand"];
-  /**
-   * Location for the Wellfound browse leg.
-   *
-   * The catalog itself has no location filter — it slices by country — so this
-   * does not belong on CatalogSweepInput. Wellfound's `/role/l/<role>/<place>`
-   * page is the one leg in a sweep that can use a plain location term, and
-   * omitting it just means the remote list alone.
-   */
+  /** Location for the Wellfound browse leg. */
   wellfoundLocation?: string;
   /** Injected so the leg can be tested without touching the network. */
   wellfound?: typeof wellfoundLeg;
@@ -45,11 +38,7 @@ export function createSweepRunner(
   return async ({ onJob, onProgress, onWarning, onLeg, signal }) => {
     if (signal?.aborted) throw signal.reason;
 
-    // Every leg is declared before any of them runs, so a caller polling one
-    // second in sees the whole shape of the run rather than the legs that
-    // happen to have started. A leg not selected is listed as skipped with the
-    // reason, which is the difference between "not searched" and "searched and
-    // found nothing".
+    // Every leg is declared before any of them runs, so a caller sees the whole shape of the run at once.
     const selection = selectRoutes(input.sources);
     const selected = new Set(selection.routes.map((r) => r.id));
     const leg = (id: string, update: Parameters<NonNullable<typeof onLeg>>[2]) =>
@@ -62,10 +51,7 @@ export function createSweepRunner(
         ...(selected.has(id) ? {} : { detail: `not selected by sources: ${(input.sources ?? []).join(", ") || "none"}` }),
       });
     }
-    // Board discovery is not a leg of this sweep and must not be described as
-    // one: what Hacker News and Bluesky learn lands in the catalog for the
-    // *next* sweep, because this sweep's slice is already chosen. So it starts
-    // in the background and the run says which run the boards will reach.
+    // Board discovery is not a leg of this sweep: what it learns lands in the catalog for the next one.
     const refreshStatus = deps.boardRefresh?.status ?? boardRefreshStatus;
     const startRefresh = deps.boardRefresh?.start ?? refreshBoardSourcesInBackground;
     const refresh = refreshStatus();
@@ -77,9 +63,7 @@ export function createSweepRunner(
       startRefresh();
     }
     const platforms = vendorPlatformsForSources(input.sources);
-    // Both Wellfound routes answer to the one selector, so excluding Wellfound
-    // from `sources` excludes the browse leg with it, and naming it enables
-    // both. That equivalence is the registry's job, not this function's.
+    // Both Wellfound routes answer to one selector, so naming or omitting it moves them together.
     const runWellfound = selectRoutes(input.sources).routes.some((route) => route.id === "wellfound-roles");
     /** Says what a lost fast path costs, in the terms someone watching feels it. */
     const quiet = (what: string) =>
@@ -119,9 +103,7 @@ export function createSweepRunner(
           }),
         );
         for (const job of vendor.jobs) onJob(job);
-        // Exhausted is the whole distinction between complete and capped here:
-        // the leg stops before a request that would overrun its budget, and a
-        // caller reading "complete" would take unsearched titles for absent ones.
+        // Exhausted is what separates complete from capped, and "complete" would read as no titles left unsearched.
         for (const platform of platforms) {
           leg(`${platform}-index`, {
             state: vendor.meta.exhausted ? "complete" : "capped",
@@ -154,10 +136,7 @@ export function createSweepRunner(
       }
     }
 
-    // Additive to the web `site:wellfound.com` query, not a replacement for it:
-    // this leg exists because that query missed a live posting fourteen hours
-    // old. It runs before the catalog because the catalog is the long pole, and
-    // its own pacing keeps it to about fifteen seconds either way.
+    // Additive to the `site:wellfound.com` query, which is the query that missed a live 14-hour-old posting.
     if (runWellfound && !input.roles.length) {
       leg("wellfound-roles", { state: "skipped", detail: "no roles were given" });
     }
@@ -176,8 +155,7 @@ export function createSweepRunner(
       for (const job of wellfound.jobs) onJob(job);
       for (const warning of wellfound.warnings) onWarning?.(warning);
       leg("wellfound-roles", {
-        // A 429 stopped discovery early: what came back is partial, and
-        // "complete" would say the opposite.
+        // A 429 stopped discovery early: what came back is partial, and "complete" would say the opposite.
         state: wellfound.meta.rate_limited ? "capped" : "complete",
         requests: wellfound.meta.pages.length + wellfound.meta.urls_verified,
         candidates: wellfound.meta.urls_found,
@@ -199,13 +177,9 @@ export function createSweepRunner(
         signal,
       });
     } catch (error) {
-      // Cancellation is the caller ending the run, not the leg failing; it has
-      // to keep propagating or a cancelled sweep would report itself done.
+      // Cancellation is the caller ending the run, not the leg failing; it has to keep propagating or a cancelled sweep would report itself done.
       if (signal?.aborted) throw error;
-      // Everything else: the catalog is the longest leg and the likeliest to
-      // die, and the jobs the index and Wellfound legs already published are
-      // real. Losing them because the last leg fell over is the failure mode
-      // #74 exists to remove.
+      // The catalog is the longest leg and the likeliest to die, and the other legs' jobs are already real.
       leg("catalog", { state: "failed", detail: String(error) });
       onWarning?.(
         `The catalog leg failed: ${String(error)}. The jobs already found stand; ` +

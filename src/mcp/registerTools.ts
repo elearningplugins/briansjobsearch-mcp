@@ -570,10 +570,7 @@ export function registerTools(server: McpServer): void {
           aggregator: Boolean(source.aggregator),
         })),
         default_sources: DEFAULT_SOURCES,
-        // Derived from the route registry, so this listing cannot describe a
-        // set of routes the server does not actually run. The `sources` list
-        // above is the web-search half of the same registry, kept because
-        // callers pass those slugs.
+        // Derived from the route registry, so this listing cannot describe a set of routes the server does not actually run.
         routes: ROUTES.map((route) => ({
           id: route.id,
           label: route.label,
@@ -589,10 +586,7 @@ export function registerTools(server: McpServer): void {
         })),
         default_routes: DEFAULT_ROUTES.map((route) => route.id),
         everything_means: EVERYTHING_MEANS,
-        // Hacker News and Bluesky do not answer a search — they acquire board
-        // ids, which enter later catalog loads. Running them per search cost
-        // 169 requests per role and could not help the run that paid for them,
-        // so they run on a clock and this is where that clock is readable.
+        // Hacker News and Bluesky do not answer a search — they acquire board ids, which enter later catalog loads.
         board_refresh: {
           ...boardRefreshStatus(),
           note:

@@ -300,13 +300,6 @@ async function runPipeline(
   }
 
   // --- Wellfound role pages -------------------------------------------------
-  // Additive to the site:wellfound.com query above, which is exactly the query
-  // that missed a live posting fourteen hours old. Wellfound has no per-company
-  // board API and answers 403 to anything but a browser on its company pages,
-  // so board expansion has nothing to grip and this is the only way in.
-  //
-  // Selected through the registry, so naming "wellfound" in `sources` enables
-  // this and the web query together, and leaving it out disables both.
   let wellfoundJobs: Job[] = [];
   let wellfoundMetaOut: FindJobsResult["meta"]["wellfound"];
   const wellfoundAsked =
@@ -320,8 +313,7 @@ async function runPipeline(
       location: input.location,
       freshness_hours: freshnessHours,
       exclude: input.exclude,
-      // Bounded, because this runs inside a host's request deadline. The sweep
-      // runs the same leg unbounded; see WELLFOUND_DIRECT.
+      // Bounded, because this runs inside a host's request deadline.
       ...WELLFOUND_DIRECT,
     });
     wellfoundJobs = found.jobs;

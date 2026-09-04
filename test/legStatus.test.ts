@@ -66,8 +66,7 @@ test("legs keep the order they were registered in, so a status list does not res
   assert.equal(tracker.settled, false);
 });
 
-// A run one second in must show the whole shape of itself, not the legs that
-// happen to have started.
+// A run one second in must show the whole shape of itself, not the legs that happen to have started.
 test("every leg is declared before any of them runs", async () => {
   const { legs } = await runSweep({ roles: ["QA Engineer"], exhaustive: false });
   for (const id of ["smartrecruiters-index", "workable-index", "wellfound-roles", "catalog"]) {
@@ -85,8 +84,7 @@ test("a leg that was not selected is skipped with the reason", async () => {
   assert.notEqual(legs.get("catalog")!.state, "skipped");
 });
 
-// Capped is not complete. A caller reading "complete" on a leg that stopped
-// against its budget takes unsearched titles for absent ones.
+// Capped is not complete.
 test("an index leg that stopped against its budget is capped, not complete", async () => {
   const { legs } = await runSweep(
     { roles: ["QA Engineer"], exhaustive: false },
@@ -120,8 +118,7 @@ test("a Wellfound leg that was rate-limited is capped and says so", async () => 
   assert.equal(leg.candidates, 2);
 });
 
-// The failure mode #74 exists to remove: the catalog is the longest leg and the
-// likeliest to die, and the jobs the other legs published are real.
+// The failure mode #74 exists to remove: the catalog is the longest leg and the likeliest to die, and the jobs the other legs published are real.
 test("a failed catalog leg does not fail the run", async () => {
   const { legs, warnings, jobs } = await runSweep(
     { roles: ["QA Engineer"], exhaustive: false },

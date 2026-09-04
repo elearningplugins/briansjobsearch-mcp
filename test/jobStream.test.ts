@@ -32,8 +32,7 @@ test("a posting arriving twice by the same URL is published once", () => {
   assert.equal(stream.duplicates, 1);
 });
 
-// The case the exact `job.id || apply_url` key could not see: one opening
-// published at an ATS URL and again at the company's own mirror of it.
+// The case the exact `job.id || apply_url` key could not see: one opening published at an ATS URL and again at the company's own mirror of it.
 test("the same opening at two URLs is published once, keeping the first-party copy", () => {
   const stream = new JobStream();
   stream.add(job({ source: "careers-pages", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low" }));
@@ -70,8 +69,7 @@ test("an authoritative timestamp wins over a guess at equal authority", () => {
   assert.equal(stream.jobs[0]!.freshness_confidence, "high");
 });
 
-// A copy with no company name has no fuzzy key. The key it later gains must
-// point at the slot it already occupies, or a third arrival opens a second one.
+// A copy with no company name has no fuzzy key.
 test("a posting that gains a fuzzy key does not open a second slot", () => {
   const stream = new JobStream();
   stream.add(job({ company: "", title: "" }));
@@ -117,8 +115,7 @@ test("polling with a cursor never republishes a logical posting", async () => {
   resetSweeps();
 });
 
-// #76: a comprehensive producer must not silently stop at the caller's display
-// limit. The exhaustive sweep carries no producer limit at all.
+// #76: a comprehensive producer must not silently stop at the caller's display limit.
 test("a full sweep carries no job limit into its producers", () => {
   const input = sweepInputFromFindJobs({ roles: ["QA Engineer"], limit: 25 });
   assert.equal(input.limit, undefined, "the display limit does not reach the producers");
@@ -129,8 +126,7 @@ test("each leg states which filters it applied, because the legs disagree", () =
   const legs = legFilterContracts(undefined);
   const byId = new Map(legs.map((l) => [l.leg, l]));
 
-  // The run-level line says location is not applied. That is right for the
-  // catalog and wrong for Wellfound's located browse page.
+  // The run-level line says location is not applied.
   assert.ok(byId.get("wellfound-roles")!.applies.includes("location"));
   assert.ok(byId.get("catalog")!.not_applied.includes("location"));
   assert.ok(byId.get("catalog")!.applies.includes("country"));

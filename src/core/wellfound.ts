@@ -117,13 +117,7 @@ export async function discoverWellfound(input: {
   roles: string[];
   location?: string;
   limit?: number;
-  /**
-   * Browse pages to read, below the hard MAX_PAGES cap.
-   *
-   * Twelve pages at a 1.2-second gap is about fifteen seconds, which is fine
-   * for a sweep someone watches and far too long inside a request a host is
-   * holding open. A direct search asks for two or three.
-   */
+  /** Browse pages to read, below the hard MAX_PAGES cap. */
   max_pages?: number;
   /** Stop starting new pages once this much time has passed. */
   budget_ms?: number;
@@ -141,8 +135,7 @@ export async function discoverWellfound(input: {
   const pages: WellfoundDiscovery["pages"] = [];
 
   for (const [index, page] of urls.entries()) {
-    // Checked before the gap as well as before the request: the gap is most of
-    // what a budget is spent on here.
+    // Checked before the gap as well as before the request: the gap is most of what a budget is spent on here.
     if (input.budget_ms !== undefined && Date.now() - started >= input.budget_ms) {
       log.info("wellfound discovery hit its budget", { after: index, budget_ms: input.budget_ms });
       break;

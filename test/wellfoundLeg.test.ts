@@ -62,8 +62,7 @@ test("the leg turns browse-page URLs into verified jobs", async () => {
   assert.equal(verify.require_live, true);
 });
 
-// A 429 means Wellfound refused, not that Wellfound had nothing. Reading the
-// first as the second is how a caller wrongly concludes the platform is empty.
+// A 429 means Wellfound refused, not that Wellfound had nothing.
 test("a rate-limited browse page is reported as partial coverage, not emptiness", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
@@ -88,8 +87,7 @@ test("a discovery failure warns and returns nothing, rather than throwing", asyn
   assert.match(result.warnings.join(" "), /other legs are unaffected/);
 });
 
-// Postings the host refused are retryable. Saying "closed" here would discard
-// live jobs permanently.
+// Postings the host refused are retryable.
 test("a verification failure never reports the postings closed", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
@@ -177,9 +175,7 @@ test("naming wellfound in sources runs the leg; excluding it skips the leg", asy
   }
 });
 
-// find_jobs answers inside a host's request deadline, so the direct shape of
-// the leg is deliberately smaller than the sweep's. If these numbers grow, a
-// find_jobs call starts overrunning and returning nothing at all.
+// find_jobs answers inside a host's request deadline, so the direct shape of the leg is deliberately smaller than the sweep's.
 test("the direct search shape is bounded in pages, time and postings verified", async () => {
   const { WELLFOUND_DIRECT } = await import("../src/core/wellfoundLeg.js");
   assert.ok(WELLFOUND_DIRECT.max_pages <= 3, "a couple of browse pages, not twelve");

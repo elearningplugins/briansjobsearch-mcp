@@ -114,12 +114,7 @@ export interface FindJobsMeta {
     jobs_found: number;
     elapsed_ms: number;
   };
-  /**
-   * The Wellfound role-page leg, when it ran.
-   *
-   * `rate_limited` is the one a caller must not read past: it means discovery
-   * stopped early, so what came back is partial rather than all Wellfound had.
-   */
+  /** The Wellfound role-page leg, when it ran. */
   wellfound?: {
     pages_read: number;
     urls_found: number;

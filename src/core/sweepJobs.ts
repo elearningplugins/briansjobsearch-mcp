@@ -40,11 +40,7 @@ export interface SweepRunner {
      * Optional so a test runner can ignore it; always supplied by the store.
      */
     onWarning?: (warning: string) => void;
-    /**
-     * A leg reporting on itself, so a run of five legs is not described by the
-     * catalog's board count alone. Optional so a test runner can ignore it;
-     * always supplied by the store.
-     */
+    /** A leg reporting on itself, so a run of five legs is not described by the catalog's board count alone. */
     onLeg?: (leg: string, label: string, update: LegUpdate) => void;
     signal?: AbortSignal;
   }): Promise<{ boards_read: number; slice_total: number; throttled?: Record<string, number> }>;
@@ -79,22 +75,11 @@ export interface SweepView {
     found: number;
     elapsed_ms: number;
     exhaustive: boolean;
-    /**
-     * Postings a better copy arrived for after they were published.
-     *
-     * The improved copy is held in place, so the finished list and any later
-     * poll carry it; a caller who already read the earlier copy keeps that one,
-     * because republishing would hand them the same opening twice.
-     */
+    /** Postings a better copy arrived for after they were published. */
     superseded: number;
     /** Arrivals that were the same posting and no better than what was held. */
     duplicates: number;
-    /**
-     * Each leg's own lifecycle: pending, running, complete, capped, failed or
-     * skipped, with what it spent. "Complete" here means every enabled leg
-     * reached a terminal state, not that everything findable was found — a run
-     * of capped legs is complete and bounded, and the states say which.
-     */
+    /** Each leg's own lifecycle: pending, running, complete, capped, failed or skipped, with what it spent. */
     legs: LegStatus[];
     /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */
     throttled?: Record<string, number>;

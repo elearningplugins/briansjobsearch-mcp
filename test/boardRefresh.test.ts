@@ -15,9 +15,7 @@ import {
   refreshEnabled,
 } from "../src/core/boardRefresh.js";
 
-// The suite runs with BJS_BOARD_REFRESH=off so no other test can fire 169
-// requests at two public APIs. These tests are about the refresh itself, so
-// they clear it; the off-switch test below sets it back deliberately.
+// The suite runs with BJS_BOARD_REFRESH=off so no other test can fire 169 requests at two public APIs.
 delete process.env.BJS_BOARD_REFRESH;
 
 function statePath(): string {
@@ -54,8 +52,7 @@ test("a source that has never run is stale, and a refresh makes it current", asy
 
   const after = boardRefreshStatus(Date.now(), path);
   assert.deepEqual(after.stale, []);
-  // The cost has to be observable rather than guessed at: HN is 144 requests,
-  // not the "about fifteen" the old comment claimed.
+  // The cost has to be observable rather than guessed at: HN is 144 requests, not the "about fifteen" the old comment claimed.
   const hn = after.sources.find((s) => s.source === "hacker-news")!;
   assert.equal(hn.requests, 144);
   assert.equal(hn.boards, 2);
@@ -89,8 +86,7 @@ test("a record older than the TTL is stale again", () => {
   assert.ok(status.stale.includes("hacker-news"));
 });
 
-// Two searches a second apart must not both fire 144 Algolia queries and 25
-// feed requests at two public APIs that owe us nothing.
+// Two searches a second apart must not both fire 144 Algolia queries and 25 feed requests at two public APIs that owe us nothing.
 test("concurrent refreshes coalesce into one", async () => {
   const path = statePath();
   let runs = 0;
@@ -108,8 +104,7 @@ test("concurrent refreshes coalesce into one", async () => {
   assert.deepEqual(a.refreshed, b.refreshed);
 });
 
-// A source being down must cost the catalog its freshness, not the caller
-// their search — and must not be retried on every single search either.
+// A source being down must cost the catalog its freshness, not the caller their search — and must not be retried on every single search either.
 test("a failing source records the failure and never throws", async () => {
   const path = statePath();
   const result = await refreshStaleBoardSources({
@@ -131,8 +126,7 @@ test("a corrupt schedule file is treated as no schedule, not an error", () => {
   assert.deepEqual(boardRefreshStatus(Date.now(), path).stale, BOARD_SOURCE_IDS);
 });
 
-// With persistence off there is nowhere for a discovered board to go, so a
-// refresh would spend 169 requests to learn something it must forget.
+// With persistence off there is nowhere for a discovered board to go, so a refresh would spend 169 requests to learn something it must forget.
 test("refreshes are disabled when the learned store is off", async () => {
   const previous = process.env.BJS_LEARNED_BOARDS;
   process.env.BJS_LEARNED_BOARDS = "off";
@@ -165,9 +159,7 @@ test("the explicit off switch disables refreshes even with the store on", () => 
   }
 });
 
-// The sweep must not describe board discovery as one of its legs: a board
-// learned now lands in the catalog for the next sweep, because this sweep's
-// slice is already chosen.
+// The sweep must not call board discovery one of its legs: what it learns reaches the next sweep.
 test("a sweep starts a stale refresh in the background and says so", async () => {
   const { createSweepRunner } = await import("../src/core/sweepRunner.js");
   let started = 0;

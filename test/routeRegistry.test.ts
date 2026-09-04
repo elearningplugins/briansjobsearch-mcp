@@ -14,14 +14,7 @@ import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
 
 
-/**
- * The routes a token *names*, ignoring the cross-cutting ones.
- *
- * The catalog sweep and board expansion run alongside whatever was named —
- * `sources: ["greenhouse"]` means read Greenhouse through search, through its
- * catalogued boards, and by expanding what turns up — so they are not what
- * these assertions are about.
- */
+/** The routes a token *names*, ignoring the cross-cutting ones. */
 const named = (sources?: string[]) =>
   selectRoutes(sources).routes.filter((r) => !r.cross_cutting).map((r) => r.id).sort();
 
@@ -36,8 +29,7 @@ test("every route declares an id, a bound and a runner, and ids are unique", () 
   }
 });
 
-// The point of the registry: a route that is off by default has to say why,
-// out loud, rather than being quietly missing from "everything".
+// The point of the registry: a route that is off by default has to say why, out loud, rather than being quietly missing from "everything".
 test("a route excluded from the default set states its reason", () => {
   for (const route of ROUTES) {
     if (route.default) {
@@ -57,8 +49,7 @@ test("every web source in SOURCES has a route, and default inclusion matches", (
   }
 });
 
-// nvoids, builtin and glassdoor were silently absent from DEFAULT_SOURCES with
-// nothing anywhere saying so. #72 asks that their treatment be explicit.
+// nvoids, builtin and glassdoor were silently absent from DEFAULT_SOURCES with nothing anywhere saying so.
 test("the three aggregators are excluded by default and named as aggregators", () => {
   for (const slug of ["nvoids", "builtin", "glassdoor"]) {
     const route = routeById(slug);
@@ -75,8 +66,7 @@ test("naming an aggregator in sources opts it in", () => {
   assert.equal(selectRoutes(["builtin"]).everything, false);
 });
 
-// The split this registry exists to remove: sources: ["wellfound"] used to
-// select the web domain and leave the /role/ crawl out.
+// The split this registry exists to remove: sources: ["wellfound"] used to select the web domain and leave the /role/ crawl out.
 test("sources: ['wellfound'] selects both Wellfound routes", () => {
   const ids = named(["wellfound"]);
   assert.deepEqual(ids, ["wellfound", "wellfound-roles"]);
@@ -108,8 +98,7 @@ test("selectors are matched case- and whitespace-insensitively", () => {
   assert.deepEqual(named([" Greenhouse "]), ["greenhouse"]);
 });
 
-// Coverage the registry must not lose: the non-web machinery that used to be
-// reachable only by knowing it was there.
+// Coverage the registry must not lose: the non-web machinery that used to be reachable only by knowing it was there.
 test("the non-web routes are all registered and default-on where they can run unprompted", () => {
   for (const id of ["catalog", "expand-boards", "wellfound-roles", "smartrecruiters-index", "workable-index"]) {
     const route = routeById(id);
@@ -130,9 +119,7 @@ test("every route's selector is an accepted sources token", () => {
   }
 });
 
-// The acceptance criterion that keeps this honest: if the runtime ever selects
-// a different set of index platforms than the registry says it will, this fails
-// rather than the two drifting apart with only the registry looking right.
+// If the runtime ever selects different index platforms than the registry says, this fails rather than drifting.
 test("vendorPlatformsForSources agrees with the registry for every selector", () => {
   const indexIds = (sources?: string[]) =>
     selectRoutes(sources).routes.filter((r) => r.kind === "index").map((r) => r.id).sort();
@@ -150,9 +137,7 @@ test("vendorPlatformsForSources agrees with the registry for every selector", ()
   }
 });
 
-// sources: ["greenhouse"] means read Greenhouse — through search, through its
-// catalogued boards, and by expanding what turns up. Treating the catalog as a
-// selectable platform made that look like a run with no catalog leg.
+// sources: ["greenhouse"] means read Greenhouse — through search, through its catalogued boards, and by expanding what turns up.
 test("naming a platform still runs the catalog and board expansion", () => {
   const ids = selectRoutes(["greenhouse"]).routes.map((r) => r.id);
   assert.ok(ids.includes("greenhouse"));
