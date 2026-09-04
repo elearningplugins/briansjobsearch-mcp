@@ -214,6 +214,24 @@ export const listSourcesOutputSchema = {
   })),
   default_routes: z.array(z.string()),
   everything_means: z.string(),
+  /** The board-discovery refresh schedule: cadence, staleness, cost, failures. */
+  board_refresh: z.object({
+    enabled: z.boolean(),
+    ttl_ms: z.number(),
+    stale: z.array(z.string()),
+    sources: z.array(z.object({
+      source: z.string(),
+      current: z.boolean(),
+      last_run_at: z.string().nullable(),
+      age_ms: z.number().nullable(),
+      ttl_ms: z.number(),
+      ok: z.boolean().nullable(),
+      boards: z.number().nullable(),
+      requests: z.number().nullable(),
+      warnings: z.array(z.string()),
+    })),
+    note: z.string(),
+  }),
   note: z.string(),
 };
 
@@ -306,6 +324,8 @@ export const discoverBlueskyOutputSchema = {
     feeds: z.number(),
     requests: z.number(),
     posts: z.number(),
+    candidates: z.number(),
+    rejected: z.number(),
     elapsed_ms: z.number(),
   }),
   next_step: z.string(),

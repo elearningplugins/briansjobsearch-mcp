@@ -21,6 +21,7 @@ import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS } from "../core/routeRegistry.js";
+import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
@@ -577,6 +578,17 @@ export function registerTools(server: McpServer): void {
         })),
         default_routes: DEFAULT_ROUTES.map((route) => route.id),
         everything_means: EVERYTHING_MEANS,
+        // Hacker News and Bluesky do not answer a search — they acquire board
+        // ids, which enter later catalog loads. Running them per search cost
+        // 169 requests per role and could not help the run that paid for them,
+        // so they run on a clock and this is where that clock is readable.
+        board_refresh: {
+          ...boardRefreshStatus(),
+          note:
+            "Board discovery runs on a refresh cadence, not per search. A stale source is refreshed in the " +
+            "background when a sweep starts; the boards it learns enter the next search, not the one that " +
+            "triggered it. Set BJS_BOARD_REFRESH=off to disable, or BJS_BOARD_REFRESH_TTL_MS to change the cadence.",
+        },
         // The configured search backend is deliberately not reported here.
         // Which provider is wired up — a local browser over CDP, a Brave or
         // Serper key, a SearXNG instance — is an operator's concern, set by

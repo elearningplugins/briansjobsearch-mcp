@@ -1,4 +1,5 @@
-import { boardFromUrl, expandBoards } from "./expandBoards.js";
+import { boardFromUrl } from "./expandBoards.js";
+import { probeBoards } from "./boardProbe.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { SOURCES } from "./sources.js";
 import { log } from "../log.js";
@@ -9,9 +10,14 @@ import type { BoardRef } from "./expandBoards.js";
  *
  * The monthly "Who is hiring?" threads are twenty years of people posting where
  * to apply, and the Algolia index over them is public, keyless and dated. It is
- * the richest board source found so far by a wide margin: fifteen requests
- * returned 1,228 comments carrying 525 distinct boards, 230 of which this
- * catalog did not have.
+ * the richest board source found so far by a wide margin.
+ *
+ * The often-quoted "fifteen requests" was an early measurement and has been
+ * wrong for a long time: ATS_QUERIES is derived from the source registry, one
+ * query per platform domain, so a full pass is one request per domain — 144 of
+ * them at the time of writing, and it grows every time a platform is added.
+ * That is the reason this belongs on a refresh cadence rather than on the path
+ * of every search. See core/boardRefresh.
  *
  * The search is for the *link*, not the words. Searching "hiring" finds
  * opinions about hiring; searching "ashbyhq.com" finds boards.
@@ -87,21 +93,6 @@ export interface HackerNewsResult {
   meta: { queries: number; comments: number; candidates: number; rejected: number; elapsed_ms: number };
 }
 
-/** Reads one board per candidate to see whether it is a board at all. */
-async function probeBoards(boards: BoardRef[]): Promise<BoardRef[]> {
-  if (!boards.length) return [];
-  const result = await expandBoards({
-    boards,
-    // Everything, because the question is whether the board answers rather
-    // than whether it is hiring today.
-    freshness_hours: 24 * 365 * 5,
-    include_undated: true,
-    defer_salary: true,
-    limit: 1,
-  });
-  const live = new Set(result.meta.boards.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`));
-  return boards.filter((b) => live.has(`${b.source}:${b.token}`));
-}
 
 export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Promise<HackerNewsResult> {
   const started = Date.now();

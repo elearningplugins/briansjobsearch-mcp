@@ -1,5 +1,6 @@
 import { boardFromUrl } from "./expandBoards.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
+import { probeBoards } from "./boardProbe.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
 
@@ -88,13 +89,24 @@ export interface BlueskyDiscoveryInput {
   feeds?: string[];
   maxPages?: number;
   fetch?: (url: string) => Promise<FeedPage>;
+  /**
+   * Which candidates actually answer. Null skips the check, and then nothing
+   * is written down — an unverified board may be returned but is never learned.
+   *
+   * This used to be missing entirely: Bluesky recorded whatever it parsed
+   * while Hacker News probed first, so the same unreachable token was rejected
+   * from one source and learned from the other. People paste these links by
+   * hand in both places, and a board that answers nothing costs a request on
+   * every sweep for ever.
+   */
+  validate?: ((boards: BoardRef[]) => Promise<BoardRef[]>) | null;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
 
 export interface BlueskyDiscoveryResult {
   boards: BoardRef[];
   warnings: string[];
-  meta: { feeds: number; requests: number; posts: number; elapsed_ms: number };
+  meta: { feeds: number; requests: number; posts: number; candidates: number; rejected: number; elapsed_ms: number };
 }
 
 /** Reads the jobs feeds and returns the boards they point at. */
@@ -141,11 +153,26 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
     }
   }
 
+  const validate = input.validate === null ? null : (input.validate ?? probeBoards);
+  const kept = validate ? await validate(boards) : boards;
+  const rejected = boards.length - kept.length;
+  if (rejected > 0) {
+    warnings.push(
+      `${rejected} of ${boards.length} board(s) named in posts did not answer and were not kept — ` +
+        "people paste these by hand, and companies close boards.",
+    );
+  }
+
   // A board named once is one this tool can read directly for ever after,
-  // which is worth more than the post that named it.
-  if (boards.length) record(boards.map((b) => ({ ...b, name: "" })));
+  // which is worth more than the post that named it. Only what answered, and
+  // only when it was checked — same rule as Hacker News.
+  if (validate && kept.length) record(kept.map((b) => ({ ...b, name: "" })));
 
   const elapsed = Date.now() - started;
-  log.info("bluesky discovery", { feeds: feeds.length, requests, posts, boards: boards.length, elapsed_ms: elapsed });
-  return { boards, warnings, meta: { feeds: feeds.length, requests, posts, elapsed_ms: elapsed } };
+  log.info("bluesky discovery", { feeds: feeds.length, requests, posts, candidates: boards.length, boards: kept.length, elapsed_ms: elapsed });
+  return {
+    boards: kept,
+    warnings,
+    meta: { feeds: feeds.length, requests, posts, candidates: boards.length, rejected, elapsed_ms: elapsed },
+  };
 }

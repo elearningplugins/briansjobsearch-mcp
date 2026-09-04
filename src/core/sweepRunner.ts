@@ -6,6 +6,7 @@ import { buildSweepFilterContract } from "./sweepFilterContract.js";
 import { vendorSearch, vendorPlatformsForSources } from "./vendorSearch.js";
 import { wellfoundLeg } from "./wellfoundLeg.js";
 import { selectRoutes } from "./routeRegistry.js";
+import { refreshBoardSourcesInBackground, boardRefreshStatus } from "./boardRefresh.js";
 import { normalizeRoles } from "./normalize.js";
 import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
 import { withAbortSignal } from "./deadline.js";
@@ -27,6 +28,11 @@ export interface SweepRunnerDeps {
   wellfound?: typeof wellfoundLeg;
   /** Injected for the same reason: a test must not query a live index. */
   vendorSearch?: typeof vendorSearch;
+  /** Injected so a test can drive the board-refresh trigger without a network. */
+  boardRefresh?: {
+    status: typeof boardRefreshStatus;
+    start: typeof refreshBoardSourcesInBackground;
+  };
 }
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
@@ -36,6 +42,20 @@ export function createSweepRunner(
 ): SweepRunner {
   return async ({ onJob, onProgress, onWarning, signal }) => {
     if (signal?.aborted) throw signal.reason;
+    // Board discovery is not a leg of this sweep and must not be described as
+    // one: what Hacker News and Bluesky learn lands in the catalog for the
+    // *next* sweep, because this sweep's slice is already chosen. So it starts
+    // in the background and the run says which run the boards will reach.
+    const refreshStatus = deps.boardRefresh?.status ?? boardRefreshStatus;
+    const startRefresh = deps.boardRefresh?.start ?? refreshBoardSourcesInBackground;
+    const refresh = refreshStatus();
+    if (refresh.enabled && refresh.stale.length) {
+      onWarning?.(
+        `The board sources ${refresh.stale.join(" and ")} are stale and a refresh has started in the background. ` +
+          "Boards it learns enter the next search, not this one.",
+      );
+      startRefresh();
+    }
     const platforms = vendorPlatformsForSources(input.sources);
     // Both Wellfound routes answer to the one selector, so excluding Wellfound
     // from `sources` excludes the browse leg with it, and naming it enables

@@ -1,0 +1,207 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  REFRESH_TTL_MS,
+  BOARD_SOURCE_IDS,
+  boardRefreshStatus,
+  refreshStaleBoardSources,
+  readRefreshState,
+  writeRefreshState,
+  resetBoardRefresh,
+  refreshEnabled,
+} from "../src/core/boardRefresh.js";
+
+// The suite runs with BJS_BOARD_REFRESH=off so no other test can fire 169
+// requests at two public APIs. These tests are about the refresh itself, so
+// they clear it; the off-switch test below sets it back deliberately.
+delete process.env.BJS_BOARD_REFRESH;
+
+function statePath(): string {
+  return join(mkdtempSync(join(tmpdir(), "bjs-refresh-")), "board-refresh.json");
+}
+
+const hnResult = (boards = 2) => async () => ({
+  boards: Array.from({ length: boards }, (_, i) => ({ source: "ashby", token: `t${i}` })),
+  warnings: [],
+  meta: { queries: 144, comments: 1000, candidates: boards, rejected: 0, elapsed_ms: 1 },
+});
+
+const bskyResult = (boards = 1) => async () => ({
+  boards: Array.from({ length: boards }, (_, i) => ({ source: "lever", token: `b${i}` })),
+  warnings: [],
+  meta: { feeds: 2, requests: 25, posts: 100, candidates: boards, rejected: 0, elapsed_ms: 1 },
+});
+
+test.beforeEach(() => resetBoardRefresh());
+
+test("a source that has never run is stale, and a refresh makes it current", async () => {
+  const path = statePath();
+  const before = boardRefreshStatus(Date.now(), path);
+  assert.deepEqual(before.stale, BOARD_SOURCE_IDS);
+  assert.equal(before.sources.every((s) => s.last_run_at === null), true);
+
+  const result = await refreshStaleBoardSources({
+    path,
+    hackerNews: hnResult() as never,
+    bluesky: bskyResult() as never,
+  });
+  assert.deepEqual(result.refreshed, BOARD_SOURCE_IDS);
+  assert.deepEqual(result.skipped, []);
+
+  const after = boardRefreshStatus(Date.now(), path);
+  assert.deepEqual(after.stale, []);
+  // The cost has to be observable rather than guessed at: HN is 144 requests,
+  // not the "about fifteen" the old comment claimed.
+  const hn = after.sources.find((s) => s.source === "hacker-news")!;
+  assert.equal(hn.requests, 144);
+  assert.equal(hn.boards, 2);
+  assert.equal(hn.ok, true);
+});
+
+test("a source inside its TTL is skipped, not refreshed again", async () => {
+  const path = statePath();
+  writeRefreshState(
+    { "hacker-news": { last_run_at: Date.now(), ok: true, boards: 5, requests: 144, warnings: [] } },
+    path,
+  );
+  let hnRan = false;
+  const result = await refreshStaleBoardSources({
+    path,
+    hackerNews: (async () => { hnRan = true; return (await hnResult()()); }) as never,
+    bluesky: bskyResult() as never,
+  });
+  assert.equal(hnRan, false);
+  assert.deepEqual(result.skipped, ["hacker-news"]);
+  assert.deepEqual(result.refreshed, ["bluesky"]);
+});
+
+test("a record older than the TTL is stale again", () => {
+  const path = statePath();
+  writeRefreshState(
+    { "hacker-news": { last_run_at: Date.now() - REFRESH_TTL_MS - 1, ok: true, boards: 5, requests: 144, warnings: [] } },
+    path,
+  );
+  const status = boardRefreshStatus(Date.now(), path);
+  assert.ok(status.stale.includes("hacker-news"));
+});
+
+// Two searches a second apart must not both fire 144 Algolia queries and 25
+// feed requests at two public APIs that owe us nothing.
+test("concurrent refreshes coalesce into one", async () => {
+  const path = statePath();
+  let runs = 0;
+  const slowHn = (async () => {
+    runs++;
+    await new Promise((r) => setTimeout(r, 20));
+    return await hnResult()();
+  }) as never;
+
+  const [a, b] = await Promise.all([
+    refreshStaleBoardSources({ path, hackerNews: slowHn, bluesky: bskyResult() as never }),
+    refreshStaleBoardSources({ path, hackerNews: slowHn, bluesky: bskyResult() as never }),
+  ]);
+  assert.equal(runs, 1, "one refresh ran; the second caller joined it");
+  assert.deepEqual(a.refreshed, b.refreshed);
+});
+
+// A source being down must cost the catalog its freshness, not the caller
+// their search — and must not be retried on every single search either.
+test("a failing source records the failure and never throws", async () => {
+  const path = statePath();
+  const result = await refreshStaleBoardSources({
+    path,
+    hackerNews: (async () => { throw new Error("Algolia 503"); }) as never,
+    bluesky: bskyResult() as never,
+  });
+  assert.deepEqual(result.refreshed, BOARD_SOURCE_IDS);
+  const hn = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "hacker-news")!;
+  assert.equal(hn.ok, false);
+  assert.equal(hn.current, true, "a failed attempt still counts as an attempt, so it backs off");
+  assert.match(hn.warnings.join(" "), /Algolia 503/);
+});
+
+test("a corrupt schedule file is treated as no schedule, not an error", () => {
+  const path = statePath();
+  writeFileSync(path, "{not json", "utf8");
+  assert.deepEqual(readRefreshState(path), {});
+  assert.deepEqual(boardRefreshStatus(Date.now(), path).stale, BOARD_SOURCE_IDS);
+});
+
+// With persistence off there is nowhere for a discovered board to go, so a
+// refresh would spend 169 requests to learn something it must forget.
+test("refreshes are disabled when the learned store is off", async () => {
+  const previous = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = "off";
+  try {
+    assert.equal(refreshEnabled(), false);
+    const path = statePath();
+    const result = await refreshStaleBoardSources({
+      path,
+      hackerNews: (async () => { throw new Error("must not run"); }) as never,
+      bluesky: (async () => { throw new Error("must not run"); }) as never,
+    });
+    assert.deepEqual(result.refreshed, []);
+    assert.deepEqual(result.skipped, BOARD_SOURCE_IDS);
+    assert.equal(existsSync(path), false, "nothing is written when refreshes are off");
+  } finally {
+    if (previous === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = previous;
+  }
+});
+
+test("the explicit off switch disables refreshes even with the store on", () => {
+  const previous = process.env.BJS_BOARD_REFRESH;
+  process.env.BJS_BOARD_REFRESH = "off";
+  try {
+    assert.equal(refreshEnabled(), false);
+    assert.equal(boardRefreshStatus().enabled, false);
+  } finally {
+    if (previous === undefined) delete process.env.BJS_BOARD_REFRESH;
+    else process.env.BJS_BOARD_REFRESH = previous;
+  }
+});
+
+// The sweep must not describe board discovery as one of its legs: a board
+// learned now lands in the catalog for the next sweep, because this sweep's
+// slice is already chosen.
+test("a sweep starts a stale refresh in the background and says so", async () => {
+  const { createSweepRunner } = await import("../src/core/sweepRunner.js");
+  let started = 0;
+  const warnings: string[] = [];
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
+    {
+      catalog: [],
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      boardRefresh: {
+        status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: ["hacker-news"] }),
+        start: () => { started++; },
+      },
+    },
+  );
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: (w) => warnings.push(w) });
+  assert.equal(started, 1);
+  assert.match(warnings.join(" "), /enter the next search, not this one/);
+});
+
+test("a sweep starts nothing when every board source is current", async () => {
+  const { createSweepRunner } = await import("../src/core/sweepRunner.js");
+  let started = 0;
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
+    {
+      catalog: [],
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      boardRefresh: {
+        status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: [] }),
+        start: () => { started++; },
+      },
+    },
+  );
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: () => {} });
+  assert.equal(started, 0);
+});
