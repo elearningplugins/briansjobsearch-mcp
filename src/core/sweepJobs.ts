@@ -70,6 +70,16 @@ export interface SweepView {
     found: number;
     elapsed_ms: number;
     exhaustive: boolean;
+    /**
+     * Postings a better copy arrived for after they were published.
+     *
+     * The improved copy is held in place, so the finished list and any later
+     * poll carry it; a caller who already read the earlier copy keeps that one,
+     * because republishing would hand them the same opening twice.
+     */
+    superseded: number;
+    /** Arrivals that were the same posting and no better than what was held. */
+    duplicates: number;
     /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */
     throttled?: Record<string, number>;
     filter_contract?: SweepFilterContract;

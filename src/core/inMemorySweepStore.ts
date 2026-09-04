@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
+import { JobStream } from "./jobStream.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
@@ -8,10 +9,13 @@ import { MAX_SWEEP_VIEW_WARNINGS, SWEEP_TTL_MS } from "./sweepJobs.js";
 
 interface SweepRecord {
   id: string;
-  seen: Set<string>;
+  /**
+   * Authority-aware, incremental. The exact `job.id || apply_url` set this
+   * replaced published the same opening once per leg that found it.
+   */
+  stream: JobStream;
   input: CatalogSweepInput;
   status: SweepStatus;
-  jobs: Job[];
   error?: string;
   warnings: string[];
   /** Warnings raised past the cap, counted rather than kept. */
@@ -73,17 +77,22 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
   return {
     id: record.id,
     status: record.status,
-    jobs: record.jobs.slice(since),
+    jobs: record.stream.jobs.slice(since),
     error: record.error,
     warnings: record.warnings_dropped
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
       : [...record.warnings],
-    next_cursor: record.jobs.length,
+    next_cursor: record.stream.jobs.length,
     meta: {
       roles: record.input.roles,
       boards_read: record.boards_read,
       slice_total: record.slice_total,
-      found: record.jobs.length,
+      found: record.stream.jobs.length,
+      // Cross-leg duplicates, resolved rather than published. `superseded` is
+      // the count of postings a better copy arrived for after publication —
+      // the caller who already read the earlier one keeps it.
+      superseded: record.stream.superseded,
+      duplicates: record.stream.duplicates,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
       throttled: record.throttled,
@@ -134,8 +143,7 @@ export class InMemorySweepStore {
       id: randomUUID(),
       input,
       status: "running",
-      jobs: [],
-      seen: new Set<string>(),
+      stream: new JobStream(),
       warnings: [],
       warnings_dropped: 0,
       started_at: Date.now(),
@@ -158,10 +166,11 @@ export class InMemorySweepStore {
       signal: abort.signal,
       onJob: (job) => {
         if (abort.signal.aborted) return;
-        const key = job.id || job.apply_url;
-        if (record.seen.has(key)) return;
-        record.seen.add(key);
-        record.jobs.push(job);
+        // A "superseded" arrival replaces a worse copy in its existing slot, so
+        // a caller polling with a cursor is never handed the same opening
+        // twice; a caller who already read the earlier copy keeps it, and
+        // meta.superseded says how often that happened.
+        record.stream.add(job);
       },
       onProgress: ({ boards_read, slice_total }) => {
         record.boards_read = boards_read;
@@ -189,7 +198,7 @@ export class InMemorySweepStore {
           record.throttled = meta.throttled;
         }
         record.finished_at = Date.now();
-        log.info("sweep finished", { id: record.id, jobs: record.jobs.length, boards: meta.boards_read, status: record.status });
+        log.info("sweep finished", { id: record.id, jobs: record.stream.jobs.length, boards: meta.boards_read, status: record.status });
       })
       .catch((error) => {
         record.status = abort.signal.aborted ? "cancelled" : "failed";

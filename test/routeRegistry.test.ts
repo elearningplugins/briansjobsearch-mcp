@@ -13,6 +13,18 @@ import {
 import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
 
+
+/**
+ * The routes a token *names*, ignoring the cross-cutting ones.
+ *
+ * The catalog sweep and board expansion run alongside whatever was named —
+ * `sources: ["greenhouse"]` means read Greenhouse through search, through its
+ * catalogued boards, and by expanding what turns up — so they are not what
+ * these assertions are about.
+ */
+const named = (sources?: string[]) =>
+  selectRoutes(sources).routes.filter((r) => !r.cross_cutting).map((r) => r.id).sort();
+
 test("every route declares an id, a bound and a runner, and ids are unique", () => {
   const ids = new Set<string>();
   for (const route of ROUTES) {
@@ -59,24 +71,21 @@ test("the three aggregators are excluded by default and named as aggregators", (
 });
 
 test("naming an aggregator in sources opts it in", () => {
-  const selected = selectRoutes(["builtin"]);
-  assert.deepEqual(selected.routes.map((r) => r.id), ["builtin"]);
-  assert.equal(selected.everything, false);
+  assert.deepEqual(named(["builtin"]), ["builtin"]);
+  assert.equal(selectRoutes(["builtin"]).everything, false);
 });
 
 // The split this registry exists to remove: sources: ["wellfound"] used to
 // select the web domain and leave the /role/ crawl out.
 test("sources: ['wellfound'] selects both Wellfound routes", () => {
-  const selected = selectRoutes(["wellfound"]);
-  const ids = selected.routes.map((r) => r.id).sort();
+  const ids = named(["wellfound"]);
   assert.deepEqual(ids, ["wellfound", "wellfound-roles"]);
   assert.deepEqual(routesForSelector("wellfound").map((r) => r.id).sort(), ids);
 });
 
 test("an index platform's token selects its web route and its index route", () => {
   for (const platform of VENDOR_INDEX_PLATFORMS) {
-    const ids = selectRoutes([platform]).routes.map((r) => r.id).sort();
-    assert.deepEqual(ids, [platform, `${platform}-index`].sort());
+    assert.deepEqual(named([platform]), [platform, `${platform}-index`].sort());
   }
 });
 
@@ -91,13 +100,12 @@ test("omitting sources means every default route, and that is the documented mea
 });
 
 test("an unrecognised source token is reported rather than silently dropped", () => {
-  const selected = selectRoutes(["greenhouse", "not-a-platform"]);
-  assert.deepEqual(selected.routes.map((r) => r.id), ["greenhouse"]);
-  assert.deepEqual(selected.unknown, ["not-a-platform"]);
+  assert.deepEqual(named(["greenhouse", "not-a-platform"]), ["greenhouse"]);
+  assert.deepEqual(selectRoutes(["greenhouse", "not-a-platform"]).unknown, ["not-a-platform"]);
 });
 
 test("selectors are matched case- and whitespace-insensitively", () => {
-  assert.deepEqual(selectRoutes([" Greenhouse "]).routes.map((r) => r.id), ["greenhouse"]);
+  assert.deepEqual(named([" Greenhouse "]), ["greenhouse"]);
 });
 
 // Coverage the registry must not lose: the non-web machinery that used to be
@@ -140,4 +148,24 @@ test("vendorPlatformsForSources agrees with the registry for every selector", ()
       `sources: ["${token}"] selects the same indexes in the registry and at runtime`,
     );
   }
+});
+
+// sources: ["greenhouse"] means read Greenhouse — through search, through its
+// catalogued boards, and by expanding what turns up. Treating the catalog as a
+// selectable platform made that look like a run with no catalog leg.
+test("naming a platform still runs the catalog and board expansion", () => {
+  const ids = selectRoutes(["greenhouse"]).routes.map((r) => r.id);
+  assert.ok(ids.includes("greenhouse"));
+  assert.ok(ids.includes("catalog"));
+  assert.ok(ids.includes("expand-boards"));
+});
+
+test("naming the catalog alone runs the catalog alone", () => {
+  const ids = selectRoutes(["catalog"]).routes.map((r) => r.id);
+  assert.deepEqual(ids, ["catalog"]);
+});
+
+test("the index routes still track the platform filter with cross-cutting routes present", () => {
+  const indexes = selectRoutes(["greenhouse"]).routes.filter((r) => r.kind === "index");
+  assert.deepEqual(indexes, [], "no cross-company index covers Greenhouse");
 });

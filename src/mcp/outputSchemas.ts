@@ -289,6 +289,8 @@ const sweepViewMetaShape = {
   found: z.number(),
   elapsed_ms: z.number(),
   exhaustive: z.boolean(),
+  superseded: z.number(),
+  duplicates: z.number(),
   throttled: z.record(z.number()).optional(),
   filter_contract: z.record(z.unknown()).optional(),
 };

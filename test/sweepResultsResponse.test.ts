@@ -36,7 +36,7 @@ function fakeSweepView(totalJobs: number, since = 0): SweepView {
       slice_total: 100,
       found: totalJobs,
       elapsed_ms: 1000,
-      exhaustive: true,
+      exhaustive: true, superseded: 0, duplicates: 0,
     },
   };
 }
@@ -92,7 +92,7 @@ test("one job larger than max_bytes returns empty fallback without hanging", () 
       slice_total: 1,
       found: 1,
       elapsed_ms: 100,
-      exhaustive: true,
+      exhaustive: true, superseded: 0, duplicates: 0,
     },
   };
   const out = sweepResultsStructured(view, { next_step: "Done.", max_bytes: 500 });

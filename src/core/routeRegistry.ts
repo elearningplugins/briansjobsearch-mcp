@@ -82,6 +82,18 @@ export interface SearchRoute {
   authoritative_timestamp: boolean;
   /** True when this route's postings always lose to a first-party ATS in dedupe. */
   aggregator: boolean;
+  /**
+   * True when the route runs for whatever sources were chosen, rather than
+   * being chosen itself.
+   *
+   * The catalog sweep and board expansion are not platforms a caller picks
+   * between: `sources: ["greenhouse"]` means read Greenhouse — through search,
+   * through the catalogued Greenhouse boards, and by expanding the boards that
+   * turns up. Treating them as selectable made a Greenhouse-only search look
+   * like a run with no catalog leg, which is not what it does and not what a
+   * caller asked for.
+   */
+  cross_cutting?: boolean;
 }
 
 const WEB_FILTERS: RouteFilter[] = ["roles", "keywords", "location", "seniority", "freshness_hours"];
@@ -166,6 +178,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     filters: ["roles", "remote", "exclude", "freshness_hours", "country", "industry"],
     bounds: `Reads the selected catalog slice 50 boards at a time and stops at whichever comes first: enough jobs, the budget (default ${CATALOG_SWEEP_BUDGET_MS}ms for a sample, unbounded for an exhaustive sweep), or the end of the slice. Always reports which.`,
     runner: "core/catalogSweep.catalogSweep",
+    cross_cutting: true,
     authoritative_timestamp: true,
     aggregator: false,
   },
@@ -179,6 +192,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     filters: ["roles", "remote", "exclude", "freshness_hours"],
     bounds: "Every board named by URL or company name in one call; each board is read in one or two requests.",
     runner: "core/expandBoards.expandBoards",
+    cross_cutting: true,
     authoritative_timestamp: true,
     aggregator: false,
   },
@@ -298,7 +312,12 @@ export function selectRoutes(sources?: string[]): RouteSelection {
   if (!named.length) return { routes: DEFAULT_ROUTES, unknown: [], everything: true };
 
   const wanted = new Set(named);
-  const routes = ROUTES.filter((r) => wanted.has(r.selector));
+  // A cross-cutting route runs alongside whatever was named, unless the caller
+  // named it explicitly to run it alone.
+  const namedCrossCutting = ROUTES.some((r) => r.cross_cutting && wanted.has(r.selector));
+  const routes = ROUTES.filter(
+    (r) => wanted.has(r.selector) || (r.cross_cutting && r.default && !namedCrossCutting),
+  );
   const unknown = named.filter((token) => !ROUTE_SELECTORS.includes(token));
   return { routes, unknown, everything: false };
 }
