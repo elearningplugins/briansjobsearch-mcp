@@ -34,13 +34,17 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   discover_wellfound: READ,
   // No network: static registries plus the board-refresh state file.
   list_sources: LOCAL_READ,
-  catalog_boards: READ,
+  // No network: the shipped catalog file and the learned-boards store.
+  catalog_boards: LOCAL_READ,
   scan_site: OPEN_WORLD_SIDE_EFFECT,
   expand_career_page: READ,
   vendor_search: OPEN_WORLD_SIDE_EFFECT,
   deep_sweep: OPEN_WORLD_SIDE_EFFECT,
-  sweep_results: READ,
+  // No network: reads this process's own sweep store. The sweep it reports on
+  // does reach outward; this call does not.
+  sweep_results: LOCAL_READ,
   discover_hacker_news: OPEN_WORLD_SIDE_EFFECT,
   discover_bluesky: OPEN_WORLD_SIDE_EFFECT,
-  refine_search: READ,
+  // No network: pure computation over the input it is handed.
+  refine_search: LOCAL_READ,
 };

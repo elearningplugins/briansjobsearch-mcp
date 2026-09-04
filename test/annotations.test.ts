@@ -26,10 +26,7 @@ const ALL_TOOLS = [
 const READ_ONLY_OPEN_WORLD = [
   "verify_jobs",
   "discover_wellfound",
-  "catalog_boards",
   "expand_career_page",
-  "sweep_results",
-  "refine_search",
 ] as const;
 
 /**
@@ -38,10 +35,13 @@ const READ_ONLY_OPEN_WORLD = [
  * `openWorldHint: true` on a purely local tool is not a harmless
  * over-declaration: it tells an agent the answer depends on an outside world
  * that may fail or change, when the call is local and deterministic.
- * list_sources reads static registries and one local state file, and its
- * description says so — so the annotation has to agree with it.
+ * All four reach nothing outside this process: list_sources reads static
+ * registries and one state file, catalog_boards the shipped catalog and the
+ * learned-boards store, sweep_results this process's own sweep store, and
+ * refine_search computes over the input it is handed. The sweep that
+ * sweep_results reports on does reach outward — reading its results does not.
  */
-const READ_ONLY_LOCAL = ["list_sources"] as const;
+const READ_ONLY_LOCAL = ["list_sources", "catalog_boards", "sweep_results", "refine_search"] as const;
 
 const OPEN_WORLD_SIDE_EFFECT = [
   "find_jobs",
