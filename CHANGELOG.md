@@ -31,6 +31,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `catalog` and `expand-boards` are no longer published as `sources` tokens.
+  `sources` is a vocabulary of platforms and those are stages every selected
+  platform goes through, so naming one promised a filter nothing implements —
+  it reached the catalog sweep as a platform filter and sliced to nothing, and
+  `find_jobs` rejected it as an unknown source. `list_sources` now publishes
+  `source_tokens`, exactly what `sources` accepts. (#72)
+- Wellfound no longer starts a browse page after its budget expired. The check
+  ran before the 1.2-second inter-page gap but not after it, so a call just
+  inside its budget slept and then started a 20-second request past the
+  deadline the budget exists to respect. (#73)
+- Refresh cost records requests attempted rather than requests that answered,
+  with `succeeded` reported separately; Bluesky counts a request that throws.
+  (#75)
+- An unparseable `BJS_BOARD_REFRESH_TTL_MS` falls back to the documented 24-hour
+  default instead of producing `NaN`, which left every source permanently stale
+  and put a non-finite `ttl_ms` against a numeric output schema. (#75)
 - Byte-truncated `sweep_results` pages resume at the slot they showed rather
   than at a count of jobs shown. Merging retires slots, so cursor space is
   larger than the job count, and a page beginning after a retired slot could

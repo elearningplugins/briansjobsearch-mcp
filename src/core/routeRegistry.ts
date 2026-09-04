@@ -57,6 +57,8 @@ export interface SearchRoute {
   aggregator: boolean;
   /** True when the route runs for whatever sources were chosen, rather than being chosen itself. */
   cross_cutting?: boolean;
+  /** True when the route runs as part of a search rather than being named in it. */
+  internal?: boolean;
   /** True when the route runs on a refresh cadence and `sources` cannot select it. */
   cadence_only?: boolean;
 }
@@ -131,6 +133,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     bounds: `Reads the selected catalog slice 50 boards at a time and stops at whichever comes first: enough jobs, the budget (default ${CATALOG_SWEEP_BUDGET_MS}ms for a sample, unbounded for an exhaustive sweep), or the end of the slice. Always reports which.`,
     runner: "core/catalogSweep.catalogSweep",
     cross_cutting: true,
+    internal: true,
     authoritative_timestamp: true,
     aggregator: false,
   },
@@ -145,6 +148,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     bounds: "Every board named by URL or company name in one call; each board is read in one or two requests.",
     runner: "core/expandBoards.expandBoards",
     cross_cutting: true,
+    internal: true,
     authoritative_timestamp: true,
     aggregator: false,
   },
@@ -216,7 +220,9 @@ export const EVERYTHING_MEANS =
   "that did not complete. It does not mean exhaustive coverage of the web, of a platform, or of the " +
   "catalog. Aggregators (nvoids, builtin, glassdoor) and the caller-directed routes are excluded by default and " +
   "each says why; name one in `sources` to include it. The refresh routes are not selectable at all: they keep the " +
-  "board catalog current on their own cadence, and a search can neither start nor suppress them.";
+  "board catalog current on their own cadence, and a search can neither start nor suppress them. The catalog sweep and " +
+  "board expansion are stages every selected platform goes through rather than platforms in their own right, so they " +
+  "are not `sources` tokens either.";
 
 /** Every route this server can run. */
 export const ROUTES: SearchRoute[] = [...webRoutes(), ...indexRoutes(), ...SPECIAL_ROUTES];
@@ -226,7 +232,12 @@ export const DEFAULT_ROUTES: SearchRoute[] = ROUTES.filter((r) => r.default);
 
 /** Every `sources` token the registry accepts, deduplicated. */
 export const ROUTE_SELECTORS: string[] = [
-  ...new Set(ROUTES.filter((r) => !r.cadence_only).map((r) => r.selector)),
+  ...new Set(ROUTES.filter((r) => !r.cadence_only && !r.internal).map((r) => r.selector)),
+];
+
+/** Tokens naming a stage of every search, which `sources` does not select. */
+export const INTERNAL_SELECTORS: string[] = [
+  ...new Set(ROUTES.filter((r) => r.internal).map((r) => r.selector)),
 ];
 
 /** Tokens naming a refresh route, which `sources` cannot start or suppress. */
@@ -250,6 +261,8 @@ export interface RouteSelection {
   unknown: string[];
   /** Tokens naming a refresh route, which a search can neither start nor suppress. */
   cadence_only: string[];
+  /** Tokens naming a stage of every search, which `sources` does not select. */
+  internal: string[];
   /** True when `sources` was omitted, i.e. this is the "everything" contract. */
   everything: boolean;
 }
@@ -257,18 +270,23 @@ export interface RouteSelection {
 /** Resolve a `sources` list to routes. */
 export function selectRoutes(sources?: string[]): RouteSelection {
   const named = (sources ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!named.length) return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], everything: true };
+  if (!named.length) {
+    return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], internal: [], everything: true };
+  }
 
   // A refresh route is never selected by a search: it keeps the board catalog current on its own clock, and naming it here used to look like it enabled something.
   const cadenceOnly = named.filter((token) => CADENCE_ONLY_SELECTORS.includes(token));
+  const internal = named.filter((token) => INTERNAL_SELECTORS.includes(token));
   const wanted = new Set(named);
-  // A cross-cutting route runs alongside whatever was named, unless the caller named it explicitly to run it alone.
-  const namedCrossCutting = ROUTES.some((r) => r.cross_cutting && wanted.has(r.selector));
+  // An internal stage runs for whatever platforms were named; it is never selected on its own.
   const routes = ROUTES.filter(
-    (r) => !r.cadence_only && (wanted.has(r.selector) || (r.cross_cutting && r.default && !namedCrossCutting)),
+    (r) => !r.cadence_only && (r.internal ? r.default : wanted.has(r.selector)),
   );
   const unknown = named.filter(
-    (token) => !ROUTE_SELECTORS.includes(token) && !CADENCE_ONLY_SELECTORS.includes(token),
+    (token) =>
+      !ROUTE_SELECTORS.includes(token) &&
+      !CADENCE_ONLY_SELECTORS.includes(token) &&
+      !INTERNAL_SELECTORS.includes(token),
   );
-  return { routes, unknown, cadence_only: cadenceOnly, everything: false };
+  return { routes, unknown, cadence_only: cadenceOnly, internal, everything: false };
 }

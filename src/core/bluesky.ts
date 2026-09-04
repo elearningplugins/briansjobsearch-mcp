@@ -108,8 +108,9 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
     for (let page = 0; page < maxPages; page++) {
       let payload: FeedPage;
       try {
-        payload = await fetchPage(feedUrl(feed, cursor));
+        // Counted before the await: a request that throws still cost one, and counting after undercounted exactly the runs worth knowing about.
         requests++;
+        payload = await fetchPage(feedUrl(feed, cursor));
         read++;
       } catch (error) {
         // One feed being unreadable says nothing about the others.

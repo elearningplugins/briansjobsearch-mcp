@@ -62,7 +62,7 @@ test("a source that has never run is stale, and a refresh makes it current", asy
 test("a source inside its TTL is skipped, not refreshed again", async () => {
   const path = statePath();
   writeRefreshState(
-    { "hacker-news": { last_run_at: Date.now(), ok: true, boards: 5, requests: 144, warnings: [] } },
+    { "hacker-news": { last_run_at: Date.now(), ok: true, boards: 5, requests: 144, succeeded: 144, warnings: [] } },
     path,
   );
   let hnRan = false;
@@ -79,7 +79,7 @@ test("a source inside its TTL is skipped, not refreshed again", async () => {
 test("a record older than the TTL is stale again", () => {
   const path = statePath();
   writeRefreshState(
-    { "hacker-news": { last_run_at: Date.now() - REFRESH_TTL_MS - 1, ok: true, boards: 5, requests: 144, warnings: [] } },
+    { "hacker-news": { last_run_at: Date.now() - REFRESH_TTL_MS - 1, ok: true, boards: 5, requests: 144, succeeded: 144, warnings: [] } },
     path,
   );
   const status = boardRefreshStatus(Date.now(), path);
@@ -212,14 +212,14 @@ test("a record with the wrong field types anywhere is discarded whole", () => {
   const path = statePath();
   writeFileSync(path, JSON.stringify({
     "hacker-news": { last_run_at: Date.now(), ok: "yes", boards: 1, requests: 1, warnings: [] },
-    bluesky: { last_run_at: Date.now(), ok: true, boards: 1, requests: 1, warnings: [1, 2] },
+    bluesky: { last_run_at: Date.now(), ok: true, boards: 1, requests: 1, succeeded: 1, warnings: [1, 2] },
   }), "utf8");
   assert.deepEqual(readRefreshState(path), {});
 });
 
 test("a valid record beside an invalid one survives", () => {
   const path = statePath();
-  const good = { last_run_at: Date.now(), ok: true, boards: 3, requests: 144, warnings: [] };
+  const good = { last_run_at: Date.now(), ok: true, boards: 3, requests: 144, succeeded: 144, warnings: [] };
   writeFileSync(path, JSON.stringify({ "hacker-news": good, bluesky: null }), "utf8");
   const state = readRefreshState(path);
   assert.deepEqual(state["hacker-news"], good);
@@ -248,7 +248,7 @@ test("a sweep survives a refresh schedule that cannot be read", async () => {
 
 test("the schedule is written through a temp file, leaving no partial state", () => {
   const path = statePath();
-  writeRefreshState({ "hacker-news": { last_run_at: 1, ok: true, boards: 0, requests: 0, warnings: [] } }, path);
+  writeRefreshState({ "hacker-news": { last_run_at: 1, ok: true, boards: 0, requests: 0, succeeded: 0, warnings: [] } }, path);
   assert.equal(existsSync(path), true);
   assert.equal(existsSync(`${path}.${process.pid}.tmp`), false, "the temp file is renamed, not left behind");
 });
@@ -266,7 +266,8 @@ test("a refresh where every query failed is recorded as a failure", async () => 
   });
   const hn = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "hacker-news")!;
   assert.equal(hn.ok, false, "nothing answered, so the refresh did not succeed");
-  assert.equal(hn.requests, 0, "requests counts what completed, not what was attempted");
+  assert.equal(hn.requests, 144, "the attempts still cost 144 requests");
+  assert.equal(hn.succeeded, 0, "and none of them answered");
 });
 
 test("a partly successful refresh is still a success", async () => {
@@ -281,7 +282,8 @@ test("a partly successful refresh is still a success", async () => {
   });
   const hn = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "hacker-news")!;
   assert.equal(hn.ok, true);
-  assert.equal(hn.requests, 143);
+  assert.equal(hn.requests, 144, "cost is what was attempted");
+  assert.equal(hn.succeeded, 143, "status is what answered");
 });
 
 test("a Bluesky refresh where no feed answered is recorded as a failure", async () => {
@@ -296,4 +298,21 @@ test("a Bluesky refresh where no feed answered is recorded as a failure", async 
   });
   const bsky = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "bluesky")!;
   assert.equal(bsky.ok, false);
+});
+
+// P2 from review: Number("abc") is NaN, which made every source permanently stale — a fresh 169-request refresh after each one finished — and put a non-finite ttl_ms against a numeric output schema.
+test("an unparseable TTL falls back to the documented default", async () => {
+  const { configuredTtlMs } = await import("../src/core/boardRefresh.js");
+  const day = 24 * 60 * 60 * 1000;
+  for (const bad of ["abc", "", "0", "-1", "NaN", "Infinity"]) {
+    assert.equal(configuredTtlMs(bad), day, `${JSON.stringify(bad)} falls back`);
+  }
+  assert.equal(configuredTtlMs(undefined), day);
+  assert.equal(configuredTtlMs("60000"), 60_000, "a real value is still honoured");
+});
+
+test("the published TTL is always a finite number", () => {
+  const status = boardRefreshStatus(Date.now(), statePath());
+  assert.equal(Number.isFinite(status.ttl_ms), true);
+  for (const source of status.sources) assert.equal(Number.isFinite(source.ttl_ms), true);
 });

@@ -10,6 +10,7 @@ import {
   routesForSelector,
   selectRoutes,
   CADENCE_ONLY_SELECTORS,
+  INTERNAL_SELECTORS,
 } from "../src/core/routeRegistry.js";
 import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
@@ -115,7 +116,11 @@ test("the non-web routes are all registered and default-on where they can run un
 
 test("every searchable route's selector is an accepted sources token", () => {
   for (const route of ROUTES) {
-    const accepted = route.cadence_only ? CADENCE_ONLY_SELECTORS : ROUTE_SELECTORS;
+    const accepted = route.cadence_only
+      ? CADENCE_ONLY_SELECTORS
+      : route.internal
+        ? INTERNAL_SELECTORS
+        : ROUTE_SELECTORS;
     assert.ok(accepted.includes(route.selector), `${route.selector} is recognised`);
     assert.ok(routesForSelector(route.selector).includes(route), `${route.selector} names ${route.id}`);
   }
@@ -149,9 +154,29 @@ test("naming a platform still runs the catalog and board expansion", () => {
   assert.ok(ids.includes("expand-boards"));
 });
 
-test("naming the catalog alone runs the catalog alone", () => {
-  const ids = selectRoutes(["catalog"]).routes.map((r) => r.id);
-  assert.deepEqual(ids, ["catalog"]);
+// `sources` is a vocabulary of platforms.
+test("the internal stages are not sources tokens, and naming one says so", () => {
+  for (const id of ["catalog", "expand-boards"]) {
+    const route = routeById(id)!;
+    assert.equal(route.internal, true, `${id} is a stage, not a platform`);
+    assert.ok(!ROUTE_SELECTORS.includes(route.selector), `${id} is not offered as a token`);
+  }
+  const selected = selectRoutes(["catalog"]);
+  assert.deepEqual(selected.internal, ["catalog"]);
+  assert.deepEqual(selected.unknown, [], "it is recognised, just not selectable");
+  // It still runs — every selected platform goes through it.
+  assert.ok(selected.routes.some((r) => r.id === "catalog"));
+});
+
+test("find_jobs explains that an internal stage is not a platform", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  const result = await findJobs(
+    { roles: ["QA Engineer"], sources: ["greenhouse", "catalog"], full_sweep: false, use_catalog: false },
+    { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }) },
+  );
+  assert.match(result.warnings.join(" "), /run as stages of a search/);
+  assert.equal(result.warnings.some((w) => /Ignored unknown sources/.test(w)), false, "a published token is never called unknown");
 });
 
 test("the index routes still track the platform filter with cross-cutting routes present", () => {

@@ -20,7 +20,7 @@ import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
-import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS } from "../core/routeRegistry.js";
+import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -567,6 +567,8 @@ export function registerTools(server: McpServer): void {
           selector: route.selector,
           searched_by_default: route.default,
           cadence_only: Boolean(route.cadence_only),
+          /** False when the route is a stage or a cadence rather than a `sources` token. */
+          selectable: !route.cadence_only && !route.internal,
           ...(route.excluded_reason ? { excluded_reason: route.excluded_reason } : {}),
           filters: route.filters,
           bounds: route.bounds,
@@ -574,6 +576,8 @@ export function registerTools(server: McpServer): void {
           aggregator: route.aggregator,
         })),
         default_routes: DEFAULT_ROUTES.map((route) => route.id),
+        // Exactly the tokens `sources` accepts, so a caller never passes one this server rejects.
+        source_tokens: ROUTE_SELECTORS,
         everything_means: EVERYTHING_MEANS,
         // Hacker News and Bluesky do not answer a search — they acquire board ids, which enter later catalog loads.
         board_refresh: {

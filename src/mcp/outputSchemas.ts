@@ -208,6 +208,7 @@ export const listSourcesOutputSchema = {
     searched_by_default: z.boolean(),
     /** True when the route runs on a refresh cadence and `sources` cannot select it. */
     cadence_only: z.boolean(),
+    selectable: z.boolean(),
     excluded_reason: z.string().optional(),
     filters: z.array(z.string()),
     bounds: z.string(),
@@ -215,6 +216,7 @@ export const listSourcesOutputSchema = {
     aggregator: z.boolean(),
   })),
   default_routes: z.array(z.string()),
+  source_tokens: z.array(z.string()),
   everything_means: z.string(),
   /** The board-discovery refresh schedule: cadence, staleness, cost, failures. */
   board_refresh: z.object({
@@ -230,6 +232,7 @@ export const listSourcesOutputSchema = {
       ok: z.boolean().nullable(),
       boards: z.number().nullable(),
       requests: z.number().nullable(),
+      succeeded: z.number().nullable(),
       warnings: z.array(z.string()),
     })),
     note: z.string(),

@@ -13,7 +13,21 @@ export type BoardSourceId = "hacker-news" | "bluesky";
 export const BOARD_SOURCE_IDS: BoardSourceId[] = ["hacker-news", "bluesky"];
 
 /** How long a board source stays current. */
-export const REFRESH_TTL_MS = Number(process.env.BJS_BOARD_REFRESH_TTL_MS ?? 24 * 60 * 60 * 1000);
+const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Validated once: a non-finite or non-positive TTL would make every source permanently stale. */
+function configuredTtlMs(raw = process.env.BJS_BOARD_REFRESH_TTL_MS): number {
+  if (raw === undefined || raw === "") return DEFAULT_TTL_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    log.warn("BJS_BOARD_REFRESH_TTL_MS is not a positive number; using the 24h default", { value: raw });
+    return DEFAULT_TTL_MS;
+  }
+  return parsed;
+}
+
+export const REFRESH_TTL_MS = configuredTtlMs();
+export { configuredTtlMs };
 
 export interface RefreshRecord {
   /** When the last attempt finished, epoch ms. */
@@ -22,8 +36,10 @@ export interface RefreshRecord {
   ok: boolean;
   /** Boards kept, i.e. that answered when probed. */
   boards: number;
-  /** Requests the attempt spent, so the cost is observable rather than guessed. */
+  /** Requests the attempt spent, whether or not they answered. */
   requests: number;
+  /** Of those, how many answered. Zero with a non-zero cost is a total outage. */
+  succeeded: number;
   /** Warnings the attempt raised, capped so a bad day cannot grow the file. */
   warnings: string[];
 }
@@ -56,6 +72,7 @@ function validRecord(value: unknown): value is RefreshRecord {
     typeof r.ok === "boolean" &&
     typeof r.boards === "number" &&
     typeof r.requests === "number" &&
+    typeof r.succeeded === "number" &&
     Array.isArray(r.warnings) &&
     r.warnings.every((w) => typeof w === "string")
   );
@@ -102,6 +119,7 @@ export interface SourceStatus {
   ok: boolean | null;
   boards: number | null;
   requests: number | null;
+  succeeded: number | null;
   warnings: string[];
 }
 
@@ -125,6 +143,7 @@ export function boardRefreshStatus(now = Date.now(), path = refreshStatePath()):
       ok: record?.ok ?? null,
       boards: record?.boards ?? null,
       requests: record?.requests ?? null,
+      succeeded: record?.succeeded ?? null,
       warnings: record?.warnings ?? [],
     };
   });
@@ -170,7 +189,9 @@ async function runSource(
         // Both discoverers absorb individual failures into warnings and resolve normally, so "it returned" is not "it worked": a run where every query failed would otherwise be recorded as a success and suppress any retry for the whole TTL.
         ok: result.meta.queries === 0 || result.meta.succeeded > 0,
         boards: result.boards.length,
-        requests: result.meta.succeeded,
+        // Attempted, not answered: a query that 500s still cost a request, and reporting only successes understates what a bad run spent.
+        requests: result.meta.queries,
+        succeeded: result.meta.succeeded,
         warnings: result.warnings.slice(0, MAX_RECORDED_WARNINGS),
       };
     }
@@ -180,6 +201,7 @@ async function runSource(
       ok: result.meta.feeds === 0 || result.meta.succeeded > 0,
       boards: result.boards.length,
       requests: result.meta.requests,
+      succeeded: result.meta.succeeded,
       warnings: result.warnings.slice(0, MAX_RECORDED_WARNINGS),
     };
   } catch (error) {
@@ -189,6 +211,7 @@ async function runSource(
       ok: false,
       boards: 0,
       requests: 0,
+      succeeded: 0,
       warnings: [`${source} refresh failed: ${String(error)}`],
     };
   }

@@ -111,12 +111,19 @@ export async function discoverWellfound(input: {
 
   for (const [index, page] of urls.entries()) {
     // Checked before the gap as well as before the request: the gap is most of what a budget is spent on here.
-    if (input.budget_ms !== undefined && Date.now() - started >= input.budget_ms) {
+    const outOfTime = () => input.budget_ms !== undefined && Date.now() - started >= input.budget_ms;
+    if (outOfTime()) {
       log.info("wellfound discovery hit its budget", { after: index, budget_ms: input.budget_ms });
       stopped = "budget";
       break;
     }
     if (index > 0) await sleep(PAGE_INTERVAL_MS);
+    // Checked again after the gap: the gap is 1.2s of a budget that can be four, so a check taken only before it starts a 20-second request past the deadline.
+    if (outOfTime()) {
+      log.info("wellfound discovery hit its budget during the inter-page gap", { after: index, budget_ms: input.budget_ms });
+      stopped = "budget";
+      break;
+    }
     try {
       const fetchPage = input.fetchPage ?? ((url: string) => httpFetch(url, { timeoutMs: 20_000, retries: 0 }));
       const response = await fetchPage(page);

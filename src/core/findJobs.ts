@@ -142,17 +142,27 @@ async function runPipeline(
   const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
 
   const sources = resolveSources(input.sources);
+  const selection = selectRoutes(input.sources);
   if (input.sources?.length && sources.length !== input.sources.length) {
     const known = new Set(sources.map((s) => s.slug));
-    const unknown = input.sources.filter((s) => !known.has(s));
-    warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
+    // A token the registry recognises is never "unknown", even when it names a stage or a cadence rather than a platform; those are explained below.
+    const recognised = new Set([...selection.cadence_only, ...selection.internal]);
+    const unknown = input.sources.filter((s) => !known.has(s) && !recognised.has(s.trim().toLowerCase()));
+    if (unknown.length) {
+      warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
+    }
   }
   // Naming a refresh route looked like it enabled something; it never could, so say so rather than silently ignoring it.
-  const cadenceOnly = selectRoutes(input.sources).cadence_only;
-  if (cadenceOnly.length) {
+  if (selection.cadence_only.length) {
     warnings.push(
-      `${cadenceOnly.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
+      `${selection.cadence_only.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
         "a search neither starts nor suppresses them. See board_refresh in list_sources.",
+    );
+  }
+  if (selection.internal.length) {
+    warnings.push(
+      `${selection.internal.join(" and ")} run as stages of a search rather than as platforms you name; ` +
+        "`sources` selects platforms, and every selected platform goes through them.",
     );
   }
   if (!sources.length) {
