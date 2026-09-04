@@ -57,6 +57,8 @@ export interface SearchRoute {
   aggregator: boolean;
   /** True when the route runs for whatever sources were chosen, rather than being chosen itself. */
   cross_cutting?: boolean;
+  /** True when the route runs on a refresh cadence and `sources` cannot select it. */
+  cadence_only?: boolean;
 }
 
 const WEB_FILTERS: RouteFilter[] = ["roles", "keywords", "location", "seniority", "freshness_hours"];
@@ -183,6 +185,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     // Emits boards, not jobs, and the boards it finds are the same ones the catalog already holds a day later.
     default: false,
     excluded_reason: "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
+    cadence_only: true,
     filters: [],
     bounds: "The most recent monthly thread, read once; comment pages are bounded by the thread.",
     runner: "core/hackerNews.discoverHackerNewsBoards",
@@ -197,6 +200,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     selector: "bluesky",
     default: false,
     excluded_reason: "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
+    cadence_only: true,
     filters: [],
     bounds: "A fixed set of job feeds, paged with a cursor up to the caller's page limit.",
     runner: "core/bluesky.discoverBlueskyBoards",
@@ -209,8 +213,9 @@ const SPECIAL_ROUTES: SearchRoute[] = [
 export const EVERYTHING_MEANS =
   "Omitting `sources` attempts every default route within its declared bound and reports any route " +
   "that did not complete. It does not mean exhaustive coverage of the web, of a platform, or of the " +
-  "catalog. Aggregators (nvoids, builtin, glassdoor) and the caller-directed and refresh routes are " +
-  "excluded by default and each says why; name one in `sources` to include it.";
+  "catalog. Aggregators (nvoids, builtin, glassdoor) and the caller-directed routes are excluded by default and " +
+  "each says why; name one in `sources` to include it. The refresh routes are not selectable at all: they keep the " +
+  "board catalog current on their own cadence, and a search can neither start nor suppress them.";
 
 /** Every route this server can run. */
 export const ROUTES: SearchRoute[] = [...webRoutes(), ...indexRoutes(), ...SPECIAL_ROUTES];
@@ -219,7 +224,14 @@ export const ROUTES: SearchRoute[] = [...webRoutes(), ...indexRoutes(), ...SPECI
 export const DEFAULT_ROUTES: SearchRoute[] = ROUTES.filter((r) => r.default);
 
 /** Every `sources` token the registry accepts, deduplicated. */
-export const ROUTE_SELECTORS: string[] = [...new Set(ROUTES.map((r) => r.selector))];
+export const ROUTE_SELECTORS: string[] = [
+  ...new Set(ROUTES.filter((r) => !r.cadence_only).map((r) => r.selector)),
+];
+
+/** Tokens naming a refresh route, which `sources` cannot start or suppress. */
+export const CADENCE_ONLY_SELECTORS: string[] = [
+  ...new Set(ROUTES.filter((r) => r.cadence_only).map((r) => r.selector)),
+];
 
 export function routeById(id: string): SearchRoute | undefined {
   return ROUTES.find((r) => r.id === id);
@@ -235,6 +247,8 @@ export interface RouteSelection {
   routes: SearchRoute[];
   /** Tokens in `sources` that match no route. */
   unknown: string[];
+  /** Tokens naming a refresh route, which a search can neither start nor suppress. */
+  cadence_only: string[];
   /** True when `sources` was omitted, i.e. this is the "everything" contract. */
   everything: boolean;
 }
@@ -242,14 +256,18 @@ export interface RouteSelection {
 /** Resolve a `sources` list to routes. */
 export function selectRoutes(sources?: string[]): RouteSelection {
   const named = (sources ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!named.length) return { routes: DEFAULT_ROUTES, unknown: [], everything: true };
+  if (!named.length) return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], everything: true };
 
+  // A refresh route is never selected by a search: it keeps the board catalog current on its own clock, and naming it here used to look like it enabled something.
+  const cadenceOnly = named.filter((token) => CADENCE_ONLY_SELECTORS.includes(token));
   const wanted = new Set(named);
   // A cross-cutting route runs alongside whatever was named, unless the caller named it explicitly to run it alone.
   const namedCrossCutting = ROUTES.some((r) => r.cross_cutting && wanted.has(r.selector));
   const routes = ROUTES.filter(
-    (r) => wanted.has(r.selector) || (r.cross_cutting && r.default && !namedCrossCutting),
+    (r) => !r.cadence_only && (wanted.has(r.selector) || (r.cross_cutting && r.default && !namedCrossCutting)),
   );
-  const unknown = named.filter((token) => !ROUTE_SELECTORS.includes(token));
-  return { routes, unknown, everything: false };
+  const unknown = named.filter(
+    (token) => !ROUTE_SELECTORS.includes(token) && !CADENCE_ONLY_SELECTORS.includes(token),
+  );
+  return { routes, unknown, cadence_only: cadenceOnly, everything: false };
 }

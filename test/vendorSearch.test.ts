@@ -608,3 +608,36 @@ test("the vendor leg looks for pay too, on the postings it returns", async () =>
     globalThis.fetch = original;
   }
 });
+
+// The aggregate could not express this: one platform down, the other fine.
+test("per-platform metadata separates a failing platform from a working one", async () => {
+  const result = await vendorSearch(
+    { roles: ["QA Engineer"], widen_roles: false, freshness_hours: 24 * 365 },
+    {
+      fetch: async (url) => {
+        if (url.includes("smartrecruiters")) throw new Error("HTTP 503");
+        return {
+          jobs: [{
+            title: "QA Engineer", company: { title: "Acme" },
+            url: "https://apply.workable.com/acme/j/ABC/",
+            created_at: new Date().toISOString(), location: { location_str: "Remote" },
+          }],
+        };
+      },
+      record: () => {},
+    },
+  );
+
+  const sr = result.meta.per_platform.smartrecruiters!;
+  assert.equal(sr.failed, true);
+  assert.equal(sr.jobs, 0);
+  assert.equal(sr.exhausted, false);
+  assert.match(sr.warnings.join(" "), /HTTP 503/);
+
+  const wk = result.meta.per_platform.workable!;
+  assert.equal(wk.failed, false);
+  assert.ok(wk.queries > 0);
+  assert.deepEqual(wk.warnings, []);
+  // The aggregate still describes the run as a whole; the split is what is new.
+  assert.equal(result.meta.queries, sr.queries + wk.queries);
+});

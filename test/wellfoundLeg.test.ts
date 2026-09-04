@@ -134,7 +134,7 @@ test("the sweep runs the Wellfound leg when sources is omitted", async () => {
     { roles: ["QA Engineer"], exhaustive: false },
     {
       catalog: [],
-      vendorSearch: async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true } }),
+      vendorSearch: async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } }),
       wellfoundLocation: "United States",
       wellfound: async (input) => {
         ran = true;
@@ -158,7 +158,7 @@ test("naming wellfound in sources runs the leg; excluding it skips the leg", asy
       { roles: ["QA Engineer"], sources: [...sources], exhaustive: false },
       {
         catalog: [],
-        vendorSearch: async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true } }),
+        vendorSearch: async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } }),
         wellfound: async () => {
           ran = true;
           return { jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
@@ -208,7 +208,7 @@ test("find_jobs runs the leg by default and reports its metrics", async () => {
   const { findJobs } = await import("../src/core/findJobs.js");
   const emptyProvider = { name: "stub", search: async () => [] };
   const sweep = (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never;
-  const vendorSearch = (async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true } })) as never;
+  const vendorSearch = (async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } })) as never;
 
   const result = await findJobs(
     { roles: ["QA Engineer"], full_sweep: false },
@@ -250,4 +250,88 @@ test("find_jobs skips the leg when sources excludes Wellfound", async () => {
     },
   );
   assert.equal(ran, false);
+});
+
+const remoteJob = (url: string, remote: boolean): Job => ({ ...job(url), remote, workplace: remote ? "remote" : "onsite" });
+
+// P1 from review: the leg's jobs merge straight into the result, so a leg that ignores `remote` returns postings the caller excluded.
+test("the leg applies remote: false, dropping remote postings", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"], remote: false },
+    {
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [] }),
+      verify: async () => ({
+        jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
+        rejected: [], warnings: [],
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, elapsed_ms: 0 },
+      }),
+    },
+  );
+  assert.deepEqual(result.jobs.map((j) => j.apply_url), ["https://wellfound.com/jobs/2-qa"]);
+  assert.equal(result.meta.jobs, 1, "the count reports what was kept, not what was read");
+  assert.match(result.warnings.join(" "), /Dropped 1 Wellfound posting/);
+});
+
+test("the leg applies remote: true, dropping on-site postings", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"], remote: true },
+    {
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [] }),
+      verify: async () => ({
+        jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
+        rejected: [], warnings: [],
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, elapsed_ms: 0 },
+      }),
+    },
+  );
+  assert.deepEqual(result.jobs.map((j) => j.apply_url), ["https://wellfound.com/jobs/1-qa"]);
+});
+
+test("omitting remote keeps both", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [] }),
+      verify: async () => ({
+        jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
+        rejected: [], warnings: [],
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, elapsed_ms: 0 },
+      }),
+    },
+  );
+  assert.equal(result.jobs.length, 2);
+  assert.equal(result.warnings.join(" ").includes("Dropped"), false);
+});
+
+test("find_jobs passes remote down to the leg", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  let asked: boolean | undefined = undefined;
+  await findJobs(
+    { roles: ["QA Engineer"], remote: false, full_sweep: false, use_catalog: false },
+    {
+      provider: { name: "stub", search: async () => [] } as never,
+      skipLiveness: true,
+      wellfound: async (input) => {
+        asked = input.remote;
+        return { jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+      },
+    },
+  );
+  assert.equal(asked, false);
+});
+
+test("the sweep passes remote down to the leg", async () => {
+  let asked: boolean | undefined = undefined;
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["wellfound"], remote: true, exhaustive: false },
+    {
+      catalog: [],
+      wellfound: async (input) => {
+        asked = input.remote;
+        return { jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+      },
+    },
+  );
+  await runner({ onJob: () => {}, onProgress: () => {}, onWarning: () => {} });
+  assert.equal(asked, true);
 });

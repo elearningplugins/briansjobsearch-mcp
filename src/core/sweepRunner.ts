@@ -97,15 +97,22 @@ export function createSweepRunner(
           }),
         );
         for (const job of vendor.jobs) onJob(job);
-        // Exhausted is what separates complete from capped, and "complete" would read as no titles left unsearched.
+        // Per platform, never the aggregate: one platform failing while the other answers is exactly what a per-leg lifecycle exists to show.
         for (const platform of platforms) {
+          const meta = vendor.meta.per_platform?.[platform];
+          const complete = meta ? meta.exhausted : vendor.meta.exhausted;
+          const state = meta?.failed ? "failed" : complete ? "complete" : "capped";
           leg(`${platform}-index`, {
-            state: vendor.meta.exhausted ? "complete" : "capped",
-            requests: vendor.meta.queries,
-            jobs: vendor.jobs.length,
+            state,
+            requests: meta?.queries ?? 0,
+            jobs: meta?.jobs ?? 0,
             unit: "queries",
-            candidates: vendor.meta.queries,
-            ...(vendor.meta.exhausted ? {} : { detail: "stopped before a request that would overrun the vendor budget" }),
+            candidates: meta?.queries ?? 0,
+            ...(state === "failed"
+              ? { detail: meta?.warnings[0] ?? "the platform refused or errored" }
+              : state === "capped"
+                ? { detail: "stopped before a request that would overrun the vendor budget" }
+                : {}),
           });
         }
         // vendorSearch does not throw when a platform refuses it — it returns the failure as a warning and an empty list, and every one of those warnings was being dropped on the floor here.
@@ -133,6 +140,7 @@ export function createSweepRunner(
           location: deps.wellfoundLocation,
           freshness_hours: input.freshness_hours,
           exclude: input.exclude,
+          remote: input.remote,
         }),
       );
       for (const job of wellfound.jobs) onJob(job);

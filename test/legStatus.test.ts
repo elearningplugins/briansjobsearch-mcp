@@ -13,7 +13,7 @@ const noWellfound = async () => ({
 });
 const noVendor = async () => ({
   jobs: [], boards: [], warnings: [],
-  meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true },
+  meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
 });
 
 function collect() {
@@ -91,7 +91,10 @@ test("an index leg that stopped against its budget is capped, not complete", asy
     {
       vendorSearch: (async () => ({
         jobs: [], boards: [], warnings: [],
-        meta: { queries: 7, platforms: ["smartrecruiters"], elapsed_ms: 10, exhausted: false },
+        meta: {
+          queries: 7, platforms: ["smartrecruiters"], elapsed_ms: 10, exhausted: false,
+          per_platform: { smartrecruiters: { queries: 7, jobs: 0, exhausted: false, failed: false, warnings: [] } },
+        },
       })) as never,
     },
   );
@@ -158,4 +161,59 @@ test("the sweep view carries the leg statuses and a search_id alias", async () =
   assert.equal(payload.search_id, view.id, "the same run under the comprehensive-run name");
   assert.equal(payload.id, view.id, "and still under the name existing clients pass");
   resetSweeps();
+});
+
+// P2 from review: the runner copied one aggregate onto both platform legs, so
+// SmartRecruiters failing while Workable answered was reported as
+// SmartRecruiters complete, carrying Workable's jobs and the combined request
+// count. That defeats the point of a per-leg lifecycle.
+test("one index platform failing does not make the other's numbers its own", async () => {
+  const { legs } = await runSweep(
+    { roles: ["QA Engineer"], exhaustive: false },
+    {
+      vendorSearch: (async () => ({
+        jobs: [], boards: [],
+        warnings: ['SmartRecruiters search for "QA Engineer" failed: HTTP 503'],
+        meta: {
+          queries: 4, platforms: ["smartrecruiters", "workable"], elapsed_ms: 10, exhausted: true,
+          per_platform: {
+            smartrecruiters: { queries: 1, jobs: 0, exhausted: false, failed: true, warnings: ['SmartRecruiters search for "QA Engineer" failed: HTTP 503'] },
+            workable: { queries: 3, jobs: 7, exhausted: true, failed: false, warnings: [] },
+          },
+        },
+      })) as never,
+    },
+  );
+
+  const sr = legs.get("smartrecruiters-index")!;
+  assert.equal(sr.state, "failed");
+  assert.equal(sr.jobs, 0, "it did not find the other platform's jobs");
+  assert.equal(sr.requests, 1, "nor spend the other platform's requests");
+  assert.match(sr.detail ?? "", /HTTP 503/);
+
+  const wk = legs.get("workable-index")!;
+  assert.equal(wk.state, "complete");
+  assert.equal(wk.jobs, 7);
+  assert.equal(wk.requests, 3);
+});
+
+test("a budget that stops the run caps every platform, not just one", async () => {
+  const { legs } = await runSweep(
+    { roles: ["QA Engineer"], exhaustive: false },
+    {
+      vendorSearch: (async () => ({
+        jobs: [], boards: [], warnings: [],
+        meta: {
+          queries: 6, platforms: ["smartrecruiters", "workable"], elapsed_ms: 10, exhausted: false,
+          per_platform: {
+            smartrecruiters: { queries: 3, jobs: 2, exhausted: false, failed: false, warnings: [] },
+            workable: { queries: 3, jobs: 1, exhausted: false, failed: false, warnings: [] },
+          },
+        },
+      })) as never,
+    },
+  );
+  for (const id of ["smartrecruiters-index", "workable-index"]) {
+    assert.equal(legs.get(id)!.state, "capped", `${id} is capped`);
+  }
 });

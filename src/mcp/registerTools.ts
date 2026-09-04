@@ -106,6 +106,18 @@ const PLAN_SEARCH_DESCRIPTION = [
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
 ].join("\n");
 
+const SWEEP_RESULTS_DESCRIPTION = [
+  "What a running or finished sweep has found. This only reads — it starts nothing.",
+  "",
+  "Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. A posting is published once however many legs found it; `meta.superseded` counts those a better copy arrived for after you were handed the first, and `meta.duplicates` those that were the same posting again.",
+  "",
+  "`meta.legs` is the per-leg lifecycle: pending, running, complete, capped, failed or skipped. Read `capped` carefully — the leg finished against its own bound, so its coverage is partial rather than whole, and \"complete\" is the only state that means it read everything it was going to. `skipped` means not searched, never searched and empty. One leg failing does not fail the run.",
+  "",
+  "`boards_read` of `slice_total` is the catalog coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` says what the sweep honored (roles, freshness, sources, catalog filters) against the plan fields left to web searches (keywords, location, seniority); its `legs` says which leg applied which, because they differ.",
+  "",
+  "To start a sweep rather than read one, call plan_search — it starts one by default and returns `sweep_id`. `search_id` is returned beside `id` for callers using the comprehensive-run vocabulary. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
+].join("\n");
+
 const LIST_SOURCES_DESCRIPTION = [
   "List every route this server can search — ATS web-search domains, the cross-company indexes, the board catalog, board expansion and the discovery routes — with their slugs, the filters each one applies, its bound, and whether omitting `sources` selects it.",
   "",
@@ -554,6 +566,7 @@ export function registerTools(server: McpServer): void {
           output: route.output,
           selector: route.selector,
           searched_by_default: route.default,
+          cadence_only: Boolean(route.cadence_only),
           ...(route.excluded_reason ? { excluded_reason: route.excluded_reason } : {}),
           filters: route.filters,
           bounds: route.bounds,
@@ -817,8 +830,7 @@ export function registerTools(server: McpServer): void {
       title: "Read what a sweep has found so far",
       annotations: TOOL_ANNOTATIONS.sweep_results,
       outputSchema: sweepResultsOutputSchema,
-      description:
-        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` documents what the sweep honored (roles, freshness, sources, catalog filters) vs plan fields left to web searches (keywords, location, seniority). plan_search starts a sweep by default and returns sweep_id. Sweeps expire from memory after 24 hours (configurable via BJS_SWEEP_TTL_MS).",
+      description: SWEEP_RESULTS_DESCRIPTION,
       inputSchema: {
         sweep_id: z.string().optional().describe("The id plan_search or deep_sweep returned. Omit for the most recent sweep."),
         since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),

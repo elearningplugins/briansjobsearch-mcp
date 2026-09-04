@@ -9,6 +9,7 @@ import {
   routeById,
   routesForSelector,
   selectRoutes,
+  CADENCE_ONLY_SELECTORS,
 } from "../src/core/routeRegistry.js";
 import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
@@ -112,11 +113,14 @@ test("the non-web routes are all registered and default-on where they can run un
   }
 });
 
-test("every route's selector is an accepted sources token", () => {
+test("every searchable route's selector is an accepted sources token", () => {
   for (const route of ROUTES) {
-    assert.ok(ROUTE_SELECTORS.includes(route.selector), `${route.selector} is accepted`);
-    assert.ok(routesForSelector(route.selector).includes(route), `${route.selector} selects ${route.id}`);
+    const accepted = route.cadence_only ? CADENCE_ONLY_SELECTORS : ROUTE_SELECTORS;
+    assert.ok(accepted.includes(route.selector), `${route.selector} is recognised`);
+    assert.ok(routesForSelector(route.selector).includes(route), `${route.selector} names ${route.id}`);
   }
+  // The two lists are disjoint: a token either selects routes or names a cadence, never both.
+  for (const token of CADENCE_ONLY_SELECTORS) assert.ok(!ROUTE_SELECTORS.includes(token));
 });
 
 // If the runtime ever selects different index platforms than the registry says, this fails rather than drifting.
@@ -153,4 +157,35 @@ test("naming the catalog alone runs the catalog alone", () => {
 test("the index routes still track the platform filter with cross-cutting routes present", () => {
   const indexes = selectRoutes(["greenhouse"]).routes.filter((r) => r.kind === "index");
   assert.deepEqual(indexes, [], "no cross-company index covers Greenhouse");
+});
+
+// P1 from review: the registry said a caller could name these in `sources`,
+// but the sweep never ran a selected discovery route — it refreshed whatever
+// was stale. So the token promised control it did not have.
+test("the refresh routes are cadence-only and cannot be selected by sources", () => {
+  for (const id of ["hacker-news", "bluesky"]) {
+    const route = routeById(id)!;
+    assert.equal(route.cadence_only, true, `${id} is cadence-only`);
+    assert.ok(!ROUTE_SELECTORS.includes(route.selector), `${id} is not a sources token`);
+  }
+  const selected = selectRoutes(["hacker-news"]);
+  assert.ok(!selected.routes.some((r) => r.cadence_only), "naming one selects no refresh route");
+  assert.deepEqual(selected.cadence_only, ["hacker-news"]);
+  assert.deepEqual(selected.unknown, [], "it is recognised, just not selectable");
+});
+
+test("a refresh route never appears in the default set either", () => {
+  assert.ok(!DEFAULT_ROUTES.some((r) => r.cadence_only));
+  assert.ok(!selectRoutes(undefined).routes.some((r) => r.cadence_only));
+  assert.match(EVERYTHING_MEANS, /refresh routes are not selectable/);
+});
+
+test("find_jobs says a refresh token controls nothing rather than ignoring it", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  const result = await findJobs(
+    { roles: ["QA Engineer"], sources: ["greenhouse", "bluesky"], full_sweep: false, use_catalog: false },
+    { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }) },
+  );
+  assert.match(result.warnings.join(" "), /cannot be selected per search/);
 });

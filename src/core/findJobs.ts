@@ -147,6 +147,14 @@ async function runPipeline(
     const unknown = input.sources.filter((s) => !known.has(s));
     warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
   }
+  // Naming a refresh route looked like it enabled something; it never could, so say so rather than silently ignoring it.
+  const cadenceOnly = selectRoutes(input.sources).cadence_only;
+  if (cadenceOnly.length) {
+    warnings.push(
+      `${cadenceOnly.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
+        "a search neither starts nor suppresses them. See board_refresh in list_sources.",
+    );
+  }
   if (!sources.length) {
     return emptyResult(provider.name, [], warnings.concat("No valid sources to search."), started);
   }
@@ -266,6 +274,7 @@ async function runPipeline(
       location: input.location,
       freshness_hours: freshnessHours,
       exclude: input.exclude,
+      remote: input.remote,
       // Bounded, because this runs inside a host's request deadline.
       ...WELLFOUND_DIRECT,
     });

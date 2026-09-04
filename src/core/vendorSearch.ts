@@ -222,6 +222,17 @@ export interface VendorSearchDeps {
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
 
+/** One platform's own outcome, so a leg is never described by the other's numbers. */
+export interface VendorPlatformMeta {
+  queries: number;
+  jobs: number;
+  /** False when a budget, the request cap, or a failure left titles unsearched. */
+  exhausted: boolean;
+  /** True when this platform refused or errored; the other may still have answered. */
+  failed: boolean;
+  warnings: string[];
+}
+
 export interface VendorSearchResult {
   jobs: Job[];
   boards: BoardRef[];
@@ -232,6 +243,8 @@ export interface VendorSearchResult {
     elapsed_ms: number;
     /** False when a budget or the request cap left titles unsearched. */
     exhausted: boolean;
+    /** Per platform, because one can fail while the other answers. */
+    per_platform: Partial<Record<VendorIndexPlatform, VendorPlatformMeta>>;
   };
 }
 
@@ -272,6 +285,16 @@ export async function vendorSearch(
   let exhausted = true;
   let searchedRoles = 0;
 
+  // Tracked per platform, because the aggregate hid the case that matters: SmartRecruiters failing while Workable answers.
+  const perPlatform: Partial<Record<VendorIndexPlatform, VendorPlatformMeta>> = {};
+  for (const platform of platforms) {
+    perPlatform[platform] = { queries: 0, jobs: 0, exhausted: true, failed: false, warnings: [] };
+  }
+  const note = (platform: VendorIndexPlatform, warning: string) => {
+    warnings.push(warning);
+    perPlatform[platform]?.warnings.push(warning);
+  };
+
   // The budget is two bounds, not one. This is the soft half: it decides
   // whether to *start* a request, asking whether the next one would fit rather
   // than noticing the overrun afterwards — checking after the fact means always
@@ -306,7 +329,8 @@ export async function vendorSearch(
     }
   };
 
-  const keep = (parsed: ParsedPage) => {
+  const keep = (parsed: ParsedPage, platform: VendorIndexPlatform) => {
+    const before = jobs.length;
     // Boards first, and regardless of whether any posting matched: these
     // indexes search descriptions and company names too, so a hit may be the
     // wrong job at a company worth knowing about for ever after.
@@ -326,6 +350,8 @@ export async function vendorSearch(
       if ((input.exclude ?? []).some((term) => term.trim() && haystack.includes(term.toLowerCase()))) continue;
       jobs.push(job);
     }
+    const meta = perPlatform[platform];
+    if (meta) meta.jobs += jobs.length - before;
   };
 
   for (const role of roles) {
@@ -346,9 +372,10 @@ export async function vendorSearch(
       for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
         try {
           queries++;
+          perPlatform.smartrecruiters!.queries++;
           const parsed = parseSmartRecruiters(await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
           if (!parsed.jobs.length) break;
-          keep(parsed);
+          keep(parsed, "smartrecruiters");
         } catch (error) {
           // An abort here is the budget expiring mid-request, which the budget's
           // own warning already reports. Calling it a SmartRecruiters failure
@@ -357,7 +384,9 @@ export async function vendorSearch(
             budgetStopped = true;
             break;
           }
-          warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
+          perPlatform.smartrecruiters!.failed = true;
+          perPlatform.smartrecruiters!.exhausted = false;
+          note("smartrecruiters", `SmartRecruiters search for "${role}" failed: ${String(error)}`);
           break;
         }
       }
@@ -368,9 +397,10 @@ export async function vendorSearch(
       for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
         try {
           queries++;
+          perPlatform.workable!.queries++;
           const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
           const parsed = parseWorkable(payload);
-          keep(parsed);
+          keep(parsed, "workable");
           token = typeof parsed.next === "string" ? parsed.next : null;
           if (!token) break;
         } catch (error) {
@@ -378,7 +408,9 @@ export async function vendorSearch(
             budgetStopped = true;
             break;
           }
-          warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
+          perPlatform.workable!.failed = true;
+          perPlatform.workable!.exhausted = false;
+          note("workable", `Workable search for "${role}" failed: ${String(error)}`);
           break;
         }
       }
@@ -451,6 +483,18 @@ export async function vendorSearch(
     jobs: returned,
     boards: uniqueBoards,
     warnings,
-    meta: { queries, platforms: [...platforms], elapsed_ms: elapsed, exhausted },
+    meta: {
+      queries,
+      platforms: [...platforms],
+      elapsed_ms: elapsed,
+      exhausted,
+      // A budget or request-cap stop leaves every platform short, not just the one that happened to be running when it hit.
+      per_platform: Object.fromEntries(
+        Object.entries(perPlatform).map(([platform, meta]) => [
+          platform,
+          { ...meta, exhausted: meta.exhausted && exhausted },
+        ]),
+      ),
+    },
   };
 }

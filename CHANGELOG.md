@@ -29,6 +29,21 @@ All notable changes to this project are documented here. The format follows
   `BJS_BOARD_REFRESH=off` disables it; `BJS_BOARD_REFRESH_TTL_MS` sets the
   cadence. (#75)
 
+### Fixed
+
+- The Wellfound leg now applies `remote`. It was merged into results
+  unfiltered, so `remote: false` could return remote postings and `remote:
+  true` on-site ones — contradicting the sweep's own filter contract. (#73)
+- `hacker-news` and `bluesky` are no longer offered as `sources` tokens. The
+  registry said naming one selected that route; the sweep never ran a selected
+  discovery route, it refreshed whatever was stale, so the token promised
+  control it did not have. They are marked cadence-only, and naming one now
+  says so rather than being ignored. (#72, #75)
+- Index legs report their own numbers. One aggregate was copied onto both
+  platforms, so SmartRecruiters failing while Workable answered was reported as
+  SmartRecruiters complete, carrying Workable's jobs and the combined request
+  count. (#74)
+
 ### Added
 
 - The Wellfound `/role/` browse crawl runs as a default leg of `find_jobs` and

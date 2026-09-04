@@ -536,7 +536,7 @@ test("find_jobs expands the boards behind its search hits", async () => {
         })) as never,
         vendorSearch: (async () => ({
           jobs: [], boards: [], warnings: [],
-          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true },
+          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
         })) as never,
       },
     );

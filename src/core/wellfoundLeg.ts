@@ -14,6 +14,8 @@ export interface WellfoundLegInput {
   location?: string;
   freshness_hours?: number;
   exclude?: string[];
+  /** True keeps only remote postings, false only on-site; omit to keep both. */
+  remote?: boolean;
   limit?: number;
   /** Browse pages to read. Omitted means the module's own cap of twelve. */
   max_pages?: number;
@@ -116,15 +118,27 @@ export async function wellfoundLeg(
       concurrency: WELLFOUND_VERIFY_CONCURRENCY,
     });
     warnings.push(...verified.warnings);
+    // verify_jobs has no remote filter, so this leg applies the one every other leg applies rather than merging unfiltered jobs into the result.
+    const kept = verified.jobs.filter((job) => {
+      if (input.remote === false && job.remote) return false;
+      if (input.remote === true && !job.remote) return false;
+      return true;
+    });
+    const dropped = verified.jobs.length - kept.length;
+    if (dropped > 0) {
+      warnings.push(
+        `Dropped ${dropped} Wellfound posting(s) that did not match remote: ${String(input.remote)}.`,
+      );
+    }
     return {
-      jobs: verified.jobs,
+      jobs: kept,
       warnings,
       meta: {
         pages: discovered.pages,
         rate_limited: rateLimited,
         urls_found: discovered.urls.length,
         urls_verified: urls.length,
-        jobs: verified.jobs.length,
+        jobs: kept.length,
         elapsed_ms: Date.now() - started,
       },
     };

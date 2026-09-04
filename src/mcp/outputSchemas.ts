@@ -206,6 +206,8 @@ export const listSourcesOutputSchema = {
     output: z.string(),
     selector: z.string(),
     searched_by_default: z.boolean(),
+    /** True when the route runs on a refresh cadence and `sources` cannot select it. */
+    cadence_only: z.boolean(),
     excluded_reason: z.string().optional(),
     filters: z.array(z.string()),
     bounds: z.string(),
