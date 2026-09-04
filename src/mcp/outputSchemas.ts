@@ -191,6 +191,22 @@ export const listSourcesOutputSchema = {
     aggregator: z.boolean(),
   })),
   default_sources: z.array(z.string()),
+  /** Every route in the registry, not only the web-search domains. */
+  routes: z.array(z.object({
+    id: z.string(),
+    label: z.string(),
+    kind: z.string(),
+    output: z.string(),
+    selector: z.string(),
+    searched_by_default: z.boolean(),
+    excluded_reason: z.string().optional(),
+    filters: z.array(z.string()),
+    bounds: z.string(),
+    authoritative_timestamp: z.boolean(),
+    aggregator: z.boolean(),
+  })),
+  default_routes: z.array(z.string()),
+  everything_means: z.string(),
   note: z.string(),
 };
 

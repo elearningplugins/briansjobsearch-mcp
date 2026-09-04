@@ -20,6 +20,7 @@ import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
+import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS } from "../core/routeRegistry.js";
 import { resolveReportPath } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
@@ -543,7 +544,7 @@ export function registerTools(server: McpServer): void {
       title: "List supported ATS platforms",
       annotations: TOOL_ANNOTATIONS.list_sources,
       description:
-        "List the ATS platforms find_jobs can search, their slugs, and which ones expose an authoritative posted timestamp. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
+        "List every route this server can search — ATS web-search domains, the cross-company indexes, the board catalog, board expansion and the discovery routes — with their slugs, the filters each one applies, its bound, and whether omitting `sources` selects it. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
       inputSchema: z.object({}).strict(),
       outputSchema: listSourcesOutputSchema,
     },
@@ -557,6 +558,25 @@ export function registerTools(server: McpServer): void {
           aggregator: Boolean(source.aggregator),
         })),
         default_sources: DEFAULT_SOURCES,
+        // Derived from the route registry, so this listing cannot describe a
+        // set of routes the server does not actually run. The `sources` list
+        // above is the web-search half of the same registry, kept because
+        // callers pass those slugs.
+        routes: ROUTES.map((route) => ({
+          id: route.id,
+          label: route.label,
+          kind: route.kind,
+          output: route.output,
+          selector: route.selector,
+          searched_by_default: route.default,
+          ...(route.excluded_reason ? { excluded_reason: route.excluded_reason } : {}),
+          filters: route.filters,
+          bounds: route.bounds,
+          authoritative_timestamp: route.authoritative_timestamp,
+          aggregator: route.aggregator,
+        })),
+        default_routes: DEFAULT_ROUTES.map((route) => route.id),
+        everything_means: EVERYTHING_MEANS,
         // The configured search backend is deliberately not reported here.
         // Which provider is wired up — a local browser over CDP, a Brave or
         // Serper key, a SearXNG instance — is an operator's concern, set by
