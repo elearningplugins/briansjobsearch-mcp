@@ -179,9 +179,7 @@ export class InMemorySweepStore {
       },
       onWarning: (warning) => {
         if (abort.signal.aborted) return;
-        // Capped rather than unbounded: an unreachable-board-heavy crawl raises
-        // one of these per page, and 2,500 of them held for a day is a leak and
-        // a payload nobody reads.
+        // Capped rather than unbounded: an unreachable-board-heavy crawl raises one of these per page, and 2,500 of them held for a day is a leak and a payload nobody reads.
         if (record.warnings.length >= MAX_SWEEP_VIEW_WARNINGS) {
           record.warnings_dropped++;
           return;

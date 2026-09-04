@@ -22,21 +22,10 @@ import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 import { classifyWorkplace } from "./location.js";
 
 export const MAX_LIMIT = 50;
-/**
- * Challenges tolerated before a search that has produced nothing is abandoned.
- *
- * Measured in #7: a scraped provider blocked every one of fifteen queries, and
- * the pacer's five cool-offs turned that into a twenty-eight minute run that
- * returned five irrelevant jobs. Two is enough to tell a blocked provider from
- * one bad query.
- */
+/** Challenges tolerated before a search that has produced nothing is abandoned. */
 const FAIL_FAST_CHALLENGES = 2;
 const DEFAULT_LIMIT = 25;
-/**
- * Enrichment and liveness both fetch pages, so the candidate pool is capped.
- * Raise it (BJS_MAX_CANDIDATES) when measuring coverage, where truncating the
- * pool silently caps recall.
- */
+/** Enrichment and liveness both fetch pages, so the candidate pool is capped. */
 const MAX_CANDIDATES = (() => {
   const configured = Number(process.env.BJS_MAX_CANDIDATES);
   return Number.isFinite(configured) && configured > 0 ? configured : 120;
@@ -71,16 +60,7 @@ export function looksLikeJobPosting(url: string): boolean {
   }
 }
 
-/**
- * A hit must actually live on the platform its query targeted.
- *
- * Some engines quietly ignore a `site:` operator and answer with whatever they
- * feel like — a Bing query for `site:greenhouse.io` came back with Spanish
- * health news. Without this guard those become `source: "web"` postings and
- * pollute the results. Mirrors the `expectedDomain` check in the Brian's Job
- * Search extension's search-parser. Sources with no fixed domains (the generic
- * careers-page sweeps) have nothing to check against, so they pass.
- */
+/** A hit must actually live on the platform its query targeted. */
 export function matchesTargetSource(url: string, sourceSlug: string): boolean {
   const source = getSource(sourceSlug);
   if (!source || source.domains.length === 0) return true;
@@ -110,10 +90,7 @@ function rank(a: Job, b: Job): number {
   return bt - at;
 }
 
-/**
- * The whole pipeline: discovery -> enrichment -> dedupe -> freshness -> liveness.
- * Degrades rather than throwing; every loss of coverage lands in `warnings`.
- */
+/** The whole pipeline: discovery -> enrichment -> dedupe -> freshness -> liveness. */
 export async function findJobs(
   input: FindJobsInput,
   deps: FindJobsDeps = {},
@@ -196,10 +173,7 @@ async function runPipeline(
     } catch (error) {
       if (error instanceof RateLimitedError) {
         rateLimited++;
-        // A provider that has blocked the first few queries and produced
-        // nothing has made up its mind. Waiting out five cool-offs to prove it
-        // costs twenty-five minutes and returns the same nothing, long after
-        // the host that asked has given up. Stop now and say why.
+        // A provider that has blocked the first few queries and produced nothing has made up its mind.
         if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
           abandoned = true;
           return [] as RawHit[];
@@ -241,20 +215,8 @@ async function runPipeline(
     warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
   }
   // --- cross-company indexes ------------------------------------------------
-  // SmartRecruiters and Workable are the only two platforms that run a public
-  // index across every company on them, so one request each answers for all of
-  // them, with the platform's own timestamps. Measured in #12 (npm run
-  // bench:order, ten trials): running this before the catalog took a run from
-  // 126 jobs to 178 and the first job from 4.0s to 2.2s, and every trial found
-  // something instead of nine in ten. deep_sweep has done this from the start;
-  // find_jobs is the route for hosts with no search of their own, so it is the
-  // one that least deserves to be missing it.
-  //
-  // Skipped only when the caller has narrowed to platforms these two are not
-  // among; an index that cannot answer for the platforms asked about is two
-  // wasted requests and, worse, results from a platform nobody asked for.
-  // Skipped too under use_catalog: false, which is documented as reproducing a
-  // search-only run — an index read is not search, however cheap it is.
+
+  // SmartRecruiters and Workable are the only two platforms that run a public index across every company on them, so one request each answers for all of them, with the platform's own timestamps.
   const vendorPlatforms = ["smartrecruiters", "workable"];
   const vendorAsked =
     !backgroundSweepRunning &&
@@ -269,21 +231,13 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         exclude: input.exclude,
         remote: input.remote,
-        // Widened, as vendor_search's own default is. Measured against a live
-        // index while writing this: roles: ["QA Engineer"] unwidened returned
-        // 0 jobs in 2.3s, because the index keyword-searches descriptions and
-        // the titles it comes back with say "Quality Assurance Engineer". The
-        // same call widened returned 45 in 6.3s. Bounded by MAX_VENDOR_QUERIES
-        // either way, so the cost of widening is seconds, not unboundedness.
+        // Widened, as vendor_search's own default is.
         widen_roles: true,
-        // On a clock, for the same reason the sweep is: the request cap bounds
-        // how many requests this makes, not how long they take, and a leg that
-        // overruns the host's deadline returns nothing at all.
+        // On a clock, for the same reason the sweep is: the request cap bounds how many requests this makes, not how long they take, and a leg that overruns the host's deadline returns nothing at all.
         budget_ms: input.vendor_budget_ms ?? VENDOR_BUDGET_MS,
         limit: Math.max(limit * 2, 50),
       });
-      // The index answers for both platforms at once, so a caller who named
-      // only one of them still has to be given only that one.
+      // The index answers for both platforms at once, so a caller who named only one of them still has to be given only that one.
       vendorJobs = input.sources?.length
         ? vendor.jobs.filter((job) => sources.some((s) => s.slug === job.source))
         : vendor.jobs;
@@ -291,8 +245,7 @@ async function runPipeline(
       vendorMetaOut = { ...vendor.meta, jobs_found: vendorJobs.length };
       log.info("vendor index complete", { queries: vendor.meta.queries, found: vendorJobs.length });
     } catch (error) {
-      // Two of the platforms going quiet should cost this run those two
-      // platforms, not the run.
+      // Two of the platforms going quiet should cost this run those two platforms, not the run.
       warnings.push(
         `The cross-company platform indexes (SmartRecruiters, Workable) failed, so this run did not see them: ${String(error)}`,
       );
@@ -328,13 +281,8 @@ async function runPipeline(
   }
 
   // --- catalog sweep --------------------------------------------------------
-  // The half of the run that does not depend on ranking at all. Search reveals
-  // a board only when that board has an indexed posting matching the query,
-  // which a posting published today never has — so a board nobody has linked to
-  // is invisible, and so is everything on it. The catalog names tokens outright.
-  //
-  // Bounded by a clock, because this runs inside a host's request deadline and
-  // an overrun returns nothing at all.
+
+  // The half of the run that does not depend on ranking at all.
   let catalogJobs: Job[] = [];
   let catalogMetaOut: FindJobsResult["meta"]["catalog"];
   if (!backgroundSweepRunning && input.use_catalog !== false && input.expand_boards !== false) {
@@ -365,6 +313,7 @@ async function runPipeline(
   }
 
   // --- enrichment ----------------------------------------------------------
+
   // Dedupe on URL before enriching so we do not fetch the same posting twice.
   const uniqueHits = [...new Map(rawHits.map((hit) => [hit.url, hit])).values()].slice(0, MAX_CANDIDATES);
   if (rawHits.length > MAX_CANDIDATES) {
@@ -385,8 +334,7 @@ async function runPipeline(
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
-      // The enricher reads the whole page; the snippet is 400 characters and
-      // almost never reaches the pay, which is usually stated at the foot.
+      // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: Boolean(fields.closed) };
@@ -395,16 +343,8 @@ async function runPipeline(
   const openJobs = enriched.filter((entry) => !entry.closed && entry.job.title).map((entry) => entry.job);
 
   // --- board expansion ------------------------------------------------------
-  // Without this step nothing published today can ever be returned, however many
-  // queries ran. Search engines rank on accumulated links, so a posting hours
-  // old is invisible to them — but the company that published it ranks fine, and
-  // Greenhouse, Lever and Ashby each serve a whole board, with authoritative
-  // timestamps, in one request. So every hit is worth reading as a pointer to a
-  // board, including the stale ones that are useless as jobs.
-  //
-  // This belongs here rather than in the caller's hands: a run that skips it
-  // still returns jobs and still looks successful, which is exactly what makes
-  // the omission so easy to miss.
+
+  // Without this step nothing published today can ever be returned, however many queries ran.
   let boardJobs: Job[] = [];
   const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])];
   if (input.expand_boards !== false && expandableUrls.length) {
@@ -412,10 +352,7 @@ async function runPipeline(
       const expanded = await expandBoards({
         urls: expandableUrls,
         freshness_hours: freshnessHours,
-        // Raw, not widened: expand_boards widens for itself, and widening an
-        // already-widened list is not idempotent. A second pass carries "QA
-        // Engineer" all the way to "Software Engineer", and the run fills with
-        // postings nobody asked for.
+        // Raw, not widened: expand_boards widens for itself, and widening an already-widened list is not idempotent.
         roles,
         exclude: input.exclude,
         remote: input.remote,
@@ -428,9 +365,7 @@ async function runPipeline(
         found: boardJobs.length,
       });
     } catch (error) {
-      // Discovery already produced results; losing the expansion should degrade
-      // the run, not fail it — but say so, because the run is now blind to
-      // anything posted today.
+      // Discovery already produced results; losing the expansion should degrade the run, not fail it — but say so, because the run is now blind to anything posted today.
       warnings.push(
         "Board expansion failed, so this run cannot include postings published in the last day or so: " +
           String(error),
@@ -439,8 +374,8 @@ async function runPipeline(
   }
 
   // --- dedupe / freshness / liveness --------------------------------------
-  // Board records carry an authoritative timestamp, so dedupe's authority rules
-  // keep them over the search-derived copy of the same posting.
+
+  // Board records carry an authoritative timestamp, so dedupe's authority rules keep them over the search-derived copy of the same posting.
   const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter((job) => !excluded(job, input.exclude ?? []));
   const fresh = filterFreshness(deduped, freshnessHours, now);
 

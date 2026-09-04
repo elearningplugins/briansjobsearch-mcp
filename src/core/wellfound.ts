@@ -3,39 +3,14 @@ import { widenRoles } from "./roleSynonyms.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 
-/**
- * Wellfound job discovery through its role browse pages.
- *
- * Wellfound is the awkward case among the sources: it has no per-company board
- * API, and the pages that would let you walk from a company to its postings —
- * `/company/<name>` and `/company/<name>/jobs` — answer 403 to anything that is
- * not a browser. So the trick that makes Greenhouse, Lever and Ashby work, where
- * one stale search hit expands into a whole board, has nothing to grip.
- *
- * Its `/role/...` browse pages do serve, though, and they list postings with
- * links. `robots.txt` disallows `/search`, `/u/`, `/re/`, `/_jobs/` and the
- * query-parameter job forms; `/role/` and `/jobs/` are not among them, and the
- * file declares a sitemap that turns out to hold only marketing pages. So the
- * browse pages are the one sanctioned way in.
- *
- * Individual postings then read perfectly through the normal enrichment path —
- * schema.org JobPosting with `datePosted` and `baseSalary` — so discovery was
- * the only missing piece.
- */
+/** Wellfound job discovery through its role browse pages. */
 
 const BASE = "https://wellfound.com";
 
 /** How many browse pages one call will fetch, whatever it is asked for. */
 const MAX_PAGES = 12;
 
-/**
- * Pause between browse pages.
- *
- * Wellfound rate-limits in earnest: a burst of about ninety requests earned a
- * 429 on every subsequent call, including postings that had read perfectly a
- * minute earlier. Discovery is worthless if it costs the ability to then read
- * what it found, so these go one at a time with a gap.
- */
+/** Pause between browse pages. */
 const PAGE_INTERVAL_MS = 1_200;
 
 /** Wellfound's role slugs are kebab-case: "Senior QA Engineer" -> "qa-engineer". */
@@ -45,8 +20,7 @@ export function roleSlug(role: string): string {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .split(/\s+/)
-    // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is
-    // not a browse page, "qa-engineer" is.
+    // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is.
     .filter((word) => !["senior", "sr", "junior", "jr", "staff", "principal", "lead", "ii", "iii"].includes(word))
     .join("-");
 }
@@ -56,13 +30,7 @@ export function locationSlug(location: string): string {
   return location.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).join("-");
 }
 
-/**
- * The browse pages to read for a set of roles.
- *
- * `/role/r/<role>` is the remote list and `/role/l/<role>/<location>` the
- * located one; asking for both costs one extra request and covers postings that
- * name a city while still being remote.
- */
+/** The browse pages to read for a set of roles. */
 export function browseUrls(roles: string[], location?: string): string[] {
   const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
   const where = location ? locationSlug(location) : "";
@@ -84,14 +52,7 @@ export function postingsInPage(html: string): Array<{ url: string; slug: string 
   return [...seen].map(([id, slug]) => ({ url: `${BASE}/jobs/${id}-${slug}`, slug }));
 }
 
-/**
- * Whether a posting slug plausibly matches one of the roles asked for.
- *
- * This is not belt-and-braces. An unrecognised role slug does not 404 — it
- * quietly serves a generic list, so `/role/r/nonsense-role-xyz` comes back 200
- * with 51 jobs. Without this check a typo would return a page of unrelated
- * postings that look like results.
- */
+/** Whether a posting slug plausibly matches one of the roles asked for. */
 export function slugMatchesRole(slug: string, roles: string[]): boolean {
   if (!roles.length) return true;
   const words = slug.split("-");
@@ -106,13 +67,7 @@ export interface WellfoundDiscovery {
   pages: Array<{ url: string; status: number; postings: number; kept: number }>;
 }
 
-/**
- * Posting URLs for the given roles, ready to hand to verify_jobs.
- *
- * Returns URLs rather than jobs: Wellfound publishes no authoritative timestamp
- * on the browse page, so every posting still has to be read individually, which
- * is exactly what verify_jobs does.
- */
+/** Posting URLs for the given roles, ready to hand to verify_jobs. */
 export async function discoverWellfound(input: {
   roles: string[];
   location?: string;
@@ -125,8 +80,7 @@ export async function discoverWellfound(input: {
   const roles = input.roles.map((r) => r.trim()).filter(Boolean);
   if (!roles.length) return { urls: [], pages: [] };
 
-  // Widened, because a browse page is one request whatever it returns and the
-  // extra role slugs cost only that.
+  // Widened, because a browse page is one request whatever it returns and the extra role slugs cost only that.
   const widened = widenRoles(roles);
   const capped = Math.max(1, Math.min(input.max_pages ?? MAX_PAGES, MAX_PAGES));
   const urls = browseUrls(widened, input.location).slice(0, capped);
@@ -161,8 +115,7 @@ export async function discoverWellfound(input: {
     } catch (error) {
       log.info("wellfound browse page failed", { url: page, error: String(error) });
       pages.push({ url: page, status: 0, postings: 0, kept: 0 });
-      // Once the host starts refusing, further pages only deepen the block and
-      // will cost the ability to read the postings already found.
+      // Once the host starts refusing, further pages only deepen the block and will cost the ability to read the postings already found.
       if (error instanceof RateLimitedError) {
         log.info("wellfound rate-limited; stopping discovery", { after: index + 1 });
         break;

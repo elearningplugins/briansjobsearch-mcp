@@ -260,14 +260,7 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
   return Math.floor((meta.boards_read / meta.slice_total) * 100);
 }
 
-/**
- * The sweep still running in this session, if there is one.
- *
- * A report rendered mid-sweep is the failure this guards: it looks exactly like
- * a finished one, so nothing on the page or in the answer says that three
- * quarters of the catalog was never read. The sweep's salary pass runs after
- * the board loop too, so those rows are also missing pay they would have had.
- */
+/** The sweep still running in this session, if there is one. */
 function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number } | null {
   for (const view of listSweeps()) {
     if (id !== undefined && view.id !== id) continue;
@@ -463,26 +456,10 @@ export function registerTools(server: McpServer): void {
     },
     async (args) => {
       try {
-        /**
-         * Only the sweep these jobs came from, never whichever one is running.
-         *
-         * Ownership used to be read from session-global state: the first
-         * running sweep, whatever it was searching for. That is wrong twice
-         * over. A verified search with no connection to a background sweep
-         * could not be rendered at all while one ran, and passing allow_partial
-         * to get past that stamped the page with that sweep's coverage —
-         * numbers describing a search the reader never made, which is worse
-         * than no numbers.
-         *
-         * So the guard applies to a sweep the caller has actually claimed.
-         * Unattributed jobs render, and say nothing about coverage, because
-         * nothing here knows what their coverage was.
-         */
+        /** Only the sweep these jobs came from, never whichever one is running. */
         const claimed = typeof args.sweep_id === "string" ? args.sweep_id : undefined;
         const running = claimed === undefined ? null : runningSweep(claimed);
-        // Refused, not silently stamped: the caller has to have decided to do
-        // this. The user asking for a report early is a good reason and the
-        // flag exists for it; being partway through polling is not.
+        // Refused, not silently stamped: the caller has to have decided to do this.
         if (running && args.allow_partial !== true) {
           const pct = sweepPercent(running);
           return errorResult(
@@ -502,8 +479,7 @@ export function registerTools(server: McpServer): void {
           coverage_note: running
             ? `Partial results: this was built while a catalog sweep was still running, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%). Postings on the boards not yet read are missing, and pay may not have been checked.`
             : undefined,
-          // A report opened from disk has no hostname to report under, and a
-          // local file is not a site visit. Off unless asked for.
+          // A report opened from disk has no hostname to report under, and a local file is not a site visit.
         });
 
         const path = resolveReportPath(args.path, args.title);
@@ -595,13 +571,6 @@ export function registerTools(server: McpServer): void {
             "triggered it. Set BJS_BOARD_REFRESH=off to disable, or BJS_BOARD_REFRESH_TTL_MS to change the cadence.",
         },
         // The configured search backend is deliberately not reported here.
-        // Which provider is wired up — a local browser over CDP, a Brave or
-        // Serper key, a SearXNG instance — is an operator's concern, set by
-        // environment and chosen for local testing. Naming it over MCP invites
-        // an assistant to treat it as a knob to reach for or to suggest to the
-        // user, when the honest answer to a bad run is a better query, not a
-        // different backend. It also constructed a provider as a side effect of
-        // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
       }), { structured: true }),
   );

@@ -14,12 +14,7 @@ const stubWellfound = async () => ({
 });
 
 
-/**
- * find_jobs is the route for hosts with no web search of their own — the one
- * that timed out under a scraping provider in #5. These prove the catalog sweep
- * is wired into it, and bounded, without touching the network: the provider and
- * the sweep are both stubs.
- */
+/** find_jobs is the route for hosts with no web search of their own — the one that timed out under a scraping provider in #5. */
 const emptyProvider: SearchProvider = {
   name: "stub",
   search: async () => [],
@@ -136,9 +131,7 @@ test("the caller's filters are handed to the sweep rather than applied afterward
     freshness_hours: 48,
     exclude: undefined,
     remote: undefined,
-    // Passed through like every other filter: the sweep decides how far a role
-    // widens, and a caller who wants QA without hardware test roles has to be
-    // able to say so on this leg too.
+    // Passed through like every other filter: the sweep decides how far a role widens, and a caller who wants QA without hardware test roles has to be able to say so on this leg too.
     role_breadth: undefined,
     limit: 10,
     budget_ms: 5_000,
@@ -157,8 +150,7 @@ test("use_catalog: false reproduces the search-only run", async () => {
 });
 
 test("expand_boards: false turns the catalog off too", async () => {
-  // The catalog only pays off through board expansion, so asking for a
-  // search-only result and getting expanded boards anyway would be a lie.
+  // The catalog only pays off through board expansion, so asking for a search-only result and getting expanded boards anyway would be a lie.
   const { calls, sweep } = stubSweep([catalogJob("acme")]);
   const result = await findJobs(
     { roles: ["QA Engineer"], expand_boards: false },
@@ -181,8 +173,7 @@ test("a sweep that throws degrades the run instead of failing it", async () => {
 });
 
 test("a search that returns nothing is no longer the end of the run", async () => {
-  // This is the #5 failure exactly: search rate-limited into silence. Before
-  // the catalog, find_jobs bailed here and reported "no postings matched".
+  // This is the #5 failure exactly: search rate-limited into silence.
   const { calls, sweep } = stubSweep([catalogJob("second-nature")]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
@@ -207,9 +198,7 @@ test("a run where both search and the catalog come back empty says so plainly", 
   assert.ok(result.warnings.some((w) => /No postings matched this search/.test(w)));
 });
 
-// ---------------------------------------------------------------------------
-// Failing fast when the search provider is blocking (#7)
-// ---------------------------------------------------------------------------
+// --- Failing fast when the search provider is blocking (#7) ---
 
 /** A provider that is rate-limited, the way a scraper is within a few queries. */
 function blockedProvider(): SearchProvider {
@@ -222,9 +211,7 @@ function blockedProvider(): SearchProvider {
 }
 
 test("a blocked provider ends the run quickly instead of burning cooloffs", async () => {
-  // The behaviour #7 measured: five challenges at five minutes each, so a run
-  // spent twenty-eight minutes to return five irrelevant jobs. Nobody waits
-  // that long, and the MCP host has long since timed out.
+  // The behaviour #7 measured: five challenges at five minutes each, so a run spent twenty-eight minutes to return five irrelevant jobs.
   const started = Date.now();
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["ashby", "greenhouse", "lever"] },
@@ -257,13 +244,10 @@ test("a blocked search does not stop the catalog from carrying the run", async (
   assert.ok(result.warnings.some((w) => /rate.?limit|challenge|block/i.test(w)));
 });
 
-// ---------------------------------------------------------------------------
-// The cross-company platform indexes (#12)
-// ---------------------------------------------------------------------------
+// --- The cross-company platform indexes (#12) ---
 
 test("the run reads the cross-company indexes, not only the catalog", async () => {
-  // Measured in #12: the index leg took a run from 126 jobs to 178 and the
-  // first job from 4.0s to 2.2s. deep_sweep had it; find_jobs did not.
+  // Measured in #12: the index leg took a run from 126 jobs to 178 and the first job from 4.0s to 2.2s. deep_sweep had it; find_jobs did not.
   const vendor = stubVendor([vendorJob("bolt")]);
   const { sweep } = stubSweep([]);
   const result = await findJobs(
@@ -300,9 +284,7 @@ test("the caller's window and filters reach the index rather than being applied 
     freshness_hours: 48,
     exclude: ["Crypto"],
     remote: true,
-    // Widened: unwidened, "QA Engineer" returns nothing from an index that
-    // keyword-searches descriptions and answers with "Quality Assurance
-    // Engineer" titles. MAX_VENDOR_QUERIES is what bounds the cost.
+    // Widened: unwidened, "QA Engineer" returns nothing from an index that keyword-searches descriptions and answers with "Quality Assurance Engineer" titles.
     widen_roles: true,
     budget_ms: 8_000,
     limit: 50,
@@ -408,9 +390,7 @@ test("a run that only the index answered does not also report finding nothing", 
 });
 
 test("the index leg runs on a clock, and the caller can set it", async () => {
-  // MAX_VENDOR_QUERIES bounds how many requests this makes, not how long they
-  // take: 24 requests at a 20s timeout with a retry each is minutes, and
-  // find_jobs runs inside a host's deadline.
+  // MAX_VENDOR_QUERIES bounds how many requests this makes, not how long they take: 24 requests at a 20s timeout with a retry each is minutes, and find_jobs runs inside a host's deadline.
   const vendor = stubVendor([]);
   const { sweep } = stubSweep([]);
   await findJobs(

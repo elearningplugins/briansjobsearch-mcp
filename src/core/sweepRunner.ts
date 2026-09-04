@@ -72,13 +72,7 @@ export function createSweepRunner(
           "The sweep continues on the catalog alone, which reads boards one at a time — " +
           "expect the first result to take much longer than usual.",
       );
-    // A source filter that names no index platform removes the fast path
-    // entirely — silently, because there is no failure to report. Asking for
-    // "greenhouse, lever, ashby", which is the most natural request a job
-    // seeker makes, costs the two platforms that answer for every company on
-    // them in one request, and the run is a cold catalog crawl from the first
-    // second. That is a legitimate thing to ask for; it is not a legitimate
-    // thing to discover from a status bar that sits empty.
+    // A source filter that names no index platform removes the fast path entirely — silently, because there is no failure to report.
     if (!platforms.length && input.sources?.length) {
       onWarning?.(
         `No cross-company index covers ${input.sources.join(", ")}, so this sweep has no fast leg: ` +
@@ -114,22 +108,11 @@ export function createSweepRunner(
             ...(vendor.meta.exhausted ? {} : { detail: "stopped before a request that would overrun the vendor budget" }),
           });
         }
-        // vendorSearch does not throw when a platform refuses it — it returns
-        // the failure as a warning and an empty list, and every one of those
-        // warnings was being dropped on the floor here. That, and not the catch
-        // below, is the path a real outage takes.
+        // vendorSearch does not throw when a platform refuses it — it returns the failure as a warning and an empty list, and every one of those warnings was being dropped on the floor here.
         for (const warning of vendor.warnings) onWarning?.(warning);
         if (vendor.warnings.length && !vendor.jobs.length) quiet("returned nothing");
       } catch (error) {
-        // This is the leg that makes a sweep feel fast. SmartRecruiters and
-        // Workable answer for every company on them in one request, which is
-        // why the first job usually arrives in seconds rather than minutes —
-        // and the catalog leg behind it is 126,000 boards read one at a time.
-        //
-        // So when this fails the run does not fail; it goes quiet, for as long
-        // as the catalog takes to reach a match. Logging that at debug meant
-        // the one observable difference between "working" and "the fast path
-        // is gone" was invisible to everyone watching a status bar.
+        // This is the leg that makes a sweep feel fast.
         log.warn("vendor leg of sweep failed", { error: String(error) });
         for (const platform of platforms) leg(`${platform}-index`, { state: "failed", detail: String(error) });
         quiet(`failed: ${String(error)}`);

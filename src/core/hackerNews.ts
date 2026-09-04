@@ -39,8 +39,7 @@ export function boardsInComments(comments: Comment[] | null | undefined): BoardR
   for (const comment of Array.isArray(comments) ? comments : []) {
     const text = unescapeComment(comment?.comment_text);
     for (const match of text.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)) {
-      // The same reader a search hit goes through, so a platform's own pages
-      // name no board here either.
+      // The same reader a search hit goes through, so a platform's own pages name no board here either.
       const ref = boardFromUrl(match[0].replace(/[.,;:]+$/, ""));
       if (!ref) continue;
       const key = `${ref.source}:${ref.token}`;
@@ -57,10 +56,7 @@ export interface HackerNewsInput {
   /** Comments fetched per query. Algolia allows a thousand. */
   perQuery?: number;
   fetch?: (query: string) => Promise<Comment[]>;
-  /**
-   * Which candidates actually answer. Null skips the check, and then nothing
-   * is written down — an unverified board may be returned but is never learned.
-   */
+  /** Which candidates actually answer. */
   validate?: ((boards: BoardRef[]) => Promise<BoardRef[]>) | null;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }

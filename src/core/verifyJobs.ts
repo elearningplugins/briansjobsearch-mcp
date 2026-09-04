@@ -21,15 +21,7 @@ export interface VerifyJobsInput {
   freshness_hours?: number;
   /** Drop postings whose posted date could not be established. Default false. */
   drop_undated?: boolean;
-  /**
-   * Make an extra request per posting to confirm the link still resolves.
-   * Default true.
-   *
-   * Postings the page itself declares closed — a 404, a "position filled"
-   * notice, or an elapsed `validThrough` — are dropped either way. That costs
-   * no request and is the employer's own statement, so this flag does not and
-   * should not suppress it.
-   */
+  /** Make an extra request per posting to confirm the link still resolves. */
   require_live?: boolean;
   exclude?: string[];
   limit?: number;
@@ -78,26 +70,8 @@ function excluded(job: Job, terms: string[]): boolean {
   return terms.some((term) => term.trim() && haystack.includes(term.toLowerCase().trim()));
 }
 
-/**
- * Turns a list of candidate posting URLs into verified job records — the second
- * half of the pipeline, without the search.
- *
- * This exists because the discovery half is better done by whoever already has
- * a working web search: a host AI running the plan_search queries never meets a
- * CAPTCHA. What it cannot do is read Greenhouse's `first_published` or confirm a
- * posting is still open. That is what this does, and the timestamps it reads
- * from the ATS are more trustworthy than any search engine's recency filter.
- */
-/**
- * Says why a posting was dropped, rather than only that it was.
- *
- * These four verdicts deserve different amounts of trust. A 404 is conclusive.
- * An elapsed `validThrough` is the weakest of them: employers set an expiry
- * once and rarely revisit it, so a live posting can carry a date months past
- * while still accepting applications. Reporting all four as "the posting is
- * closed" left no way to tell a filled role from a stale field, which is
- * exactly the judgement a caller asking "why is this job missing?" needs.
- */
+/** Turns a list of candidate posting URLs into verified job records — the second half of the pipeline, without the search. */
+/** Says why a posting was dropped, rather than only that it was. */
 export function closedReason(reason: ClosedReason, detail?: string): string {
   const because = detail ? ` (${detail})` : "";
   switch (reason) {
@@ -108,9 +82,7 @@ export function closedReason(reason: ClosedReason, detail?: string): string {
     case "stated-filled":
       return `the posting says it is closed${because}`;
     case "expired":
-      // Named as the employer's claim rather than as fact, because that is what
-      // it is, and because an unmaintained expiry date is a common false
-      // positive worth double-checking by hand.
+      // Named as the employer's claim rather than as fact, because that is what it is, and because an unmaintained expiry date is a common false positive worth double-checking by hand.
       return `the employer's stated expiry has passed${because}`;
   }
 }
@@ -183,8 +155,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
-      // The enricher reads the whole page; the snippet is 400 characters and
-      // almost never reaches the pay, which is usually stated at the foot.
+      // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
@@ -200,8 +171,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   if (blocked) {
-    // Worth saying loudly: these postings are not gone, and a caller who reads
-    // the rejections as "dead" will wrongly drop live jobs.
+    // Worth saying loudly: these postings are not gone, and a caller who reads the rejections as "dead" will wrongly drop live jobs.
     warnings.push(
       `${blocked} posting(s) could not be read because the host rate-limited the request. ` +
         "They are not closed — slow down and retry rather than treating them as gone.",

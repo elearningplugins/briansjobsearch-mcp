@@ -4,22 +4,7 @@ import type { SweepFilterContract } from "./sweepFilterContract.js";
 import { getSweepStore } from "./sweepStore.js";
 import type { LegStatus, LegUpdate, LegState } from "./legStatus.js";
 
-/**
- * Long sweeps, started and then watched.
- *
- * A sweep of the whole catalog is a hundred and twenty-six thousand boards and
- * the better part of an hour. A tool call cannot hold that open: an MCP result
- * arrives once, at the end, so a caller waiting on one sees nothing for an hour
- * and then everything at once — which is the same as seeing nothing, because
- * nobody waits.
- *
- * So a sweep is started and answers straight away with a handle, and what it
- * has found is readable at any moment. A caller polls every few seconds and
- * prints what is new, which is what makes a long search bearable to watch.
- *
- * The state is a running process's own memory: no disk, nothing between
- * restarts, and nothing about a posting kept beyond the run that found it.
- */
+/** Long sweeps, started and then watched. */
 export type SweepStatus = "running" | "done" | "failed" | "rejected" | "cancelled";
 
 export type { LegStatus, LegUpdate, LegState };
@@ -34,11 +19,7 @@ export interface SweepRunner {
   (hooks: {
     onJob: (job: Job) => void;
     onProgress: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
-    /**
-     * Something the caller should know now rather than at the end.
-     *
-     * Optional so a test runner can ignore it; always supplied by the store.
-     */
+    /** Something the caller should know now rather than at the end. */
     onWarning?: (warning: string) => void;
     /** A leg reporting on itself, so a run of five legs is not described by the catalog's board count alone. */
     onLeg?: (leg: string, label: string, update: LegUpdate) => void;
@@ -58,14 +39,7 @@ export interface SweepView {
   status: SweepStatus;
   jobs: Job[];
   error?: string;
-  /**
-   * What went wrong or went unread, as it happened.
-   *
-   * `error` is the sweep dying; these are the things it survived. A sweep whose
-   * cross-company index leg failed still runs for an hour and still returns
-   * jobs — it just returns the first one much later, and without this nothing
-   * anywhere says why.
-   */
+  /** What went wrong or went unread, as it happened. */
   warnings: string[];
   next_cursor: number;
   meta: {

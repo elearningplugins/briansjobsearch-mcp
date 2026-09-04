@@ -14,16 +14,7 @@ test.afterEach(() => {
   resetSweeps();
 });
 
-/**
- * The server layer had no tests at all: every suite here called the core
- * functions directly, so tool registration, the zod schemas and the shapes that
- * actually cross the wire were unproven. A tool that throws on registration, or
- * whose schema rejects its own documented example, fails identically to a tool
- * that does not exist — and only a host would ever have found out.
- *
- * These run the real server over an in-memory transport. No network: every tool
- * exercised here reads the shipped catalog or nothing at all.
- */
+/** The server layer had no tests at all: every suite here called the core functions directly, so tool registration, the zod schemas and the shapes that actually cross the wire were unproven. */
 /** These assert registration invariants, so they inspect the whole surface rather than the default listing. */
 process.env.BJS_ADVANCED_TOOLS = "1";
 
@@ -35,8 +26,7 @@ async function connect() {
   return {
     client,
     close: () => {
-      // Node 20 waits for background work during server.close(), so cancel
-      // sweeps before shutdown rather than relying on afterEach to run later.
+      // Node 20 waits for background work during server.close(), so cancel sweeps before shutdown rather than relying on afterEach to run later.
       resetSweeps();
       return Promise.all([client.close(), server.close()]);
     },
@@ -109,8 +99,7 @@ test("core pipeline tools advertise outputSchema for structured results", async 
 });
 
 test("catalog_boards takes no title parameter, however a caller phrases it", async () => {
-  // The contract that keeps role matching where the postings are. If a title
-  // ever becomes accepted here it will silently filter company names instead.
+  // The contract that keeps role matching where the postings are.
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
@@ -189,13 +178,7 @@ test("catalog_boards looks a company up by name and hands back a career URL", as
   }
 });
 
-/**
- * A caller asking for more than a page gets a page, not an error. The schema
- * used to reject any limit above 200, which made "read the whole slice"
- * unexpressible over MCP — and this tool exists to find every relevant posting,
- * so an unreachable remainder is a wrong answer, not a protected resource.
- * `limit: 0` asks for all of it.
- */
+/** A caller asking for more than a page gets a page, not an error. */
 test("a caller can ask for the whole slice, and 0 means no limit", async () => {
   const { client, close } = await connect();
   try {
@@ -215,9 +198,7 @@ test("a caller can ask for the whole slice, and 0 means no limit", async () => {
 });
 
 test("a deep sweep does not widen titles behind the caller's back", async () => {
-  // vendor_search widens by default because each widened title is one cheap
-  // request. A sweep is the opposite: widening multiplies what counts as a
-  // match across a hundred thousand boards, so it stays off unless asked for.
+  // vendor_search widens by default because each widened title is one cheap request.
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
@@ -240,8 +221,7 @@ test("the server's instructions tell a host the catalog sweep starts with plan_s
 });
 
 test("plan_search and list_sources still answer over the wire", async () => {
-  // Cheap end-to-end proof that the tools around the new one still register and
-  // serialise — neither touches the network.
+  // Cheap end-to-end proof that the tools around the new one still register and serialise — neither touches the network.
   const { client, close } = await connect();
   try {
     const plan = await callJson(client, "plan_search", { roles: ["QA Engineer"], full_sweep: false });
@@ -265,14 +245,7 @@ test("plan_search with use_catalog false is search-only and starts no sweep", as
   }
 });
 
-/**
- * A warning that names a flag the schema does not accept is worse than no
- * warning: it tells the caller a third of the catalog is reachable and then
- * silently drops the key on the way in. `include_unclassified` was implemented
- * in the core, documented in the warning, and never exposed here — so over MCP
- * it could not be passed at all, and an industry or country filter excluded
- * ~5,770 boards with no way to get them back.
- */
+/** A warning that names a flag the schema does not accept is worse than no warning: it tells the caller a third of the catalog is reachable and then silently drops the key on the way in. */
 test("catalog_boards accepts include_unclassified, the flag its own warning names", async () => {
   const { client, close } = await connect();
   try {
@@ -313,17 +286,7 @@ test("catalog_boards accepts include_unclassified, the flag its own warning name
   }
 });
 
-/**
- * catalog_boards exists to hand its `boards` array to expand_boards — its own
- * `next_step` says so, and so do the server instructions. But expand_boards
- * never declared `boards` in its schema, so the key was stripped on the way in
- * and the catalog leg of the documented flow was unreachable over MCP: the
- * caller followed the instruction exactly and got "No board could be identified
- * from those URLs". The core has accepted `boards` all along
- * (ExpandBoardsInput.boards), and the handler passes `args` through untouched,
- * so only the schema was missing. Same defect as include_unclassified, one seam
- * over.
- */
+/** catalog_boards exists to hand its `boards` array to expand_boards — its own `next_step` says so, and so do the server instructions. */
 test("expand_boards accepts the boards array catalog_boards tells callers to pass", async () => {
   const { client, close } = await connect();
   try {
@@ -389,19 +352,7 @@ test("package version matches semver", () => {
   assert.match(packageVersion(), /^\d+\.\d+\.\d+$/);
 });
 
-/**
- * The filters a caller can apply must exist on every tool that returns jobs.
- *
- * This branch keeps rediscovering the same defect from a new angle: a capability
- * lands in the core, reaches one tool's schema, and the others quietly cannot
- * express it. `include_unclassified` and `boards` were the original bugs.
- * `keywords` and `role_breadth` repeated it a day later, and `remote` was on
- * find_jobs and expand_boards but not deep_sweep — so a sweep for remote work
- * had nowhere to put the word.
- *
- * Asserting the union rather than each field means the next filter added to one
- * tool fails here until it is added to the rest.
- */
+/** The filters a caller can apply must exist on every tool that returns jobs. */
 test("every job-returning tool can express the same filters", async () => {
   const { client, close } = await connect();
   try {
@@ -535,11 +486,8 @@ test("sweep_results without a started sweep returns isError", async () => {
 });
 
 // --- A report must not be built from an unfinished sweep --------------------
-// A sweep of the full catalog takes about an hour. Rendering at a quarter of it
-// produces a page indistinguishable from a complete one: same layout, same
-// confident list, no hint that three quarters of the catalog went unread. The
-// user asking for an early report is a good reason to do it anyway; being
-// partway through polling is not, so it is refused unless asked for.
+
+// A sweep of the full catalog takes about an hour.
 
 /** A sweep that starts, reports partial progress, and never finishes. */
 function startStalledSweep(boards_read = 24_400, slice_total = 93_308) {
@@ -593,8 +541,7 @@ test("allow_partial renders, and stamps the coverage on the page", async () => {
 test("a finished sweep leaves render_report alone, and stamps nothing", async () => {
   const { client, close } = await connect();
   try {
-    // No sweep at all is the same case as a sweep that has finished: nothing is
-    // running, so there is nothing to warn about and nothing to stamp.
+    // No sweep at all is the same case as a sweep that has finished: nothing is running, so there is nothing to warn about and nothing to stamp.
     const body = await callJson(client, "render_report", {
       jobs: ONE_JOB, title: "Complete", open: false,
     });
@@ -618,19 +565,12 @@ test("sweep_results tells the caller not to report a running sweep", async () =>
   }
 });
 
-/**
- * Ownership used to come from session-global state — the first running sweep,
- * whatever it was searching for. A verified search with no connection to it
- * could not be rendered at all, and allow_partial got past that by stamping the
- * page with that sweep's coverage: numbers describing a search the reader never
- * made, which is worse than none.
- */
+/** Ownership used to come from session-global state — the first running sweep, whatever it was searching for. */
 test("an unrelated search renders while a sweep runs, and borrows none of its coverage", async () => {
   const { client, close } = await connect();
   try {
     startStalledSweep();
-    // No sweep_id: these jobs are not that sweep's, and nothing here can know
-    // what coverage they had.
+    // No sweep_id: these jobs are not that sweep's, and nothing here can know what coverage they had.
     const body = await callJson(client, "render_report", {
       jobs: ONE_JOB, title: "Unrelated", open: false,
     });
