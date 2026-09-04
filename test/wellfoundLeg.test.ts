@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { wellfoundLeg, WELLFOUND_VERIFY_CONCURRENCY, WELLFOUND_LEG_URL_CAP } from "../src/core/wellfoundLeg.js";
+import { wellfoundLeg, WELLFOUND_VERIFY_CONCURRENCY, WELLFOUND_LEG_URL_CAP, type WellfoundLegResult } from "../src/core/wellfoundLeg.js";
 import { createSweepRunner } from "../src/core/sweepRunner.js";
 import { selectRoutes } from "../src/core/routeRegistry.js";
 import type { Job } from "../src/core/types.js";
@@ -413,4 +413,94 @@ test("the registry says the Wellfound leg applies remote, because it does", asyn
   const leg = legFilterContracts(undefined).find((l) => l.leg === "wellfound-roles")!;
   assert.ok(leg.applies.includes("remote"));
   assert.ok(!leg.not_applied.includes("remote"));
+});
+
+// P1 from review: failure was inferred only from status-0 pages, so a leg that never reached a page, and one that read pages then could not verify any of them, both reported failed: false and were marked complete.
+test("a discovery that threw is failed, not an empty platform", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    { discover: async () => { throw new Error("socket hang up"); } },
+  );
+  assert.equal(result.meta.failed, true, "nothing was read at all");
+  assert.equal(result.meta.pages.length, 0);
+});
+
+test("a verification that threw is failed, even after pages read fine", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa"], pages: [page("a", 200)], planned: 1, stopped: null }),
+      verify: async () => { throw new Error("429 Too Many Requests"); },
+    },
+  );
+  assert.equal(result.meta.failed, true, "the leg produced nothing");
+  assert.match(result.warnings.join(" "), /not closed; retry later/);
+});
+
+// A 403 is the host answering with a refusal, not a page that was read.
+test("a non-429 error status counts as unreachable, not as a successful read", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => ({ urls: [], pages: [page("a", 403), page("b", 500)], planned: 2, stopped: null }),
+      verify: async () => { throw new Error("must not verify"); },
+    },
+  );
+  assert.equal(result.meta.unreachable, 2);
+  assert.equal(result.meta.failed, true);
+});
+
+test("a 429 is still rate limiting rather than unreachable", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => ({ urls: [], pages: [page("a", 429)], planned: 1, stopped: "rate_limit" }),
+      verify: async () => { throw new Error("must not verify"); },
+    },
+  );
+  assert.equal(result.meta.unreachable, 0);
+  assert.equal(result.meta.failed, false);
+  assert.equal(result.meta.rate_limited, true);
+});
+
+test("the sweep marks each of those failure paths failed, not complete", async () => {
+  const metas: Array<WellfoundLegResult["meta"]> = [
+    { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
+    { pages: [page("a", 200)], unreachable: 0, planned: 1, read: 1, stopped: null, failed: true, rate_limited: false, urls_found: 1, urls_verified: 1, jobs: 0, elapsed_ms: 1 },
+  ];
+  for (const meta of metas) {
+    let state: string | undefined;
+    const runner = createSweepRunner(
+      { roles: ["QA Engineer"], sources: ["wellfound"], exhaustive: false },
+      { catalog: [], wellfound: async () => ({ jobs: [], warnings: [], meta }) },
+    );
+    await runner({
+      onJob: () => {}, onProgress: () => {}, onWarning: () => {},
+      onLeg: (leg, _l, update) => { if (leg === "wellfound-roles" && update.state) state = update.state; },
+    });
+    assert.equal(state, "failed");
+  }
+});
+
+// P2 from review: the contract said the browse leg applies a location term while production built the runner without one.
+test("a full sweep threads location into the Wellfound leg", async () => {
+  const { startFullSweep } = await import("../src/core/sweepRunner.js");
+  const { resetSweeps } = await import("../src/core/sweepJobs.js");
+  resetSweeps();
+  let asked: string | undefined = "unset";
+  startFullSweep(
+    { roles: ["QA Engineer"], location: "Austin, TX" },
+    {
+      catalog: [],
+      vendorSearch: (async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } })) as never,
+      boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
+      wellfound: async (input) => {
+        asked = input.location;
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+      },
+    },
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(asked, "Austin, TX");
+  resetSweeps();
 });

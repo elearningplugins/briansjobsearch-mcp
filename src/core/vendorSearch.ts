@@ -301,6 +301,12 @@ export async function vendorSearch(
           const parsed = parseSmartRecruiters(await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
           if (!parsed.jobs.length) break;
           keep(parsed, "smartrecruiters");
+          // A full last page means the platform had more to give and the cap stopped us asking; reporting that as complete overstates coverage.
+          if (page === MAX_VENDOR_PAGES - 1) {
+            exhausted = false;
+            perPlatform.smartrecruiters!.exhausted = false;
+            note("smartrecruiters", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`);
+          }
         } catch (error) {
           // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
           if (isAbortError(error)) {
@@ -326,6 +332,12 @@ export async function vendorSearch(
           keep(parsed, "workable");
           token = typeof parsed.next === "string" ? parsed.next : null;
           if (!token) break;
+          // Workable hands back a page token, so an unspent one at the cap is not an inference: there are demonstrably more results.
+          if (page === MAX_VENDOR_PAGES - 1) {
+            exhausted = false;
+            perPlatform.workable!.exhausted = false;
+            note("workable", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`);
+          }
         } catch (error) {
           if (isAbortError(error)) {
             budgetStopped = true;

@@ -37,6 +37,12 @@ export function createSweepRunner(
 ): SweepRunner {
   return async ({ onJob, onProgress, onWarning, onLeg, signal }) => {
     if (signal?.aborted) throw signal.reason;
+    // Kept so a leg that dies late reports the coverage it did reach; returning zeroes made the store overwrite real progress with them.
+    let reached = { boards_read: 0, slice_total: 0 };
+    const trackProgress: typeof onProgress = (progress) => {
+      reached = { boards_read: progress.boards_read, slice_total: progress.slice_total };
+      onProgress(progress);
+    };
 
     // Every leg is declared before any of them runs, so a caller sees the whole shape of the run at once.
     const selection = selectRoutes(input.sources);
@@ -182,7 +188,7 @@ export function createSweepRunner(
       result = await (deps.sweep ?? catalogSweep)(input, deps.catalog, {
         expand: deps.expand,
         onJob,
-        onProgress,
+        onProgress: trackProgress,
         onWarning,
         signal,
       });
@@ -192,12 +198,13 @@ export function createSweepRunner(
       // The catalog is the longest leg and the likeliest to die, and the other legs' jobs are already real.
       leg("catalog", { state: "failed", detail: String(error) });
       onWarning?.(
-        `The catalog leg failed: ${String(error)}. The jobs already found stand; ` +
-          "the catalogued boards it had not yet reached went unread.",
+        `The catalog leg failed after reading ${reached.boards_read} of ${reached.slice_total} boards: ${String(error)}. ` +
+          "The jobs already found stand; the boards it had not yet reached went unread.",
       );
-      return { boards_read: 0, slice_total: 0 };
+      return reached;
     }
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
+    reached = { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
     leg("catalog", {
       state: result.meta.exhausted ? "complete" : "capped",
       candidates: result.meta.boards_read,
@@ -236,7 +243,7 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
 }
 
 /** Start an exhaustive catalog + index sweep. Returns immediately with a handle. */
-export function startFullSweep(input: FindJobsInput): SweepHandle {
+export function startFullSweep(input: FindJobsInput, deps: SweepRunnerDeps = {}): SweepHandle {
   const roles = normalizeRoles(input.roles);
   if (!roles.length) {
     return {
@@ -247,7 +254,8 @@ export function startFullSweep(input: FindJobsInput): SweepHandle {
   }
   const normalized = { ...input, roles };
   const sweepInput = sweepInputFromFindJobs(normalized);
-  return startSweep(sweepInput, createSweepRunner(sweepInput));
+  // Threaded, or the filter contract's claim that the browse leg applies a location term would be false of every sweep production actually starts.
+  return startSweep(sweepInput, createSweepRunner(sweepInput, { wellfoundLocation: normalized.location, ...deps }));
 }
 
 export { buildSweepFilterContract, type SweepFilterContract } from "./sweepFilterContract.js";

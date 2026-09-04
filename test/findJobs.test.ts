@@ -284,6 +284,8 @@ test("the caller's window and filters reach the index rather than being applied 
     freshness_hours: 48,
     exclude: ["Crypto"],
     remote: true,
+    // The selected platforms, so an unnamed one is never contacted at all.
+    sources: undefined,
     // Widened: unwidened, "QA Engineer" returns nothing from an index that keyword-searches descriptions and answers with "Quality Assurance Engineer" titles.
     widen_roles: true,
     budget_ms: 8_000,

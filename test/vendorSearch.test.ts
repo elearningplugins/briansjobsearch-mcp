@@ -426,8 +426,9 @@ test("no budget means no clock bound, only the request cap", async () => {
     { fetch: clock.fetch, now: clock.now, record: () => {} },
   );
   assert.equal(result.meta.queries, MAX_VENDOR_PAGES + 1, "three SmartRecruiters pages and one Workable page");
-  assert.equal(result.meta.exhausted, true);
-  assert.deepEqual(result.warnings, []);
+  // Not exhausted, and that is the page cap rather than the clock: SmartRecruiters was still returning full pages when the third one ended.
+  assert.equal(result.meta.exhausted, false);
+  assert.equal(result.warnings.every((w) => /page cap/.test(w)), true, "no clock warning");
 });
 
 test("a budget stops before the request that would overrun it", async () => {
@@ -455,11 +456,21 @@ test("a budget that cut the search short is reported, not swallowed", async () =
   assert.ok(result.warnings.some((w) => /sample of the platform indexes/.test(w)));
 });
 
-test("a budget large enough to finish leaves the run exhausted and unwarned", async () => {
+test("a budget large enough to finish raises no clock warning", async () => {
   const clock = fakeClock(10);
   const result = await vendorSearch(
     { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
     { fetch: clock.fetch, now: clock.now, record: () => {} },
+  );
+  // The clock is not what bounded this run: SmartRecruiters was still serving full pages at the three-page cap, which is its own warning.
+  assert.equal(result.warnings.some((w) => /budget/.test(w)), false);
+  assert.equal(result.warnings.every((w) => /page cap/.test(w)), true);
+});
+
+test("a platform that runs dry inside the cap is exhausted and unwarned", async () => {
+  const result = await vendorSearch(
+    { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24, sources: ["smartrecruiters"] },
+    { fetch: async () => ({ content: [] }), record: () => {} },
   );
   assert.equal(result.meta.exhausted, true);
   assert.deepEqual(result.warnings, []);
@@ -616,4 +627,52 @@ test("per-platform metadata separates a failing platform from a working one", as
   assert.deepEqual(wk.warnings, []);
   // The aggregate still describes the run as a whole; the split is what is new.
   assert.equal(result.meta.queries, sr.queries + wk.queries);
+});
+
+// P2 from review: both page loops ended at MAX_VENDOR_PAGES without clearing exhausted, so hitting the cap was published as complete coverage.
+test("hitting the SmartRecruiters page cap is reported as not exhausted", async () => {
+  const result = await vendorSearch(
+    { roles: ["Software Tester"], widen_roles: false, freshness_hours: 24 * 365 * 5, sources: ["smartrecruiters"] },
+    { fetch: async () => SR_PAGE as Record<string, unknown>, record: () => {} },
+  );
+  assert.equal(result.meta.exhausted, false, "a full last page means more may remain");
+  assert.equal(result.meta.per_platform.smartrecruiters!.exhausted, false);
+  assert.match(result.warnings.join(" "), /3-page cap/);
+});
+
+test("an unspent Workable page token at the cap is reported as not exhausted", async () => {
+  const result = await vendorSearch(
+    { roles: ["QA Engineer"], widen_roles: false, freshness_hours: 24 * 365, sources: ["workable"] },
+    {
+      fetch: async () => ({
+        jobs: [{
+          title: "QA Engineer", company: { title: "Acme" },
+          url: "https://apply.workable.com/acme/j/ABC/",
+          created_at: new Date().toISOString(), location: { location_str: "Remote" },
+        }],
+        nextPageToken: "more",
+      }),
+      record: () => {},
+    },
+  );
+  assert.equal(result.meta.exhausted, false);
+  assert.equal(result.meta.per_platform.workable!.exhausted, false);
+  assert.match(result.warnings.join(" "), /page token unspent/);
+});
+
+test("a platform that runs out before the cap is still exhausted", async () => {
+  const result = await vendorSearch(
+    { roles: ["QA Engineer"], widen_roles: false, freshness_hours: 24 * 365, sources: ["workable"] },
+    {
+      fetch: async () => ({
+        jobs: [{
+          title: "QA Engineer", company: { title: "Acme" },
+          url: "https://apply.workable.com/acme/j/ABC/",
+          created_at: new Date().toISOString(), location: { location_str: "Remote" },
+        }],
+      }),
+      record: () => {},
+    },
+  );
+  assert.equal(result.meta.exhausted, true, "no token left means the platform was read out");
 });

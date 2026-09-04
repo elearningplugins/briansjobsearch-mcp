@@ -31,6 +31,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A byte-truncated `sweep_results` page and the instruction beside it quote the
+  same cursor. The payload used slot positions while the sentence still said
+  `since + shown`, so a caller following the words re-fetched a job the payload
+  had handed over. (#74)
+- A catalog leg that fails late reports the coverage it reached instead of
+  overwriting it with zeroes. (#74)
+- Wellfound failure is tracked rather than inferred from status-0 pages: a
+  discovery that threw, a verification that threw after pages read fine, and a
+  non-429 error status are all failures now, where each was reported complete.
+  (#73, #74)
+- `find_jobs` asks the cross-company index only for the platforms named.
+  `sources: ["smartrecruiters"]` queried Workable too and filtered afterwards,
+  which cannot undo the requests or the boards learned. (#72)
+- Reaching the vendor three-page cap is reported as not exhausted, per platform
+  and in aggregate. (#74)
+- A full sweep threads `location` into the Wellfound browse leg, which the
+  filter contract already claimed it did. (#73, #76)
 - `catalog` and `expand-boards` are no longer published as `sources` tokens.
   `sources` is a vocabulary of platforms and those are stages every selected
   platform goes through, so naming one promised a filter nothing implements —

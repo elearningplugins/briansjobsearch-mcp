@@ -250,3 +250,19 @@ test("the stream reports gapped cursors after a merge retires a slot", async () 
   finish!();
   resetSweeps();
 });
+
+// P1 from review: the payload took its cursor from slot positions while the instruction beside it still said baseSince + jobs.length, so a caller following the words got a job the payload had already handed over.
+test("the payload cursor and the instruction beside it agree", async () => {
+  const { sweepResultsStructured } = await import("../src/mcp/sweepResultsResponse.js");
+  const view = {
+    id: "s", status: "done" as const,
+    jobs: [job({ apply_url: "https://a/1" }), job({ company: "Beta", title: "Dev", apply_url: "https://b/9" })],
+    warnings: [], cursors: [2, 4], next_cursor: 5,
+    meta: { roles: ["QA"], boards_read: 0, slice_total: 0, found: 2, elapsed_ms: 1, exhaustive: true, superseded: 0, duplicates: 0, merged: 2, legs: [] },
+  };
+  const page = JSON.parse(sweepResultsStructured(view, { since: 1, next_step: "go", max_bytes: 950 }).content[0]!.text!);
+  assert.equal(page.jobs.length, 1);
+  assert.equal(page.next_cursor, 3, "after the slot actually shown");
+  const quoted = /since: (\d+)/.exec(page.next_step)!;
+  assert.equal(Number(quoted[1]), page.next_cursor, "the instruction quotes the same cursor");
+});

@@ -249,6 +249,8 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         exclude: input.exclude,
         remote: input.remote,
+        // The selected platforms, not every platform then filtered afterwards: filtering cannot undo the requests made or the boards learned from a platform the caller did not ask for.
+        sources: input.sources,
         // Widened, as vendor_search's own default is.
         widen_roles: true,
         // On a clock, for the same reason the sweep is: the request cap bounds how many requests this makes, not how long they take, and a leg that overruns the host's deadline returns nothing at all.

@@ -214,3 +214,49 @@ test("a budget that stops the run caps every platform, not just one", async () =
     assert.equal(legs.get(id)!.state, "capped", `${id} is capped`);
   }
 });
+
+// P1 from review: the runner returned 0/0 after a catalog exception and the store overwrote its last real progress with those zeroes.
+test("a catalog leg that dies late keeps the coverage it reached", async () => {
+  const { startSweep, getSweep, resetSweeps } = await import("../src/core/sweepJobs.js");
+  const { createSweepRunner } = await import("../src/core/sweepRunner.js");
+  resetSweeps();
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
+    {
+      catalog: [],
+      wellfound: noWellfound,
+      boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
+      sweep: (async (_input: unknown, _catalog: unknown, deps: { onProgress?: (p: { boards_read: number; slice_total: number; jobs: number }) => void }) => {
+        deps.onProgress?.({ boards_read: 100, slice_total: 1000, jobs: 0 });
+        throw new Error("catalog exploded");
+      }) as never,
+    },
+  );
+  const handle = startSweep({ roles: ["QA Engineer"] }, runner);
+  await new Promise((r) => setTimeout(r, 20));
+  const view = getSweep(handle.id)!;
+  assert.equal(view.meta.boards_read, 100, "the boards it did read are still reported");
+  assert.equal(view.meta.slice_total, 1000);
+  assert.match(view.warnings.join(" "), /after reading 100 of 1000 boards/);
+  resetSweeps();
+});
+
+// P1 from review: find_jobs asked vendorSearch for every platform and filtered afterwards, which cannot undo the requests or the boards learned.
+test("find_jobs asks the vendor index only for the platforms named", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  let asked: string[] | undefined;
+  await findJobs(
+    { roles: ["QA Engineer"], sources: ["smartrecruiters"], full_sweep: false },
+    {
+      provider: { name: "stub", search: async () => [] } as never,
+      skipLiveness: true,
+      wellfound: noWellfound,
+      sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never,
+      vendorSearch: (async (input: { sources?: string[] }) => {
+        asked = input.sources;
+        return { jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } };
+      }) as never,
+    },
+  );
+  assert.deepEqual(asked, ["smartrecruiters"], "Workable is never contacted");
+});

@@ -44,9 +44,11 @@ export function sweepResultsStructured(
       break;
     }
     jobs = jobs.slice(0, Math.floor(jobs.length / 2));
+    // The same cursor buildPayload computes, not a count of jobs shown: a retired slot makes the two differ, and the instruction quoting the second sends the caller back to a job the payload already handed over.
+    const resumeAt = view.cursors[jobs.length - 1];
     next_step =
       `${opts.next_step} Showing ${jobs.length} of ${view.jobs.length} new job(s) in this page; ` +
-      `call again with since: ${baseSince + jobs.length} for the rest.`;
+      `call again with since: ${resumeAt !== undefined ? resumeAt + 1 : view.next_cursor} for the rest.`;
   }
 
   const minimal = buildPayload(view, [], opts.next_step, baseSince);

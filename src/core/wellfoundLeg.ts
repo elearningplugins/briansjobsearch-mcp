@@ -9,6 +9,16 @@ export const WELLFOUND_LEG_URL_CAP = 100;
 /** One at a time: every URL in this leg is the same host. */
 export const WELLFOUND_VERIFY_CONCURRENCY = 1;
 
+/** A page that did not deliver: no response at all, or an error status. */
+function isUnreachable(page: { status: number }): boolean {
+  // 429 is counted separately: the host answered, and it is retryable soon.
+  return page.status === 0 || (page.status >= 400 && page.status !== 429);
+}
+
+function countUnreachable(pages: Array<{ status: number }>): number {
+  return pages.filter(isUnreachable).length;
+}
+
 export interface WellfoundLegInput {
   roles: string[];
   location?: string;
@@ -72,17 +82,18 @@ export async function wellfoundLeg(
     rateLimited: boolean,
     found = 0,
     // Defaulted to the pages read, for the paths that never reached discovery.
-    bounds: { planned?: number; stopped?: WellfoundDiscovery["stopped"] } = {},
+    bounds: { planned?: number; stopped?: WellfoundDiscovery["stopped"]; failed?: boolean } = {},
   ): WellfoundLegResult => ({
     jobs: [],
     warnings,
     meta: {
       pages,
-      unreachable: pages.filter((page) => page.status === 0).length,
+      unreachable: countUnreachable(pages),
       planned: bounds.planned ?? pages.length,
       read: pages.length,
       stopped: bounds.stopped ?? null,
-      failed: pages.length > 0 && pages.every((page) => page.status === 0),
+      // Stated by the caller wherever it knows, because a leg that never got as far as a page, or that read pages and then could not verify any of them, has no status-0 page to infer a failure from.
+      failed: bounds.failed ?? (pages.length > 0 && pages.every((page) => isUnreachable(page))),
       rate_limited: rateLimited,
       urls_found: found,
       urls_verified: 0,
@@ -105,13 +116,13 @@ export async function wellfoundLeg(
       `The Wellfound role-page leg failed: ${String(error)}. Wellfound postings may be missing from this run; ` +
         "the other legs are unaffected.",
     );
-    return empty([], false);
+    return empty([], false, 0, { failed: true });
   }
 
   // A page that answered 429 is the host refusing, not a page with no jobs.
   const rateLimited = discovered.pages.some((page) => page.status === 429);
   // status 0 is a request that never completed — DNS, a socket hang-up, a timeout — which discoverWellfound records and carries on from.
-  const unreachable = discovered.pages.filter((page) => page.status === 0).length;
+  const unreachable = countUnreachable(discovered.pages);
   const allFailed = discovered.pages.length > 0 && unreachable === discovered.pages.length;
   if (rateLimited) {
     warnings.push(
@@ -181,6 +192,7 @@ export async function wellfoundLeg(
       meta: {
         pages: discovered.pages,
         unreachable,
+        // Reads succeeded and postings verified, so the leg did its job.
         planned: discovered.planned,
         read: discovered.pages.length,
         stopped: discovered.stopped,
@@ -196,6 +208,10 @@ export async function wellfoundLeg(
     warnings.push(
       `Wellfound postings were found but could not be verified: ${String(error)}. They are not closed; retry later.`,
     );
-    return empty(discovered.pages, rateLimited, discovered.urls.length, { planned: discovered.planned, stopped: discovered.stopped });
+    return empty(discovered.pages, rateLimited, discovered.urls.length, {
+      planned: discovered.planned,
+      stopped: discovered.stopped,
+      failed: true,
+    });
   }
 }
