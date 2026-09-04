@@ -31,6 +31,18 @@ export function locationSlug(location: string): string {
 }
 
 /** The browse pages to read for a set of roles. */
+/** Every browse page these roles name, before MAX_PAGES is applied. */
+export function plannedBrowseUrls(roles: string[], location?: string): string[] {
+  const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
+  const where = location ? locationSlug(location) : "";
+  const urls: string[] = [];
+  for (const slug of slugs) {
+    urls.push(`${BASE}/role/r/${slug}`);
+    if (where) urls.push(`${BASE}/role/l/${slug}/${where}`);
+  }
+  return urls;
+}
+
 export function browseUrls(roles: string[], location?: string): string[] {
   const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
   const where = location ? locationSlug(location) : "";
@@ -65,6 +77,10 @@ export function slugMatchesRole(slug: string, roles: string[]): boolean {
 export interface WellfoundDiscovery {
   urls: string[];
   pages: Array<{ url: string; status: number; postings: number; kept: number }>;
+  /** Browse pages the roles asked for, before any cap or budget. */
+  planned: number;
+  /** Why fewer pages were read than planned, or null when all were read. */
+  stopped: "page_cap" | "budget" | "rate_limit" | null;
 }
 
 /** Posting URLs for the given roles, ready to hand to verify_jobs. */
@@ -76,14 +92,19 @@ export async function discoverWellfound(input: {
   max_pages?: number;
   /** Stop starting new pages once this much time has passed. */
   budget_ms?: number;
+  /** Injected so the transport's own error types can be exercised in a test. */
+  fetchPage?: (url: string) => Promise<Response>;
 }): Promise<WellfoundDiscovery> {
   const roles = input.roles.map((r) => r.trim()).filter(Boolean);
-  if (!roles.length) return { urls: [], pages: [] };
+  if (!roles.length) return { urls: [], pages: [], planned: 0, stopped: null };
 
   // Widened, because a browse page is one request whatever it returns and the extra role slugs cost only that.
   const widened = widenRoles(roles);
   const capped = Math.max(1, Math.min(input.max_pages ?? MAX_PAGES, MAX_PAGES));
+  // browseUrls applies MAX_PAGES itself, so the honest count of what the roles asked for is taken before either cap; truncating quietly is how bounded coverage came to be reported as complete.
+  const planned = plannedBrowseUrls(widened, input.location).length;
   const urls = browseUrls(widened, input.location).slice(0, capped);
+  let stopped: WellfoundDiscovery["stopped"] = urls.length < planned ? "page_cap" : null;
   const started = Date.now();
   const found = new Map<string, string>();
   const pages: WellfoundDiscovery["pages"] = [];
@@ -92,11 +113,13 @@ export async function discoverWellfound(input: {
     // Checked before the gap as well as before the request: the gap is most of what a budget is spent on here.
     if (input.budget_ms !== undefined && Date.now() - started >= input.budget_ms) {
       log.info("wellfound discovery hit its budget", { after: index, budget_ms: input.budget_ms });
+      stopped = "budget";
       break;
     }
     if (index > 0) await sleep(PAGE_INTERVAL_MS);
     try {
-      const response = await httpFetch(page, { timeoutMs: 20_000, retries: 0 });
+      const fetchPage = input.fetchPage ?? ((url: string) => httpFetch(url, { timeoutMs: 20_000, retries: 0 }));
+      const response = await fetchPage(page);
       if (!response.ok) {
         pages.push({ url: page, status: response.status, postings: 0, kept: 0 });
         continue;
@@ -114,14 +137,18 @@ export async function discoverWellfound(input: {
       pages.push({ url: page, status: response.status, postings: postings.length, kept });
     } catch (error) {
       log.info("wellfound browse page failed", { url: page, error: String(error) });
-      pages.push({ url: page, status: 0, postings: 0, kept: 0 });
+      // A refusal is a 429, not an unreachable host: httpFetch throws RateLimitedError rather than returning the response, and recording it as status 0 made every real rate limit look like an outage.
+      const limited = error instanceof RateLimitedError;
+      pages.push({ url: page, status: limited ? 429 : 0, postings: 0, kept: 0 });
       // Once the host starts refusing, further pages only deepen the block and will cost the ability to read the postings already found.
-      if (error instanceof RateLimitedError) {
+      if (limited) {
         log.info("wellfound rate-limited; stopping discovery", { after: index + 1 });
+        stopped = "rate_limit";
         break;
       }
     }
   }
 
-  return { urls: [...found.keys()].slice(0, input.limit ?? 100), pages };
+  if (!stopped && pages.length < urls.length) stopped = "budget";
+  return { urls: [...found.keys()].slice(0, input.limit ?? 100), pages, planned, stopped };
 }

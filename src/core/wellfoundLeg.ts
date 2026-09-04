@@ -34,6 +34,12 @@ export interface WellfoundLegResult {
   meta: {
     /** Browse pages whose request never completed, as against ones that answered. */
     unreachable: number;
+    /** Browse pages the roles asked for, before any cap or budget. */
+    planned: number;
+    /** Browse pages actually attempted. */
+    read: number;
+    /** Why fewer were read than planned, or null when all were. */
+    stopped: WellfoundDiscovery["stopped"];
     /** True when no browse page answered, so the platform went unsearched. */
     failed: boolean;
     /** Browse pages fetched, and how they answered. */
@@ -61,12 +67,21 @@ export async function wellfoundLeg(
   const discover = deps.discover ?? discoverWellfound;
   const verify = deps.verify ?? verifyJobs;
   const warnings: string[] = [];
-  const empty = (pages: WellfoundDiscovery["pages"], rateLimited: boolean, found = 0): WellfoundLegResult => ({
+  const empty = (
+    pages: WellfoundDiscovery["pages"],
+    rateLimited: boolean,
+    found = 0,
+    // Defaulted to the pages read, for the paths that never reached discovery.
+    bounds: { planned?: number; stopped?: WellfoundDiscovery["stopped"] } = {},
+  ): WellfoundLegResult => ({
     jobs: [],
     warnings,
     meta: {
       pages,
       unreachable: pages.filter((page) => page.status === 0).length,
+      planned: bounds.planned ?? pages.length,
+      read: pages.length,
+      stopped: bounds.stopped ?? null,
       failed: pages.length > 0 && pages.every((page) => page.status === 0),
       rate_limited: rateLimited,
       urls_found: found,
@@ -104,6 +119,17 @@ export async function wellfoundLeg(
         "not the whole of Wellfound — retry later rather than concluding there is nothing there.",
     );
   }
+  if (discovered.stopped && discovered.pages.length < discovered.planned) {
+    const why = {
+      page_cap: "the per-call page cap",
+      budget: "the discovery budget",
+      rate_limit: "Wellfound rate-limiting the browse pages",
+    }[discovered.stopped];
+    warnings.push(
+      `Read ${discovered.pages.length} of ${discovered.planned} Wellfound browse page(s) before ${why} stopped it. ` +
+        "The roles behind the unread pages were not searched on Wellfound.",
+    );
+  }
   if (unreachable) {
     warnings.push(
       `${unreachable} of ${discovered.pages.length} Wellfound browse page(s) could not be reached at all. ` +
@@ -113,7 +139,9 @@ export async function wellfoundLeg(
     );
   }
 
-  if (!discovered.urls.length) return empty(discovered.pages, rateLimited);
+  if (!discovered.urls.length) {
+    return empty(discovered.pages, rateLimited, 0, { planned: discovered.planned, stopped: discovered.stopped });
+  }
 
   const cap = Math.max(1, Math.min(input.verify_cap ?? WELLFOUND_LEG_URL_CAP, WELLFOUND_LEG_URL_CAP));
   const urls = discovered.urls.slice(0, cap);
@@ -153,6 +181,9 @@ export async function wellfoundLeg(
       meta: {
         pages: discovered.pages,
         unreachable,
+        planned: discovered.planned,
+        read: discovered.pages.length,
+        stopped: discovered.stopped,
         failed: allFailed,
         rate_limited: rateLimited,
         urls_found: discovered.urls.length,
@@ -165,6 +196,6 @@ export async function wellfoundLeg(
     warnings.push(
       `Wellfound postings were found but could not be verified: ${String(error)}. They are not closed; retry later.`,
     );
-    return empty(discovered.pages, rateLimited, discovered.urls.length);
+    return empty(discovered.pages, rateLimited, discovered.urls.length, { planned: discovered.planned, stopped: discovered.stopped });
   }
 }

@@ -31,6 +31,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Byte-truncated `sweep_results` pages resume at the slot they showed rather
+  than at a count of jobs shown. Merging retires slots, so cursor space is
+  larger than the job count, and a page beginning after a retired slot could
+  hand back a job the caller already had. (#74, #76)
+- A Wellfound 429 is recorded as a 429. `httpFetch` throws for a rate limit
+  rather than returning the response, and the catch recorded every throw as an
+  unreachable page, so a real refusal was reported as an outage. (#73)
+- Wellfound reports bounded coverage. Discovery truncates the planned browse
+  pages to a cap and a budget can stop it earlier, and neither was represented
+  anywhere, so a leg that left roles unsearched was marked complete. It now
+  carries planned/read counts and why it stopped, and the leg is capped
+  whenever it read fewer pages than the roles asked for. (#73, #74)
+- A board refresh where nothing answered is recorded as a failure. Both
+  discoverers absorb individual query and feed failures into warnings and
+  resolve normally, so a total outage was stored as a success and held current
+  for the full TTL, suppressing recovery. (#75)
 - A Wellfound outage is no longer reported as a completed search. A browse page
   whose request never completed is recorded as `status: 0` and the crawl carries
   on, so an offline platform returned zero jobs, no warning and a complete leg.

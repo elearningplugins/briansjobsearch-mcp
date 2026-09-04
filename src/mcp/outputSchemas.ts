@@ -330,6 +330,7 @@ export const discoverHackerNewsOutputSchema = {
   warnings: z.array(z.string()),
   meta: z.object({
     queries: z.number(),
+    succeeded: z.number(),
     comments: z.number(),
     candidates: z.number(),
     rejected: z.number(),
@@ -344,6 +345,7 @@ export const discoverBlueskyOutputSchema = {
   meta: z.object({
     feeds: z.number(),
     requests: z.number(),
+    succeeded: z.number(),
     posts: z.number(),
     candidates: z.number(),
     rejected: z.number(),

@@ -69,7 +69,16 @@ export interface BlueskyDiscoveryInput {
 export interface BlueskyDiscoveryResult {
   boards: BoardRef[];
   warnings: string[];
-  meta: { feeds: number; requests: number; posts: number; candidates: number; rejected: number; elapsed_ms: number };
+  meta: {
+    feeds: number;
+    requests: number;
+    /** Feeds that answered at least one page; zero means nothing was read. */
+    succeeded: number;
+    posts: number;
+    candidates: number;
+    rejected: number;
+    elapsed_ms: number;
+  };
 }
 
 /** Reads the jobs feeds and returns the boards they point at. */
@@ -91,14 +100,17 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
   const warnings: string[] = [];
   let requests = 0;
   let posts = 0;
+  let succeeded = 0;
 
   for (const feed of feeds) {
     let cursor: string | null = null;
+    let read = 0;
     for (let page = 0; page < maxPages; page++) {
       let payload: FeedPage;
       try {
         payload = await fetchPage(feedUrl(feed, cursor));
         requests++;
+        read++;
       } catch (error) {
         // One feed being unreadable says nothing about the others.
         warnings.push(`Feed ${feed.split("/").pop()} could not be read: ${String(error)}`);
@@ -114,6 +126,7 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
       cursor = payload?.cursor ?? null;
       if (!cursor) break;
     }
+    if (read > 0) succeeded++;
   }
 
   const validate = input.validate === null ? null : (input.validate ?? probeBoards);
@@ -134,6 +147,6 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
   return {
     boards: kept,
     warnings,
-    meta: { feeds: feeds.length, requests, posts, candidates: boards.length, rejected, elapsed_ms: elapsed },
+    meta: { feeds: feeds.length, requests, succeeded, posts, candidates: boards.length, rejected, elapsed_ms: elapsed },
   };
 }

@@ -32,7 +32,7 @@ test("the leg turns browse-page URLs into verified jobs", async () => {
     {
       discover: async (input) => {
         seen.discover = input;
-        return { urls: ["https://wellfound.com/jobs/1-qa-engineer"], pages: [page("https://wellfound.com/role/r/qa-engineer", 200)] };
+        return { urls: ["https://wellfound.com/jobs/1-qa-engineer"], pages: [page("https://wellfound.com/role/r/qa-engineer", 200)], planned: ([page("https://wellfound.com/role/r/qa-engineer", 200)]).length, stopped: null };
       },
       verify: async (input) => {
         seen.verify = input;
@@ -67,7 +67,7 @@ test("a rate-limited browse page is reported as partial coverage, not emptiness"
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
     {
-      discover: async () => ({ urls: [], pages: [page("https://wellfound.com/role/r/qa-engineer", 429)] }),
+      discover: async () => ({ urls: [], pages: [page("https://wellfound.com/role/r/qa-engineer", 429)], planned: ([page("https://wellfound.com/role/r/qa-engineer", 429)]).length, stopped: null }),
       verify: async () => { throw new Error("must not verify with no URLs"); },
     },
   );
@@ -92,7 +92,7 @@ test("a verification failure never reports the postings closed", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
     {
-      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa"], pages: [] }),
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa"], pages: [], planned: ([]).length, stopped: null }),
       verify: async () => { throw new Error("429 Too Many Requests"); },
     },
   );
@@ -108,7 +108,7 @@ test("the leg verifies at most its URL cap however many were discovered", async 
     {
       discover: async () => ({
         urls: Array.from({ length: 250 }, (_, i) => `https://wellfound.com/jobs/${i}-qa`),
-        pages: [],
+        pages: [], planned: 0, stopped: null,
       }),
       verify: async (input) => {
         submitted = input.urls.length;
@@ -122,7 +122,7 @@ test("the leg verifies at most its URL cap however many were discovered", async 
 test("no roles means no requests at all", async () => {
   const result = await wellfoundLeg(
     { roles: [] },
-    { discover: async () => ({ urls: [], pages: [] }), verify: async () => { throw new Error("must not verify"); } },
+    { discover: async () => ({ urls: [], pages: [], planned: ([]).length, stopped: null }), verify: async () => { throw new Error("must not verify"); } },
   );
   assert.deepEqual(result.jobs, []);
 });
@@ -139,7 +139,7 @@ test("the sweep runs the Wellfound leg when sources is omitted", async () => {
       wellfound: async (input) => {
         ran = true;
         assert.equal(input.location, "United States");
-        return { jobs: [job("https://wellfound.com/jobs/1-qa")], warnings: ["a warning"], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, jobs: 1, elapsed_ms: 1 } };
+        return { jobs: [job("https://wellfound.com/jobs/1-qa")], warnings: ["a warning"], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, jobs: 1, elapsed_ms: 1 } };
       },
     },
   );
@@ -161,7 +161,7 @@ test("naming wellfound in sources runs the leg; excluding it skips the leg", asy
         vendorSearch: async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } }),
         wellfound: async () => {
           ran = true;
-          return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+          return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
         },
       },
     );
@@ -189,7 +189,7 @@ test("the direct search shape is bounded in pages, time and postings verified", 
     {
       discover: async (input) => {
         asked = input;
-        return { urls: Array.from({ length: 40 }, (_, i) => `https://wellfound.com/jobs/${i}-qa`), pages: [] };
+        return { urls: Array.from({ length: 40 }, (_, i) => `https://wellfound.com/jobs/${i}-qa`), pages: [], planned: 0, stopped: null };
       },
       verify: async (input) => {
         verified = input.urls.length;
@@ -220,7 +220,7 @@ test("find_jobs runs the leg by default and reports its metrics", async () => {
       wellfound: async () => ({
         jobs: [job("https://wellfound.com/jobs/1-qa-engineer")],
         warnings: [],
-        meta: { pages: [{ url: "p", status: 200, postings: 1, kept: 1 }], unreachable: 0, failed: false, rate_limited: true, urls_found: 3, urls_verified: 3, jobs: 1, elapsed_ms: 5 },
+        meta: { pages: [{ url: "p", status: 200, postings: 1, kept: 1 }], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 3, urls_verified: 3, jobs: 1, elapsed_ms: 5 },
       }),
     },
   );
@@ -245,7 +245,7 @@ test("find_jobs skips the leg when sources excludes Wellfound", async () => {
       skipLiveness: true,
       wellfound: async () => {
         ran = true;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -259,7 +259,7 @@ test("the leg applies remote: false, dropping remote postings", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"], remote: false },
     {
-      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [] }),
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [], planned: ([]).length, stopped: null }),
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
@@ -276,7 +276,7 @@ test("the leg applies remote: true, dropping on-site postings", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"], remote: true },
     {
-      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [] }),
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [], planned: ([]).length, stopped: null }),
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
@@ -291,7 +291,7 @@ test("omitting remote keeps both", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
     {
-      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [] }),
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa", "https://wellfound.com/jobs/2-qa"], pages: [], planned: ([]).length, stopped: null }),
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
@@ -313,7 +313,7 @@ test("find_jobs passes remote down to the leg", async () => {
       skipLiveness: true,
       wellfound: async (input) => {
         asked = input.remote;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -328,7 +328,7 @@ test("the sweep passes remote down to the leg", async () => {
       catalog: [],
       wellfound: async (input) => {
         asked = input.remote;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -341,7 +341,7 @@ test("browse pages that never answered are reported, not read as an empty platfo
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
     {
-      discover: async () => ({ urls: [], pages: [page("https://wellfound.com/role/r/qa-engineer", 0), page("https://wellfound.com/role/r/sdet", 0)] }),
+      discover: async () => ({ urls: [], pages: [page("https://wellfound.com/role/r/qa-engineer", 0), page("https://wellfound.com/role/r/sdet", 0)], planned: ([page("https://wellfound.com/role/r/qa-engineer", 0), page("https://wellfound.com/role/r/sdet", 0)]).length, stopped: null }),
       verify: async () => { throw new Error("must not verify with no URLs"); },
     },
   );
@@ -355,7 +355,7 @@ test("some pages unreachable is partial coverage, not a failure", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
     {
-      discover: async () => ({ urls: [], pages: [page("a", 200), page("b", 0)] }),
+      discover: async () => ({ urls: [], pages: [page("a", 200), page("b", 0)], planned: ([page("a", 200), page("b", 0)]).length, stopped: null }),
       verify: async () => { throw new Error("must not verify with no URLs"); },
     },
   );
@@ -372,7 +372,7 @@ test("the sweep marks a total Wellfound outage failed, not complete", async () =
       catalog: [],
       wellfound: async () => ({
         jobs: [], warnings: ["unreachable"],
-        meta: { pages: [page("a", 0)], unreachable: 1, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
+        meta: { pages: [page("a", 0)], unreachable: 1, planned: 1, read: 1, stopped: null, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
       }),
     },
   );
@@ -391,7 +391,7 @@ test("the sweep caps the leg when only some pages were unreachable", async () =>
       catalog: [],
       wellfound: async () => ({
         jobs: [], warnings: [],
-        meta: { pages: [page("a", 200), page("b", 0)], unreachable: 1, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
+        meta: { pages: [page("a", 200), page("b", 0)], unreachable: 1, planned: 2, read: 2, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
       }),
     },
   );

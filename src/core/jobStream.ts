@@ -48,7 +48,18 @@ export class JobStream {
 
   /** Jobs at or after a cursor, so a caller is never handed one twice. */
   since(cursor: number): Job[] {
-    return this.slots.slice(Math.max(0, cursor)).filter((job): job is Job => job !== null);
+    return this.entriesSince(cursor).map((entry) => entry.job);
+  }
+
+  /** The same jobs with the slot each occupies, which is what a cursor counts. */
+  entriesSince(cursor: number): Array<{ index: number; job: Job }> {
+    const from = Math.max(0, cursor);
+    const entries: Array<{ index: number; job: Job }> = [];
+    for (let at = from; at < this.slots.length; at++) {
+      const job = this.slots[at];
+      if (job) entries.push({ index: at, job });
+    }
+    return entries;
   }
 
   /** How many slots were retired because a later record proved two were one posting. */

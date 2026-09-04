@@ -73,10 +73,12 @@ function purgeExpired(sweeps: Map<string, SweepRecord>, now = Date.now()): void 
 
 function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
   const since = Math.max(0, opts.since ?? 0);
+  const entries = record.stream.entriesSince(since);
   return {
     id: record.id,
     status: record.status,
-    jobs: record.stream.since(since),
+    jobs: entries.map((entry) => entry.job),
+    cursors: entries.map((entry) => entry.index),
     error: record.error,
     warnings: record.warnings_dropped
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]

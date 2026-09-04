@@ -207,3 +207,46 @@ test("the stream and batch dedupe agree on the bridging case", async () => {
   for (const arrival of arrivals) stream.add(arrival);
   assert.equal(stream.jobs.length, dedupe(arrivals).length);
 });
+
+// P1 from review: cursor space is slot positions, but a byte-truncated page advanced by baseSince + jobs.length.
+test("a byte-truncated page resumes at the slot shown, not at a job count", async () => {
+  const { sweepResultsStructured } = await import("../src/mcp/sweepResultsResponse.js");
+  // Slot 0 retired by a merge; live jobs sit at slots 1 and 3.
+  const view = {
+    id: "s", status: "done" as const,
+    jobs: [job({ apply_url: "https://a/1" }), job({ company: "Beta", title: "Dev", apply_url: "https://b/9" })],
+    warnings: [], cursors: [1, 3], next_cursor: 4,
+    meta: { roles: ["QA"], boards_read: 0, slice_total: 0, found: 2, elapsed_ms: 1, exhaustive: true, superseded: 0, duplicates: 0, merged: 1, legs: [] },
+  };
+  const page = JSON.parse(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
+  assert.equal(page.jobs.length, 1, "the cap truncated the page");
+  assert.equal(page.next_cursor, 2, "after slot 1, the slot actually shown");
+  assert.notEqual(page.next_cursor, 1, "a job count would resend the job just shown");
+  assert.equal(page.cursors, undefined, "the slot list is transport detail, not payload");
+});
+
+test("the stream reports gapped cursors after a merge retires a slot", async () => {
+  const { startSweep, getSweep, resetSweeps } = await import("../src/core/sweepJobs.js");
+  resetSweeps();
+  let publish: ((j: Job) => void) | null = null;
+  let finish: (() => void) | null = null;
+  const handle = startSweep({ roles: ["QA"] }, async ({ onJob }) => {
+    publish = onJob;
+    await new Promise<void>((r) => { finish = r; });
+    return { boards_read: 0, slice_total: 0 };
+  });
+  await new Promise((r) => setTimeout(r, 5));
+
+  publish!(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  publish!(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  publish!(job({ company: "Beta", title: "Dev", apply_url: "https://boards.greenhouse.io/beta/jobs/9" }));
+  publish!(job({ apply_url: "https://acme.com/careers/qa" }));
+
+  const view = getSweep(handle.id)!;
+  assert.equal(view.jobs.length, 2);
+  assert.deepEqual(view.cursors, [0, 2], "slot 1 was retired, so cursor space has a gap");
+  assert.equal(view.next_cursor, 3, "the cursor counts slots, not jobs");
+  assert.deepEqual(getSweep(handle.id, { since: 3 })!.jobs, [], "nothing is handed over twice");
+  finish!();
+  resetSweeps();
+});

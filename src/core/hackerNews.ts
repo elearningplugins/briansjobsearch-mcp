@@ -64,7 +64,15 @@ export interface HackerNewsInput {
 export interface HackerNewsResult {
   boards: BoardRef[];
   warnings: string[];
-  meta: { queries: number; comments: number; candidates: number; rejected: number; elapsed_ms: number };
+  meta: {
+    queries: number;
+    /** Queries that actually answered; zero means the source was not read at all. */
+    succeeded: number;
+    comments: number;
+    candidates: number;
+    rejected: number;
+    elapsed_ms: number;
+  };
 }
 
 
@@ -87,10 +95,12 @@ export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Pro
   const candidates = new Map<string, BoardRef>();
   const warnings: string[] = [];
   let comments = 0;
+  let succeeded = 0;
 
   for (const query of queries) {
     try {
       const hits = await fetchComments(query);
+      succeeded++;
       comments += hits.length;
       for (const ref of boardsInComments(hits)) candidates.set(`${ref.source}:${ref.token}`, ref);
     } catch (error) {
@@ -113,5 +123,5 @@ export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Pro
 
   const elapsed = Date.now() - started;
   log.info("hacker news discovery", { queries: queries.length, comments, candidates: found.length, kept: boards.length });
-  return { boards, warnings, meta: { queries: queries.length, comments, candidates: found.length, rejected, elapsed_ms: elapsed } };
+  return { boards, warnings, meta: { queries: queries.length, succeeded, comments, candidates: found.length, rejected, elapsed_ms: elapsed } };
 }

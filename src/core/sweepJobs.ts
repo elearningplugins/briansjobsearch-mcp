@@ -42,6 +42,8 @@ export interface SweepView {
   /** What went wrong or went unread, as it happened. */
   warnings: string[];
   next_cursor: number;
+  /** The slot each returned job occupies, so a truncated page resumes at a real position. */
+  cursors: number[];
   meta: {
     roles: string[];
     boards_read: number;

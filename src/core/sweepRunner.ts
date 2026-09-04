@@ -151,9 +151,10 @@ export function createSweepRunner(
       for (const job of wellfound.jobs) onJob(job);
       for (const warning of wellfound.warnings) onWarning?.(warning);
       // Failed when no browse page answered at all, capped when some did not: "complete" on a silent outage is exactly the ambiguity the lifecycle exists to remove.
+      const wellfoundBounded = wellfound.meta.read < wellfound.meta.planned;
       const wellfoundState = wellfound.meta.failed
         ? "failed"
-        : wellfound.meta.rate_limited || wellfound.meta.unreachable > 0
+        : wellfound.meta.rate_limited || wellfound.meta.unreachable > 0 || wellfoundBounded
           ? "capped"
           : "complete";
       leg("wellfound-roles", {
@@ -169,7 +170,9 @@ export function createSweepRunner(
             ? { detail: "Wellfound rate-limited the browse pages" }
             : wellfound.meta.unreachable > 0
               ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
-              : {}),
+              : wellfoundBounded
+                ? { detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound` }
+                : {}),
       });
     }
 

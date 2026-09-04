@@ -14,11 +14,14 @@ function buildPayload(
   jobs: Job[],
   next_step: string,
   baseSince: number,
-): SweepView & { next_step: string; search_id: string } {
+): Omit<SweepView, "cursors"> & { next_step: string; search_id: string } {
   const paginated = jobs.length < view.jobs.length;
-  const next_cursor = paginated ? baseSince + jobs.length : view.next_cursor;
+  // Resumed from the slot the last shown job occupies, not from a count of the jobs shown.
+  const lastShown = view.cursors[jobs.length - 1];
+  const next_cursor = paginated && lastShown !== undefined ? lastShown + 1 : view.next_cursor;
+  const { cursors, ...rest } = view;
   // `search_id` is the same value under the name a comprehensive run uses.
-  return { ...view, jobs, next_cursor, next_step, search_id: view.id };
+  return { ...rest, jobs, next_cursor, next_step, search_id: view.id };
 }
 
 /** Build a schema-valid sweep_results payload that fits under the byte cap. */

@@ -25,13 +25,13 @@ function statePath(): string {
 const hnResult = (boards = 2) => async () => ({
   boards: Array.from({ length: boards }, (_, i) => ({ source: "ashby", token: `t${i}` })),
   warnings: [],
-  meta: { queries: 144, comments: 1000, candidates: boards, rejected: 0, elapsed_ms: 1 },
+  meta: { queries: 144, succeeded: 144, comments: 1000, candidates: boards, rejected: 0, elapsed_ms: 1 },
 });
 
 const bskyResult = (boards = 1) => async () => ({
   boards: Array.from({ length: boards }, (_, i) => ({ source: "lever", token: `b${i}` })),
   warnings: [],
-  meta: { feeds: 2, requests: 25, posts: 100, candidates: boards, rejected: 0, elapsed_ms: 1 },
+  meta: { feeds: 2, requests: 25, succeeded: 2, posts: 100, candidates: boards, rejected: 0, elapsed_ms: 1 },
 });
 
 test.beforeEach(() => resetBoardRefresh());
@@ -168,7 +168,7 @@ test("a sweep starts a stale refresh in the background and says so", async () =>
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: ["hacker-news"] }),
         start: () => { started++; },
@@ -187,7 +187,7 @@ test("a sweep starts nothing when every board source is current", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: [] }),
         start: () => { started++; },
@@ -234,7 +234,7 @@ test("a sweep survives a refresh schedule that cannot be read", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => { throw new Error("EACCES"); },
         start: () => {},
@@ -251,4 +251,49 @@ test("the schedule is written through a temp file, leaving no partial state", ()
   writeRefreshState({ "hacker-news": { last_run_at: 1, ok: true, boards: 0, requests: 0, warnings: [] } }, path);
   assert.equal(existsSync(path), true);
   assert.equal(existsSync(`${path}.${process.pid}.tmp`), false, "the temp file is renamed, not left behind");
+});
+
+// P2 from review: both discoverers absorb individual failures into warnings and resolve normally, so a run where every query failed was recorded ok: true and held current for the whole TTL, suppressing any retry.
+test("a refresh where every query failed is recorded as a failure", async () => {
+  const path = statePath();
+  await refreshStaleBoardSources({
+    path,
+    hackerNews: (async () => ({
+      boards: [], warnings: ["q1 failed", "q2 failed"],
+      meta: { queries: 144, succeeded: 0, comments: 0, candidates: 0, rejected: 0, elapsed_ms: 1 },
+    })) as never,
+    bluesky: bskyResult() as never,
+  });
+  const hn = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "hacker-news")!;
+  assert.equal(hn.ok, false, "nothing answered, so the refresh did not succeed");
+  assert.equal(hn.requests, 0, "requests counts what completed, not what was attempted");
+});
+
+test("a partly successful refresh is still a success", async () => {
+  const path = statePath();
+  await refreshStaleBoardSources({
+    path,
+    hackerNews: (async () => ({
+      boards: [{ source: "ashby", token: "acme" }], warnings: ["one query failed"],
+      meta: { queries: 144, succeeded: 143, comments: 10, candidates: 1, rejected: 0, elapsed_ms: 1 },
+    })) as never,
+    bluesky: bskyResult() as never,
+  });
+  const hn = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "hacker-news")!;
+  assert.equal(hn.ok, true);
+  assert.equal(hn.requests, 143);
+});
+
+test("a Bluesky refresh where no feed answered is recorded as a failure", async () => {
+  const path = statePath();
+  await refreshStaleBoardSources({
+    path,
+    hackerNews: hnResult() as never,
+    bluesky: (async () => ({
+      boards: [], warnings: ["feed a failed", "feed b failed"],
+      meta: { feeds: 2, requests: 0, succeeded: 0, posts: 0, candidates: 0, rejected: 0, elapsed_ms: 1 },
+    })) as never,
+  });
+  const bsky = boardRefreshStatus(Date.now(), path).sources.find((s) => s.source === "bluesky")!;
+  assert.equal(bsky.ok, false);
 });

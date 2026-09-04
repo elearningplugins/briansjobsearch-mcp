@@ -71,3 +71,104 @@ test("the HomeTeams posting matches a senior QA search", () => {
 test("no roles means no filtering", () => {
   assert.equal(slugMatchesRole("anything-at-all", []), true);
 });
+
+// P2 from review: httpFetch throws RateLimitedError for a 429 rather than
+// returning the response, and the catch recorded every throw as status 0 — so
+// a real rate limit was reported as an unreachable host.
+test("a 429 from the transport is recorded as 429, not as an unreachable page", async () => {
+  const { discoverWellfound } = await import("../src/core/wellfound.js");
+  const { RateLimitedError } = await import("../src/core/http.js");
+  const result = await discoverWellfound({
+    roles: ["QA Engineer"],
+    max_pages: 3,
+    fetchPage: async (url) => { throw new RateLimitedError(url); },
+  });
+  assert.equal(result.pages.length, 1, "discovery stops on the first refusal");
+  assert.equal(result.pages[0]!.status, 429);
+  assert.equal(result.stopped, "rate_limit");
+});
+
+test("an ordinary transport failure is still status 0 and does not stop the crawl", async () => {
+  const { discoverWellfound } = await import("../src/core/wellfound.js");
+  const result = await discoverWellfound({
+    roles: ["QA Engineer"],
+    max_pages: 2,
+    fetchPage: async () => { throw new Error("socket hang up"); },
+  });
+  assert.equal(result.pages.every((p) => p.status === 0), true);
+  assert.equal(result.pages.length, 2, "an outage is not a refusal; the next page is still tried");
+});
+
+// The leg has to tell those two apart, since one is retryable soon and the
+// other means the platform went unsearched.
+test("the leg reads a real 429 as rate limiting rather than an outage", async () => {
+  const { wellfoundLeg } = await import("../src/core/wellfoundLeg.js");
+  const { RateLimitedError } = await import("../src/core/http.js");
+  const { discoverWellfound } = await import("../src/core/wellfound.js");
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: (input) => discoverWellfound({ ...input, fetchPage: async (url) => { throw new RateLimitedError(url); } }),
+      verify: async () => { throw new Error("must not verify"); },
+    },
+  );
+  assert.equal(result.meta.rate_limited, true);
+  assert.equal(result.meta.failed, false, "rate limited is not unreachable");
+  assert.equal(result.meta.unreachable, 0);
+  assert.match(result.warnings.join(" "), /rate-limited/);
+});
+
+// P2 from review: browseUrls truncates to MAX_PAGES and a budget can stop the
+// crawl, and neither showed up anywhere — so bounded coverage was reported as
+// complete whenever the pages that did run avoided a 429.
+test("truncating the planned pages is reported, not silent", async () => {
+  const { discoverWellfound, plannedBrowseUrls } = await import("../src/core/wellfound.js");
+  const roles = Array.from({ length: 20 }, (_, i) => `Role${i} Engineer`);
+  const planned = plannedBrowseUrls(roles, "United States").length;
+  assert.ok(planned > 12, "these roles ask for more pages than the cap allows");
+
+  const result = await discoverWellfound({
+    roles, location: "United States", max_pages: 2,
+    fetchPage: async () => new Response("", { status: 200 }),
+  });
+  assert.equal(result.planned, planned);
+  assert.equal(result.pages.length, 2);
+  assert.equal(result.stopped, "page_cap");
+});
+
+test("the leg warns that the unread roles went unsearched", async () => {
+  const { wellfoundLeg } = await import("../src/core/wellfoundLeg.js");
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => ({ urls: [], pages: [{ url: "a", status: 200, postings: 0, kept: 0 }], planned: 9, stopped: "page_cap" }),
+      verify: async () => { throw new Error("must not verify"); },
+    },
+  );
+  assert.equal(result.meta.planned, 9);
+  assert.equal(result.meta.read, 1);
+  assert.match(result.warnings.join(" "), /Read 1 of 9 Wellfound browse page/);
+  assert.match(result.warnings.join(" "), /were not searched on Wellfound/);
+});
+
+test("the sweep caps a leg that read fewer pages than the roles asked for", async () => {
+  const { createSweepRunner } = await import("../src/core/sweepRunner.js");
+  let state: string | undefined;
+  let detail: string | undefined;
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["wellfound"], exhaustive: false },
+    {
+      catalog: [],
+      wellfound: async () => ({
+        jobs: [], warnings: [],
+        meta: { pages: [{ url: "a", status: 200, postings: 0, kept: 0 }], unreachable: 0, planned: 9, read: 1, stopped: "page_cap" as const, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
+      }),
+    },
+  );
+  await runner({
+    onJob: () => {}, onProgress: () => {}, onWarning: () => {},
+    onLeg: (leg, _l, update) => { if (leg === "wellfound-roles" && update.state) { state = update.state; detail = update.detail; } },
+  });
+  assert.equal(state, "capped", "reading 1 of 9 planned pages is not complete coverage");
+  assert.match(detail ?? "", /read 1 of 9 browse pages/);
+});

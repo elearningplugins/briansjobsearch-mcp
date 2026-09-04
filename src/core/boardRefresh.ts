@@ -167,16 +167,17 @@ async function runSource(
       const result = await (deps.hackerNews ?? discoverHackerNewsBoards)({});
       return {
         last_run_at: now(),
-        ok: true,
+        // Both discoverers absorb individual failures into warnings and resolve normally, so "it returned" is not "it worked": a run where every query failed would otherwise be recorded as a success and suppress any retry for the whole TTL.
+        ok: result.meta.queries === 0 || result.meta.succeeded > 0,
         boards: result.boards.length,
-        requests: result.meta.queries,
+        requests: result.meta.succeeded,
         warnings: result.warnings.slice(0, MAX_RECORDED_WARNINGS),
       };
     }
     const result = await (deps.bluesky ?? discoverBlueskyBoards)({});
     return {
       last_run_at: now(),
-      ok: true,
+      ok: result.meta.feeds === 0 || result.meta.succeeded > 0,
       boards: result.boards.length,
       requests: result.meta.requests,
       warnings: result.warnings.slice(0, MAX_RECORDED_WARNINGS),
