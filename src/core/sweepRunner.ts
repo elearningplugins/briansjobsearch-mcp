@@ -5,7 +5,7 @@ import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { buildSweepFilterContract } from "./sweepFilterContract.js";
 import { vendorSearch, vendorPlatformsForSources } from "./vendorSearch.js";
 import { wellfoundLeg } from "./wellfoundLeg.js";
-import { selectRoutes } from "./routeRegistry.js";
+import { selectRoutes, routeById } from "./routeRegistry.js";
 import { refreshBoardSourcesInBackground, boardRefreshStatus } from "./boardRefresh.js";
 import { normalizeRoles } from "./normalize.js";
 import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
@@ -28,6 +28,8 @@ export interface SweepRunnerDeps {
   wellfound?: typeof wellfoundLeg;
   /** Injected for the same reason: a test must not query a live index. */
   vendorSearch?: typeof vendorSearch;
+  /** Stand in for the catalog leg itself. Only for tests. */
+  sweep?: typeof catalogSweep;
   /** Injected so a test can drive the board-refresh trigger without a network. */
   boardRefresh?: {
     status: typeof boardRefreshStatus;
@@ -40,8 +42,26 @@ export function createSweepRunner(
   input: CatalogSweepInput,
   deps: SweepRunnerDeps = {},
 ): SweepRunner {
-  return async ({ onJob, onProgress, onWarning, signal }) => {
+  return async ({ onJob, onProgress, onWarning, onLeg, signal }) => {
     if (signal?.aborted) throw signal.reason;
+
+    // Every leg is declared before any of them runs, so a caller polling one
+    // second in sees the whole shape of the run rather than the legs that
+    // happen to have started. A leg not selected is listed as skipped with the
+    // reason, which is the difference between "not searched" and "searched and
+    // found nothing".
+    const selection = selectRoutes(input.sources);
+    const selected = new Set(selection.routes.map((r) => r.id));
+    const leg = (id: string, update: Parameters<NonNullable<typeof onLeg>>[2]) =>
+      onLeg?.(id, routeById(id)?.label ?? id, update);
+    for (const id of ["smartrecruiters-index", "workable-index", "wellfound-roles", "catalog"]) {
+      const route = routeById(id);
+      if (!route) continue;
+      leg(id, {
+        state: selected.has(id) ? "pending" : "skipped",
+        ...(selected.has(id) ? {} : { detail: `not selected by sources: ${(input.sources ?? []).join(", ") || "none"}` }),
+      });
+    }
     // Board discovery is not a leg of this sweep and must not be described as
     // one: what Hacker News and Bluesky learn lands in the catalog for the
     // *next* sweep, because this sweep's slice is already chosen. So it starts
@@ -82,6 +102,9 @@ export function createSweepRunner(
           "workable to `sources`, or drop the filter, for results in seconds rather than minutes.",
       );
     }
+    for (const platform of ["smartrecruiters", "workable"] as const) {
+      if (platforms.includes(platform)) leg(`${platform}-index`, { state: "running" });
+    }
     if (platforms.length) {
       try {
         const vendor = await withAbortSignal(signal, () =>
@@ -96,6 +119,19 @@ export function createSweepRunner(
           }),
         );
         for (const job of vendor.jobs) onJob(job);
+        // Exhausted is the whole distinction between complete and capped here:
+        // the leg stops before a request that would overrun its budget, and a
+        // caller reading "complete" would take unsearched titles for absent ones.
+        for (const platform of platforms) {
+          leg(`${platform}-index`, {
+            state: vendor.meta.exhausted ? "complete" : "capped",
+            requests: vendor.meta.queries,
+            jobs: vendor.jobs.length,
+            unit: "queries",
+            candidates: vendor.meta.queries,
+            ...(vendor.meta.exhausted ? {} : { detail: "stopped before a request that would overrun the vendor budget" }),
+          });
+        }
         // vendorSearch does not throw when a platform refuses it — it returns
         // the failure as a warning and an empty list, and every one of those
         // warnings was being dropped on the floor here. That, and not the catch
@@ -113,6 +149,7 @@ export function createSweepRunner(
         // the one observable difference between "working" and "the fast path
         // is gone" was invisible to everyone watching a status bar.
         log.warn("vendor leg of sweep failed", { error: String(error) });
+        for (const platform of platforms) leg(`${platform}-index`, { state: "failed", detail: String(error) });
         quiet(`failed: ${String(error)}`);
       }
     }
@@ -121,8 +158,12 @@ export function createSweepRunner(
     // this leg exists because that query missed a live posting fourteen hours
     // old. It runs before the catalog because the catalog is the long pole, and
     // its own pacing keeps it to about fifteen seconds either way.
+    if (runWellfound && !input.roles.length) {
+      leg("wellfound-roles", { state: "skipped", detail: "no roles were given" });
+    }
     if (runWellfound && input.roles.length) {
       if (signal?.aborted) throw signal.reason;
+      leg("wellfound-roles", { state: "running" });
       const run = deps.wellfound ?? wellfoundLeg;
       const wellfound = await withAbortSignal(signal, () =>
         run({
@@ -134,14 +175,54 @@ export function createSweepRunner(
       );
       for (const job of wellfound.jobs) onJob(job);
       for (const warning of wellfound.warnings) onWarning?.(warning);
+      leg("wellfound-roles", {
+        // A 429 stopped discovery early: what came back is partial, and
+        // "complete" would say the opposite.
+        state: wellfound.meta.rate_limited ? "capped" : "complete",
+        requests: wellfound.meta.pages.length + wellfound.meta.urls_verified,
+        candidates: wellfound.meta.urls_found,
+        unit: "posting URLs",
+        jobs: wellfound.meta.jobs,
+        rate_limited: wellfound.meta.rate_limited,
+        ...(wellfound.meta.rate_limited ? { detail: "Wellfound rate-limited the browse pages" } : {}),
+      });
     }
 
-    const result = await catalogSweep(input, deps.catalog, {
-      expand: deps.expand,
-      onJob,
-      onProgress,
-      onWarning,
-      signal,
+    if (selected.has("catalog")) leg("catalog", { state: "running" });
+    let result;
+    try {
+      result = await (deps.sweep ?? catalogSweep)(input, deps.catalog, {
+        expand: deps.expand,
+        onJob,
+        onProgress,
+        onWarning,
+        signal,
+      });
+    } catch (error) {
+      // Cancellation is the caller ending the run, not the leg failing; it has
+      // to keep propagating or a cancelled sweep would report itself done.
+      if (signal?.aborted) throw error;
+      // Everything else: the catalog is the longest leg and the likeliest to
+      // die, and the jobs the index and Wellfound legs already published are
+      // real. Losing them because the last leg fell over is the failure mode
+      // #74 exists to remove.
+      leg("catalog", { state: "failed", detail: String(error) });
+      onWarning?.(
+        `The catalog leg failed: ${String(error)}. The jobs already found stand; ` +
+          "the catalogued boards it had not yet reached went unread.",
+      );
+      return { boards_read: 0, slice_total: 0 };
+    }
+    const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
+    leg("catalog", {
+      state: result.meta.exhausted ? "complete" : "capped",
+      candidates: result.meta.boards_read,
+      unit: "boards",
+      jobs: result.jobs.length,
+      rate_limited: throttled > 0,
+      ...(result.meta.exhausted
+        ? {}
+        : { detail: `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound` }),
     });
     return {
       boards_read: result.meta.boards_read,

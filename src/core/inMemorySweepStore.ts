@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import { JobStream } from "./jobStream.js";
+import { LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
@@ -16,6 +17,7 @@ interface SweepRecord {
   stream: JobStream;
   input: CatalogSweepInput;
   status: SweepStatus;
+  legs: LegTracker;
   error?: string;
   warnings: string[];
   /** Warnings raised past the cap, counted rather than kept. */
@@ -91,6 +93,7 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
       // Cross-leg duplicates, resolved rather than published. `superseded` is
       // the count of postings a better copy arrived for after publication —
       // the caller who already read the earlier one keeps it.
+      legs: record.legs.list(),
       superseded: record.stream.superseded,
       duplicates: record.stream.duplicates,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
@@ -144,6 +147,7 @@ export class InMemorySweepStore {
       input,
       status: "running",
       stream: new JobStream(),
+      legs: new LegTracker(),
       warnings: [],
       warnings_dropped: 0,
       started_at: Date.now(),
@@ -175,6 +179,11 @@ export class InMemorySweepStore {
       onProgress: ({ boards_read, slice_total }) => {
         record.boards_read = boards_read;
         record.slice_total = slice_total;
+      },
+      onLeg: (leg, label, update) => {
+        if (abort.signal.aborted) return;
+        record.legs.register(leg, label);
+        record.legs.update(leg, update);
       },
       onWarning: (warning) => {
         if (abort.signal.aborted) return;

@@ -291,12 +291,28 @@ const sweepViewMetaShape = {
   exhaustive: z.boolean(),
   superseded: z.number(),
   duplicates: z.number(),
+  legs: z.array(z.object({
+    leg: z.string(),
+    label: z.string(),
+    state: z.enum(["pending", "running", "complete", "capped", "failed", "skipped"]),
+    detail: z.string().optional(),
+    requests: z.number().optional(),
+    candidates: z.number().optional(),
+    unit: z.string().optional(),
+    jobs: z.number().optional(),
+    rate_limited: z.boolean().optional(),
+    started_at: z.number().optional(),
+    finished_at: z.number().optional(),
+    elapsed_ms: z.number().optional(),
+  })),
   throttled: z.record(z.number()).optional(),
   filter_contract: z.record(z.unknown()).optional(),
 };
 
 export const sweepResultsOutputSchema = {
   id: z.string(),
+  /** The same id under the name the comprehensive-run vocabulary uses. */
+  search_id: z.string(),
   status: z.string(),
   jobs: z.array(jobSchema),
   error: z.string().optional(),

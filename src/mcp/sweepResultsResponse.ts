@@ -14,10 +14,13 @@ function buildPayload(
   jobs: Job[],
   next_step: string,
   baseSince: number,
-): SweepView & { next_step: string } {
+): SweepView & { next_step: string; search_id: string } {
   const paginated = jobs.length < view.jobs.length;
   const next_cursor = paginated ? baseSince + jobs.length : view.next_cursor;
-  return { ...view, jobs, next_cursor, next_step };
+  // `search_id` is the same value under the name a comprehensive run uses.
+  // Both are returned rather than one renamed, so existing sweep_id clients
+  // keep working across the release that introduces the new vocabulary.
+  return { ...view, jobs, next_cursor, next_step, search_id: view.id };
 }
 
 /** Build a schema-valid sweep_results payload that fits under the byte cap. */

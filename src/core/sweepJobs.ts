@@ -2,6 +2,7 @@ import type { Job } from "./types.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import { getSweepStore } from "./sweepStore.js";
+import type { LegStatus, LegUpdate, LegState } from "./legStatus.js";
 
 /**
  * Long sweeps, started and then watched.
@@ -21,6 +22,8 @@ import { getSweepStore } from "./sweepStore.js";
  */
 export type SweepStatus = "running" | "done" | "failed" | "rejected" | "cancelled";
 
+export type { LegStatus, LegUpdate, LegState };
+
 /** Default 24h; sweeps expire from memory after this unless still running. */
 export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
 
@@ -37,6 +40,12 @@ export interface SweepRunner {
      * Optional so a test runner can ignore it; always supplied by the store.
      */
     onWarning?: (warning: string) => void;
+    /**
+     * A leg reporting on itself, so a run of five legs is not described by the
+     * catalog's board count alone. Optional so a test runner can ignore it;
+     * always supplied by the store.
+     */
+    onLeg?: (leg: string, label: string, update: LegUpdate) => void;
     signal?: AbortSignal;
   }): Promise<{ boards_read: number; slice_total: number; throttled?: Record<string, number> }>;
 }
@@ -80,6 +89,13 @@ export interface SweepView {
     superseded: number;
     /** Arrivals that were the same posting and no better than what was held. */
     duplicates: number;
+    /**
+     * Each leg's own lifecycle: pending, running, complete, capped, failed or
+     * skipped, with what it spent. "Complete" here means every enabled leg
+     * reached a terminal state, not that everything findable was found — a run
+     * of capped legs is complete and bounded, and the states say which.
+     */
+    legs: LegStatus[];
     /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */
     throttled?: Record<string, number>;
     filter_contract?: SweepFilterContract;
