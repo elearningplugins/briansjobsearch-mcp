@@ -204,3 +204,58 @@ test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
   assert.equal(job.freshness_confidence, "medium");
   assert.equal(job.source, "zoho");
 });
+
+/** Like stubAts, but the liveness fetch of the named posting is refused with a 429. */
+function stubAtsRefusingLiveness(jobs: Record<string, { title: string; posted: string | null }>, refuse: string) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    const match = Object.keys(jobs).find((id) => url.includes(id));
+    const job = match ? jobs[match] : undefined;
+    if (!job) return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    if (url.startsWith(GH)) {
+      return {
+        status: 200, ok: true, url,
+        json: async () => ({
+          title: job.title,
+          company_name: "Acme",
+          absolute_url: `https://acme.com/careers/${match}`,
+          location: { name: "Remote" },
+          first_published: job.posted,
+          content: "A job.",
+        }),
+        text: async () => "",
+      } as Response;
+    }
+    if (match === refuse) {
+      return { status: 429, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    }
+    return { status: 200, ok: true, url, text: async () => `<h1>${job.title}</h1> Apply now`, json: async () => ({}) } as Response;
+  }) as typeof fetch;
+}
+
+// P2 from review: the count was taken before the limit, so it could report more unverified postings than were returned, or one the limit had cut away entirely.
+test("unverified_live counts only the postings actually returned", async () => {
+  const fixture = {
+    "111": { title: "Product Manager", posted: hoursAgo(2) },
+    "222": { title: "Staff Engineer", posted: hoursAgo(3) },
+  };
+  const urls = [
+    "https://job-boards.greenhouse.io/acme/jobs/111",
+    "https://job-boards.greenhouse.io/acme/jobs/222",
+  ];
+
+  stubAtsRefusingLiveness(fixture, "222");
+  const capped = await verifyJobs({ urls, limit: 1 });
+  assert.equal(capped.jobs.length, 1, "the limit kept one");
+  assert.equal(capped.meta.unverified_live, 0, "and the refused posting was not it");
+  assert.ok(
+    !capped.warnings.some((w) => w.includes("not liveness-checked")),
+    "so there is nothing to disclose",
+  );
+
+  stubAtsRefusingLiveness(fixture, "222");
+  const both = await verifyJobs({ urls, limit: 25 });
+  assert.equal(both.jobs.length, 2, "both are returned, the refused one included");
+  assert.equal(both.meta.unverified_live, 1, "and now it counts");
+  assert.ok(both.warnings.some((w) => w.includes("not liveness-checked")), "and is disclosed");
+});

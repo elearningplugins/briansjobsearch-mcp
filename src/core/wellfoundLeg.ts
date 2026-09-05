@@ -58,6 +58,8 @@ export interface WellfoundLegResult {
     rate_limited: boolean;
     urls_found: number;
     urls_verified: number;
+    /** Returned without a liveness check, because the host refused it; the leg is partial, not complete. */
+    unverified_live: number;
     jobs: number;
     elapsed_ms: number;
   };
@@ -97,6 +99,7 @@ export async function wellfoundLeg(
       rate_limited: rateLimited,
       urls_found: found,
       urls_verified: 0,
+      unverified_live: 0,
       jobs: 0,
       elapsed_ms: Date.now() - started,
     },
@@ -178,6 +181,8 @@ export async function wellfoundLeg(
     const blocked = verified.meta.blocked;
     // Against what was submitted, not what survived: freshness and exclusions also empty `jobs`, and calling that a failure reported an outage the host never had.
     const allBlocked = blocked > 0 && blocked >= verified.meta.submitted;
+    // A refused liveness check is the same host refusal as a refused read, and treating it as a clean pass reported a complete leg the host never let us finish.
+    const unverifiedLive = verified.meta.unverified_live;
     // verify_jobs has no remote filter, so this leg applies the one every other leg applies rather than merging unfiltered jobs into the result.
     const kept = verified.jobs.filter((job) => {
       if (input.remote === false && job.remote) return false;
@@ -198,12 +203,13 @@ export async function wellfoundLeg(
         unreachable,
         // Blocked verification is the host refusing, which is retryable and is not the same as Wellfound having nothing.
         failed: allBlocked,
-        rate_limited: rateLimited || blocked > 0,
+        rate_limited: rateLimited || blocked > 0 || unverifiedLive > 0,
         planned: discovered.planned,
         read: discovered.pages.length,
         stopped: discovered.stopped,
         urls_found: discovered.urls.length,
         urls_verified: urls.length,
+        unverified_live: unverifiedLive,
         jobs: kept.length,
         elapsed_ms: Date.now() - started,
       },

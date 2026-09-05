@@ -130,7 +130,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
 
   // --- enrichment ---------------------------------------------------------
   let blocked = 0;
-  let unverifiedLive = 0;
+  let blockedLive = new Set<string>();
   const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
   const enriched = await mapLimit(examined, concurrency, async (candidate) => {
     let fields;
@@ -219,13 +219,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   if (requireLive) {
     // The same concurrency enrichment used, because this refetches every posting against the same host and a burst here is the burst the caller asked us not to make.
     const outcome = await filterLive(fresh, concurrency);
-    unverifiedLive = outcome.blocked;
-    if (unverifiedLive) {
-      warnings.push(
-        `${unverifiedLive} posting(s) were returned without a liveness check because the host refused it. ` +
-          "They are not confirmed dead; retry later if you need certainty.",
-      );
-    }
+    blockedLive = new Set(outcome.blockedUrls);
     for (const dead of outcome.dead) {
       rejected.push({ url: dead.job.apply_url, reason: `not live: ${dead.reason}` });
     }
@@ -235,6 +229,14 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   const jobs = live.slice(0, limit);
+  // Counted against what is actually returned, because the limit can cut away the very postings the host refused to confirm.
+  const unverifiedLive = jobs.filter((job) => blockedLive.has(job.apply_url)).length;
+  if (unverifiedLive) {
+    warnings.push(
+      `${unverifiedLive} of the returned posting(s) were not liveness-checked because the host refused the check. ` +
+        "They are not confirmed dead; retry later if you need certainty.",
+    );
+  }
   log.info("verified postings", { submitted: examined.length, returned: jobs.length });
 
   return {

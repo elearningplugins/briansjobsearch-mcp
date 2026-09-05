@@ -32,6 +32,8 @@ const findJobsMetaShape = {
     after_freshness: z.number(),
     after_liveness: z.number(),
     returned: z.number(),
+    /** Returned but not liveness-checked, because the host refused the check. */
+    unverified_live: z.number(),
   }),
   elapsed_ms: z.number(),
   vendor: z.object({
@@ -61,6 +63,7 @@ const findJobsMetaShape = {
     urls_found: z.number(),
     jobs_found: z.number(),
     rate_limited: z.boolean(),
+    unverified_live: z.number(),
     elapsed_ms: z.number(),
   }).optional(),
   sweep: z.object({

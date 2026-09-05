@@ -177,7 +177,7 @@ test("find_jobs explains that an internal stage is not a platform", async () => 
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "catalog"], full_sweep: false, use_catalog: false },
     { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }) },
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }) },
   );
   assert.match(result.warnings.join(" "), /run as stages of a search/);
   assert.equal(result.warnings.some((w) => /Ignored unknown sources/.test(w)), false, "a published token is never called unknown");
@@ -212,7 +212,7 @@ test("find_jobs says a refresh token controls nothing rather than ignoring it", 
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "bluesky"], full_sweep: false, use_catalog: false },
     { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }) },
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }) },
   );
   assert.match(result.warnings.join(" "), /cannot be selected per search/);
 });
@@ -240,7 +240,7 @@ test("find_jobs normalizes before routing, so no leg is selected and skipped", a
     {
       provider: { name: "stub", search: async () => [] } as never,
       skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }),
       sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never,
       vendorSearch: (async (input: { sources?: string[] }) => {
         asked = input.sources;
@@ -266,4 +266,64 @@ test("naming a caller-directed route names the tool to call instead", () => {
   assert.deepEqual(selection.caller_directed, ["career-page"]);
   assert.deepEqual(selection.unknown, [], "it is recognised, not unknown");
   assert.ok(!selection.routes.some((r) => r.id === "career-page"), "and it does not run");
+});
+
+// P2 from review: the sweep was started before sources were classified, so an unrunnable request burned one of the two sweep slots and returned no id to poll.
+test("a caller-directed source does not start an orphaned sweep", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  let started = 0;
+  const result = await findJobs(
+    { roles: ["QA Engineer"], sources: ["career-page"], full_sweep: true },
+    {
+      provider: { name: "stub", search: async () => [] } as never,
+      skipLiveness: true,
+      startFullSweep: (() => {
+        started++;
+        return { id: "sweep-1", status: "running" };
+      }) as never,
+    },
+  );
+  assert.equal(started, 0, "no sweep slot was spent on a search that cannot run");
+  assert.equal(result.meta.sweep, undefined, "and none is advertised");
+  assert.ok(result.warnings.some((w) => w.includes("No valid sources")));
+  assert.ok(result.warnings.some((w) => w.includes("expand_career_page")), "the usable tool is named");
+});
+
+// P1 from review: blocked liveness checks are deliberately kept as live, so without disclosure find_jobs returned an unchecked apply_url under a contract that promises every one was checked.
+test("find_jobs discloses an apply link the host refused to check", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  const posted = new Date(Date.now() - 3600_000).toISOString();
+  const hit = {
+    title: "QA Engineer",
+    company: "Acme",
+    url: "https://job-boards.greenhouse.io/acme/jobs/999",
+    snippet: "A job.",
+  };
+  const realFetch = globalThis.fetch;
+  // 429 on the liveness fetch only: the posting is kept, but it was never confirmed.
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    if (url.includes("boards-api")) {
+      return {
+        status: 200, ok: true, url, text: async () => "",
+        json: async () => ({ title: "QA Engineer", company_name: "Acme", absolute_url: hit.url, location: { name: "Remote" }, first_published: posted, content: "A job." }),
+      } as Response;
+    }
+    return { status: 429, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+  }) as typeof fetch;
+
+  try {
+    const result = await findJobs(
+      { roles: ["QA Engineer"], sources: ["greenhouse"] },
+      { provider: { name: "stub", search: async () => [hit] } as never },
+    );
+    assert.equal(result.jobs.length, 1, "a refused check is not a dead posting");
+    assert.equal(result.meta.counts.unverified_live, 1, "and the caller can see it structurally");
+    assert.ok(
+      result.warnings.some((w) => w.includes("could not be liveness-checked")),
+      `expected a disclosure, got ${JSON.stringify(result.warnings)}`,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

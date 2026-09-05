@@ -123,24 +123,6 @@ async function runPipeline(
     return emptyResult(provider.name, [], warnings.concat("No roles were provided."), started);
   }
 
-  let sweepMeta: FindJobsResult["meta"]["sweep"];
-  let backgroundSweepRunning = false;
-  if (fullSweepRequested) {
-    const start = deps.startFullSweep ?? startFullSweep;
-    const handle = start({ ...input, roles });
-    if (handle.status === "rejected") {
-      warnings.push(handle.rejection_reason ?? "Could not start a catalog sweep.");
-    } else {
-      backgroundSweepRunning = true;
-      sweepMeta = { id: handle.id, status: handle.status };
-      warnings.push(
-        `Full catalog sweep ${handle.id} is running in the background. Poll sweep_results for index and catalog jobs; this run skips the 12s catalog sample.`,
-      );
-    }
-  }
-
-  const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
-
   // Normalized once here, so routing and execution can never read different lists.
   const requestedSources = normalizeSources(input.sources);
   input = { ...input, sources: requestedSources };
@@ -179,6 +161,26 @@ async function runPipeline(
   if (!sources.length) {
     return emptyResult(provider.name, [], warnings.concat("No valid sources to search."), started);
   }
+
+  // Started only once the sources are known to be runnable, because a sweep begun before the "no valid sources" return held one of two slots for a search that never happened.
+  let sweepMeta: FindJobsResult["meta"]["sweep"];
+  let backgroundSweepRunning = false;
+  if (fullSweepRequested) {
+    const start = deps.startFullSweep ?? startFullSweep;
+    const handle = start({ ...input, roles });
+    if (handle.status === "rejected") {
+      warnings.push(handle.rejection_reason ?? "Could not start a catalog sweep.");
+    } else {
+      backgroundSweepRunning = true;
+      sweepMeta = { id: handle.id, status: handle.status };
+      warnings.push(
+        `Full catalog sweep ${handle.id} is running in the background. Poll sweep_results for index and catalog jobs; this run skips the 12s catalog sample.`,
+      );
+    }
+  }
+
+  const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
+
 
   // --- discovery -----------------------------------------------------------
   const queries = buildQueries({ ...input, roles: searchRoles, sources: sources.map((s) => s.slug) });
@@ -308,6 +310,7 @@ async function runPipeline(
       urls_found: found.meta.urls_found,
       jobs_found: found.meta.jobs,
       rate_limited: found.meta.rate_limited,
+      unverified_live: found.meta.unverified_live,
       elapsed_ms: found.meta.elapsed_ms,
     };
   }
@@ -420,7 +423,7 @@ async function runPipeline(
 
   const ranked = [...fresh.kept].sort(rank).slice(0, limit * 2);
   const liveness = deps.skipLiveness
-    ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }> }
+    ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }>, blocked: 0, blockedUrls: [] as string[] }
     : await filterLive(ranked);
 
   if (liveness.dead.length) {
@@ -429,6 +432,15 @@ async function runPipeline(
   }
 
   const jobs = liveness.live.slice(0, limit);
+  // The tool promises every apply_url was checked, so a posting the host refused to confirm has to say so rather than pass as verified.
+  const blockedLive = new Set(liveness.blockedUrls);
+  const unverifiedLive = jobs.filter((job) => blockedLive.has(job.apply_url)).length;
+  if (unverifiedLive) {
+    warnings.push(
+      `${unverifiedLive} of the returned posting(s) could not be liveness-checked because the host refused the check. ` +
+        "They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.",
+    );
+  }
   if (!jobs.length) warnings.push("No live postings matched this search in the requested window.");
 
   return {
@@ -443,6 +455,7 @@ async function runPipeline(
         after_freshness: fresh.kept.length,
         after_liveness: liveness.live.length,
         returned: jobs.length,
+        unverified_live: unverifiedLive,
       },
       vendor: vendorMetaOut,
       wellfound: wellfoundMetaOut,
@@ -465,7 +478,7 @@ function emptyResult(
     meta: {
       queried_sources: queried,
       provider,
-      counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0 },
+      counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, unverified_live: 0 },
       elapsed_ms: Date.now() - started,
     },
   };

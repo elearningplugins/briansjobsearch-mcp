@@ -71,6 +71,8 @@ export interface LivenessResult {
   dead: Array<{ job: Job; reason: string }>;
   /** How many verdicts the host refused, so a caller can tell a blocked batch from a dead one. */
   blocked: number;
+  /** Which postings those were, so a caller that truncates its results can count only the ones it kept. */
+  blockedUrls: string[];
 }
 
 /** Checks a batch with bounded concurrency. */
@@ -80,13 +82,17 @@ export async function filterLive(jobs: Job[], concurrency = 6): Promise<Liveness
   const dead: Array<{ job: Job; reason: string }> = [];
 
   let blocked = 0;
+  const blockedUrls: string[] = [];
 
   jobs.forEach((job, index) => {
     const verdict = verdicts[index];
-    if (verdict.blocked) blocked++;
+    if (verdict.blocked) {
+      blocked++;
+      blockedUrls.push(job.apply_url);
+    }
     if (verdict.live) live.push(job);
     else dead.push({ job, reason: verdict.reason ?? "unknown" });
   });
 
-  return { live, dead, blocked };
+  return { live, dead, blocked, blockedUrls };
 }

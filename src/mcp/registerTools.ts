@@ -408,6 +408,8 @@ export function registerTools(server: McpServer): void {
         exclude: z.array(z.string()).optional().describe("Terms or company names to filter out."),
         limit: z.number().int().positive().max(MAX_VERIFY_URLS).optional()
           .describe("Maximum jobs to return. Default 25."),
+        concurrency: z.number().int().positive().max(16).optional()
+          .describe("Postings read at once. Default 6. Lower it for a host that rate-limits hard, such as Wellfound."),
       },
     },
     async (args, extra) =>

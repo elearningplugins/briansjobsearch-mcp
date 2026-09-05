@@ -56,6 +56,7 @@ function sweepInputKey(input: CatalogSweepInput): string {
     exclude: input.exclude?.slice().sort() ?? null,
     remote: input.remote ?? null,
     role_breadth: input.role_breadth ?? null,
+    widen_roles: input.widen_roles ?? false,
     exhaustive: input.exhaustive ?? false,
   });
 }

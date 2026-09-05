@@ -58,6 +58,8 @@ export interface FindJobsMeta {
     after_freshness: number;
     after_liveness: number;
     returned: number;
+    /** Returned but not liveness-checked, because the host refused the check. */
+    unverified_live: number;
   };
   /** What the catalog sweep read, when one ran. */
   /** The cross-company platform indexes leg, when it ran. */
@@ -83,6 +85,8 @@ export interface FindJobsMeta {
     urls_found: number;
     jobs_found: number;
     rate_limited: boolean;
+    /** Returned but not liveness-checked, because Wellfound refused the check. */
+    unverified_live: number;
     elapsed_ms: number;
   };
   /** When full_sweep started a background catalog read. Poll sweep_results. */

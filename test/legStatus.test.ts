@@ -9,7 +9,7 @@ import type { Job } from "../src/core/types.js";
 const noWellfound = async () => ({
   jobs: [],
   warnings: [],
-  meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 },
+  meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 },
 });
 const noVendor = async () => ({
   jobs: [], boards: [], warnings: [],
@@ -111,7 +111,7 @@ test("a Wellfound leg that was rate-limited is capped and says so", async () => 
       wellfound: async () => ({
         jobs: [],
         warnings: [],
-        meta: { pages: [{ url: "p", status: 429, postings: 0, kept: 0 }], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 2, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
+        meta: { pages: [{ url: "p", status: 429, postings: 0, kept: 0 }], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 2, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 1 },
       }),
     },
   );
@@ -133,7 +133,7 @@ test("a failed catalog leg does not fail the run", async () => {
           source: "wellfound", apply_url: "https://wellfound.com/jobs/1-qa", snippet: "", salary: null,
         } as Job],
         warnings: [],
-        meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, jobs: 1, elapsed_ms: 1 },
+        meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 0, jobs: 1, elapsed_ms: 1 },
       }),
       sweep: (async () => { throw new Error("catalog exploded"); }) as never,
     },

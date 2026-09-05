@@ -144,3 +144,15 @@ test("a long search is reachable without the tools that were hidden", async () =
     await close();
   }
 });
+
+// P2 from review: verifyJobs gained a concurrency input, but a field absent from the public schema cannot be set by any MCP client.
+test("verify_jobs exposes its concurrency input", async () => {
+  const { client, close } = await connect();
+  try {
+    const verify = (await client.listTools()).tools.find((t) => t.name === "verify_jobs")!;
+    const props = (verify.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+    assert.ok("concurrency" in props, `concurrency is reachable, got ${Object.keys(props).join(", ")}`);
+  } finally {
+    await close();
+  }
+});

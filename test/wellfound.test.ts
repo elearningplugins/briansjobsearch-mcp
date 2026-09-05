@@ -150,7 +150,7 @@ test("the sweep caps a leg that read fewer pages than the roles asked for", asyn
       catalog: [],
       wellfound: async () => ({
         jobs: [], warnings: [],
-        meta: { pages: [{ url: "a", status: 200, postings: 0, kept: 0 }], unreachable: 0, planned: 9, read: 1, stopped: "page_cap" as const, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 1 },
+        meta: { pages: [{ url: "a", status: 200, postings: 0, kept: 0 }], unreachable: 0, planned: 9, read: 1, stopped: "page_cap" as const, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 1 },
       }),
     },
   );
