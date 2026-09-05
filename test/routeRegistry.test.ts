@@ -11,6 +11,7 @@ import {
   selectRoutes,
   CADENCE_ONLY_SELECTORS,
   INTERNAL_SELECTORS,
+  CALLER_DIRECTED_SELECTORS,
 } from "../src/core/routeRegistry.js";
 import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
@@ -118,14 +119,17 @@ test("every searchable route's selector is an accepted sources token", () => {
   for (const route of ROUTES) {
     const accepted = route.cadence_only
       ? CADENCE_ONLY_SELECTORS
-      : route.internal
-        ? INTERNAL_SELECTORS
-        : ROUTE_SELECTORS;
+      : route.caller_directed
+        ? CALLER_DIRECTED_SELECTORS
+        : route.internal
+          ? INTERNAL_SELECTORS
+          : ROUTE_SELECTORS;
     assert.ok(accepted.includes(route.selector), `${route.selector} is recognised`);
     assert.ok(routesForSelector(route.selector).includes(route), `${route.selector} names ${route.id}`);
   }
   // The two lists are disjoint: a token either selects routes or names a cadence, never both.
   for (const token of CADENCE_ONLY_SELECTORS) assert.ok(!ROUTE_SELECTORS.includes(token));
+  for (const token of CALLER_DIRECTED_SELECTORS) assert.ok(!ROUTE_SELECTORS.includes(token));
 });
 
 // If the runtime ever selects different index platforms than the registry says, this fails rather than drifting.
@@ -245,4 +249,21 @@ test("find_jobs normalizes before routing, so no leg is selected and skipped", a
     },
   );
   assert.deepEqual(asked, ["smartrecruiters"], "execution receives the canonical form");
+});
+
+// P1 from review: both were published as selectable `sources` tokens, then rejected at execution as unknown.
+test("caller-directed routes are not selectable sources", () => {
+  for (const id of ["career-page", "site-scan"]) {
+    const route = routeById(id)!;
+    assert.equal(route.caller_directed, true, `${id} needs an argument sources cannot carry`);
+    assert.ok(!ROUTE_SELECTORS.includes(route.selector), `${id} must not be offered as a sources token`);
+  }
+  assert.deepEqual(CALLER_DIRECTED_SELECTORS.sort(), ["career-page", "site-scan"]);
+});
+
+test("naming a caller-directed route names the tool to call instead", () => {
+  const selection = selectRoutes(["career-page"]);
+  assert.deepEqual(selection.caller_directed, ["career-page"]);
+  assert.deepEqual(selection.unknown, [], "it is recognised, not unknown");
+  assert.ok(!selection.routes.some((r) => r.id === "career-page"), "and it does not run");
 });

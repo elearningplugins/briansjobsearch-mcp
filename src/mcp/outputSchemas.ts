@@ -40,6 +40,13 @@ const findJobsMetaShape = {
     elapsed_ms: z.number(),
     exhausted: z.boolean(),
     jobs_found: z.number(),
+    per_platform: z.record(z.string(), z.object({
+      queries: z.number(),
+      jobs: z.number(),
+      exhausted: z.boolean(),
+      failed: z.boolean(),
+      warnings: z.array(z.string()),
+    })).optional(),
   }).optional(),
   catalog: z.object({
     boards_read: z.number(),
@@ -122,6 +129,8 @@ export const verifyJobsOutputSchema = {
     after_freshness: z.number(),
     after_liveness: z.number(),
     returned: z.number(),
+    blocked: z.number(),
+    unverified_live: z.number(),
     elapsed_ms: z.number(),
   }),
 };
@@ -208,7 +217,10 @@ export const listSourcesOutputSchema = {
     searched_by_default: z.boolean(),
     /** True when the route runs on a refresh cadence and `sources` cannot select it. */
     cadence_only: z.boolean(),
+    /** True when only the route's own tool can start it, because `sources` cannot carry its argument. */
+    caller_directed: z.boolean(),
     selectable: z.boolean(),
+    call_instead: z.string().optional(),
     excluded_reason: z.string().optional(),
     filters: z.array(z.string()),
     bounds: z.string(),
@@ -275,6 +287,13 @@ export const vendorSearchOutputSchema = {
     platforms: z.array(z.string()),
     elapsed_ms: z.number(),
     exhausted: z.boolean(),
+    per_platform: z.record(z.string(), z.object({
+      queries: z.number(),
+      jobs: z.number(),
+      exhausted: z.boolean(),
+      failed: z.boolean(),
+      warnings: z.array(z.string()),
+    })).optional(),
   }),
   next_step: z.string(),
 };

@@ -732,3 +732,29 @@ test("a platform failure makes the aggregate incomplete", async () => {
   assert.equal(result.meta.exhausted, false, "a failed platform is not a complete run");
   assert.equal(result.meta.per_platform.workable!.exhausted, true);
 });
+
+// P1 from review: the cap was only checked between roles, so a run it stopped mid-role reported both platforms complete.
+test("the request cap reached mid-role leaves the run incomplete", async () => {
+  const roles = Array.from({ length: MAX_VENDOR_QUERIES }, (_, i) => `Tester ${i}`);
+  const result = await vendorSearch(
+    { roles, widen_roles: false, freshness_hours: 24 * 365 * 5, limit: 10_000 },
+    {
+      // Five requests a role, so the 24th falls part-way through the fifth rather than on a role boundary.
+      fetch: async (url) =>
+        (url.includes("smartrecruiters")
+          ? FULL_SR_PAGE
+          : url.includes("pageToken")
+            ? { jobs: [] }
+            : { jobs: [], nextPageToken: "tok" }) as Record<string, unknown>,
+      record: () => {},
+    },
+  );
+  assert.equal(result.meta.queries, MAX_VENDOR_QUERIES, "it spent exactly the cap");
+  assert.equal(result.meta.exhausted, false, "a capped run has not read everything");
+  const capped = result.warnings.some((w) => w.includes(`${MAX_VENDOR_QUERIES}-request cap`));
+  assert.ok(capped, `expected a cap warning, got ${JSON.stringify(result.warnings)}`);
+  assert.ok(
+    Object.values(result.meta.per_platform).some((meta) => !meta.exhausted),
+    "the interrupted platform must say so",
+  );
+});

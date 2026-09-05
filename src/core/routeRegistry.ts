@@ -57,6 +57,8 @@ export interface SearchRoute {
   authoritative_timestamp: boolean;
   /** True when this route's postings always lose to a first-party ATS in dedupe. */
   aggregator: boolean;
+  /** True when the route only runs from its own tool, because it needs an argument `sources` cannot carry. */
+  caller_directed?: boolean;
   /** True when the route runs for whatever sources were chosen, rather than being chosen itself. */
   cross_cutting?: boolean;
   /** True when the route runs as part of a search rather than being named in it. */
@@ -166,6 +168,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     filters: ["roles", "freshness_hours"],
     bounds: `Follows at most ${MAX_FOLLOWED_PAGES} linked pages from the page given.`,
     runner: "core/careerPage.expandCareerPage",
+    caller_directed: true,
     authoritative_timestamp: false,
     aggregator: false,
   },
@@ -180,6 +183,7 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     filters: [],
     bounds: `At most ${MAX_SCAN_PAGES} pages and 4 scripts per site.`,
     runner: "core/siteScan.scanSite",
+    caller_directed: true,
     authoritative_timestamp: false,
     aggregator: false,
   },
@@ -220,8 +224,10 @@ const SPECIAL_ROUTES: SearchRoute[] = [
 export const EVERYTHING_MEANS =
   "Omitting `sources` attempts every default route within its declared bound and reports any route " +
   "that did not complete. It does not mean exhaustive coverage of the web, of a platform, or of the " +
-  "catalog. Aggregators (nvoids, builtin, glassdoor) and the caller-directed routes are excluded by default and " +
-  "each says why; name one in `sources` to include it. The refresh routes are not selectable at all: they keep the " +
+  "catalog. Aggregators (nvoids, builtin, glassdoor) are excluded by default and each says why; name one in " +
+  "`sources` to include it. The caller-directed routes are not selectable at all: `career-page` needs a URL and " +
+  "`site-scan` needs a domain, which a `sources` array cannot carry, so reach them through expand_career_page and " +
+  "scan_site instead. The refresh routes are not selectable either: they keep the " +
   "board catalog current on their own cadence, and a search can neither start nor suppress them. The catalog sweep and " +
   "board expansion are stages every selected platform goes through rather than platforms in their own right, so they " +
   "are not `sources` tokens either.";
@@ -234,7 +240,12 @@ export const DEFAULT_ROUTES: SearchRoute[] = ROUTES.filter((r) => r.default);
 
 /** Every `sources` token the registry accepts, deduplicated. */
 export const ROUTE_SELECTORS: string[] = [
-  ...new Set(ROUTES.filter((r) => !r.cadence_only && !r.internal).map((r) => r.selector)),
+  ...new Set(ROUTES.filter((r) => !r.cadence_only && !r.internal && !r.caller_directed).map((r) => r.selector)),
+];
+
+/** Tokens naming a route only its own tool can start, which `sources` cannot select. */
+export const CALLER_DIRECTED_SELECTORS: string[] = [
+  ...new Set(ROUTES.filter((r) => r.caller_directed).map((r) => r.selector)),
 ];
 
 /** Tokens naming a stage of every search, which `sources` does not select. */
@@ -263,6 +274,8 @@ export interface RouteSelection {
   unknown: string[];
   /** Tokens naming a refresh route, which a search can neither start nor suppress. */
   cadence_only: string[];
+  /** Tokens naming a route only its own tool can start, with the tool to call instead. */
+  caller_directed: string[];
   /** Tokens naming a stage of every search, which `sources` does not select. */
   internal: string[];
   /** True when `sources` was omitted, i.e. this is the "everything" contract. */
@@ -273,22 +286,25 @@ export interface RouteSelection {
 export function selectRoutes(sources?: string[]): RouteSelection {
   const named = normalizeSources(sources) ?? [];
   if (!named.length) {
-    return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], internal: [], everything: true };
+    return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], caller_directed: [], internal: [], everything: true };
   }
 
   // A refresh route is never selected by a search: it keeps the board catalog current on its own clock, and naming it here used to look like it enabled something.
   const cadenceOnly = named.filter((token) => CADENCE_ONLY_SELECTORS.includes(token));
   const internal = named.filter((token) => INTERNAL_SELECTORS.includes(token));
+  // A caller-directed route needs a URL or a domain that a `sources` array cannot carry, so naming it here used to look like it selected something.
+  const callerDirected = named.filter((token) => CALLER_DIRECTED_SELECTORS.includes(token));
   const wanted = new Set(named);
   // An internal stage runs for whatever platforms were named; it is never selected on its own.
   const routes = ROUTES.filter(
-    (r) => !r.cadence_only && (r.internal ? r.default : wanted.has(r.selector)),
+    (r) => !r.cadence_only && !r.caller_directed && (r.internal ? r.default : wanted.has(r.selector)),
   );
   const unknown = named.filter(
     (token) =>
       !ROUTE_SELECTORS.includes(token) &&
       !CADENCE_ONLY_SELECTORS.includes(token) &&
+      !CALLER_DIRECTED_SELECTORS.includes(token) &&
       !INTERNAL_SELECTORS.includes(token),
   );
-  return { routes, unknown, cadence_only: cadenceOnly, internal, everything: false };
+  return { routes, unknown, cadence_only: cadenceOnly, caller_directed: callerDirected, internal, everything: false };
 }

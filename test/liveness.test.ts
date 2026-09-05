@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { checkLiveness, filterLive } from "../src/core/liveness.js";
 import { looksClosed } from "../src/enrich/page.js";
+import { RateLimitedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
 
 const realFetch = globalThis.fetch;
@@ -107,4 +108,24 @@ test("looksClosed matches the common ATS closure notices", () => {
   assert.equal(looksClosed("We are no longer accepting applications for this role"), true);
   assert.equal(looksClosed("This position has been filled"), true);
   assert.equal(looksClosed("Apply now to join our team"), false);
+});
+
+// P1 from review: httpFetch throws RateLimitedError for a real 429, and treating that as unreachable dropped live postings as dead.
+test("a thrown rate limit is indeterminate, not a dead posting", async () => {
+  globalThis.fetch = (async () => {
+    throw new RateLimitedError("https://example.com/jobs/1");
+  }) as typeof fetch;
+  const verdict = await checkLiveness("https://example.com/jobs/1");
+  assert.equal(verdict.live, true, "a refusal is not evidence the posting is gone");
+  assert.equal(verdict.blocked, true, "but it is not a confirmation either");
+});
+
+test("filterLive counts what the host refused", async () => {
+  globalThis.fetch = (async () => {
+    throw new RateLimitedError("https://example.com/jobs/1");
+  }) as typeof fetch;
+  const result = await filterLive([{ apply_url: "https://example.com/jobs/1" } as never]);
+  assert.equal(result.blocked, 1);
+  assert.equal(result.live.length, 1, "kept, because it was never checked");
+  assert.equal(result.dead.length, 0);
 });

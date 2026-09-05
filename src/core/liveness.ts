@@ -1,4 +1,4 @@
-import { httpFetch, mapLimit } from "./http.js";
+import { httpFetch, mapLimit, RateLimitedError } from "./http.js";
 import { looksClosed } from "../enrich/page.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
@@ -6,6 +6,8 @@ import type { Job } from "./types.js";
 export interface LivenessVerdict {
   live: boolean;
   reason?: string;
+  /** True when the host refused the check, so the verdict is indeterminate rather than evidence. */
+  blocked?: boolean;
   /** Where the URL actually landed, after redirects. */
   finalUrl?: string;
 }
@@ -40,7 +42,7 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     }
     if (response.status === 403 || response.status === 429) {
       // Blocked from checking, not evidence the posting is gone.
-      return { live: true, reason: `unverified (http ${response.status})` };
+      return { live: true, blocked: true, reason: `unverified (http ${response.status})` };
     }
     if (!response.ok) return { live: false, reason: `http ${response.status}` };
 
@@ -56,6 +58,10 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     return { live: true, finalUrl };
   } catch (error) {
     log.debug("liveness check failed", { url, error: String(error) });
+    // A 429 that outlived its backoff throws rather than returning a status, and dropping the posting for it would call a rate limit a dead link.
+    if (error instanceof RateLimitedError) {
+      return { live: true, blocked: true, reason: "unverified (rate limited)" };
+    }
     return { live: false, reason: "unreachable" };
   }
 }
@@ -63,6 +69,8 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
 export interface LivenessResult {
   live: Job[];
   dead: Array<{ job: Job; reason: string }>;
+  /** How many verdicts the host refused, so a caller can tell a blocked batch from a dead one. */
+  blocked: number;
 }
 
 /** Checks a batch with bounded concurrency. */
@@ -71,11 +79,14 @@ export async function filterLive(jobs: Job[], concurrency = 6): Promise<Liveness
   const live: Job[] = [];
   const dead: Array<{ job: Job; reason: string }> = [];
 
+  let blocked = 0;
+
   jobs.forEach((job, index) => {
     const verdict = verdicts[index];
+    if (verdict.blocked) blocked++;
     if (verdict.live) live.push(job);
     else dead.push({ job, reason: verdict.reason ?? "unknown" });
   });
 
-  return { live, dead };
+  return { live, dead, blocked };
 }

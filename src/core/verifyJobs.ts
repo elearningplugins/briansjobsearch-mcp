@@ -46,6 +46,8 @@ export interface VerifyJobsResult {
     returned: number;
     /** Postings the host refused rather than answered. */
     blocked: number;
+    /** Returned but not liveness-checked, because the host refused the check. */
+    unverified_live: number;
     elapsed_ms: number;
   };
 }
@@ -128,6 +130,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
 
   // --- enrichment ---------------------------------------------------------
   let blocked = 0;
+  let unverifiedLive = 0;
   const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
   const enriched = await mapLimit(examined, concurrency, async (candidate) => {
     let fields;
@@ -214,7 +217,15 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   // --- liveness -----------------------------------------------------------
   let live = fresh;
   if (requireLive) {
-    const outcome = await filterLive(fresh);
+    // The same concurrency enrichment used, because this refetches every posting against the same host and a burst here is the burst the caller asked us not to make.
+    const outcome = await filterLive(fresh, concurrency);
+    unverifiedLive = outcome.blocked;
+    if (unverifiedLive) {
+      warnings.push(
+        `${unverifiedLive} posting(s) were returned without a liveness check because the host refused it. ` +
+          "They are not confirmed dead; retry later if you need certainty.",
+      );
+    }
     for (const dead of outcome.dead) {
       rejected.push({ url: dead.job.apply_url, reason: `not live: ${dead.reason}` });
     }
@@ -237,6 +248,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       after_liveness: live.length,
       returned: jobs.length,
       blocked,
+      unverified_live: unverifiedLive,
       elapsed_ms: Date.now() - started,
     },
   };
@@ -259,6 +271,7 @@ function empty(
       after_liveness: 0,
       returned: 0,
       blocked: 0,
+      unverified_live: 0,
       elapsed_ms: Date.now() - started,
     },
   };

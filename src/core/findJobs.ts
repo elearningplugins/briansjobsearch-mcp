@@ -149,7 +149,7 @@ async function runPipeline(
   if (input.sources?.length && sources.length !== input.sources.length) {
     const known = new Set(sources.map((s) => s.slug));
     // A token the registry recognises is never "unknown", even when it names a stage or a cadence rather than a platform; those are explained below.
-    const recognised = new Set([...selection.cadence_only, ...selection.internal]);
+    const recognised = new Set([...selection.cadence_only, ...selection.caller_directed, ...selection.internal]);
     const unknown = input.sources.filter((s) => !known.has(s) && !recognised.has(s.trim().toLowerCase()));
     if (unknown.length) {
       warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
@@ -160,6 +160,14 @@ async function runPipeline(
     warnings.push(
       `${selection.cadence_only.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
         "a search neither starts nor suppresses them. See board_refresh in list_sources.",
+    );
+  }
+  // Naming one of these looked selectable and then failed as "unknown", because the URL or domain it needs cannot travel in a `sources` array.
+  if (selection.caller_directed.length) {
+    const tools = selection.caller_directed.map((t) => (t === "career-page" ? "expand_career_page" : "scan_site"));
+    warnings.push(
+      `${selection.caller_directed.join(" and ")} cannot be selected through \`sources\`: each needs a URL or domain to point at. ` +
+        `Call ${tools.join(" and ")} instead.`,
     );
   }
   if (selection.internal.length) {

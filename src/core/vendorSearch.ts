@@ -18,6 +18,11 @@ import type { Job } from "./types.js";
 export const MAX_VENDOR_PAGES = 3;
 /** Total requests a search may make, across every role and both platforms. */
 export const MAX_VENDOR_QUERIES = 24;
+
+const PLATFORM_LABEL: Record<VendorIndexPlatform, string> = {
+  smartrecruiters: "SmartRecruiters",
+  workable: "Workable",
+};
 /** Eight seconds, for callers that run inside a host's request deadline. */
 export const VENDOR_BUDGET_MS = 8_000;
 
@@ -225,6 +230,7 @@ export async function vendorSearch(
   let queries = 0;
   // Only the stops that bound the whole run: the request cap, the clock, and having enough jobs to stop early.
   let globalExhausted = true;
+  let capStopped = false;
   let searchedRoles = 0;
 
   // Tracked per platform, because the aggregate hid the case that matters: SmartRecruiters failing while Workable answers.
@@ -235,6 +241,17 @@ export async function vendorSearch(
   const note = (platform: VendorIndexPlatform, warning: string) => {
     warnings.push(warning);
     perPlatform[platform]?.warnings.push(warning);
+  };
+  // The cap can fall mid-role, where a page loop that simply ends leaves the platform looking as though it read everything there was.
+  const atCap = (platform: VendorIndexPlatform, role: string): boolean => {
+    if (queries < MAX_VENDOR_QUERIES) return false;
+    capStopped = true;
+    const meta = perPlatform[platform];
+    if (meta?.exhausted) {
+      meta.exhausted = false;
+      note(platform, `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`);
+    }
+    return true;
   };
 
   // The budget is two bounds, not one.
@@ -299,7 +316,8 @@ export async function vendorSearch(
 
     if (searchSmartRecruiters) {
       // SmartRecruiters answers newest-first, so a page of results older than the window means every page behind it is older still.
-      for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
+      for (let page = 0; page < MAX_VENDOR_PAGES && !outOfTime(); page++) {
+        if (atCap("smartrecruiters", role)) break;
         try {
           queries++;
           perPlatform.smartrecruiters!.queries++;
@@ -329,7 +347,8 @@ export async function vendorSearch(
 
     if (searchWorkable) {
       let token: string | null = null;
-      for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
+      for (let page = 0; page < MAX_VENDOR_PAGES && !outOfTime(); page++) {
+        if (atCap("workable", role)) break;
         try {
           queries++;
           perPlatform.workable!.queries++;
@@ -365,6 +384,9 @@ export async function vendorSearch(
     }
   }
 
+  if (capStopped) {
+    globalExhausted = false;
+  }
   if (budgetStopped) {
     globalExhausted = false;
     warnings.push(
