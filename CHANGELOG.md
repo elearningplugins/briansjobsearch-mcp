@@ -31,6 +31,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Sweeps that differ only by location are no longer coalesced. `location` lived
+  in a runner closure, so it was absent from the stored input and the
+  equivalent-sweep key, and a New York sweep returned Austin's Wellfound
+  results. (#74)
+- A verification rate limit no longer produces a complete Wellfound leg. That
+  path resolves with rejected URLs and a warning rather than throwing, so a run
+  whose every posting was blocked reported completion; `verify_jobs` now
+  reports `blocked` and the leg reads it. (#73, #74)
+- One vendor platform's page cap or failure no longer corrupts the other's
+  lifecycle. Aggregate completeness is computed from the final per-platform
+  states, and only global budget or request-cap stops apply to every platform.
+  (#74)
+- A short final SmartRecruiters page is not reported as capped: only a page the
+  platform actually filled means another exists. (#74)
+- `sources` is normalized once at the input boundary, so routing and execution
+  can no longer read different lists — `" SmartRecruiters "` selected a route
+  that then ran no request and sat pending for the whole sweep. (#72)
 - A byte-truncated `sweep_results` page and the instruction beside it quote the
   same cursor. The payload used slot positions while the sentence still said
   `since + shown`, so a caller following the words re-fetched a job the payload

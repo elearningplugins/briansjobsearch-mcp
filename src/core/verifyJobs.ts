@@ -44,6 +44,8 @@ export interface VerifyJobsResult {
     after_freshness: number;
     after_liveness: number;
     returned: number;
+    /** Postings the host refused rather than answered. */
+    blocked: number;
     elapsed_ms: number;
   };
 }
@@ -234,6 +236,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       after_freshness: fresh.length,
       after_liveness: live.length,
       returned: jobs.length,
+      blocked,
       elapsed_ms: Date.now() - started,
     },
   };
@@ -255,6 +258,7 @@ function empty(
       after_freshness: 0,
       after_liveness: 0,
       returned: 0,
+      blocked: 0,
       elapsed_ms: Date.now() - started,
     },
   };

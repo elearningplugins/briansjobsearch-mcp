@@ -5,7 +5,7 @@ import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { buildSweepFilterContract } from "./sweepFilterContract.js";
 import { vendorSearch, vendorPlatformsForSources } from "./vendorSearch.js";
 import { wellfoundLeg } from "./wellfoundLeg.js";
-import { selectRoutes, routeById } from "./routeRegistry.js";
+import { selectRoutes, routeById, normalizeSources } from "./routeRegistry.js";
 import { refreshBoardSourcesInBackground, boardRefreshStatus } from "./boardRefresh.js";
 import { normalizeRoles } from "./normalize.js";
 import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
@@ -148,7 +148,7 @@ export function createSweepRunner(
       const wellfound = await withAbortSignal(signal, () =>
         run({
           roles: input.roles,
-          location: deps.wellfoundLocation,
+          location: deps.wellfoundLocation ?? input.location,
           freshness_hours: input.freshness_hours,
           exclude: input.exclude,
           remote: input.remote,
@@ -227,7 +227,8 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
   const roles = searchRolesForFullSweep(normalizeRoles(input.roles));
   const sweep: CatalogSweepInput = {
     roles,
-    sources: input.sources,
+    sources: normalizeSources(input.sources),
+    location: input.location?.trim() || undefined,
     country: input.catalog_country,
     industry: input.catalog_industry,
     freshness_hours: input.freshness_hours,
@@ -255,7 +256,7 @@ export function startFullSweep(input: FindJobsInput, deps: SweepRunnerDeps = {})
   const normalized = { ...input, roles };
   const sweepInput = sweepInputFromFindJobs(normalized);
   // Threaded, or the filter contract's claim that the browse leg applies a location term would be false of every sweep production actually starts.
-  return startSweep(sweepInput, createSweepRunner(sweepInput, { wellfoundLocation: normalized.location, ...deps }));
+  return startSweep(sweepInput, createSweepRunner(sweepInput, deps));
 }
 
 export { buildSweepFilterContract, type SweepFilterContract } from "./sweepFilterContract.js";

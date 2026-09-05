@@ -49,6 +49,7 @@ function sweepInputKey(input: CatalogSweepInput): string {
   return JSON.stringify({
     roles: [...input.roles].sort(),
     sources: input.sources?.slice().sort() ?? null,
+    location: input.location ?? null,
     country: input.country ?? null,
     industry: input.industry ?? null,
     freshness_hours: input.freshness_hours ?? null,

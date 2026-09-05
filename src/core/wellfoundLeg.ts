@@ -174,6 +174,9 @@ export async function wellfoundLeg(
       concurrency: WELLFOUND_VERIFY_CONCURRENCY,
     });
     warnings.push(...verified.warnings);
+    // A rate limit during verification resolves rather than throwing, so without this a run whose every posting was refused reported completion.
+    const blocked = verified.meta.blocked;
+    const allBlocked = blocked > 0 && verified.jobs.length === 0;
     // verify_jobs has no remote filter, so this leg applies the one every other leg applies rather than merging unfiltered jobs into the result.
     const kept = verified.jobs.filter((job) => {
       if (input.remote === false && job.remote) return false;
@@ -192,12 +195,12 @@ export async function wellfoundLeg(
       meta: {
         pages: discovered.pages,
         unreachable,
-        // Reads succeeded and postings verified, so the leg did its job.
+        // Blocked verification is the host refusing, which is retryable and is not the same as Wellfound having nothing.
+        failed: allBlocked,
+        rate_limited: rateLimited || blocked > 0,
         planned: discovered.planned,
         read: discovered.pages.length,
         stopped: discovered.stopped,
-        failed: allFailed,
-        rate_limited: rateLimited,
         urls_found: discovered.urls.length,
         urls_verified: urls.length,
         jobs: kept.length,

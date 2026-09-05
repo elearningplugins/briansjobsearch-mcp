@@ -1,11 +1,13 @@
 /** Every way this server can reach a job, in one list. */
-import { SOURCES, DEFAULT_SOURCES } from "./sources.js";
+import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "./sources.js";
 import { VENDOR_INDEX_PLATFORMS } from "./vendorSearch.js";
 import { CATALOG_SWEEP_BUDGET_MS } from "./catalogSweep.js";
 import { MAX_FOLLOWED_PAGES } from "./careerPage.js";
 import { MAX_SCAN_PAGES } from "./siteScan.js";
 
 /** What kind of machinery the route is. */
+export { normalizeSources };
+
 export type RouteKind =
   /** Delegated web search against a `site:`-scoped domain set. */
   | "web"
@@ -269,7 +271,7 @@ export interface RouteSelection {
 
 /** Resolve a `sources` list to routes. */
 export function selectRoutes(sources?: string[]): RouteSelection {
-  const named = (sources ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const named = normalizeSources(sources) ?? [];
   if (!named.length) {
     return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], internal: [], everything: true };
   }

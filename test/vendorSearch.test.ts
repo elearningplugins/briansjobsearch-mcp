@@ -23,6 +23,20 @@ test.afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+/** A page SmartRecruiters filled to the size we asked for: more results exist. */
+const FULL_SR_PAGE = {
+  totalFound: 877,
+  content: Array.from({ length: 100 }, (_, i) => ({
+    id: `7440001457${String(i).padStart(5, "0")}`,
+    name: "Software Tester, PAY",
+    company: { identifier: "Bet3651", name: "bet365" },
+    releasedDate: "2026-08-26T13:42:42.718Z",
+    location: { city: "Manchester", region: "England", country: "gb", remote: false, hybrid: true },
+    applyUrl: `https://jobs.smartrecruiters.com/Bet3651/7440001457${String(i).padStart(5, "0")}-software-tester-pay`,
+    typeOfEmployment: { label: "Full-time" },
+  })),
+};
+
 const SR_PAGE = {
   totalFound: 877,
   content: [
@@ -426,9 +440,9 @@ test("no budget means no clock bound, only the request cap", async () => {
     { fetch: clock.fetch, now: clock.now, record: () => {} },
   );
   assert.equal(result.meta.queries, MAX_VENDOR_PAGES + 1, "three SmartRecruiters pages and one Workable page");
-  // Not exhausted, and that is the page cap rather than the clock: SmartRecruiters was still returning full pages when the third one ended.
-  assert.equal(result.meta.exhausted, false);
-  assert.equal(result.warnings.every((w) => /page cap/.test(w)), true, "no clock warning");
+  // Exhausted: SmartRecruiters returned short pages, so the results ran out inside the cap.
+  assert.equal(result.meta.exhausted, true);
+  assert.deepEqual(result.warnings, []);
 });
 
 test("a budget stops before the request that would overrun it", async () => {
@@ -456,7 +470,7 @@ test("a budget that cut the search short is reported, not swallowed", async () =
   assert.ok(result.warnings.some((w) => /sample of the platform indexes/.test(w)));
 });
 
-test("a budget large enough to finish raises no clock warning", async () => {
+test("a budget large enough to finish leaves the run exhausted and unwarned", async () => {
   const clock = fakeClock(10);
   const result = await vendorSearch(
     { roles: ["Nothing Matches This"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
@@ -633,7 +647,7 @@ test("per-platform metadata separates a failing platform from a working one", as
 test("hitting the SmartRecruiters page cap is reported as not exhausted", async () => {
   const result = await vendorSearch(
     { roles: ["Software Tester"], widen_roles: false, freshness_hours: 24 * 365 * 5, sources: ["smartrecruiters"] },
-    { fetch: async () => SR_PAGE as Record<string, unknown>, record: () => {} },
+    { fetch: async () => FULL_SR_PAGE as Record<string, unknown>, record: () => {} },
   );
   assert.equal(result.meta.exhausted, false, "a full last page means more may remain");
   assert.equal(result.meta.per_platform.smartrecruiters!.exhausted, false);
@@ -675,4 +689,46 @@ test("a platform that runs out before the cap is still exhausted", async () => {
     },
   );
   assert.equal(result.meta.exhausted, true, "no token left means the platform was read out");
+});
+
+// P2 from review: the cap check looked only at the page number, so a final page holding a single result was reported as "more results may remain".
+test("a short final page inside the cap is not reported as capped", async () => {
+  const result = await vendorSearch(
+    { roles: ["Software Tester"], widen_roles: false, freshness_hours: 24 * 365 * 5, sources: ["smartrecruiters"] },
+    { fetch: async () => SR_PAGE as Record<string, unknown>, record: () => {} },
+  );
+  assert.equal(result.meta.exhausted, true, "a page the platform did not fill is the end of the results");
+  assert.equal(result.warnings.some((w) => /page cap/.test(w)), false);
+});
+
+// P1 from review: the aggregate was ANDed into every platform, so one platform's own cap marked a fully-read sibling capped too.
+test("one platform's cap does not mark the other capped", async () => {
+  const result = await vendorSearch(
+    { roles: ["Software Tester"], widen_roles: false, freshness_hours: 24 * 365 * 5 },
+    {
+      fetch: async (url) =>
+        (url.includes("smartrecruiters") ? FULL_SR_PAGE : { jobs: [] }) as Record<string, unknown>,
+      record: () => {},
+    },
+  );
+  assert.equal(result.meta.per_platform.smartrecruiters!.exhausted, false, "it hit its own cap");
+  assert.equal(result.meta.per_platform.workable!.exhausted, true, "it read out completely");
+  assert.equal(result.meta.exhausted, false, "the run as a whole is not complete");
+});
+
+// The inverse the review also named: a platform exception must reach the aggregate.
+test("a platform failure makes the aggregate incomplete", async () => {
+  const result = await vendorSearch(
+    { roles: ["Software Tester"], widen_roles: false, freshness_hours: 24 * 365 * 5 },
+    {
+      fetch: async (url) => {
+        if (url.includes("smartrecruiters")) throw new Error("HTTP 503");
+        return { jobs: [] } as Record<string, unknown>;
+      },
+      record: () => {},
+    },
+  );
+  assert.equal(result.meta.per_platform.smartrecruiters!.failed, true);
+  assert.equal(result.meta.exhausted, false, "a failed platform is not a complete run");
+  assert.equal(result.meta.per_platform.workable!.exhausted, true);
 });

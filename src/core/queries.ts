@@ -1,3 +1,4 @@
+import { normalizeSources } from "./sources.js";
 import { DEFAULT_SOURCES, getSource, type SourceDef } from "./sources.js";
 import type { FindJobsInput } from "./types.js";
 
@@ -16,7 +17,8 @@ function quoteRole(role: string): string {
 }
 
 export function resolveSources(requested?: string[]): SourceDef[] {
-  const slugs = requested?.length ? requested : DEFAULT_SOURCES;
+  const named = normalizeSources(requested);
+  const slugs = named?.length ? named : DEFAULT_SOURCES;
   const resolved: SourceDef[] = [];
   for (const slug of slugs) {
     const source = getSource(slug);

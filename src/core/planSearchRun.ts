@@ -78,6 +78,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   const sweepFilterContract = buildSweepFilterContract(normalized, {
     roles: searchRoles,
     sources: normalized.sources,
+    location: normalized.location,
     country: normalized.catalog_country,
     industry: normalized.catalog_industry,
     freshness_hours: normalized.freshness_hours,

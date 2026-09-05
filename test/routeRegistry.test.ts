@@ -212,3 +212,37 @@ test("find_jobs says a refresh token controls nothing rather than ignoring it", 
   );
   assert.match(result.warnings.join(" "), /cannot be selected per search/);
 });
+
+// P2 from review: selectRoutes trimmed and lowercased while resolveSources and vendorPlatformsForSources matched exactly, so " SmartRecruiters " selected a route that then executed no request and sat pending for the whole run.
+test("routing and execution normalize a sources list the same way", async () => {
+  const { resolveSources } = await import("../src/core/queries.js");
+  const { vendorPlatformsForSources } = await import("../src/core/vendorSearch.js");
+  const { normalizeSources } = await import("../src/core/sources.js");
+
+  const messy = [" SmartRecruiters ", "GREENHOUSE", "greenhouse"];
+  assert.deepEqual(normalizeSources(messy), ["smartrecruiters", "greenhouse"], "trimmed, lowercased, deduplicated");
+
+  const selected = selectRoutes(messy).routes.map((r) => r.id);
+  assert.ok(selected.includes("smartrecruiters-index"), "routing selects the index");
+  assert.deepEqual(vendorPlatformsForSources(messy), ["smartrecruiters"], "and execution runs it");
+  assert.deepEqual(resolveSources(messy).map((s) => s.slug).sort(), ["greenhouse", "smartrecruiters"]);
+});
+
+test("find_jobs normalizes before routing, so no leg is selected and skipped", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  let asked: string[] | undefined;
+  await findJobs(
+    { roles: ["QA Engineer"], sources: [" SmartRecruiters "], full_sweep: false },
+    {
+      provider: { name: "stub", search: async () => [] } as never,
+      skipLiveness: true,
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, jobs: 0, elapsed_ms: 0 } }),
+      sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never,
+      vendorSearch: (async (input: { sources?: string[] }) => {
+        asked = input.sources;
+        return { jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } };
+      }) as never,
+    },
+  );
+  assert.deepEqual(asked, ["smartrecruiters"], "execution receives the canonical form");
+});

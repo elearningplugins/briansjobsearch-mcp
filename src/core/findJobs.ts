@@ -16,7 +16,7 @@ import { startFullSweep } from "./sweepRunner.js";
 import type { SweepHandle } from "./sweepJobs.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
 import { wellfoundLeg, WELLFOUND_DIRECT } from "./wellfoundLeg.js";
-import { selectRoutes } from "./routeRegistry.js";
+import { selectRoutes, normalizeSources } from "./routeRegistry.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 import { classifyWorkplace } from "./location.js";
@@ -141,8 +141,11 @@ async function runPipeline(
 
   const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
 
-  const sources = resolveSources(input.sources);
-  const selection = selectRoutes(input.sources);
+  // Normalized once here, so routing and execution can never read different lists.
+  const requestedSources = normalizeSources(input.sources);
+  input = { ...input, sources: requestedSources };
+  const sources = resolveSources(requestedSources);
+  const selection = selectRoutes(requestedSources);
   if (input.sources?.length && sources.length !== input.sources.length) {
     const known = new Set(sources.map((s) => s.slug));
     // A token the registry recognises is never "unknown", even when it names a stage or a cadence rather than a platform; those are explained below.
