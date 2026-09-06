@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { checkLiveness, filterLive } from "../src/core/liveness.js";
 import { looksClosed } from "../src/enrich/page.js";
-import { RateLimitedError } from "../src/core/http.js";
+import { RateLimitedError, TransientError, BlockedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
 
 const realFetch = globalThis.fetch;
@@ -128,4 +128,23 @@ test("filterLive counts what the host refused", async () => {
   assert.equal(result.blocked, 1);
   assert.equal(result.live.length, 1, "kept, because it was never checked");
   assert.equal(result.dead.length, 0);
+});
+
+// P1 from review: httpFetch raises TransientError after repeated 5xx, and calling that "unreachable" removed a live posting for a host's temporary outage.
+test("a server outage is unverified, not a dead posting", async () => {
+  globalThis.fetch = (async () => {
+    throw new TransientError("https://example.com/jobs/1", 503);
+  }) as typeof fetch;
+  const verdict = await checkLiveness("https://example.com/jobs/1");
+  assert.equal(verdict.live, true, "a 503 is not evidence the posting closed");
+  assert.equal(verdict.blocked, true, "but it is not a confirmation either");
+});
+
+test("a refusal that throws is unverified too", async () => {
+  globalThis.fetch = (async () => {
+    throw new BlockedError("https://example.com/jobs/1", 403);
+  }) as typeof fetch;
+  const verdict = await checkLiveness("https://example.com/jobs/1");
+  assert.equal(verdict.live, true);
+  assert.equal(verdict.blocked, true);
 });

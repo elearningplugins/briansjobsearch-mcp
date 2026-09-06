@@ -160,7 +160,7 @@ export function createSweepRunner(
       const wellfoundBounded = wellfound.meta.read < wellfound.meta.planned;
       const wellfoundState = wellfound.meta.failed
         ? "failed"
-        : wellfound.meta.rate_limited || wellfound.meta.unreachable > 0 || wellfoundBounded
+        : wellfound.meta.rate_limited || wellfound.meta.unverified_live > 0 || wellfound.meta.unreachable > 0 || wellfoundBounded
           ? "capped"
           : "complete";
       leg("wellfound-roles", {
@@ -174,11 +174,13 @@ export function createSweepRunner(
           ? { detail: "no Wellfound browse page could be reached" }
           : wellfound.meta.rate_limited
             ? { detail: "Wellfound rate-limited the browse pages" }
-            : wellfound.meta.unreachable > 0
-              ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
-              : wellfoundBounded
-                ? { detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound` }
-                : {}),
+            : wellfound.meta.unverified_live > 0
+              ? { detail: `${wellfound.meta.unverified_live} posting(s) returned without a liveness check, because Wellfound refused it` }
+              : wellfound.meta.unreachable > 0
+                ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
+                : wellfoundBounded
+                  ? { detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound` }
+                  : {}),
       });
     }
 

@@ -30,6 +30,17 @@ export interface FetchOptions {
   signal?: AbortSignal;
 }
 
+/** The host refused to serve the page at all, which says nothing about whether the posting is open. */
+export class BlockedError extends Error {
+  constructor(
+    public readonly url: string,
+    public readonly status: number,
+  ) {
+    super(`blocked ${status}: ${url}`);
+    this.name = "BlockedError";
+  }
+}
+
 export class RateLimitedError extends Error {
   constructor(public readonly url: string) {
     super(`rate limited or blocked: ${url}`);

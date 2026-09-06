@@ -60,6 +60,8 @@ export interface WellfoundLegResult {
     urls_verified: number;
     /** Returned without a liveness check, because the host refused it; the leg is partial, not complete. */
     unverified_live: number;
+    /** Which of the returned postings those were, so a later pass can disclose them without refetching. */
+    unverified_urls: string[];
     jobs: number;
     elapsed_ms: number;
   };
@@ -100,6 +102,7 @@ export async function wellfoundLeg(
       urls_found: found,
       urls_verified: 0,
       unverified_live: 0,
+      unverified_urls: [],
       jobs: 0,
       elapsed_ms: Date.now() - started,
     },
@@ -181,14 +184,15 @@ export async function wellfoundLeg(
     const blocked = verified.meta.blocked;
     // Against what was submitted, not what survived: freshness and exclusions also empty `jobs`, and calling that a failure reported an outage the host never had.
     const allBlocked = blocked > 0 && blocked >= verified.meta.submitted;
-    // A refused liveness check is the same host refusal as a refused read, and treating it as a clean pass reported a complete leg the host never let us finish.
-    const unverifiedLive = verified.meta.unverified_live;
+    const refused = new Set(verified.meta.unverified_urls);
     // verify_jobs has no remote filter, so this leg applies the one every other leg applies rather than merging unfiltered jobs into the result.
     const kept = verified.jobs.filter((job) => {
       if (input.remote === false && job.remote) return false;
       if (input.remote === true && !job.remote) return false;
       return true;
     });
+    // Counted after the remote filter, because a refused posting this leg then drops is not a posting the caller has to distrust.
+    const unverifiedCount = kept.filter((job) => refused.has(job.apply_url)).length;
     const dropped = verified.jobs.length - kept.length;
     if (dropped > 0) {
       warnings.push(
@@ -203,13 +207,15 @@ export async function wellfoundLeg(
         unreachable,
         // Blocked verification is the host refusing, which is retryable and is not the same as Wellfound having nothing.
         failed: allBlocked,
-        rate_limited: rateLimited || blocked > 0 || unverifiedLive > 0,
+        // Only a 429, because the sweep's detail line says this rate-limited the browse pages and a 403 during verification did no such thing.
+        rate_limited: rateLimited || blocked > 0,
         planned: discovered.planned,
         read: discovered.pages.length,
         stopped: discovered.stopped,
         urls_found: discovered.urls.length,
         urls_verified: urls.length,
-        unverified_live: unverifiedLive,
+        unverified_live: unverifiedCount,
+        unverified_urls: kept.filter((job) => refused.has(job.apply_url)).map((job) => job.apply_url),
         jobs: kept.length,
         elapsed_ms: Date.now() - started,
       },

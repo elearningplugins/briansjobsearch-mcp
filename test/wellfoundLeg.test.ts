@@ -40,7 +40,7 @@ test("the leg turns browse-page URLs into verified jobs", async () => {
           jobs: [job("https://wellfound.com/jobs/1-qa-engineer")],
           rejected: [],
           warnings: [],
-          meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, unverified_live: 0, elapsed_ms: 1 },
+          meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
         };
       },
     },
@@ -112,7 +112,7 @@ test("the leg verifies at most its URL cap however many were discovered", async 
       }),
       verify: async (input) => {
         submitted = input.urls.length;
-        return { jobs: [], rejected: [], warnings: [], meta: { submitted, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, unverified_live: 0, elapsed_ms: 0 } };
+        return { jobs: [], rejected: [], warnings: [], meta: { submitted, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 } };
       },
     },
   );
@@ -139,7 +139,7 @@ test("the sweep runs the Wellfound leg when sources is omitted", async () => {
       wellfound: async (input) => {
         ran = true;
         assert.equal(input.location, "United States");
-        return { jobs: [job("https://wellfound.com/jobs/1-qa")], warnings: ["a warning"], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 0, jobs: 1, elapsed_ms: 1 } };
+        return { jobs: [job("https://wellfound.com/jobs/1-qa")], warnings: ["a warning"], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 0, unverified_urls: [], jobs: 1, elapsed_ms: 1 } };
       },
     },
   );
@@ -161,7 +161,7 @@ test("naming wellfound in sources runs the leg; excluding it skips the leg", asy
         vendorSearch: async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } }),
         wellfound: async () => {
           ran = true;
-          return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } };
+          return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } };
         },
       },
     );
@@ -193,7 +193,7 @@ test("the direct search shape is bounded in pages, time and postings verified", 
       },
       verify: async (input) => {
         verified = input.urls.length;
-        return { jobs: [], rejected: [], warnings: [], meta: { submitted: verified, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, unverified_live: 0, elapsed_ms: 0 } };
+        return { jobs: [], rejected: [], warnings: [], meta: { submitted: verified, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 } };
       },
     },
   );
@@ -220,7 +220,7 @@ test("find_jobs runs the leg by default and reports its metrics", async () => {
       wellfound: async () => ({
         jobs: [job("https://wellfound.com/jobs/1-qa-engineer")],
         warnings: [],
-        meta: { pages: [{ url: "p", status: 200, postings: 1, kept: 1 }], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 3, urls_verified: 3, unverified_live: 0, jobs: 1, elapsed_ms: 5 },
+        meta: { pages: [{ url: "p", status: 200, postings: 1, kept: 1 }], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 3, urls_verified: 3, unverified_live: 0, unverified_urls: [], jobs: 1, elapsed_ms: 5 },
       }),
     },
   );
@@ -246,7 +246,7 @@ test("find_jobs skips the leg when sources excludes Wellfound", async () => {
       skipLiveness: true,
       wellfound: async () => {
         ran = true;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -264,7 +264,7 @@ test("the leg applies remote: false, dropping remote postings", async () => {
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
-        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, unverified_live: 0, elapsed_ms: 0 },
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 },
       }),
     },
   );
@@ -281,7 +281,7 @@ test("the leg applies remote: true, dropping on-site postings", async () => {
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
-        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, unverified_live: 0, elapsed_ms: 0 },
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 },
       }),
     },
   );
@@ -296,7 +296,7 @@ test("omitting remote keeps both", async () => {
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
-        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, unverified_live: 0, elapsed_ms: 0 },
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 },
       }),
     },
   );
@@ -314,7 +314,7 @@ test("find_jobs passes remote down to the leg", async () => {
       skipLiveness: true,
       wellfound: async (input) => {
         asked = input.remote;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -329,7 +329,7 @@ test("the sweep passes remote down to the leg", async () => {
       catalog: [],
       wellfound: async (input) => {
         asked = input.remote;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -373,7 +373,7 @@ test("the sweep marks a total Wellfound outage failed, not complete", async () =
       catalog: [],
       wellfound: async () => ({
         jobs: [], warnings: ["unreachable"],
-        meta: { pages: [page("a", 0)], unreachable: 1, planned: 1, read: 1, stopped: null, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 1 },
+        meta: { pages: [page("a", 0)], unreachable: 1, planned: 1, read: 1, stopped: null, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 1 },
       }),
     },
   );
@@ -392,7 +392,7 @@ test("the sweep caps the leg when only some pages were unreachable", async () =>
       catalog: [],
       wellfound: async () => ({
         jobs: [], warnings: [],
-        meta: { pages: [page("a", 200), page("b", 0)], unreachable: 1, planned: 2, read: 2, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 1 },
+        meta: { pages: [page("a", 200), page("b", 0)], unreachable: 1, planned: 2, read: 2, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 1 },
       }),
     },
   );
@@ -466,8 +466,8 @@ test("a 429 is still rate limiting rather than unreachable", async () => {
 
 test("the sweep marks each of those failure paths failed, not complete", async () => {
   const metas: Array<WellfoundLegResult["meta"]> = [
-    { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 1 },
-    { pages: [page("a", 200)], unreachable: 0, planned: 1, read: 1, stopped: null, failed: true, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 0, jobs: 0, elapsed_ms: 1 },
+    { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: true, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 1 },
+    { pages: [page("a", 200)], unreachable: 0, planned: 1, read: 1, stopped: null, failed: true, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 1 },
   ];
   for (const meta of metas) {
     let state: string | undefined;
@@ -497,7 +497,7 @@ test("a full sweep threads location into the Wellfound leg", async () => {
       boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
       wellfound: async (input) => {
         asked = input.location;
-        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } };
+        return { jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } };
       },
     },
   );
@@ -520,7 +520,7 @@ test("sweeps that differ only by location are different sweeps", async () => {
 
   const stub = { catalog: [], vendorSearch: (async () => ({ jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } })) as never,
     boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
-    wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }) };
+    wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }) };
 
   const first = startFullSweep({ roles: ["QA Engineer"], location: "Austin" }, stub);
   assert.equal(findEquivalentRunningSweep(newYork), null, "New York is not Austin's sweep");
@@ -539,7 +539,7 @@ test("verification blocked on every posting is not a complete leg", async () => 
         jobs: [],
         rejected: [{ url: "https://wellfound.com/jobs/1-qa", reason: "the host rate-limited or blocked the request; try again later" }],
         warnings: ["1 posting(s) could not be read because the host rate-limited the request."],
-        meta: { submitted: 1, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, unverified_live: 0, elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -556,7 +556,7 @@ test("verification blocked on some postings is rate-limited but not failed", asy
         jobs: [job("https://wellfound.com/jobs/2-qa")],
         rejected: [{ url: "https://wellfound.com/jobs/1-qa", reason: "blocked" }],
         warnings: [],
-        meta: { submitted: 2, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 1, unverified_live: 0, elapsed_ms: 1 },
+        meta: { submitted: 2, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -572,7 +572,7 @@ test("the sweep caps a leg whose verification was partly blocked", async () => {
       catalog: [],
       wellfound: async () => ({
         jobs: [], warnings: [],
-        meta: { pages: [page("a", 200)], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 2, urls_verified: 2, unverified_live: 0, jobs: 1, elapsed_ms: 1 },
+        meta: { pages: [page("a", 200)], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: true, urls_found: 2, urls_verified: 2, unverified_live: 0, unverified_urls: [], jobs: 1, elapsed_ms: 1 },
       }),
     },
   );
@@ -596,7 +596,7 @@ test("one blocked posting and one filtered-out read is not a failed leg", async 
           { url: "https://wellfound.com/jobs/2-qa", reason: "posted before the 24h window" },
         ],
         warnings: [],
-        meta: { submitted: 2, after_dedupe: 1, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, unverified_live: 0, elapsed_ms: 1 },
+        meta: { submitted: 2, after_dedupe: 1, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -626,8 +626,8 @@ test("sweeps that differ only by widen_roles are different sweeps", async () => 
   resetSweeps();
 });
 
-// P1 from review: a refused liveness check is the same host refusal as a refused read, so reporting the leg complete hid that Wellfound never let us finish.
-test("a refused liveness check leaves the Wellfound leg rate-limited", async () => {
+// P2 from review: rate_limited means a 429 stopped the browse pages, so a 403 during verification must cap the leg on its own reason rather than borrowing that one.
+test("a refused liveness check caps the leg without claiming a browse rate limit", async () => {
   const result = await wellfoundLeg(
     { roles: ["QA Engineer"] },
     {
@@ -636,11 +636,60 @@ test("a refused liveness check leaves the Wellfound leg rate-limited", async () 
         jobs: [job("https://wellfound.com/jobs/1-qa")],
         rejected: [],
         warnings: [],
-        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, unverified_live: 1, elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, unverified_live: 1, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
       }),
     },
   );
   assert.equal(result.meta.unverified_live, 1, "the refusal is carried, not dropped");
-  assert.equal(result.meta.rate_limited, true, "which is what makes the sweep call the leg capped");
+  assert.equal(result.meta.rate_limited, false, "but nothing rate-limited the browse pages");
   assert.equal(result.meta.failed, false, "a posting did come back");
+});
+
+// P2 from review: the count was taken before the remote filter, so a refused posting this leg then dropped was still reported as unverified.
+test("a refused posting the remote filter drops is not counted as unverified", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"], remote: false },
+    {
+      discover: async () => ({ urls: ["https://wellfound.com/jobs/1-qa"], pages: [page("a", 200)], planned: 1, stopped: null }),
+      verify: async () => ({
+        jobs: [{ ...job("https://wellfound.com/jobs/1-qa"), remote: true }],
+        rejected: [],
+        warnings: [],
+        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, unverified_live: 1, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
+      }),
+    },
+  );
+  assert.equal(result.jobs.length, 0, "the remote filter dropped it");
+  assert.equal(result.meta.unverified_live, 0, "so there is nothing left for the caller to distrust");
+  assert.deepEqual(result.meta.unverified_urls, []);
+});
+
+// P2 from review: unverified_live must cap the leg on its own reason, with a detail that does not blame a browse rate limit that never happened.
+test("the sweep caps the leg for a refused liveness check, with its own reason", async () => {
+  let state: string | undefined;
+  let detail: string | undefined;
+  let rateLimited: boolean | undefined;
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], sources: ["wellfound"], exhaustive: false },
+    {
+      catalog: [],
+      wellfound: async () => ({
+        jobs: [], warnings: [],
+        meta: { pages: [page("a", 200)], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 1, unverified_urls: ["https://wellfound.com/jobs/1-qa"], jobs: 1, elapsed_ms: 1 },
+      }),
+    },
+  );
+  await runner({
+    onJob: () => {}, onProgress: () => {}, onWarning: () => {},
+    onLeg: (leg, _l, update) => {
+      if (leg !== "wellfound-roles") return;
+      if (update.state) state = update.state;
+      if (update.detail) detail = update.detail;
+      if (update.rate_limited !== undefined) rateLimited = update.rate_limited;
+    },
+  });
+  assert.equal(state, "capped", "an unconfirmed posting is not a complete leg");
+  assert.equal(rateLimited, false, "and nothing rate-limited the browse pages");
+  assert.match(detail ?? "", /without a liveness check/);
+  assert.ok(!/rate-limited the browse pages/.test(detail ?? ""), "the wrong reason is not borrowed");
 });

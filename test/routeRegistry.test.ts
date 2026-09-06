@@ -177,7 +177,7 @@ test("find_jobs explains that an internal stage is not a platform", async () => 
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "catalog"], full_sweep: false, use_catalog: false },
     { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }) },
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }) },
   );
   assert.match(result.warnings.join(" "), /run as stages of a search/);
   assert.equal(result.warnings.some((w) => /Ignored unknown sources/.test(w)), false, "a published token is never called unknown");
@@ -212,7 +212,7 @@ test("find_jobs says a refresh token controls nothing rather than ignoring it", 
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "bluesky"], full_sweep: false, use_catalog: false },
     { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }) },
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }) },
   );
   assert.match(result.warnings.join(" "), /cannot be selected per search/);
 });
@@ -240,7 +240,7 @@ test("find_jobs normalizes before routing, so no leg is selected and skipped", a
     {
       provider: { name: "stub", search: async () => [] } as never,
       skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
       sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never,
       vendorSearch: (async (input: { sources?: string[] }) => {
         asked = input.sources;
@@ -322,6 +322,67 @@ test("find_jobs discloses an apply link the host refused to check", async () => 
     assert.ok(
       result.warnings.some((w) => w.includes("could not be liveness-checked")),
       `expected a disclosure, got ${JSON.stringify(result.warnings)}`,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+// P2 from review: the sweep was keyed on what the caller typed, so two requests that execute exactly the same routes started two sweeps instead of coalescing.
+test("ignored source tokens do not defeat sweep coalescing", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  const started: Array<string[] | undefined> = [];
+  const deps = {
+    provider: { name: "stub", search: async () => [] } as never,
+    skipLiveness: true,
+    startFullSweep: ((input: { sources?: string[] }) => {
+      started.push(input.sources);
+      return { id: `sweep-${started.length}`, status: "running" };
+    }) as never,
+  };
+
+  await findJobs({ roles: ["QA Engineer"], sources: ["greenhouse"], full_sweep: true }, deps);
+  await findJobs({ roles: ["QA Engineer"], sources: ["greenhouse", "career-page"], full_sweep: true }, deps);
+  await findJobs({ roles: ["QA Engineer"], sources: ["GreenHouse"], full_sweep: true }, deps);
+
+  assert.deepEqual(started[0], ["greenhouse"]);
+  assert.deepEqual(started[1], ["greenhouse"], "the unrunnable token is not part of the sweep's identity");
+  assert.deepEqual(started[2], ["greenhouse"], "and neither is its casing");
+});
+
+// P1 from review: the leg reads and liveness-checks each posting, so re-checking here was a third request to the one host documented to rate-limit hard.
+test("find_jobs does not re-check a posting the Wellfound leg already verified", async () => {
+  const { findJobs } = await import("../src/core/findJobs.js");
+  const url = "https://wellfound.com/jobs/1-qa";
+  const wellfoundJob = {
+    id: "wf1", title: "QA Engineer", company: "Acme", location: "Remote", remote: true,
+    workplace: "remote" as const, posted_at: new Date(Date.now() - 3600_000).toISOString(),
+    freshness_confidence: "high" as const, source: "wellfound", apply_url: url, snippet: "A job.", salary: null,
+  };
+  const fetched: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    fetched.push(input.toString());
+    return { status: 200, ok: true, url: input.toString(), text: async () => "Apply now", json: async () => ({}) } as Response;
+  }) as typeof fetch;
+
+  try {
+    const result = await findJobs(
+      { roles: ["QA Engineer"], sources: ["wellfound"] },
+      {
+        provider: { name: "stub", search: async () => [] } as never,
+        wellfound: async () => ({
+          jobs: [wellfoundJob],
+          warnings: [],
+          meta: { pages: [], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, rate_limited: false, urls_found: 1, urls_verified: 1, unverified_live: 0, unverified_urls: [], jobs: 1, elapsed_ms: 0 },
+        }),
+      },
+    );
+    assert.equal(result.jobs.length, 1, "the leg's posting still reaches the caller");
+    assert.equal(
+      fetched.filter((u) => u.includes("wellfound.com")).length,
+      0,
+      `the leg already checked it, got ${JSON.stringify(fetched)}`,
     );
   } finally {
     globalThis.fetch = realFetch;

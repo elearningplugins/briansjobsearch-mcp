@@ -1,4 +1,4 @@
-import { httpFetch, mapLimit, RateLimitedError } from "./http.js";
+import { httpFetch, mapLimit, RateLimitedError, TransientError, BlockedError } from "./http.js";
 import { looksClosed } from "../enrich/page.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
@@ -58,9 +58,15 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     return { live: true, finalUrl };
   } catch (error) {
     log.debug("liveness check failed", { url, error: String(error) });
-    // A 429 that outlived its backoff throws rather than returning a status, and dropping the posting for it would call a rate limit a dead link.
+    // A refusal or a server outage that outlived its retries says nothing about the posting, and dropping it for either called a host's bad day a dead link.
     if (error instanceof RateLimitedError) {
       return { live: true, blocked: true, reason: "unverified (rate limited)" };
+    }
+    if (error instanceof BlockedError) {
+      return { live: true, blocked: true, reason: `unverified (http ${error.status})` };
+    }
+    if (error instanceof TransientError) {
+      return { live: true, blocked: true, reason: `unverified (server error ${error.status})` };
     }
     return { live: false, reason: "unreachable" };
   }

@@ -19,7 +19,7 @@ import { discoverHackerNewsBoards } from "../core/hackerNews.js";
 import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
-import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
+import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
 import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
@@ -205,17 +205,19 @@ const DEEP_SWEEP_DESCRIPTION = [
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
-  "Turn a list of candidate job-posting URLs into verified job records: real titles and companies, authoritative posted dates, deduplicated, and confirmed still open.",
+  "Turn a list of candidate job-posting URLs into verified job records: real titles and companies, authoritative posted dates, deduplicated, and checked to still be open.",
   "",
   "This is the second half of the workflow that starts with plan_search. Run those searches with your own web search, collect the posting URLs, then pass them here. You do the searching — which you can do without ever meeting a CAPTCHA — and this does what you cannot: read Greenhouse's first_published, Lever's createdAt and Ashby's publishedAt for a trustworthy posted date, and fetch each page to confirm the posting has not been filled or pulled.",
   "",
   "Prefer this over trusting a search engine's recency filter. An engine's \"past 24 hours\" is a guess about when it crawled the page; the ATS timestamp is when the job was actually published. Pass freshness_hours (default 24) and postings outside the window are dropped, with the reason given in `rejected`.",
   "",
   "Anything discarded comes back in `rejected` with a reason, so you can tell the user \"3 of those are already closed\" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.",
+  "",
+  "Not every returned posting was confirmed. When a host refuses the liveness check — a 403, a 429, a server error — the posting is returned rather than dropped, because a refusal is not evidence the job is gone. `meta.unverified_live` counts those and a warning names them. Say the link is unconfirmed rather than that the job is open.",
 ].join("\n");
 
 const FIND_JOBS_DESCRIPTION = [
-  "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
+  "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live where the host allowed the check. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
   "",
   "If you have a web search tool of your own, prefer plan_search + verify_jobs — that pair delegates the searching to you and is markedly more reliable. Use find_jobs only when you cannot search the web yourself.",
   "",
@@ -227,7 +229,7 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
   "",
-  "Every apply_url has been checked to still resolve to a live posting. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
+  "Every apply_url has been checked to still resolve to a live posting, except the `meta.counts.unverified_live` postings whose host refused the check — those are returned with a warning and their links are unconfirmed, not known good. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
 ].join("\n");
 
 const discoverWellfoundShape = {
@@ -806,7 +808,8 @@ export function registerTools(server: McpServer): void {
             rejection_reason: "No roles were provided after trimming whitespace.",
           };
         }
-        const sweepInput = { ...args, roles, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+        // Canonicalized here too, or "GreenHouse" and "greenhouse" describe one sweep and start two.
+        const sweepInput = { ...args, roles, sources: normalizeSources(args.sources), exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
         const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
 
         if (handle.status === "rejected") {

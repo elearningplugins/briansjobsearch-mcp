@@ -259,3 +259,19 @@ test("unverified_live counts only the postings actually returned", async () => {
   assert.equal(both.meta.unverified_live, 1, "and now it counts");
   assert.ok(both.warnings.some((w) => w.includes("not liveness-checked")), "and is disclosed");
 });
+
+// P1 from review: enrichPage returned null for a 403, so a refused posting became "no job posting could be read" with blocked: 0 and the leg looked complete.
+test("a 403 during enrichment is a refusal, not an unreadable page", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    return { status: 403, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+  }) as typeof fetch;
+
+  const result = await verifyJobs({ urls: ["https://wellfound.com/jobs/1-qa"] });
+  assert.equal(result.meta.blocked, 1, "the host refused; it did not serve an empty page");
+  assert.ok(
+    result.rejected.some((r) => r.reason.includes("rate-limited or blocked")),
+    `expected a refusal reason, got ${JSON.stringify(result.rejected)}`,
+  );
+  assert.ok(result.warnings.some((w) => w.includes("rate-limited the request")), "and it is disclosed");
+});

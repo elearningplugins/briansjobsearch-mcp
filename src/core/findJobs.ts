@@ -167,7 +167,8 @@ async function runPipeline(
   let backgroundSweepRunning = false;
   if (fullSweepRequested) {
     const start = deps.startFullSweep ?? startFullSweep;
-    const handle = start({ ...input, roles });
+    // The runnable slugs, not what the caller typed: two requests that execute the same routes must reach the same sweep rather than starting one each.
+    const handle = start({ ...input, roles, sources: sources.map((source) => source.slug) });
     if (handle.status === "rejected") {
       warnings.push(handle.rejection_reason ?? "Could not start a catalog sweep.");
     } else {
@@ -287,6 +288,9 @@ async function runPipeline(
 
   // --- Wellfound role pages -------------------------------------------------
   let wellfoundJobs: Job[] = [];
+  // The leg already read and liveness-checked every posting it returns, so checking them again here was a third request to the one host documented to rate-limit hard.
+  const wellfoundVerified = new Set<string>();
+  let wellfoundUnverified = new Set<string>();
   let wellfoundMetaOut: FindJobsResult["meta"]["wellfound"];
   const wellfoundAsked =
     !backgroundSweepRunning &&
@@ -304,6 +308,8 @@ async function runPipeline(
       ...WELLFOUND_DIRECT,
     });
     wellfoundJobs = found.jobs;
+    for (const job of found.jobs) wellfoundVerified.add(job.apply_url);
+    wellfoundUnverified = new Set(found.meta.unverified_urls);
     warnings.push(...found.warnings);
     wellfoundMetaOut = {
       pages_read: found.meta.pages.length,
@@ -422,9 +428,16 @@ async function runPipeline(
   }
 
   const ranked = [...fresh.kept].sort(rank).slice(0, limit * 2);
+  const alreadyChecked = ranked.filter((job) => wellfoundVerified.has(job.apply_url));
+  const toCheck = ranked.filter((job) => !wellfoundVerified.has(job.apply_url));
   const liveness = deps.skipLiveness
     ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }>, blocked: 0, blockedUrls: [] as string[] }
-    : await filterLive(ranked);
+    : await filterLive(toCheck).then((outcome) => ({
+        ...outcome,
+        // Restored in rank order, because the leg's postings skipped the check rather than failing it.
+        live: ranked.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)),
+        blockedUrls: [...outcome.blockedUrls, ...alreadyChecked.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url)],
+      }));
 
   if (liveness.dead.length) {
     log.info("dropped dead postings", liveness.dead.map((d) => `${d.job.apply_url} (${d.reason})`));

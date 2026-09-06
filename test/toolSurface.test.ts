@@ -156,3 +156,24 @@ test("verify_jobs exposes its concurrency input", async () => {
     await close();
   }
 });
+
+// P2 from review: both tools promised every returned posting was confirmed live, which the unverified_live path deliberately breaks.
+test("the descriptions admit that some returned links are unconfirmed", async () => {
+  const { client, close } = await connect();
+  try {
+    const tools = (await client.listTools()).tools;
+    for (const name of ["verify_jobs", "find_jobs"]) {
+      const description = tools.find((t) => t.name === name)!.description ?? "";
+      assert.ok(
+        /unverified_live/.test(description),
+        `${name} must point at the field that says which links were not checked`,
+      );
+    }
+    assert.ok(
+      !/and confirmed still open/.test(tools.find((t) => t.name === "verify_jobs")!.description ?? ""),
+      "the unqualified promise is gone",
+    );
+  } finally {
+    await close();
+  }
+});

@@ -3,7 +3,7 @@ import type { ClosedReason } from "../enrich/types.js";
 import { log } from "../log.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { mapLimit, RateLimitedError } from "./http.js";
+import { mapLimit, RateLimitedError, BlockedError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
@@ -48,6 +48,8 @@ export interface VerifyJobsResult {
     blocked: number;
     /** Returned but not liveness-checked, because the host refused the check. */
     unverified_live: number;
+    /** Which of the returned postings those were, so a caller that filters further can recount them. */
+    unverified_urls: string[];
     elapsed_ms: number;
   };
 }
@@ -142,7 +144,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         source: sourceForUrl(candidate.url),
       });
     } catch (error) {
-      if (error instanceof RateLimitedError) {
+      if (error instanceof RateLimitedError || error instanceof BlockedError) {
         blocked++;
         return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true };
       }
@@ -230,7 +232,8 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
 
   const jobs = live.slice(0, limit);
   // Counted against what is actually returned, because the limit can cut away the very postings the host refused to confirm.
-  const unverifiedLive = jobs.filter((job) => blockedLive.has(job.apply_url)).length;
+  const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
+  const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(
       `${unverifiedLive} of the returned posting(s) were not liveness-checked because the host refused the check. ` +
@@ -251,6 +254,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       returned: jobs.length,
       blocked,
       unverified_live: unverifiedLive,
+      unverified_urls: unverifiedUrls,
       elapsed_ms: Date.now() - started,
     },
   };
@@ -274,6 +278,7 @@ function empty(
       returned: 0,
       blocked: 0,
       unverified_live: 0,
+      unverified_urls: [],
       elapsed_ms: Date.now() - started,
     },
   };
