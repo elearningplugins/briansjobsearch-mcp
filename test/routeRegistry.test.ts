@@ -225,6 +225,9 @@ test("routing and execution normalize a sources list the same way", async () => 
 
   const messy = [" SmartRecruiters ", "GREENHOUSE", "greenhouse"];
   assert.deepEqual(normalizeSources(messy), ["smartrecruiters", "greenhouse"], "trimmed, lowercased, deduplicated");
+  // An empty list means the same as omitting the field; returning [] gave those two equivalent requests different sweep keys.
+  assert.equal(normalizeSources([]), undefined, "an empty list canonicalizes to omitted");
+  assert.equal(normalizeSources(["  "]), undefined, "so does a list of blanks");
 
   const selected = selectRoutes(messy).routes.map((r) => r.id);
   assert.ok(selected.includes("smartrecruiters-index"), "routing selects the index");
@@ -422,4 +425,3 @@ test("one refused candidate does not lose the rest of the run", async () => {
     globalThis.fetch = realFetch;
   }
 });
-

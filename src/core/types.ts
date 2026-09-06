@@ -89,7 +89,7 @@ export interface FindJobsMeta {
     rate_limited: boolean;
     /** Returned but not liveness-checked, because Wellfound refused the check. */
     unverified_live: number;
-    /** Network requests the leg actually issued, retries excluded. */
+    /** Network requests the leg actually issued, counted where they are sent — retries and redirect hops included. */
     requests: number;
     elapsed_ms: number;
   };

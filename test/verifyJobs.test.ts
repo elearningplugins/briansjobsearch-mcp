@@ -295,3 +295,28 @@ test("the verify_jobs output schema declares every field the tool returns", asyn
   const parsed = z.object({ ...verifyJobsOutputSchema, meta: z.object(metaShape as never).strict() }).strict().safeParse(result);
   assert.ok(parsed.success, `structuredContent must satisfy its own schema: ${JSON.stringify(parsed.error?.issues)}`);
 });
+
+// P2 from review: requests was incremented once per candidate, so a Greenhouse posting whose structured API misses and whose page is read as a fallback reported two of the three fetches it made.
+test("meta.requests counts the requests actually issued, fallbacks included", async () => {
+  let fetched = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    fetched++;
+    // The structured API misses, so enrichment falls back to reading the posting page, and liveness reads it again.
+    if (url.startsWith(GH)) {
+      return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    }
+    return {
+      status: 200, ok: true, url,
+      text: async () => `<h1>Product Manager</h1><p>Acme is hiring. Apply now.</p>`,
+      json: async () => ({}),
+    } as Response;
+  }) as typeof fetch;
+
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/777"],
+    freshness_hours: 0,
+  });
+  assert.ok(fetched > 1, `one candidate should cost more than one fetch here, got ${fetched}`);
+  assert.equal(result.meta.requests, fetched);
+});

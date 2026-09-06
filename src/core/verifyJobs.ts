@@ -3,7 +3,7 @@ import type { ClosedReason } from "../enrich/types.js";
 import { log } from "../log.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { mapLimit, RateLimitedError, BlockedError, TransientError } from "./http.js";
+import { mapLimit, withRequestCount, RateLimitedError, BlockedError, TransientError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
@@ -48,10 +48,12 @@ export interface VerifyJobsResult {
     blocked: number;
     /** How many of those were a 429 specifically, so a caller does not report a 403 as rate limiting. */
     blocked_rate_limited: number;
-    /** Network requests this call actually issued, retries excluded. */
+    /** Network requests this call actually issued, counted where they are sent — retries and redirect hops included. */
     requests: number;
     /** Returned but not liveness-checked, because the host refused the check. */
     unverified_live: number;
+    /** How many of the refused liveness checks were a 429, so a caller can report rate limiting rather than a plain refusal. */
+    unverified_rate_limited: number;
     /** Which of the returned postings those were, so a caller that filters further can recount them. */
     unverified_urls: string[];
     elapsed_ms: number;
@@ -139,10 +141,10 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   let blockedRateLimited = 0;
   let requests = 0;
   let blockedLive = new Set<string>();
+  let livenessRateLimited = 0;
   const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
-  const enriched = await mapLimit(examined, concurrency, async (candidate) => {
+  const enrichment = await withRequestCount(() => mapLimit(examined, concurrency, async (candidate) => {
     let fields;
-    requests++;
     try {
       fields = await enrich({
       url: candidate.url,
@@ -178,7 +180,9 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
-  });
+  }));
+  const enriched = enrichment.result;
+  requests += enrichment.requests;
 
   const open: Job[] = [];
   for (const entry of enriched) {
@@ -233,9 +237,11 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   let live = fresh;
   if (requireLive) {
     // The same concurrency enrichment used, because this refetches every posting against the same host and a burst here is the burst the caller asked us not to make.
-    requests += fresh.length;
-    const outcome = await filterLive(fresh, concurrency);
+    const checked = await withRequestCount(() => filterLive(fresh, concurrency));
+    const outcome = checked.result;
+    requests += checked.requests;
     blockedLive = new Set(outcome.blockedUrls);
+    livenessRateLimited = outcome.rateLimited;
     for (const dead of outcome.dead) {
       rejected.push({ url: dead.job.apply_url, reason: `not live: ${dead.reason}` });
     }
@@ -270,6 +276,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       blocked_rate_limited: blockedRateLimited,
       requests,
       unverified_live: unverifiedLive,
+      unverified_rate_limited: livenessRateLimited,
       unverified_urls: unverifiedUrls,
       elapsed_ms: Date.now() - started,
     },
@@ -296,6 +303,7 @@ function empty(
       blocked_rate_limited: 0,
       requests: 0,
       unverified_live: 0,
+      unverified_rate_limited: 0,
       unverified_urls: [],
       elapsed_ms: Date.now() - started,
     },

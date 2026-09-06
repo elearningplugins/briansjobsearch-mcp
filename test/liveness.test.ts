@@ -148,3 +148,31 @@ test("a refusal that throws is unverified too", async () => {
   assert.equal(verdict.live, true);
   assert.equal(verdict.blocked, true);
 });
+
+// P2 from review: a 429 collapsed into an untyped block, so Wellfound reported unverified postings with rate_limited false.
+test("a 429 liveness refusal is typed as rate limiting", async () => {
+  stubFetch({ "https://wellfound.com/jobs/1": { status: 429 } });
+  const verdict = await checkLiveness("https://wellfound.com/jobs/1");
+  assert.equal(verdict.blocked, true);
+  assert.equal(verdict.rateLimited, true);
+});
+
+test("a 403 liveness refusal is blocked but not rate limiting", async () => {
+  stubFetch({ "https://wellfound.com/jobs/1": { status: 403 } });
+  const verdict = await checkLiveness("https://wellfound.com/jobs/1");
+  assert.equal(verdict.blocked, true);
+  assert.equal(verdict.rateLimited, false);
+});
+
+test("filterLive carries the rate-limited count out of the batch", async () => {
+  stubFetch({
+    "https://wellfound.com/jobs/1": { status: 429 },
+    "https://wellfound.com/jobs/2": { status: 403 },
+  });
+  const jobs = ["https://wellfound.com/jobs/1", "https://wellfound.com/jobs/2"].map(
+    (url) => ({ apply_url: url }) as Job,
+  );
+  const outcome = await filterLive(jobs, 2);
+  assert.equal(outcome.blocked, 2);
+  assert.equal(outcome.rateLimited, 1);
+});

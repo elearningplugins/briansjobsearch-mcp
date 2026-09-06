@@ -255,10 +255,16 @@ export function isExcludedBoard(source: string, token: string): boolean {
   return excludedBoardReason(source, token) !== null;
 }
 
-/** The one canonical form of a `sources` list: trimmed, lowercased, deduplicated. */
+/**
+ * The one canonical form of a `sources` list: trimmed, lowercased, deduplicated,
+ * and undefined when nothing survives — an empty list means the same thing as
+ * omitting the field, and returning `[]` gave those two equivalent requests
+ * different sweep keys.
+ */
 export function normalizeSources(sources?: string[]): string[] | undefined {
   if (!sources) return undefined;
-  return [...new Set(sources.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  const named = [...new Set(sources.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  return named.length ? named : undefined;
 }
 
 export const DEFAULT_SOURCES = SOURCES.filter((s) => !s.aggregator).map((s) => s.slug);

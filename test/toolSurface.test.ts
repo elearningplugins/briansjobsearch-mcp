@@ -188,7 +188,27 @@ test("deep_sweep resolves its sources to runnable slugs", async () => {
     });
     const payload = (refused.structuredContent ?? {}) as { status?: string; rejection_reason?: string };
     assert.equal(payload.status, "rejected", "an unrunnable list must not start a sweep");
-    assert.match(payload.rejection_reason ?? "", /No runnable sources/);
+    assert.match(payload.rejection_reason ?? "", /nothing it can sweep/);
+    assert.deepEqual((payload as { call_instead?: string[] }).call_instead, ["expand_career_page"]);
+  } finally {
+    await close();
+  }
+});
+
+// P1 from review: a mixed list silently became ["greenhouse"], so the caller believed both routes were searched.
+test("deep_sweep rejects a partly unrunnable sources list", async () => {
+  const { resetRateLimits } = await import("../src/mcp/rateLimit.js");
+  resetRateLimits();
+  const { client, close } = await connect();
+  try {
+    const mixed = await client.callTool({
+      name: "deep_sweep",
+      arguments: { roles: ["QA Engineer"], sources: ["greenhouse", "career-page"] },
+    });
+    const payload = (mixed.structuredContent ?? {}) as { status?: string; rejection_reason?: string };
+    assert.equal(payload.status, "rejected", "a partly unrunnable list must not start a sweep either");
+    assert.match(payload.rejection_reason ?? "", /career-page/);
+    assert.doesNotMatch(payload.rejection_reason ?? "", /greenhouse/);
   } finally {
     await close();
   }

@@ -21,6 +21,7 @@ import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
 import { resolveSources } from "../core/queries.js";
+import { selectRoutes } from "../core/routeRegistry.js";
 import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
@@ -812,11 +813,26 @@ export function registerTools(server: McpServer): void {
         // Resolved to runnable slugs, or "GreenHouse" and a caller-directed token each start a sweep that the equivalent request would have shared.
         const requested = normalizeSources(args.sources);
         const runnable = requested ? resolveSources(requested).map((source) => source.slug) : undefined;
-        if (requested?.length && !runnable?.length) {
-          return {
-            status: "rejected",
-            rejection_reason: `No runnable sources in ${requested.join(", ")}. Call list_sources for valid slugs.`,
-          };
+        if (requested) {
+          // Every named source, not just the whole list: ["greenhouse", "career-page"] used to sweep Greenhouse alone and report success, so the caller believed both routes were searched.
+          const sweepable = new Set(runnable);
+          const unsweepable = requested.filter((token) => !sweepable.has(token));
+          if (unsweepable.length) {
+            const selection = selectRoutes(unsweepable);
+            const instead = selection.caller_directed.map((token) =>
+              token === "career-page" ? "expand_career_page" : "scan_site",
+            );
+            return {
+              status: "rejected",
+              rejection_reason:
+                `A sweep reads catalogued boards, and ${unsweepable.join(", ")} name(s) nothing it can sweep. ` +
+                (selection.caller_directed.length
+                  ? `${selection.caller_directed.join(" and ")} need(s) a URL or domain a \`sources\` array cannot carry. `
+                  : "") +
+                "Call list_sources for the slugs a sweep accepts, and drop or replace the rest.",
+              ...(instead.length ? { call_instead: instead } : {}),
+            };
+          }
         }
         const sweepInput = { ...args, roles, sources: runnable, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
         const handle = startSweep(sweepInput, createSweepRunner(sweepInput));

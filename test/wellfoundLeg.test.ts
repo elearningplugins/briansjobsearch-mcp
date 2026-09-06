@@ -40,7 +40,7 @@ test("the leg turns browse-page URLs into verified jobs", async () => {
           jobs: [job("https://wellfound.com/jobs/1-qa-engineer")],
           rejected: [],
           warnings: [],
-          meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+          meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
         };
       },
     },
@@ -112,7 +112,7 @@ test("the leg verifies at most its URL cap however many were discovered", async 
       }),
       verify: async (input) => {
         submitted = input.urls.length;
-        return { jobs: [], rejected: [], warnings: [], meta: { submitted, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 } };
+        return { jobs: [], rejected: [], warnings: [], meta: { submitted, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 0 } };
       },
     },
   );
@@ -193,7 +193,7 @@ test("the direct search shape is bounded in pages, time and postings verified", 
       },
       verify: async (input) => {
         verified = input.urls.length;
-        return { jobs: [], rejected: [], warnings: [], meta: { submitted: verified, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 } };
+        return { jobs: [], rejected: [], warnings: [], meta: { submitted: verified, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 0 } };
       },
     },
   );
@@ -265,7 +265,7 @@ test("the leg applies remote: false, dropping remote postings", async () => {
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
-        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 },
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 0 },
       }),
     },
   );
@@ -282,7 +282,7 @@ test("the leg applies remote: true, dropping on-site postings", async () => {
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
-        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 },
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 0 },
       }),
     },
   );
@@ -297,7 +297,7 @@ test("omitting remote keeps both", async () => {
       verify: async () => ({
         jobs: [remoteJob("https://wellfound.com/jobs/1-qa", true), remoteJob("https://wellfound.com/jobs/2-qa", false)],
         rejected: [], warnings: [],
-        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 0 },
+        meta: { submitted: 2, after_dedupe: 2, after_freshness: 2, after_liveness: 2, returned: 2, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 0 },
       }),
     },
   );
@@ -540,7 +540,7 @@ test("verification blocked on every posting is not a complete leg", async () => 
         jobs: [],
         rejected: [{ url: "https://wellfound.com/jobs/1-qa", reason: "the host rate-limited or blocked the request; try again later" }],
         warnings: ["1 posting(s) could not be read because the host rate-limited the request."],
-        meta: { submitted: 1, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, blocked_rate_limited: 1, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, blocked_rate_limited: 1, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -557,7 +557,7 @@ test("verification blocked on some postings is rate-limited but not failed", asy
         jobs: [job("https://wellfound.com/jobs/2-qa")],
         rejected: [{ url: "https://wellfound.com/jobs/1-qa", reason: "blocked" }],
         warnings: [],
-        meta: { submitted: 2, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 1, blocked_rate_limited: 1, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+        meta: { submitted: 2, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 1, blocked_rate_limited: 1, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -597,7 +597,7 @@ test("one blocked posting and one filtered-out read is not a failed leg", async 
           { url: "https://wellfound.com/jobs/2-qa", reason: "posted before the 24h window" },
         ],
         warnings: [],
-        meta: { submitted: 2, after_dedupe: 1, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, blocked_rate_limited: 1, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+        meta: { submitted: 2, after_dedupe: 1, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, blocked_rate_limited: 1, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -637,7 +637,7 @@ test("a refused liveness check caps the leg without claiming a browse rate limit
         jobs: [job("https://wellfound.com/jobs/1-qa")],
         rejected: [],
         warnings: [],
-        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 1, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 1, unverified_rate_limited: 0, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
       }),
     },
   );
@@ -656,7 +656,7 @@ test("a refused posting the remote filter drops is not counted as unverified", a
         jobs: [{ ...job("https://wellfound.com/jobs/1-qa"), remote: true }],
         rejected: [],
         warnings: [],
-        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 1, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 1, unverified_rate_limited: 0, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
       }),
     },
   );
@@ -725,7 +725,7 @@ test("a posting-page refusal is not reported as a browse rate limit", async () =
         jobs: [job("https://wellfound.com/jobs/2-qa")],
         rejected: [{ url: "https://wellfound.com/jobs/1-qa", reason: "the host refused or failed the request; try again later" }],
         warnings: [],
-        meta: { submitted: 2, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 1, blocked_rate_limited: 0, requests: 3, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+        meta: { submitted: 2, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 1, blocked_rate_limited: 0, requests: 3, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -744,7 +744,7 @@ test("a total posting-page refusal names verification, not the browse pages", as
         jobs: [],
         rejected: [{ url: "https://wellfound.com/jobs/1-qa", reason: "the host refused or failed the request; try again later" }],
         warnings: [],
-        meta: { submitted: 1, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, blocked: 1, blocked_rate_limited: 0, requests: 1, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
@@ -764,9 +764,62 @@ test("the leg reports the requests it actually made", async () => {
         rejected: [],
         warnings: [],
         // One enrichment fetch plus one liveness fetch.
-        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 2, unverified_live: 0, unverified_urls: [], elapsed_ms: 1 },
+        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 2, unverified_live: 0, unverified_rate_limited: 0, unverified_urls: [], elapsed_ms: 1 },
       }),
     },
   );
   assert.equal(result.meta.requests, 3, "one browse page and two posting fetches, not two");
+});
+
+const discovered = (urls: string[]) => ({
+  urls,
+  pages: [page("https://wellfound.com/role/r/qa-engineer", 200)],
+  planned: 1,
+  stopped: null,
+});
+
+// P1 from review: the catch returned failed with a null reason, so the sweep reported browse pages it had in fact read fine.
+test("a thrown verifier names verification as the stage that failed", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => discovered(["https://wellfound.com/jobs/1-qa"]),
+      verify: async () => {
+        throw new Error("verifier exploded");
+      },
+    },
+  );
+  assert.equal(result.meta.failed, true);
+  assert.equal(result.meta.failure_reason, "verification");
+});
+
+test("a thrown discovery names the browse pages as the stage that failed", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => {
+        throw new Error("discovery exploded");
+      },
+    },
+  );
+  assert.equal(result.meta.failed, true);
+  assert.equal(result.meta.failure_reason, "browse-pages");
+});
+
+// P2 from review: a 429 during the liveness check is the host throttling this leg, and reporting rate_limited false contradicted the field.
+test("a rate-limited liveness check sets rate_limited", async () => {
+  const result = await wellfoundLeg(
+    { roles: ["QA Engineer"] },
+    {
+      discover: async () => discovered(["https://wellfound.com/jobs/1-qa"]),
+      verify: async () => ({
+        jobs: [job("https://wellfound.com/jobs/1-qa")],
+        rejected: [],
+        warnings: [],
+        meta: { submitted: 1, after_dedupe: 1, after_freshness: 1, after_liveness: 1, returned: 1, blocked: 0, blocked_rate_limited: 0, requests: 1, unverified_live: 1, unverified_rate_limited: 1, unverified_urls: ["https://wellfound.com/jobs/1-qa"], elapsed_ms: 1 },
+      }),
+    },
+  );
+  assert.equal(result.meta.unverified_live, 1);
+  assert.equal(result.meta.rate_limited, true);
 });

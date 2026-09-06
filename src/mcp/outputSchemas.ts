@@ -139,6 +139,8 @@ export const verifyJobsOutputSchema = {
     blocked_rate_limited: z.number(),
     requests: z.number(),
     unverified_live: z.number(),
+    /** How many of those refusals were a 429, so a client can report rate limiting rather than a plain refusal. */
+    unverified_rate_limited: z.number(),
     /** Exactly which returned postings were not liveness-checked, so a client can mark those links unconfirmed. */
     unverified_urls: z.array(z.string()),
     elapsed_ms: z.number(),
@@ -310,6 +312,8 @@ export const vendorSearchOutputSchema = {
 
 export const deepSweepOutputSchema = {
   status: z.string(),
+  /** Tools to call for the requested sources this one cannot sweep. */
+  call_instead: z.array(z.string()).optional(),
   sweep_id: z.string().optional(),
   rejection_reason: z.string().optional(),
   active_sweeps: z.array(z.string()).optional(),

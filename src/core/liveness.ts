@@ -8,6 +8,8 @@ export interface LivenessVerdict {
   reason?: string;
   /** True when the host refused the check, so the verdict is indeterminate rather than evidence. */
   blocked?: boolean;
+  /** True when that refusal was a 429 specifically, so a caller can report rate limiting rather than a plain refusal. */
+  rateLimited?: boolean;
   /** Where the URL actually landed, after redirects. */
   finalUrl?: string;
 }
@@ -42,7 +44,7 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     }
     if (response.status === 403 || response.status === 429) {
       // Blocked from checking, not evidence the posting is gone.
-      return { live: true, blocked: true, reason: `unverified (http ${response.status})` };
+      return { live: true, blocked: true, rateLimited: response.status === 429, reason: `unverified (http ${response.status})` };
     }
     if (!response.ok) return { live: false, reason: `http ${response.status}` };
 
@@ -60,7 +62,7 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     log.debug("liveness check failed", { url, error: String(error) });
     // A refusal or a server outage that outlived its retries says nothing about the posting, and dropping it for either called a host's bad day a dead link.
     if (error instanceof RateLimitedError) {
-      return { live: true, blocked: true, reason: "unverified (rate limited)" };
+      return { live: true, blocked: true, rateLimited: true, reason: "unverified (rate limited)" };
     }
     if (error instanceof BlockedError) {
       return { live: true, blocked: true, reason: `unverified (http ${error.status})` };
@@ -79,6 +81,8 @@ export interface LivenessResult {
   blocked: number;
   /** Which postings those were, so a caller that truncates its results can count only the ones it kept. */
   blockedUrls: string[];
+  /** How many of the refusals were a 429, because collapsing those into an untyped block lost the one fact that says the host throttled us. */
+  rateLimited: number;
 }
 
 /** Checks a batch with bounded concurrency. */
@@ -88,17 +92,19 @@ export async function filterLive(jobs: Job[], concurrency = 6): Promise<Liveness
   const dead: Array<{ job: Job; reason: string }> = [];
 
   let blocked = 0;
+  let rateLimited = 0;
   const blockedUrls: string[] = [];
 
   jobs.forEach((job, index) => {
     const verdict = verdicts[index];
     if (verdict.blocked) {
       blocked++;
+      if (verdict.rateLimited) rateLimited++;
       blockedUrls.push(job.apply_url);
     }
     if (verdict.live) live.push(job);
     else dead.push({ job, reason: verdict.reason ?? "unknown" });
   });
 
-  return { live, dead, blocked, blockedUrls };
+  return { live, dead, blocked, blockedUrls, rateLimited };
 }

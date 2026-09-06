@@ -60,7 +60,7 @@ export interface WellfoundLegResult {
     rate_limited: boolean;
     /** Postings the host refused or failed to serve for a reason other than a 429. */
     refused: number;
-    /** Network requests this leg actually issued, retries excluded. */
+    /** Network requests this leg actually issued, counted where they are sent — retries and redirect hops included. */
     requests: number;
     urls_found: number;
     urls_verified: number;
@@ -136,7 +136,8 @@ export async function wellfoundLeg(
       `The Wellfound role-page leg failed: ${String(error)}. Wellfound postings may be missing from this run; ` +
         "the other legs are unaffected.",
     );
-    return empty([], false, 0, { failed: true });
+    // Named, because a leg that never reached a browse page has no page to infer a stage from, and a null reason made the sweep report browse pages that could not be reached.
+    return empty([], false, 0, { failed: true, failure_reason: "browse-pages" });
   }
 
   // A page that answered 429 is the host refusing, not a page with no jobs.
@@ -224,7 +225,9 @@ export async function wellfoundLeg(
         // Named, because the browse pages read fine here and reporting them unreachable sent the caller after the wrong problem.
         failure_reason: allBlocked ? "verification" : null,
         // Only a 429, because a 403 or a 503 on a posting page did not rate-limit anything.
-        rate_limited: rateLimited || verified.meta.blocked_rate_limited > 0,
+        // Liveness counts too: a 429 there is the host throttling this leg, and folding it into an untyped refusal reported unverified postings with rate_limited false.
+        rate_limited:
+          rateLimited || verified.meta.blocked_rate_limited > 0 || verified.meta.unverified_rate_limited > 0,
         refused: blocked - verified.meta.blocked_rate_limited,
         requests: discovered.pages.length + verified.meta.requests,
         planned: discovered.planned,
@@ -246,6 +249,8 @@ export async function wellfoundLeg(
       planned: discovered.planned,
       stopped: discovered.stopped,
       failed: true,
+      // The browse pages read fine; it was verification that threw, and reporting the pages unreachable sent the caller after the wrong problem.
+      failure_reason: "verification",
     });
   }
 }

@@ -1115,3 +1115,27 @@ test("an Agent installed before our first request is left alone", async (t) => {
   assert.equal(readDispatcher(), configured, "the configured Agent is still installed");
   assert.equal(configured.closed, false, "and was not closed");
 });
+
+test("withRequestCount counts every request its scope issues, nested scopes included", async () => {
+  const { withRequestCount } = await import("../src/core/http.js");
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    return { status: 200, ok: true, url, headers: new Headers(), text: async () => "", json: async () => ({}) } as unknown as Response;
+  }) as typeof fetch;
+
+  const outer = await withRequestCount(async () => {
+    await httpFetch("https://example.com/a");
+    // A nested scope reports its own two and still credits the scope around it.
+    const inner = await withRequestCount(async () => {
+      await httpFetch("https://example.com/b");
+      await httpFetch("https://example.com/c");
+      return "done";
+    });
+    assert.equal(inner.requests, 2);
+    assert.equal(inner.result, "done");
+    return "outer";
+  });
+  assert.equal(outer.requests, 3);
+  assert.equal(outer.result, "outer");
+  restore();
+});
