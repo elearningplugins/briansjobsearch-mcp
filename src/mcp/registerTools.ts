@@ -20,6 +20,7 @@ import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
+import { resolveSources } from "../core/queries.js";
 import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
@@ -213,7 +214,7 @@ const VERIFY_JOBS_DESCRIPTION = [
   "",
   "Anything discarded comes back in `rejected` with a reason, so you can tell the user \"3 of those are already closed\" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.",
   "",
-  "Not every returned posting was confirmed. When a host refuses the liveness check — a 403, a 429, a server error — the posting is returned rather than dropped, because a refusal is not evidence the job is gone. `meta.unverified_live` counts those and a warning names them. Say the link is unconfirmed rather than that the job is open.",
+  "Not every returned posting was confirmed: when a host refuses the liveness check the posting is kept, because a refusal is not evidence the job is gone. `meta.unverified_urls` names those links — call them unconfirmed, not open.",
 ].join("\n");
 
 const FIND_JOBS_DESCRIPTION = [
@@ -229,7 +230,7 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
   "",
-  "Every apply_url has been checked to still resolve to a live posting, except the `meta.counts.unverified_live` postings whose host refused the check — those are returned with a warning and their links are unconfirmed, not known good. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
+  "Every apply_url has been checked to still resolve to a live posting, except those `meta.unverified_urls` names — the host refused to confirm them, so call those links unconfirmed. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
 ].join("\n");
 
 const discoverWellfoundShape = {
@@ -808,8 +809,16 @@ export function registerTools(server: McpServer): void {
             rejection_reason: "No roles were provided after trimming whitespace.",
           };
         }
-        // Canonicalized here too, or "GreenHouse" and "greenhouse" describe one sweep and start two.
-        const sweepInput = { ...args, roles, sources: normalizeSources(args.sources), exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+        // Resolved to runnable slugs, or "GreenHouse" and a caller-directed token each start a sweep that the equivalent request would have shared.
+        const requested = normalizeSources(args.sources);
+        const runnable = requested ? resolveSources(requested).map((source) => source.slug) : undefined;
+        if (requested?.length && !runnable?.length) {
+          return {
+            status: "rejected",
+            rejection_reason: `No runnable sources in ${requested.join(", ")}. Call list_sources for valid slugs.`,
+          };
+        }
+        const sweepInput = { ...args, roles, sources: runnable, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
         const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
 
         if (handle.status === "rejected") {

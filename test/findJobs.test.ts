@@ -10,7 +10,7 @@ import type { Job } from "../src/core/types.js";
 const stubWellfound = async () => ({
   jobs: [],
   warnings: [],
-  meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 },
+  meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 },
 });
 
 

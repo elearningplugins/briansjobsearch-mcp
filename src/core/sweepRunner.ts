@@ -160,27 +160,34 @@ export function createSweepRunner(
       const wellfoundBounded = wellfound.meta.read < wellfound.meta.planned;
       const wellfoundState = wellfound.meta.failed
         ? "failed"
-        : wellfound.meta.rate_limited || wellfound.meta.unverified_live > 0 || wellfound.meta.unreachable > 0 || wellfoundBounded
+        : wellfound.meta.rate_limited || wellfound.meta.refused > 0 || wellfound.meta.unverified_live > 0 || wellfound.meta.unreachable > 0 || wellfoundBounded
           ? "capped"
           : "complete";
       leg("wellfound-roles", {
         state: wellfoundState,
-        requests: wellfound.meta.pages.length + wellfound.meta.urls_verified,
+        requests: wellfound.meta.requests,
         candidates: wellfound.meta.urls_found,
         unit: "posting URLs",
         jobs: wellfound.meta.jobs,
         rate_limited: wellfound.meta.rate_limited,
         ...(wellfoundState === "failed"
-          ? { detail: "no Wellfound browse page could be reached" }
+          ? {
+              detail:
+                wellfound.meta.failure_reason === "verification"
+                  ? "Wellfound refused every posting page, though its browse pages read fine"
+                  : "no Wellfound browse page could be reached",
+            }
           : wellfound.meta.rate_limited
-            ? { detail: "Wellfound rate-limited the browse pages" }
-            : wellfound.meta.unverified_live > 0
-              ? { detail: `${wellfound.meta.unverified_live} posting(s) returned without a liveness check, because Wellfound refused it` }
-              : wellfound.meta.unreachable > 0
-                ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
-                : wellfoundBounded
-                  ? { detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound` }
-                  : {}),
+            ? { detail: "Wellfound rate-limited the requests" }
+            : wellfound.meta.refused > 0
+              ? { detail: `${wellfound.meta.refused} Wellfound posting page(s) were refused or failed` }
+              : wellfound.meta.unverified_live > 0
+                ? { detail: `${wellfound.meta.unverified_live} posting(s) returned without a liveness check, because Wellfound refused it` }
+                : wellfound.meta.unreachable > 0
+                  ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
+                  : wellfoundBounded
+                    ? { detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound` }
+                    : {}),
       });
     }
 

@@ -270,8 +270,28 @@ test("a 403 during enrichment is a refusal, not an unreadable page", async () =>
   const result = await verifyJobs({ urls: ["https://wellfound.com/jobs/1-qa"] });
   assert.equal(result.meta.blocked, 1, "the host refused; it did not serve an empty page");
   assert.ok(
-    result.rejected.some((r) => r.reason.includes("rate-limited or blocked")),
+    result.rejected.some((r) => r.reason.includes("refused or failed")),
     `expected a refusal reason, got ${JSON.stringify(result.rejected)}`,
   );
-  assert.ok(result.warnings.some((w) => w.includes("rate-limited the request")), "and it is disclosed");
+  assert.ok(result.warnings.some((w) => w.includes("refused or failed the request")), "and it is disclosed");
+  assert.equal(result.meta.blocked_rate_limited, 0, "a 403 is a refusal, not rate limiting");
+});
+
+// P1 from review: meta.unverified_urls was returned but undeclared, so structuredContent violated a schema that sets additionalProperties: false.
+test("the verify_jobs output schema declares every field the tool returns", async () => {
+  const { verifyJobsOutputSchema } = await import("../src/mcp/outputSchemas.js");
+  const { z } = await import("zod");
+  const fixture = {
+    "111": { title: "Product Manager", posted: hoursAgo(2) },
+    "222": { title: "Staff Engineer", posted: hoursAgo(3) },
+  };
+  stubAtsRefusingLiveness(fixture, "222");
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/111", "https://job-boards.greenhouse.io/acme/jobs/222"],
+  });
+  assert.ok(result.meta.unverified_urls.length > 0, "the run really did produce the field");
+  // Strict on meta too, because that is the object the undeclared fields were landing in.
+  const metaShape = (verifyJobsOutputSchema.meta as unknown as { shape: Record<string, unknown> }).shape;
+  const parsed = z.object({ ...verifyJobsOutputSchema, meta: z.object(metaShape as never).strict() }).strict().safeParse(result);
+  assert.ok(parsed.success, `structuredContent must satisfy its own schema: ${JSON.stringify(parsed.error?.issues)}`);
 });

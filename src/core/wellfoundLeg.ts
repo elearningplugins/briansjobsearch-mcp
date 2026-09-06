@@ -52,10 +52,16 @@ export interface WellfoundLegResult {
     stopped: WellfoundDiscovery["stopped"];
     /** True when no browse page answered, so the platform went unsearched. */
     failed: boolean;
+    /** Which stage failed, because "no browse page could be reached" is false when the pages read fine and verification was refused. */
+    failure_reason: "browse-pages" | "verification" | null;
     /** Browse pages fetched, and how they answered. */
     pages: WellfoundDiscovery["pages"];
-    /** True when a 429 cut discovery short, so coverage is partial not empty. */
+    /** True when a 429 cut discovery or verification short, so coverage is partial not empty. */
     rate_limited: boolean;
+    /** Postings the host refused or failed to serve for a reason other than a 429. */
+    refused: number;
+    /** Network requests this leg actually issued, retries excluded. */
+    requests: number;
     urls_found: number;
     urls_verified: number;
     /** Returned without a liveness check, because the host refused it; the leg is partial, not complete. */
@@ -86,7 +92,12 @@ export async function wellfoundLeg(
     rateLimited: boolean,
     found = 0,
     // Defaulted to the pages read, for the paths that never reached discovery.
-    bounds: { planned?: number; stopped?: WellfoundDiscovery["stopped"]; failed?: boolean } = {},
+    bounds: {
+      planned?: number;
+      stopped?: WellfoundDiscovery["stopped"];
+      failed?: boolean;
+      failure_reason?: WellfoundLegResult["meta"]["failure_reason"];
+    } = {},
   ): WellfoundLegResult => ({
     jobs: [],
     warnings,
@@ -98,7 +109,10 @@ export async function wellfoundLeg(
       stopped: bounds.stopped ?? null,
       // Stated by the caller wherever it knows, because a leg that never got as far as a page, or that read pages and then could not verify any of them, has no status-0 page to infer a failure from.
       failed: bounds.failed ?? (pages.length > 0 && pages.every((page) => isUnreachable(page))),
+      failure_reason: bounds.failure_reason ?? (pages.length > 0 && pages.every((page) => isUnreachable(page)) ? "browse-pages" : null),
       rate_limited: rateLimited,
+      refused: 0,
+      requests: pages.length,
       urls_found: found,
       urls_verified: 0,
       unverified_live: 0,
@@ -207,8 +221,12 @@ export async function wellfoundLeg(
         unreachable,
         // Blocked verification is the host refusing, which is retryable and is not the same as Wellfound having nothing.
         failed: allBlocked,
-        // Only a 429, because the sweep's detail line says this rate-limited the browse pages and a 403 during verification did no such thing.
-        rate_limited: rateLimited || blocked > 0,
+        // Named, because the browse pages read fine here and reporting them unreachable sent the caller after the wrong problem.
+        failure_reason: allBlocked ? "verification" : null,
+        // Only a 429, because a 403 or a 503 on a posting page did not rate-limit anything.
+        rate_limited: rateLimited || verified.meta.blocked_rate_limited > 0,
+        refused: blocked - verified.meta.blocked_rate_limited,
+        requests: discovered.pages.length + verified.meta.requests,
         planned: discovered.planned,
         read: discovered.pages.length,
         stopped: discovered.stopped,

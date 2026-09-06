@@ -165,7 +165,7 @@ test("the descriptions admit that some returned links are unconfirmed", async ()
     for (const name of ["verify_jobs", "find_jobs"]) {
       const description = tools.find((t) => t.name === name)!.description ?? "";
       assert.ok(
-        /unverified_live/.test(description),
+        /unverified_urls/.test(description),
         `${name} must point at the field that says which links were not checked`,
       );
     }
@@ -173,6 +173,22 @@ test("the descriptions admit that some returned links are unconfirmed", async ()
       !/and confirmed still open/.test(tools.find((t) => t.name === "verify_jobs")!.description ?? ""),
       "the unqualified promise is gone",
     );
+  } finally {
+    await close();
+  }
+});
+
+// P2 from review: lowercasing was not enough — an unrunnable token still reached the sweep key, and an entirely unrunnable list started an empty background sweep.
+test("deep_sweep resolves its sources to runnable slugs", async () => {
+  const { client, close } = await connect();
+  try {
+    const refused = await client.callTool({
+      name: "deep_sweep",
+      arguments: { roles: ["QA Engineer"], sources: ["career-page"] },
+    });
+    const payload = (refused.structuredContent ?? {}) as { status?: string; rejection_reason?: string };
+    assert.equal(payload.status, "rejected", "an unrunnable list must not start a sweep");
+    assert.match(payload.rejection_reason ?? "", /No runnable sources/);
   } finally {
     await close();
   }

@@ -3,7 +3,7 @@ import { log } from "../log.js";
 import { createProviderAsync, type SearchProvider } from "../providers/index.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { RateLimitedError, mapLimit } from "./http.js";
+import { RateLimitedError, BlockedError, TransientError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
 import { filterLive } from "./liveness.js";
 import { jobId, normalizeRoles } from "./normalize.js";
@@ -317,6 +317,7 @@ async function runPipeline(
       jobs_found: found.meta.jobs,
       rate_limited: found.meta.rate_limited,
       unverified_live: found.meta.unverified_live,
+      requests: found.meta.requests,
       elapsed_ms: found.meta.elapsed_ms,
     };
   }
@@ -361,8 +362,19 @@ async function runPipeline(
     warnings.push(`Examined the first ${MAX_CANDIDATES} of ${rawHits.length} candidates.`);
   }
 
+  let refusedEnrichment = 0;
   const enriched = await mapLimit(uniqueHits, 6, async (hit) => {
-    const fields = await enrich(hit);
+    let fields;
+    try {
+      fields = await enrich(hit);
+    } catch (error) {
+      // One host refusing must not lose the search, catalog, vendor and Wellfound results this run already has.
+      if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError) {
+        refusedEnrichment++;
+        return null;
+      }
+      throw error;
+    }
     const job: Job = {
       id: jobId(fields.apply_url),
       title: fields.title,
@@ -381,7 +393,13 @@ async function runPipeline(
     return { job, closed: Boolean(fields.closed) };
   });
 
-  const openJobs = enriched.filter((entry) => !entry.closed && entry.job.title).map((entry) => entry.job);
+  if (refusedEnrichment) {
+    warnings.push(
+      `${refusedEnrichment} candidate posting(s) could not be read because the host refused or failed the request. ` +
+        "They are not closed — they are simply unread, and retrying later may return them.",
+    );
+  }
+  const openJobs = enriched.filter((entry) => entry !== null && !entry.closed && entry.job.title).map((entry) => entry!.job);
 
   // --- board expansion ------------------------------------------------------
 
@@ -447,11 +465,12 @@ async function runPipeline(
   const jobs = liveness.live.slice(0, limit);
   // The tool promises every apply_url was checked, so a posting the host refused to confirm has to say so rather than pass as verified.
   const blockedLive = new Set(liveness.blockedUrls);
-  const unverifiedLive = jobs.filter((job) => blockedLive.has(job.apply_url)).length;
+  const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
+  const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(
-      `${unverifiedLive} of the returned posting(s) could not be liveness-checked because the host refused the check. ` +
-        "They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.",
+      `${unverifiedLive} of the returned posting(s) could not be liveness-checked because the host refused the check: ` +
+        `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`,
     );
   }
   if (!jobs.length) warnings.push("No live postings matched this search in the requested window.");
@@ -470,6 +489,7 @@ async function runPipeline(
         returned: jobs.length,
         unverified_live: unverifiedLive,
       },
+      unverified_urls: unverifiedUrls,
       vendor: vendorMetaOut,
       wellfound: wellfoundMetaOut,
       catalog: catalogMetaOut,
@@ -492,6 +512,7 @@ function emptyResult(
       queried_sources: queried,
       provider,
       counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, unverified_live: 0 },
+      unverified_urls: [],
       elapsed_ms: Date.now() - started,
     },
   };

@@ -168,7 +168,7 @@ test("a sweep starts a stale refresh in the background and says so", async () =>
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: ["hacker-news"] }),
         start: () => { started++; },
@@ -187,7 +187,7 @@ test("a sweep starts nothing when every board source is current", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: [] }),
         start: () => { started++; },
@@ -234,7 +234,7 @@ test("a sweep survives a refresh schedule that cannot be read", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, rate_limited: false, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
       boardRefresh: {
         status: () => { throw new Error("EACCES"); },
         start: () => {},

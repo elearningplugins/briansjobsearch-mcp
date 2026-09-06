@@ -1,4 +1,4 @@
-import { RateLimitedError, BlockedError } from "../core/http.js";
+import { RateLimitedError, BlockedError, TransientError } from "../core/http.js";
 import { log } from "../log.js";
 import { sourceForUrl } from "../core/sources.js";
 import type { RawHit } from "../core/types.js";
@@ -33,7 +33,7 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
     // indistinguishable downstream, so a rate-limited run reported "no job
     // posting could be read" for pages that read perfectly a minute earlier —
     // telling the caller to give up when the right answer was to wait.
-    if (error instanceof RateLimitedError || error instanceof BlockedError) throw error;
+    if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError) throw error;
     log.debug("enrich failed", { url: hit.url, error: String(error) });
   }
   return fallback(hit);

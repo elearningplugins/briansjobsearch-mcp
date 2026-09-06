@@ -35,6 +35,8 @@ const findJobsMetaShape = {
     /** Returned but not liveness-checked, because the host refused the check. */
     unverified_live: z.number(),
   }),
+  /** Exactly which returned postings those were, so a client can mark those links unconfirmed. */
+  unverified_urls: z.array(z.string()),
   elapsed_ms: z.number(),
   vendor: z.object({
     queries: z.number(),
@@ -64,6 +66,7 @@ const findJobsMetaShape = {
     jobs_found: z.number(),
     rate_limited: z.boolean(),
     unverified_live: z.number(),
+    requests: z.number(),
     elapsed_ms: z.number(),
   }).optional(),
   sweep: z.object({
@@ -133,7 +136,11 @@ export const verifyJobsOutputSchema = {
     after_liveness: z.number(),
     returned: z.number(),
     blocked: z.number(),
+    blocked_rate_limited: z.number(),
+    requests: z.number(),
     unverified_live: z.number(),
+    /** Exactly which returned postings were not liveness-checked, so a client can mark those links unconfirmed. */
+    unverified_urls: z.array(z.string()),
     elapsed_ms: z.number(),
   }),
 };
