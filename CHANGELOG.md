@@ -66,6 +66,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Corrected 23 Zoho catalog display names from each board's own published
+  identity, so searches such as “Amazon” no longer return another company's
+  board under the searched-for name. Added `catalog:rename` for guarded,
+  name-only corrections to existing catalog rows. (#96)
 - An exhaustive catalog sweep exhausted the heap and aborted at 24,400 of
   93,308 boards. The board cache was bounded at 40,000 entries — a bound it
   could never reach, because a cached posting retained far more than it held: a

@@ -15,7 +15,7 @@ import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "..
 import { extractSalary } from "../src/enrich/salary.js";
 import { rememberPostings } from "../src/core/boardCache.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
-import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
+import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -957,7 +957,7 @@ test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", asy
   assert.ok(hit, `expected Senior QA among ${result.jobs.map((j) => j.title).join(", ") || "(none)"}`);
   assert.equal(hit?.source, "zoho");
   assert.ok(hit?.posted_at, "Date_Opened should be attached from the detail page");
-  assert.match(hit?.posted_at ?? "", /^2026-08-25/);
+  assert.equal(hit?.posted_at, `${EMBRACE_DATE_OPENED}T00:00:00.000Z`);
   // Day-resolution ATS dates are medium everywhere (BambooHR, Workday day stamps, …).
   assert.equal(hit?.freshness_confidence, "medium");
   assert.match(hit?.apply_url ?? "", /720166000044120234/);
