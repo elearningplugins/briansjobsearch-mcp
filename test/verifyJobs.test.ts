@@ -2,7 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { verifyJobs, MAX_VERIFY_URLS, closedReason } from "../src/core/verifyJobs.js";
-import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
+import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -200,7 +200,7 @@ test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
   const job = result.jobs[0];
   assert.match(job.title, /senior qa automation/i);
   assert.ok(job.posted_at, "Date_Opened should populate posted_at");
-  assert.match(job.posted_at ?? "", /^2026-08-25/);
+  assert.equal(job.posted_at, `${EMBRACE_DATE_OPENED}T00:00:00.000Z`);
   assert.equal(job.freshness_confidence, "medium");
   assert.equal(job.source, "zoho");
 });
