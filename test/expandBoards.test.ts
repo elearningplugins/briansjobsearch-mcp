@@ -1927,6 +1927,87 @@ test("SmartRecruiters pay is read from the posting's own sections", async () => 
   }
 });
 
+test("SmartRecruiters previews use job-description prose rather than section headings", async (t) => {
+  const cases = [
+    {
+      name: "empty company description does not emit its heading",
+      sections: {
+        companyDescription: { title: "Company Description", text: "" },
+        jobDescription: { title: "Job Description", text: "<p>Build automated tests for New York City's digital services.</p>" },
+        additionalInformation: { title: "Additional Information", text: "<p>Salary range: $120,000 - $150,000 per year.</p>" },
+      },
+      expected: "Build automated tests for New York City's digital services.",
+      salary: "$120,000 - $150,000 per year",
+    },
+    {
+      name: "long company boilerplate does not hide the job description",
+      sections: {
+        companyDescription: { title: "Company Description", text: `<p>${"We build software for cities. ".repeat(30)}</p>` },
+        jobDescription: { title: "Job Description", text: "<p>Own our Playwright test suite.</p>" },
+        additionalInformation: { title: "Additional Information", text: "<p>Salary range: $120,000 - $150,000 per year.</p>" },
+      },
+      expected: "Own our Playwright test suite.",
+      salary: "$120,000 - $150,000 per year",
+    },
+    {
+      name: "localized headings do not need an English stripping rule",
+      sections: {
+        companyDescription: { title: "Description de l'entreprise", text: "<p>Notre entreprise.</p>" },
+        jobDescription: { title: "Description du poste", text: "<p>Automatisez les tests de notre plateforme.</p>" },
+      },
+      expected: "Automatisez les tests de notre plateforme.",
+      salary: null,
+    },
+    {
+      name: "a missing job-description section falls back to other section bodies",
+      sections: {
+        qualifications: { title: "Qualifications", text: "<p>Experience with Playwright.</p>" },
+        additionalInformation: { title: "Additional Information", text: "<p>Salary range: $120,000 - $150,000 per year.</p>" },
+      },
+      expected: "Experience with Playwright. Salary range: $120,000 - $150,000 per year.",
+      salary: "$120,000 - $150,000 per year",
+    },
+    {
+      name: "blank section bodies do not become heading-only previews",
+      sections: {
+        companyDescription: { title: "Company Description", text: "" },
+        jobDescription: { title: "Job Description", text: "<p> </p>" },
+      },
+      expected: "",
+      salary: null,
+    },
+  ];
+  for (const [index, fixture] of cases.entries()) {
+    await t.test(fixture.name, async () => {
+      const original = globalThis.fetch;
+      const token = `SnippetPreview${index}`;
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        if (String(input).includes("/postings/")) {
+          return new Response(JSON.stringify({ jobAd: { sections: fixture.sections } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ content: [{
+          id: 744000149000000 + index,
+          name: "QA Engineer",
+          releasedDate: new Date().toISOString(),
+          location: { city: "Brooklyn", country: "us" },
+        }] }), { status: 200 });
+      }) as typeof fetch;
+      try {
+        const result = await expandBoards({
+          boards: [{ source: "smartrecruiters", token }],
+          freshness_hours: 24,
+          defer_salary: false,
+        });
+        assert.equal(result.jobs.length, 1);
+        assert.equal(result.jobs[0]!.snippet, fixture.expected);
+        assert.equal(result.jobs[0]!.salary, fixture.salary, "salary still comes from the full posting");
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+});
+
 test("Lever pay is found when only the HTML fields are populated", async () => {
   // Pingwind's QA posting has descriptionPlain, descriptionBodyPlain and
   // additionalPlain all empty, while description and descriptionBody carry the

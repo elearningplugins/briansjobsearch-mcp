@@ -3067,7 +3067,12 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
           .join(" ");
         const description = plainText(text);
         job.salary = extractSalary(description) || null;
-        fillSnippet(job, description);
+        // Preview the canonical job-description body; keep all sections for salary extraction.
+        const jobDescription = plainText(String(sections.jobDescription?.text ?? ""));
+        const sectionBodies = Object.values(sections)
+          .map((section: any) => String(section?.text ?? ""))
+          .join(" ");
+        fillSnippet(job, jobDescription || plainText(sectionBodies));
         return;
       }
 
