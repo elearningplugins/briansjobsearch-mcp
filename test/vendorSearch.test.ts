@@ -207,6 +207,78 @@ test("every role is searched, because employers name the same job differently", 
   assert.ok(asked.some((u) => /sdet/i.test(u)));
 });
 
+test("limit zero returns all unique jobs across pages and roles", async () => {
+  const job = (id: string, title: string) => ({
+    title, state: "published", created: new Date(NOW).toISOString(),
+    company: { title: `Acme ${id}` }, url: `https://jobs.workable.com/view/${id}`,
+  });
+  const first = job("unlimited-1", "QA Engineer");
+  const { asked, fetch } = fakeFetcher({
+    "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer": {
+      jobs: [first, job("unlimited-2", "QA Engineer")], nextPageToken: "next",
+    },
+    "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer&pageToken=next": {
+      jobs: [first, job("unlimited-3", "QA Engineer")],
+    },
+    "https://jobs.workable.com/api/v1/jobs?query=SDET": { jobs: [job("unlimited-4", "SDET")] },
+  });
+  const result = await vendorSearch(
+    { roles: ["QA Engineer", "SDET"], widen_roles: false, limit: 0 },
+    { fetch, now: () => NOW, record: () => {} },
+  );
+  assert.equal(result.jobs.length, 4);
+  assert.equal(new Set(result.jobs.map((j) => j.apply_url)).size, 4);
+  assert.ok(asked.some((url) => url.includes("pageToken=next")));
+  assert.ok(asked.some((url) => url.includes("query=SDET")));
+  assert.equal(result.meta.queries, 5);
+  assert.equal(result.meta.exhausted, true);
+});
+
+test("positive and omitted vendor limits retain their existing caps", async (t) => {
+  for (const [name, limit, expected] of [["positive", 2, 2], ["default", undefined, 50]] as const) {
+    await t.test(name, async () => {
+      const { asked, fetch } = fakeFetcher({
+        "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer": {
+          jobs: Array.from({ length: 110 }, (_, i) => ({
+            title: "QA Engineer", state: "published", created: new Date(NOW - i * 1_000).toISOString(),
+            company: { title: `Acme ${i}` }, url: `https://jobs.workable.com/view/capped-${i}`,
+          })),
+        },
+      });
+      const result = await vendorSearch(
+        { roles: ["QA Engineer", "SDET"], widen_roles: false, limit },
+        { fetch, now: () => NOW, record: () => {} },
+      );
+      assert.equal(result.jobs.length, expected);
+      assert.equal(result.jobs[0]!.posted_at, new Date(NOW).toISOString());
+      assert.equal(asked.some((url) => /SDET/.test(url)), false);
+      assert.equal(result.meta.exhausted, false);
+    });
+  }
+});
+
+test("limit zero still respects vendor page and request caps", async () => {
+  const result = await vendorSearch(
+    { roles: Array.from({ length: 8 }, (_, i) => `QA Engineer ${i}`), widen_roles: false, limit: 0 },
+    {
+      fetch: async (url) => {
+        if (url.includes("smartrecruiters")) return { content: [] };
+        const title = new URL(url).searchParams.get("query")!;
+        const page = new URL(url).searchParams.get("pageToken") ?? "0";
+        return { nextPageToken: String(Number(page) + 1), jobs: [{
+          title, state: "published", created: new Date(NOW).toISOString(),
+          company: { title: `Acme ${page}` }, url: `https://jobs.workable.com/view/${encodeURIComponent(title)}-${page}`,
+        }] };
+      },
+      now: () => NOW, record: () => {},
+    },
+  );
+  assert.equal(result.meta.queries, MAX_VENDOR_QUERIES);
+  assert.equal(result.jobs.length, (MAX_VENDOR_QUERIES / (MAX_VENDOR_PAGES + 1)) * MAX_VENDOR_PAGES);
+  assert.equal(result.meta.exhausted, false);
+  assert.ok(result.warnings.some((warning) => /Stopped after 24 requests/.test(warning)));
+});
+
 test("postings outside the freshness window are dropped", async () => {
   const old = {
     content: [{

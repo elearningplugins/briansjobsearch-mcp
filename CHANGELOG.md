@@ -66,6 +66,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `vendor_search` honors `limit: 0` as no result-count limit, returning all
+  unique matches and continuing through later roles. Request, page, and time
+  budgets still apply; positive limits and the default of 50 are unchanged.
+
 - SmartRecruiters report previews use the job-description section's prose,
   without section headings or preceding company boilerplate. Missing job
   descriptions fall back to section bodies; salary extraction still reads

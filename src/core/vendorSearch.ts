@@ -198,6 +198,7 @@ export interface VendorSearchInput {
    * Omit to keep both. Matches expand_boards and the catalog sweep leg.
    */
   remote?: boolean;
+  // Maximum jobs to return; zero means no result-count limit, and omission defaults to 50.
   limit?: number;
   /** When set, only query vendor indexes for these sources (smartrecruiters, workable). */
   sources?: string[];
@@ -260,7 +261,7 @@ export async function vendorSearch(
   const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const freshnessHours = input.freshness_hours ?? 24;
   const cutoff = now() - freshnessHours * 3600_000;
-  const limit = Math.max(1, input.limit ?? 50);
+  const limit = input.limit === 0 ? Number.POSITIVE_INFINITY : Math.max(1, input.limit ?? 50);
   const platforms = vendorPlatformsForSources(input.sources);
   const searchSmartRecruiters = platforms.includes("smartrecruiters");
   const searchWorkable = platforms.includes("workable");
