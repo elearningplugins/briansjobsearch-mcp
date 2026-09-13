@@ -224,3 +224,17 @@ test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
   assert.equal(job.freshness_confidence, "medium");
   assert.equal(job.source, "zoho");
 });
+
+
+test("verification preserves TELECOMMUTE over onsite title wording", async () => {
+  globalThis.fetch = (async () => new Response(`<script type="application/ld+json">${JSON.stringify({
+    "@type": "JobPosting", title: "QA Engineer (in-person onboarding)",
+    datePosted: hoursAgo(1), jobLocationType: "TELECOMMUTE",
+    jobLocation: { address: { addressLocality: "Chicago", addressCountry: "US" } },
+    hiringOrganization: { name: "Example" },
+  })}</script>`, { status: 200 })) as typeof fetch;
+  const result = await verifyJobs({ urls: ["https://example.com/jobs/structured-remote"], require_live: false });
+  assert.equal(result.jobs.length, 1);
+  assert.equal(result.jobs[0]!.workplace, "remote");
+  assert.equal(result.jobs[0]!.remote, true);
+});

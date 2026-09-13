@@ -196,9 +196,10 @@ export interface ExpandBoardsInput {
   widen_roles?: boolean;
   exclude?: string[];
   /**
-   * `true` keeps only remote postings, `false` keeps only on-site ones, and
-   * omitting it keeps both. A platform's own remote flag is trusted where it
-   * gives one; otherwise the location and title are read for the word.
+   * `true` keeps remote postings; `false` keeps non-remote postings, including
+   * hybrid and unknown postings with a false fallback. Omit for both.
+   * Known workplace classifications determine the flag; unknown classifications
+   * retain the platform flag or location/title fallback.
    */
   remote?: boolean;
   /** Maximum jobs to return. Default 50; **0 means no limit**. */
@@ -487,9 +488,10 @@ interface RawPosting {
   apply_url: string;
   snippet: string;
   /**
-   * `true` keeps only remote postings, `false` keeps only on-site ones, and
-   * omitting it keeps both. A platform's own remote flag is trusted where it
-   * gives one; otherwise the location and title are read for the word.
+   * `true` keeps remote postings; `false` keeps non-remote postings, including
+   * hybrid and unknown postings with a false fallback. Omit for both.
+   * Known workplace classifications determine the flag; unknown classifications
+   * retain the platform flag or location/title fallback.
    */
   remote?: boolean;
   /** How the job is worked, where the platform states it outright. */
@@ -2709,14 +2711,36 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     returned = [];
     candidatesRead = 0;
     let excludedByWorkplace = 0;
+    let workdayAttempts = 0;
+    let uncheckedWorkday = 0;
+    // Bound detail requests across all boards, including unlimited-result calls.
+    // Scanning other sources remains free after Workday uses this allowance.
+    const workdayAttemptLimit = Math.min(50, limit * 5);
     // Refill after detail filtering so a hybrid Workday candidate cannot consume a remote result slot.
     while (candidatesRead < kept.length && returned.length < limit) {
-      const batch = kept.slice(candidatesRead, candidatesRead + Math.min(50, limit - returned.length));
+      const batch: Job[] = [];
+      const batchSize = Math.min(50, limit - returned.length);
+      while (candidatesRead < kept.length && batch.length < batchSize) {
+        const job = kept[candidatesRead++]!;
+        if (job.source === "workday") {
+          if (workdayAttempts >= workdayAttemptLimit) {
+            uncheckedWorkday++;
+            continue;
+          }
+          workdayAttempts++;
+        }
+        batch.push(job);
+      }
       await sharpenWorkdayPostings(batch);
       const matching = batch.filter((job) => job.remote === input.remote);
       excludedByWorkplace += batch.length - matching.length;
       returned.push(...matching);
-      candidatesRead += batch.length;
+    }
+    if (uncheckedWorkday) {
+      warnings.push(
+        `Workday detail budget reached (${workdayAttempts} attempts): skipped ${uncheckedWorkday} candidate(s) ` +
+          "whose workplace classification was not checked. Split the Workday boards across calls or narrow roles to check them.",
+      );
     }
     if (excludedByWorkplace) {
       warnings.push(`Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`);
@@ -2739,13 +2763,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   if (!returned.length) {
     warnings.push(
-      `None of the ${seen} postings on those ${boards.length} board(s) were published in the last ${freshnessHours}h.`,
+      `No postings on those ${boards.length} board(s) matched the requested freshness, role, and remote filters.`,
     );
   }
 
-  // A short answer must never look like a complete one. `limit` is capped at
-  // 200 and there is no offset, so a board with more matches than the cap
-  // cannot be read in full — and `jobs` alone gives the caller no way to tell
+  // A short answer must never look like a complete one. A positive `limit`
+  // leaves candidates unread and there is no offset — `jobs` alone cannot tell
   // that apart from having found everything. In the 2026-08-26 validation run
   // one call returned 200 of 660 matches, silently, and the 30% shortfall was
   // only caught by re-reading the same boards in smaller batches.

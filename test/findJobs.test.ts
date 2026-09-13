@@ -470,3 +470,27 @@ test("when a full sweep is rejected, find_jobs still runs the catalog and vendor
   assert.ok(result.jobs.some((j) => j.company === "catalog-co"));
   assert.ok(result.jobs.some((j) => j.company === "index-co"));
 });
+
+
+test("find_jobs retains structured remote page assertions when titles mention onboarding", async () => {
+  const url = "https://example.com/jobs/structured-remote";
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(`<script type="application/ld+json">${JSON.stringify({
+    "@type": "JobPosting", title: "QA Engineer (in-person onboarding)",
+    datePosted: new Date().toISOString(), jobLocationType: "TELECOMMUTE",
+    jobLocation: { address: { addressLocality: "Chicago", addressCountry: "US" } },
+    hiringOrganization: { name: "Example" },
+  })}</script>`, { status: 200 })) as typeof fetch;
+  try {
+    const provider: SearchProvider = { name: "stub", search: async () => [{ url, title: "QA Engineer", snippet: "", source: "generic" }] };
+    const result = await findJobs(
+      { roles: ["QA Engineer"], remote: true, use_catalog: false, expand_boards: false },
+      { provider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch },
+    );
+    assert.equal(result.jobs.length, 1);
+    assert.equal(result.jobs[0]!.workplace, "remote");
+    assert.equal(result.jobs[0]!.remote, true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

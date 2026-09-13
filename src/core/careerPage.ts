@@ -130,7 +130,7 @@ export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
         ? posting.hiringOrganization
         : (posting.hiringOrganization?.name ?? "");
     const location = locationOf(posting.jobLocation);
-    const workplace = classifyWorkplace(null, `${location} ${String(posting.title)}`);
+    const workplace = classifyWorkplace(posting.jobLocationType, `${location} ${String(posting.title)}`);
 
     jobs.push({
       id: jobId(applyUrl),

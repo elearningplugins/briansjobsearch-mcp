@@ -283,3 +283,20 @@ test("remoteness is said once, not twice", () => {
   assert.equal(locationLabel("Remote, Bengaluru, in"), "Remote · 🇮🇳 Bengaluru, India");
   assert.equal(locationLabel("Remote"), "Remote");
 });
+
+
+test("optional office visits and onboarding preserve remote wording", () => {
+  for (const text of [
+    "Remote (optional onsite attendance)",
+    "Remote with in-person onboarding",
+    "Remote / optional in-office days",
+    "Remote (onsite attendance is optional)",
+    "Remote with onboarding in person",
+  ]) assert.equal(classifyWorkplace(null, text), "remote", text);
+  assert.equal(classifyWorkplace(null, "Chicago (optional onsite attendance)"), null);
+  assert.equal(classifyWorkplace(null, "Remote equipment lab - On-site"), "onsite");
+  assert.equal(classifyWorkplace(null, "Remote with required in-office days"), "onsite");
+  assert.equal(classifyWorkplace(null, "Hybrid Remote with optional onsite onboarding"), "hybrid");
+  assert.equal(classifyWorkplace("TELECOMMUTE", "On-site onboarding"), "remote");
+  assert.equal(classifyWorkplace("OnSite", "Remote with optional onsite attendance"), "onsite");
+});

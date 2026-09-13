@@ -208,7 +208,7 @@ test("a board with nothing new says so", async () => {
   stubGreenhouse([{ title: "Old Role", hours: 500 }]);
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"], freshness_hours: 24 });
   assert.equal(result.jobs.length, 0);
-  assert.match(result.warnings.join(" "), /None of the 1 postings/);
+  assert.match(result.warnings.join(" "), /No postings.*requested freshness/);
 });
 
 test("the same role posted once per location is collapsed", async () => {
@@ -2149,6 +2149,8 @@ test("explicit workplace classifications override conflicting remote flags befor
     { id: "unknown", isRemote: true, location: "Denver", workplace: null, remote: true },
     { id: "unknown-local", isRemote: false, location: "Seattle", workplace: null, remote: false },
     { id: "text-hybrid", isRemote: true, location: "Hybrid Remote - New York", workplace: "hybrid", remote: false },
+    { id: "optional", isRemote: true, location: "Chicago (optional onsite attendance)", workplace: null, remote: true },
+    { id: "onboarding", isRemote: true, location: "Remote with in-person onboarding", workplace: "remote", remote: true },
     { id: "text-onsite", isRemote: true, location: "On-site - Remote equipment lab", workplace: "onsite", remote: false },
   ];
   globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: cases.map((fixture) => ({
@@ -2656,4 +2658,48 @@ test("descriptions are not cached when nothing asked for them", async (t) => {
   const kept = boardCacheStats().bytes;
 
   assert.ok(pruned * 4 < kept, `the pruned entry is far smaller: ${pruned}B vs ${kept}B`);
+});
+
+
+test("Workday refill caps detail attempts across boards and still returns other sources", async (t) => {
+  for (const [limit, remote, expectedAttempts, failDetails] of [[1, true, 5, false], [5, true, 25, false], [20, false, 50, false], [0, true, 50, false], [5, true, 25, true]] as const) {
+    await t.test(`limit ${limit}, remote ${remote}, failures ${failDetails}`, async () => {
+      resetBoardCache();
+      let detailAttempts = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("ashbyhq")) {
+          return new Response(JSON.stringify({ jobs: [{
+            id: "already-classified", title: "QA Engineer other source", location: "Chicago",
+            publishedAt: hoursAgo(23), workplaceType: remote ? "Remote" : "Hybrid", isRemote: remote,
+            jobUrl: "https://jobs.ashbyhq.com/budget-survivor/already-classified",
+          }] }), { status: 200 });
+        }
+        if (url.includes("/job/")) {
+          detailAttempts++;
+          if (failDetails) return new Response("Unavailable", { status: 500 });
+          return new Response(JSON.stringify({ jobPostingInfo: { remoteType: remote ? "Hybrid" : "Remote" } }), { status: 200 });
+        }
+        const offset = JSON.parse(String(init?.body)).offset as number;
+        return new Response(JSON.stringify({ total: 40, jobPostings: Array.from({ length: 20 }, (_, i) => ({
+          title: `QA Engineer specialty ${offset + i}`, externalPath: `/job/Remote/qa-${offset + i}`,
+          locationsText: failDetails ? "Chicago" : "Remote", postedOn: "Posted Today",
+        })) }), { status: 200 });
+      }) as typeof fetch;
+      const result = await expandBoards({
+        boards: [
+          { source: "workday", token: "budget-first.wd5/careers" },
+          { source: "workday", token: "budget-second.wd5/careers" },
+          { source: "ashby", token: "budget-survivor" },
+        ],
+        remote, limit, defer_salary: true, freshness_hours: 48,
+      });
+      assert.equal(detailAttempts, expectedAttempts);
+      assert.equal(result.jobs.length, 1);
+      assert.equal(result.jobs[0]!.source, "ashby");
+      assert.equal(result.jobs[0]!.remote, remote);
+      assert.ok(result.warnings.some((warning) => /Workday detail budget reached.*skipped/.test(warning)));
+      assert.ok(!result.warnings.some((warning) => /were published in the last/.test(warning)));
+    });
+  }
 });
