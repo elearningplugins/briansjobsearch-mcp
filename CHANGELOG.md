@@ -66,6 +66,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- SmartRecruiters report previews use the job-description section's prose,
+  without section headings or preceding company boilerplate. Missing job
+  descriptions fall back to section bodies; salary extraction still reads
+  the full posting, including Additional Information.
+
 - Corrected 23 Zoho catalog display names from each board's own published
   identity, so searches such as “Amazon” no longer return another company's
   board under the searched-for name. Added `catalog:rename` for guarded,
