@@ -17,7 +17,7 @@ import type { SweepHandle } from "./sweepJobs.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
-import { classifyWorkplace } from "./location.js";
+import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
 export const MAX_LIMIT = 50;
 /**
@@ -341,13 +341,14 @@ async function runPipeline(
 
   const enriched = await mapLimit(uniqueHits, 6, async (hit) => {
     const fields = await enrich(hit);
+    const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
     const job: Job = {
       id: jobId(fields.apply_url),
       title: fields.title,
       company: fields.company,
       location: fields.location,
-      remote: fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
-      workplace: classifyWorkplace(null, `${fields.location} ${fields.title}`),
+      remote: remoteForWorkplace(workplace, fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`)),
+      workplace,
       posted_at: fields.posted_at,
       freshness_confidence: fields.freshness_confidence,
       source: fields.source || sourceForUrl(fields.apply_url),
@@ -409,7 +410,9 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs]).filter((job) => !excluded(job, input.exclude ?? []));
+  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs]).filter((job) =>
+    !excluded(job, input.exclude ?? []) && (input.remote === undefined || job.remote === input.remote),
+  );
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {

@@ -1,4 +1,5 @@
 import { httpFetch } from "../core/http.js";
+import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import type { EnrichedFields } from "./types.js";
 
 /** jobs.ashbyhq.com/<board>/<uuid> */
@@ -23,6 +24,7 @@ interface AshbyJob {
   publishedAt?: string;
   isListed?: boolean;
   isRemote?: boolean;
+  workplaceType?: string;
   jobUrl?: string;
   applyUrl?: string;
   descriptionPlain?: string;
@@ -54,6 +56,7 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
     };
   }
 
+  const workplace = classifyWorkplace(job.workplaceType, job.location);
   return {
     title: (job.title ?? "").trim(),
     company: ref.board.replace(/[-_]/g, " "),
@@ -63,7 +66,8 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
     apply_url: job.jobUrl ?? job.applyUrl ?? url,
     snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
     source: "ashby",
-    remote: Boolean(job.isRemote),
+    workplace,
+    remote: remoteForWorkplace(workplace, Boolean(job.isRemote)),
     closed: job.isListed === false ? "delisted" : undefined,
     closedDetail: job.isListed === false ? "Ashby marks it isListed: false" : undefined,
   };

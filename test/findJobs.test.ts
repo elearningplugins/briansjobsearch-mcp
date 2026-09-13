@@ -80,6 +80,29 @@ test("a run with no search results still returns what the catalog found", async 
   assert.equal(result.jobs[0]?.company, "second-nature");
 });
 
+test("find_jobs preserves Ashby's workplace and excludes hybrid hits from remote searches", async () => {
+  const original = globalThis.fetch;
+  const id = "c33161f0-1879-40c6-918a-4894fd8f0119";
+  const url = `https://jobs.ashbyhq.com/find-conflicts/${id}`;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: [{
+    id, title: "QA Engineer", location: "Chicago", publishedAt: new Date().toISOString(),
+    isRemote: true, workplaceType: "Hybrid", jobUrl: url,
+  }] }), { status: 200 })) as typeof fetch;
+  try {
+    const provider: SearchProvider = { name: "stub", search: async () => [{ url, title: "QA Engineer", snippet: "", source: "ashby" }] };
+    const options = { roles: ["QA Engineer"], sources: ["ashby"], use_catalog: false, expand_boards: false };
+    const deps = { provider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch };
+    const all = await findJobs(options, deps);
+    assert.equal(all.jobs.length, 1);
+    assert.equal(all.jobs[0]!.workplace, "hybrid");
+    assert.equal(all.jobs[0]!.remote, false);
+    const remoteOnly = await findJobs({ ...options, remote: true }, deps);
+    assert.equal(remoteOnly.jobs.length, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("the run reports what the sweep read, not just what it found", async () => {
   const { sweep } = stubSweep([catalogJob("acme")]);
   const result = await findJobs(
@@ -446,4 +469,28 @@ test("when a full sweep is rejected, find_jobs still runs the catalog and vendor
   assert.ok(result.warnings.some((w) => /Too many sweeps running/.test(w)));
   assert.ok(result.jobs.some((j) => j.company === "catalog-co"));
   assert.ok(result.jobs.some((j) => j.company === "index-co"));
+});
+
+
+test("find_jobs retains structured remote page assertions when titles mention onboarding", async () => {
+  const url = "https://example.com/jobs/structured-remote";
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(`<script type="application/ld+json">${JSON.stringify({
+    "@type": "JobPosting", title: "QA Engineer (in-person onboarding)",
+    datePosted: new Date().toISOString(), jobLocationType: "TELECOMMUTE",
+    jobLocation: { address: { addressLocality: "Chicago", addressCountry: "US" } },
+    hiringOrganization: { name: "Example" },
+  })}</script>`, { status: 200 })) as typeof fetch;
+  try {
+    const provider: SearchProvider = { name: "stub", search: async () => [{ url, title: "QA Engineer", snippet: "", source: "generic" }] };
+    const result = await findJobs(
+      { roles: ["QA Engineer"], remote: true, use_catalog: false, expand_boards: false },
+      { provider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch },
+    );
+    assert.equal(result.jobs.length, 1);
+    assert.equal(result.jobs[0]!.workplace, "remote");
+    assert.equal(result.jobs[0]!.remote, true);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

@@ -1,4 +1,5 @@
 import { httpFetch } from "../core/http.js";
+import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import type { EnrichedFields } from "./types.js";
 
 /** jobs.lever.co/<company>/<posting-id> */
@@ -43,16 +44,19 @@ export async function enrichLever(url: string): Promise<EnrichedFields | null> {
   const posting = (await response.json()) as LeverPosting;
   if (!posting.text) return null;
 
+  const location = posting.categories?.location ?? posting.categories?.allLocations?.[0] ?? "";
+  const workplace = classifyWorkplace(posting.workplaceType, location);
   return {
     title: posting.text,
     company: ref.company.replace(/[-_]/g, " "),
-    location: posting.categories?.location ?? posting.categories?.allLocations?.[0] ?? "",
+    location,
     posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
     freshness_confidence: posting.createdAt ? "high" : "low",
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? url,
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
     source: "lever",
-    remote: /remote/i.test(`${posting.workplaceType ?? ""} ${posting.categories?.location ?? ""}`),
+    workplace,
+    remote: remoteForWorkplace(workplace, /remote/i.test(`${posting.workplaceType ?? ""} ${location}`)),
   };
 }
 

@@ -1,5 +1,6 @@
 import { httpFetch } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
+import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { cleanTitle } from "../core/normalize.js";
 import type { RawHit } from "../core/types.js";
 import { parseZohoDateOpened } from "../core/zoho.js";
@@ -167,14 +168,17 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
   const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
+  const title = stripCompanyPrefix(cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title), company);
+  const location = locationText(ld?.jobLocation);
+  const workplace = classifyWorkplace(ld?.jobLocationType, `${location} ${title}`);
 
   return {
     // Platforms that put the employer in the <title> leave it on the front of
     // the job title too, so a card reads "DCM SERVICES LLC - DCM SERVICES LLC
     // - QA Engineer" once the company is shown beside it.
-    title: stripCompanyPrefix(cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title), company),
+    title,
     company: company,
-    location: locationText(ld?.jobLocation),
+    location,
     posted_at: postedValid ? postedValid.toISOString() : null,
     freshness_confidence: postedValid ? "medium" : "low",
     apply_url: hit.url,
@@ -188,7 +192,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     // TELECOMMUTE is schema.org's own word for remote and contains no "remote"
     // substring, so matching on the word alone marked fully-remote postings as
     // onsite — HomeTeams' "Remote (Work from Home)" role among them.
-    remote: isRemote(ld?.jobLocationType, locationText(ld?.jobLocation), hit.title),
+    workplace,
+    remote: remoteForWorkplace(workplace, isRemote(ld?.jobLocationType, location, title)),
     closed: expired ? "expired" : undefined,
     closedDetail: expired ? String(ld?.validThrough) : undefined,
   };

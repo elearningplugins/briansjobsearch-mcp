@@ -208,7 +208,7 @@ test("a board with nothing new says so", async () => {
   stubGreenhouse([{ title: "Old Role", hours: 500 }]);
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"], freshness_hours: 24 });
   assert.equal(result.jobs.length, 0);
-  assert.match(result.warnings.join(" "), /None of the 1 postings/);
+  assert.match(result.warnings.join(" "), /No postings.*requested freshness/);
 });
 
 test("the same role posted once per location is collapsed", async () => {
@@ -2140,6 +2140,41 @@ test("Ashby pay arrives with the board, not one request per posting", async () =
   assert.equal(result.jobs[0]!.workplace, "remote");
 });
 
+test("explicit workplace classifications override conflicting remote flags before filtering", async () => {
+  const original = globalThis.fetch;
+  const cases = [
+    { id: "hybrid", workplaceType: "Hybrid", isRemote: true, location: "Chicago", workplace: "hybrid", remote: false },
+    { id: "onsite", workplaceType: "OnSite", isRemote: true, location: "Boston", workplace: "onsite", remote: false },
+    { id: "remote", workplaceType: "Remote", isRemote: false, location: "Austin", workplace: "remote", remote: true },
+    { id: "unknown", isRemote: true, location: "Denver", workplace: null, remote: true },
+    { id: "unknown-local", isRemote: false, location: "Seattle", workplace: null, remote: false },
+    { id: "text-hybrid", isRemote: true, location: "Hybrid Remote - New York", workplace: "hybrid", remote: false },
+    { id: "optional", isRemote: true, location: "Chicago (optional onsite attendance)", workplace: null, remote: true },
+    { id: "onboarding", isRemote: true, location: "Remote with in-person onboarding", workplace: "remote", remote: true },
+    { id: "text-onsite", isRemote: true, location: "On-site - Remote equipment lab", workplace: "onsite", remote: false },
+  ];
+  globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: cases.map((fixture) => ({
+    ...fixture, title: `QA Engineer ${fixture.id}`, publishedAt: new Date().toISOString(),
+    jobUrl: `https://jobs.ashbyhq.com/workplace-conflicts/${fixture.id}`,
+  })) }), { status: 200 })) as typeof fetch;
+  try {
+    const opts = { boards: [{ source: "ashby" as const, token: "workplace-conflicts" }], defer_salary: true };
+    const all = await expandBoards(opts);
+    assert.equal(all.jobs.length, cases.length);
+    for (const fixture of cases) {
+      const job = all.jobs.find((candidate) => candidate.apply_url.endsWith(`/${fixture.id}`))!;
+      assert.equal(job.workplace, fixture.workplace, fixture.id);
+      assert.equal(job.remote, fixture.remote, fixture.id);
+    }
+    const remoteOnly = await expandBoards({ ...opts, remote: true });
+    assert.deepEqual(remoteOnly.jobs.map((job) => job.title).sort(), cases.filter((c) => c.remote).map((c) => `QA Engineer ${c.id}`).sort());
+    const nonRemote = await expandBoards({ ...opts, remote: false });
+    assert.deepEqual(nonRemote.jobs.map((job) => job.title).sort(), cases.filter((c) => !c.remote).map((c) => `QA Engineer ${c.id}`).sort());
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("a board token becomes a name, or admits it is not one", async () => {
   const { companyFromToken } = await import("../src/core/expandBoards.js");
   // Initials read wrong in title case: ASX, not Asx.
@@ -2196,6 +2231,64 @@ test("Workday's detail answers the arrangement, the place and the pay at once", 
     assert.equal(job!.workplace, "hybrid");
     assert.equal(job!.location, "Allentown, Pennsylvania, US", "the placeholder is replaced");
     assert.equal(job!.salary, "$120,000 - $150,000");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Workday hybrid-remote detail is non-remote and respects the requested filter", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes("/job/")) {
+      return new Response(JSON.stringify({ jobPostingInfo: {
+        remoteType: "Hybrid Remote", jobDescription: "<p>Test our platform.</p>",
+      } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobPostings: [{
+      title: "QA Engineer", externalPath: "/job/Remote/QA-Engineer_R1",
+      locationsText: "Remote", postedOn: "Posted Today",
+    }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const opts = { boards: [{ source: "workday" as const, token: "conflicting.wd5/careers" }], defer_salary: true };
+    const all = await expandBoards(opts);
+    assert.equal(all.jobs.length, 1);
+    assert.equal(all.jobs[0]!.workplace, "hybrid");
+    assert.equal(all.jobs[0]!.remote, false);
+    const remoteOnly = await expandBoards({ ...opts, remote: true });
+    assert.equal(remoteOnly.jobs.length, 0);
+    const nonRemote = await expandBoards({ ...opts, remote: false });
+    assert.equal(nonRemote.jobs.length, 1);
+    assert.equal(nonRemote.jobs[0]!.remote, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Workday detail filtering refills a capped remote result with the next matching job", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/job/")) {
+      return new Response(JSON.stringify({ jobPostingInfo: {
+        remoteType: url.includes("hybrid") ? "Hybrid Remote" : "Remote",
+      } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ jobPostings: [
+      { title: "QA Engineer hybrid", externalPath: "/job/Remote/hybrid", locationsText: "Remote", postedOn: "Posted Today" },
+      { title: "QA Engineer fully remote", externalPath: "/job/Remote/fully-remote", locationsText: "Remote", postedOn: "Posted 1 Day Ago" },
+    ] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const result = await expandBoards({
+      boards: [{ source: "workday", token: "refill.wd5/careers" }],
+      remote: true, limit: 1, defer_salary: true,
+    });
+    assert.equal(result.jobs.length, 1);
+    assert.equal(result.jobs[0]!.title, "QA Engineer fully remote");
+    assert.equal(result.jobs[0]!.remote, true);
+    assert.equal(result.jobs[0]!.workplace, "remote");
+    assert.equal(result.warnings.some((warning) => /Truncated:/.test(warning)), false);
   } finally {
     globalThis.fetch = original;
   }
@@ -2565,4 +2658,48 @@ test("descriptions are not cached when nothing asked for them", async (t) => {
   const kept = boardCacheStats().bytes;
 
   assert.ok(pruned * 4 < kept, `the pruned entry is far smaller: ${pruned}B vs ${kept}B`);
+});
+
+
+test("Workday refill caps detail attempts across boards and still returns other sources", async (t) => {
+  for (const [limit, remote, expectedAttempts, failDetails] of [[1, true, 5, false], [5, true, 25, false], [20, false, 50, false], [0, true, 50, false], [5, true, 25, true]] as const) {
+    await t.test(`limit ${limit}, remote ${remote}, failures ${failDetails}`, async () => {
+      resetBoardCache();
+      let detailAttempts = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("ashbyhq")) {
+          return new Response(JSON.stringify({ jobs: [{
+            id: "already-classified", title: "QA Engineer other source", location: "Chicago",
+            publishedAt: hoursAgo(23), workplaceType: remote ? "Remote" : "Hybrid", isRemote: remote,
+            jobUrl: "https://jobs.ashbyhq.com/budget-survivor/already-classified",
+          }] }), { status: 200 });
+        }
+        if (url.includes("/job/")) {
+          detailAttempts++;
+          if (failDetails) return new Response("Unavailable", { status: 500 });
+          return new Response(JSON.stringify({ jobPostingInfo: { remoteType: remote ? "Hybrid" : "Remote" } }), { status: 200 });
+        }
+        const offset = JSON.parse(String(init?.body)).offset as number;
+        return new Response(JSON.stringify({ total: 40, jobPostings: Array.from({ length: 20 }, (_, i) => ({
+          title: `QA Engineer specialty ${offset + i}`, externalPath: `/job/Remote/qa-${offset + i}`,
+          locationsText: failDetails ? "Chicago" : "Remote", postedOn: "Posted Today",
+        })) }), { status: 200 });
+      }) as typeof fetch;
+      const result = await expandBoards({
+        boards: [
+          { source: "workday", token: "budget-first.wd5/careers" },
+          { source: "workday", token: "budget-second.wd5/careers" },
+          { source: "ashby", token: "budget-survivor" },
+        ],
+        remote, limit, defer_salary: true, freshness_hours: 48,
+      });
+      assert.equal(detailAttempts, expectedAttempts);
+      assert.equal(result.jobs.length, 1);
+      assert.equal(result.jobs[0]!.source, "ashby");
+      assert.equal(result.jobs[0]!.remote, remote);
+      assert.ok(result.warnings.some((warning) => /Workday detail budget reached.*skipped/.test(warning)));
+      assert.ok(!result.warnings.some((warning) => /were published in the last/.test(warning)));
+    });
+  }
 });

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseLocation, locationLabel, flagFor, classifyWorkplace, countryFromAlpha2 } from "../src/core/location.js";
+import { parseLocation, locationLabel, flagFor, classifyWorkplace, countryFromAlpha2, remoteForWorkplace } from "../src/core/location.js";
 
 /**
  * A sweep of 391 QA postings produced 253 distinct location strings. Every case
@@ -223,6 +223,17 @@ test("an unstated workplace is read from the text, and silence stays silent", ()
   assert.equal(classifyWorkplace(null, "Sydney Office"), null, "most boards publish no field");
   assert.equal(classifyWorkplace(null, "Remote - United States"), "remote");
   assert.equal(classifyWorkplace(null, "Chicago (Hybrid)"), "hybrid");
+  assert.equal(classifyWorkplace(null, "On-site - Remote equipment lab"), "onsite");
+  assert.equal(classifyWorkplace(null, "In person - Austin"), "onsite");
+});
+
+test("remote flags agree with known workplace classifications and preserve unknown flags", () => {
+  assert.equal(remoteForWorkplace("hybrid", true), false);
+  assert.equal(remoteForWorkplace("onsite", true), false);
+  assert.equal(remoteForWorkplace("remote", false), true);
+  assert.equal(remoteForWorkplace(null, true), true);
+  assert.equal(remoteForWorkplace(null, false), false);
+  assert.equal(remoteForWorkplace(undefined, true), true);
 });
 test("a lower-case country code is not read as a US state", () => {
   // "id" is Indonesia and Idaho, "ca" is Canada and California. Case decides:
@@ -271,4 +282,21 @@ test("remoteness is said once, not twice", () => {
   // A real place beside the word still survives it.
   assert.equal(locationLabel("Remote, Bengaluru, in"), "Remote · 🇮🇳 Bengaluru, India");
   assert.equal(locationLabel("Remote"), "Remote");
+});
+
+
+test("optional office visits and onboarding preserve remote wording", () => {
+  for (const text of [
+    "Remote (optional onsite attendance)",
+    "Remote with in-person onboarding",
+    "Remote / optional in-office days",
+    "Remote (onsite attendance is optional)",
+    "Remote with onboarding in person",
+  ]) assert.equal(classifyWorkplace(null, text), "remote", text);
+  assert.equal(classifyWorkplace(null, "Chicago (optional onsite attendance)"), null);
+  assert.equal(classifyWorkplace(null, "Remote equipment lab - On-site"), "onsite");
+  assert.equal(classifyWorkplace(null, "Remote with required in-office days"), "onsite");
+  assert.equal(classifyWorkplace(null, "Hybrid Remote with optional onsite onboarding"), "hybrid");
+  assert.equal(classifyWorkplace("TELECOMMUTE", "On-site onboarding"), "remote");
+  assert.equal(classifyWorkplace("OnSite", "Remote with optional onsite attendance"), "onsite");
 });

@@ -1,3 +1,5 @@
+import type { Workplace } from "./types.js";
+
 /**
  * Reads a posting's location string into parts that can be compared.
  *
@@ -305,9 +307,28 @@ export function classifyWorkplace(
   }
   const words = String(text ?? "");
   if (/\bhybrid\b/i.test(words)) return "hybrid";
+  // Optional attendance and onboarding describe visits, not the ongoing
+  // arrangement. Ignore those mentions so remote wording or a boolean fallback
+  // survives; an unrelated onsite mention still establishes onsite work.
+  const onsite = /\bon[ -_]?site\b|\bin[ -]?office\b|\bin[ -]?person\b/gi;
+  for (const match of words.matchAll(onsite)) {
+    const before = words.slice(0, match.index);
+    const after = words.slice(match.index! + match[0].length);
+    const optional = /\boptional(?:\s+(?:office|attendance|visits?|days?|at|the|to)){0,3}\s*$/i.test(before)
+      || /^\s*(?:(?:attendance|visits?|days?|is|are)\s+){0,2}optional\b/i.test(after);
+    const onboarding = /^\s*(?:(?:for|initial|required|mandatory)\s+){0,2}(?:onboarding|orientation)\b/i.test(after)
+      || /\b(?:onboarding|orientation)(?:\s+(?:is|will|be|held)){0,3}\s*$/i.test(before);
+    if (!optional && !onboarding) return "onsite";
+  }
   if (REMOTE_WORDS.test(words)) return "remote";
   return null;
 }
+
+// A known workplace classification takes precedence over a broader remote flag or text hint.
+export function remoteForWorkplace(workplace: Workplace | null | undefined, fallback: boolean): boolean {
+  return workplace ? workplace === "remote" : fallback;
+}
+
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
 /** Several offices in one string — semicolons or "or" between alternatives. */

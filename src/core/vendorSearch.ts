@@ -194,8 +194,9 @@ export interface VendorSearchInput {
   freshness_hours?: number;
   exclude?: string[];
   /**
-   * When true, keep only remote postings; when false, keep only on-site ones.
-   * Omit to keep both. Matches expand_boards and the catalog sweep leg.
+   * When true, keep remote postings; when false, keep non-remote postings,
+   * including hybrid and unknown postings with a false fallback. Omit for both.
+   * Matches expand_boards and the catalog sweep leg.
    */
   remote?: boolean;
   // Maximum jobs to return; zero means no result-count limit, and omission defaults to 50.
