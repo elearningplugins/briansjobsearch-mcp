@@ -6,7 +6,7 @@ import { jobId } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
-import { classifyWorkplace, countryFromAlpha2, parseLocation } from "./location.js";
+import { classifyWorkplace, countryFromAlpha2, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
@@ -2574,16 +2574,19 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       }
       const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
-      const remote = posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`);
       // A platform that states the arrangement is believed; otherwise the
       // location and title are read, and silence stays silent.
       const workplace =
         posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
+      const remote = remoteForWorkplace(workplace, posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`));
       // `remote` reads both ways. It used to only exclude: `true` was the
       // default and did nothing, so a caller who wanted remote work had no way
       // to say so and had to filter the results themselves.
-      if (input.remote === false && remote) continue;
-      if (input.remote === true && !remote) continue;
+      // Workday states the arrangement only in its detail response, so filter it after enrichment.
+      if (board.source !== "workday") {
+        if (input.remote === false && remote) continue;
+        if (input.remote === true && !remote) continue;
+      }
 
       // The board a posting came from, remembered by apply_url.
       //
@@ -2700,12 +2703,30 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   const kept = spread.jobs;
   kept.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  const returned = kept.slice(0, limit);
-
+  let returned = kept.slice(0, limit);
+  let candidatesRead = returned.length;
+  if (input.remote !== undefined) {
+    returned = [];
+    candidatesRead = 0;
+    let excludedByWorkplace = 0;
+    // Refill after detail filtering so a hybrid Workday candidate cannot consume a remote result slot.
+    while (candidatesRead < kept.length && returned.length < limit) {
+      const batch = kept.slice(candidatesRead, candidatesRead + Math.min(50, limit - returned.length));
+      await sharpenWorkdayPostings(batch);
+      const matching = batch.filter((job) => job.remote === input.remote);
+      excludedByWorkplace += batch.length - matching.length;
+      returned.push(...matching);
+      candidatesRead += batch.length;
+    }
+    if (excludedByWorkplace) {
+      warnings.push(`Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`);
+    }
+  } else {
+    await sharpenWorkdayPostings(returned);
+  }
   if (!input.defer_salary && returned.length) {
     await attachSalaries(returned, boardOfJob);
   }
-  await sharpenWorkdayPostings(returned);
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
 
   const undatedCount = returned.filter((job) => !job.posted_at).length;
@@ -2728,7 +2749,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // that apart from having found everything. In the 2026-08-26 validation run
   // one call returned 200 of 660 matches, silently, and the 30% shortfall was
   // only caught by re-reading the same boards in smaller batches.
-  if (returned.length < unique.length) {
+  if (candidatesRead < kept.length) {
     warnings.push(
       `Truncated: ${unique.length} postings matched but only ${returned.length} were returned ` +
         `(limit ${limit}). The rest are not visible to this call — there is no offset to page ` +
@@ -2841,11 +2862,11 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
         }
       }
       if (typeof info.remoteType === "string" && info.remoteType) {
-        job.remote = /remote|telecommute/i.test(info.remoteType);
         // Workday states this outright — "Hybrid" on Cisco's supply-chain role
         // — and it was being flattened into a boolean, so hybrid was
         // indistinguishable from five days in the office.
         job.workplace = classifyWorkplace(info.remoteType, job.location);
+        job.remote = remoteForWorkplace(job.workplace, job.remote);
       }
 
       // "2 Locations" is Workday's placeholder for a posting with several

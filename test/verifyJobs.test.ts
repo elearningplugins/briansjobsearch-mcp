@@ -67,6 +67,26 @@ test("a posting outside the window is rejected with the reason given", async () 
   assert.match(result.rejected[0].reason, /before the 24h window/);
 });
 
+test("verify_jobs preserves explicit Ashby and Lever workplace classifications", async (t) => {
+  for (const source of ["ashby", "lever"] as const) {
+    await t.test(source, async () => {
+      const id = "b33161f0-1879-40c6-918a-4894fd8f0119";
+      const url = source === "ashby" ? `https://jobs.ashbyhq.com/conflicting/${id}` : `https://jobs.lever.co/conflicting/${id}`;
+      globalThis.fetch = (async () => new Response(JSON.stringify(source === "ashby" ? {
+        jobs: [{ id, title: "QA Engineer", location: "Chicago", publishedAt: hoursAgo(1),
+          isRemote: true, workplaceType: "Hybrid", jobUrl: url }],
+      } : {
+        text: "QA Engineer", categories: { location: "Remote - Chicago" },
+        workplaceType: "Hybrid Remote", createdAt: Date.now(), hostedUrl: url,
+      }), { status: 200 })) as typeof fetch;
+      const result = await verifyJobs({ urls: [url], require_live: false });
+      assert.equal(result.jobs.length, 1);
+      assert.equal(result.jobs[0]!.workplace, "hybrid");
+      assert.equal(result.jobs[0]!.remote, false);
+    });
+  }
+});
+
 test("freshness_hours: 0 skips the window entirely", async () => {
   stubAts({ "333": { title: "Product Manager", posted: hoursAgo(1000) } });
   const result = await verifyJobs({

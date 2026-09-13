@@ -80,6 +80,29 @@ test("a run with no search results still returns what the catalog found", async 
   assert.equal(result.jobs[0]?.company, "second-nature");
 });
 
+test("find_jobs preserves Ashby's workplace and excludes hybrid hits from remote searches", async () => {
+  const original = globalThis.fetch;
+  const id = "c33161f0-1879-40c6-918a-4894fd8f0119";
+  const url = `https://jobs.ashbyhq.com/find-conflicts/${id}`;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: [{
+    id, title: "QA Engineer", location: "Chicago", publishedAt: new Date().toISOString(),
+    isRemote: true, workplaceType: "Hybrid", jobUrl: url,
+  }] }), { status: 200 })) as typeof fetch;
+  try {
+    const provider: SearchProvider = { name: "stub", search: async () => [{ url, title: "QA Engineer", snippet: "", source: "ashby" }] };
+    const options = { roles: ["QA Engineer"], sources: ["ashby"], use_catalog: false, expand_boards: false };
+    const deps = { provider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch };
+    const all = await findJobs(options, deps);
+    assert.equal(all.jobs.length, 1);
+    assert.equal(all.jobs[0]!.workplace, "hybrid");
+    assert.equal(all.jobs[0]!.remote, false);
+    const remoteOnly = await findJobs({ ...options, remote: true }, deps);
+    assert.equal(remoteOnly.jobs.length, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("the run reports what the sweep read, not just what it found", async () => {
   const { sweep } = stubSweep([catalogJob("acme")]);
   const result = await findJobs(

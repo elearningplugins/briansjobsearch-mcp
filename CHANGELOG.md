@@ -66,6 +66,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Job remote flags agree with known workplace classifications: hybrid and
+  onsite postings are non-remote, while explicitly remote postings are remote.
+  Ashby and Lever verification preserve their stated classifications; Workday
+  detail enrichment rechecks the requested remote filter.
+
 - SmartRecruiters report previews use the job-description section's prose,
   without section headings or preceding company boilerplate. Missing job
   descriptions fall back to section bodies; salary extraction still reads

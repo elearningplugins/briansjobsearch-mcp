@@ -7,7 +7,7 @@ import { parseJobPostingsJsonLd, salaryFromLd, isRemote } from "../enrich/page.j
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
-import { classifyWorkplace } from "./location.js";
+import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
 /**
  * Reads a company's own careers page, when the company has no ATS board.
@@ -130,6 +130,7 @@ export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
         ? posting.hiringOrganization
         : (posting.hiringOrganization?.name ?? "");
     const location = locationOf(posting.jobLocation);
+    const workplace = classifyWorkplace(null, `${location} ${String(posting.title)}`);
 
     jobs.push({
       id: jobId(applyUrl),
@@ -137,8 +138,8 @@ export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
       title: decodeEntities(String(posting.title)),
       company: decodeEntities(String(company ?? "")),
       location,
-      workplace: classifyWorkplace(null, `${location} ${String(posting.title)}`),
-      remote: isRemote(posting.jobLocationType, location, String(posting.title)),
+      workplace,
+      remote: remoteForWorkplace(workplace, isRemote(posting.jobLocationType, location, String(posting.title))),
       posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
       // The employer said when it was posted, in markup they maintain for
       // Google. An undated posting is offered as undated, never as fresh.

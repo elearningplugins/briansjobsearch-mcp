@@ -1,3 +1,5 @@
+import type { Workplace } from "./types.js";
+
 /**
  * Reads a posting's location string into parts that can be compared.
  *
@@ -305,9 +307,16 @@ export function classifyWorkplace(
   }
   const words = String(text ?? "");
   if (/\bhybrid\b/i.test(words)) return "hybrid";
+  if (/\bon[ -_]?site\b|\bin[ -]?office\b|\bin[ -]?person\b/i.test(words)) return "onsite";
   if (REMOTE_WORDS.test(words)) return "remote";
   return null;
 }
+
+// A known workplace classification takes precedence over a broader remote flag or text hint.
+export function remoteForWorkplace(workplace: Workplace | null | undefined, fallback: boolean): boolean {
+  return workplace ? workplace === "remote" : fallback;
+}
+
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
 /** Several offices in one string — semicolons or "or" between alternatives. */

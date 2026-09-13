@@ -1,4 +1,4 @@
-import type { FreshnessConfidence } from "../core/types.js";
+import type { FreshnessConfidence, Workplace } from "../core/types.js";
 
 /** What an enricher can establish about a posting. */
 export interface EnrichedFields {
@@ -17,6 +17,7 @@ export interface EnrichedFields {
    */
   salary?: string | null;
   remote?: boolean;
+  workplace?: Workplace | null;
   /**
    * Set when the enricher positively determined the posting is closed, naming
    * the evidence that said so.
