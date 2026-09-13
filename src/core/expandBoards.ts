@@ -3067,9 +3067,7 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
           .join(" ");
         const description = plainText(text);
         job.salary = extractSalary(description) || null;
-        // Section headings and company boilerplate are useful context for the
-        // pay reader, but should not consume the card's short job preview.
-        // Use the canonical section key, not its localized display title.
+        // Preview the canonical job-description body; keep all sections for salary extraction.
         const jobDescription = plainText(String(sections.jobDescription?.text ?? ""));
         const sectionBodies = Object.values(sections)
           .map((section: any) => String(section?.text ?? ""))
