@@ -96,6 +96,11 @@ Registry with `mcp-publisher` after `mcp-publisher validate server.json`
 passes. Leave the variable unset until attribution work (#54) and package
 ownership are settled.
 
+Each destination is skipped when it already carries the version, so a failure
+partway through never strands a release: re-run the failed job, or run the
+`release` workflow manually with **publish** checked to retry publishing the
+version currently on `main`.
+
 ### Before the first automated release
 
 - Settings → Actions → General → enable **Allow GitHub Actions to create and

@@ -8,11 +8,19 @@ name: release
 # Public distribution is a separate, opt-in job: it runs only when the repo
 # variable BJS_PUBLISH_NPM is "true" and the `release` environment approves,
 # so creating a GitHub release never publishes to npm or the MCP Registry on
-# its own. See CONTRIBUTING.md (Releases).
+# its own. Each destination is skipped when it already carries the version, so
+# a failed registry upload is retried by re-running the job or dispatching the
+# workflow with `publish` checked. See CONTRIBUTING.md (Releases).
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the version already on main to npm and the MCP Registry, skipping destinations that already carry it
+        type: boolean
+        default: false
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
@@ -21,6 +29,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -34,6 +43,7 @@ jobs:
 
   release:
     needs: test
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -62,7 +72,9 @@ jobs:
 
   publish:
     needs: release
-    if: needs.release.outputs.published == 'true' && vars.BJS_PUBLISH_NPM == 'true'
+    if: |
+      !cancelled() && vars.BJS_PUBLISH_NPM == 'true' &&
+      (needs.release.outputs.published == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -79,10 +91,26 @@ jobs:
       # OIDC trusted publishing needs npm 11.5.1 or later; Node 20 bundles an older npm.
       - run: npm install -g npm@11
       - run: npm ci
-      - run: npm publish --provenance --access public
-      - name: Publish to the MCP Registry
+      - name: Install mcp-publisher
+        run: curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
+      # Validate the registry manifest before anything is published so a bad server.json never strands a version on npm alone.
+      - run: ./mcp-publisher validate server.json
+      - name: Publish to npm unless this version is already there
         run: |
-          curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
-          ./mcp-publisher validate server.json
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; skipping"
+          else
+            npm publish --provenance --access public
+          fi
+      - name: Publish to the MCP Registry unless this version is already there
+        run: |
+          name=$(node -p "encodeURIComponent(require('./server.json').name)")
+          version=$(node -p "require('./server.json').version")
+          if curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$version" >/dev/null 2>&1; then
+            echo "$name@$version is already in the MCP Registry; skipping"
+          else
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish
+          fi
