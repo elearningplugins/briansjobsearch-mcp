@@ -37,3 +37,5 @@ jobs:
       - run: npm run lint:workflows
       # `npm ci` already built dist through `prepare`; the checker only reads README.md and the shipped facts, no network.
       - run: node dist/scripts/platformTable.js --check
+      # Fails on unlisted, unused or unresolved dependencies and unused files; unused exports are printed for review only.
+      - run: npm run check:unused

@@ -32,6 +32,7 @@ npm run format      # Prettier over everything it does not ignore
 npm run format:check  # read-only; the same command CI runs
 npm run lint:workflows  # actionlint (+ ShellCheck if installed) over .github/workflows
 npm run docs:check  # the README platform table still matches src/core/platformFacts.ts
+npm run check:unused  # Knip: dependency hygiene fails, unused exports are listed for review
 npm run check       # every read-only check; the full test suite is `npm test`
 ```
 
@@ -77,6 +78,13 @@ too; CI's runner has it. Bump the version and every checksum together.
 The platform table between the `platform-table` markers in `README.md` is
 generated. Edit `src/core/platformFacts.ts`, run `npm run docs:platforms`,
 and commit both; `docs:check` fails when they disagree or a marker is missing.
+
+`knip.jsonc` names every entry point — both executables, the package's
+public entry, the tests and their helpers, and the maintenance scripts. An
+unlisted, unused or unresolved dependency and an unreferenced file fail the
+check. Unused exports and types are warnings: many are the library surface
+reached through `main`, and that surface has not been written down yet, so do
+not delete an export to quiet Knip without checking who might import it.
 
 ## Tests
 

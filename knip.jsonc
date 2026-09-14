@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  // Every way the code is run: the two executables, the package's public entry, tests and their preload/stub helpers, and the maintenance scripts that npm scripts invoke.
+  "entry": [
+    "src/mcp/index.ts",
+    "src/cli/index.ts",
+    "src/core/findJobs.ts",
+    "scripts/*.ts",
+    "scripts/*.mjs",
+    "test/**/*.test.ts",
+    "test/helpers/*.ts",
+  ],
+  "project": ["src/**/*.ts", "scripts/**/*.{ts,mjs}", "test/**/*.ts"],
+  // Stryker's command runner ships inside @stryker-mutator/core; it is not a package to list.
+  "ignoreDependencies": ["@stryker-mutator/command-runner"],
+  // Dependency and file hygiene fails the check; unused exports are reported for review until the public surface is documented (issue #109, phase 5).
+  "rules": {
+    "exports": "warn",
+    "types": "warn",
+    "nsExports": "warn",
+    "nsTypes": "warn",
+    "enumMembers": "warn",
+    "classMembers": "warn",
+  },
+}
