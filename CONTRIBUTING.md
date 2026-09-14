@@ -98,8 +98,10 @@ ownership are settled.
 
 Each destination is skipped when it already carries the version, so a failure
 partway through never strands a release: re-run the failed job, or run the
-`release` workflow manually with **publish** checked to retry publishing the
-version currently on `main`.
+`release` workflow manually with the release tag (for example `v0.4.1`) as
+its input. A manual run checks out that tag — never the tip of `main` — and
+refuses to proceed unless the tag is on `main`, matches the `package.json`
+version, and has a GitHub release.
 
 ### Before the first automated release
 
