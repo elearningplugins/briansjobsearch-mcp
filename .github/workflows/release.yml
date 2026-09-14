@@ -1,16 +1,38 @@
 name: release
 
-# Runs the full test suite when a version tag is pushed. npm publish and MCP
-# registry upload stay manual — see CONTRIBUTING.md (Releases).
+# Every push to main runs the suite, then Changesets either refreshes the
+# "Release vX.Y.Z" pull request (pending changesets on main) or, when that PR
+# has just been merged and nothing is pending, tags the commit and creates the
+# GitHub release from the CHANGELOG section it wrote.
+#
+# Public distribution is a separate, opt-in job: it runs only when the repo
+# variable BJS_PUBLISH_NPM is "true" and the `release` environment approves,
+# so creating a GitHub release never publishes to npm or the MCP Registry on
+# its own. Each destination is skipped when it already carries the version, so
+# a failed registry upload is retried by re-running the job or dispatching the
+# workflow with the release tag, which publishes exactly that tagged commit.
+# See CONTRIBUTING.md (Releases).
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (for example v0.4.1); destinations that already carry it are skipped
+        type: string
+        required: true
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
 
 jobs:
-  verify:
+  test:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -19,3 +41,93 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  # The server supports Node 20 and the test job proves it; the Changesets CLI itself needs Node 22.11 or newer.
+  release:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Open the release PR, or tag and release a merged one
+        id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version-script: npm run release:version
+          publish-script: npm run release:tag
+          commit-message: "Release the pending changesets"
+          pr-title: "Release the pending changesets"
+          create-github-releases: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: release
+    if: |
+      !cancelled() && vars.BJS_PUBLISH_NPM == 'true' &&
+      (needs.release.outputs.published == 'true' || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # A manual run checks out the immutable tag, never a branch tip, so a retry can only ever publish the commit that was released.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 0
+      - name: Verify the tag is a release on main whose version matches the package
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "refs/tags/$TAG" origin/main || { echo "$TAG is not reachable from main"; exit 1; }
+          version=$(node -p "require('./package.json').version")
+          [ "$TAG" = "v$version" ] || { echo "$TAG does not match package.json version $version"; exit 1; }
+          gh release view "$TAG" >/dev/null || { echo "no GitHub release exists for $TAG"; exit 1; }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      # OIDC trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - name: Install mcp-publisher
+        run: curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
+      # Validate the registry manifest before anything is published so a bad server.json never strands a version on npm alone.
+      - run: ./mcp-publisher validate server.json
+      - name: Publish to npm unless this version is already there
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; skipping"
+          else
+            npm publish --provenance --access public
+          fi
+      - name: Publish to the MCP Registry unless this version is already there
+        run: |
+          name=$(node -p "encodeURIComponent(require('./server.json').name)")
+          version=$(node -p "require('./server.json').version")
+          if curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$version" >/dev/null 2>&1; then
+            echo "$name@$version is already in the MCP Registry; skipping"
+          else
+            ./mcp-publisher login github-oidc
+            ./mcp-publisher publish
+          fi

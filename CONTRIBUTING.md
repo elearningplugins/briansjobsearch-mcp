@@ -53,68 +53,65 @@ path traversal, and tool error semantics).
 
 ## Releases
 
-Contributors do not need to publish to npm or the MCP Registry. Maintainers
-follow the steps below when cutting a release.
+Releases are automated with [Changesets](https://github.com/changesets/changesets).
+Contributors never bump versions, edit `CHANGELOG.md` directly, or publish.
 
-This project ships as an **npm package** and (optionally) an **MCP Registry**
-entry. Local stdio is the supported deployment today.
+### For every pull request
 
-### Preconditions
-
-1. Tier 1 security fixes for the target version are merged to `main`.
-2. `npm test` passes locally.
-3. `CHANGELOG.md` is updated with the version and date.
-4. `package.json`, `server.json`, and `CHANGELOG` agree on the version number.
-5. `npm audit --omit=dev` reviewed (no unmitigated critical issues).
-
-### Version bump
+If the change is something a user would notice, add a changeset:
 
 ```bash
-npm version patch   # or minor / major
+npx changeset
 ```
 
-This updates `package.json` and creates a git tag. Then:
+Choose `patch`, `minor` or `major`, then write the changelog entry in prose —
+the same voice `CHANGELOG.md` has always used. Commit the generated
+`.changeset/*.md` file with the PR. A docs, CI, or dependency PR that changes
+nothing user-visible adds no changeset and does not trigger a release.
 
-1. Edit `server.json` `"version"` and the npm package `version` field to match.
-2. Commit if `server.json` changed after the tag step (or bump versions together
-   before tagging).
+### What happens on merge to `main`
 
-### Publish to npm
+1. The `release` workflow runs the test suite.
+2. If changesets are pending, it opens (or refreshes) a single pull request
+   titled **Release the pending changesets** that bumps `package.json`,
+   `package-lock.json` and both `server.json` version fields, deletes the
+   consumed changesets, and writes the new `CHANGELOG.md` section. Ordinary
+   merges only update this PR; they never release.
+3. Merging that PR runs the workflow again with nothing pending, so it creates
+   the annotated `vX.Y.Z` tag on the merge commit and a GitHub release whose
+   notes are the changelog section.
 
-```bash
-npm ci
-npm test
-npm publish --access public
-```
+### Public distribution (opt-in)
 
-Do **not** publish until Tier 1 P0 for that version is on `main` (see issue #26).
+Creating a GitHub release does **not** publish anywhere. The `publish` job
+runs only when both gates pass:
 
-While the GitHub repository is **private**, collaborators install from a clone
-(see README). Do not publish [server.json](server.json) to the MCP Registry or
-expect `npx briansjobsearch-mcp` to work until npm publish completes.
+- the repository variable `BJS_PUBLISH_NPM` is set to `true`, and
+- the `release` environment approves the run (configure required reviewers in
+  Settings → Environments).
 
-### MCP Registry (Tier 3)
+It then publishes to npm with provenance via OIDC trusted publishing (register
+this workflow as a trusted publisher on npmjs.com first) and to the MCP
+Registry with `mcp-publisher` after `mcp-publisher validate server.json`
+passes. Leave the variable unset until attribution work (#54) and package
+ownership are settled.
 
-After npm publish:
+Each destination is skipped when it already carries the version, so a failure
+partway through never strands a release: re-run the failed job, or run the
+`release` workflow manually with the release tag (for example `v0.4.1`) as
+its input. A manual run checks out that tag — never the tip of `main` — and
+refuses to proceed unless the tag is on `main`, matches the `package.json`
+version, and has a GitHub release.
 
-```bash
-# Install mcp-publisher CLI per https://modelcontextprotocol.io/registry/quickstart
-mcp-publisher validate server.json
-mcp-publisher publish
-```
+### Before the first automated release
 
-Registry name must match `mcpName` in `package.json` and `"name"` in
-`server.json` (`io.github.elearningplugins/briansjobsearch-mcp`).
+- Settings → Actions → General → enable **Allow GitHub Actions to create and
+  approve pull requests**, or the release PR cannot be opened.
+- The release PR is opened with `GITHUB_TOKEN`, which does not trigger the
+  `test` workflow on that PR; the `release` workflow runs the suite on `main`
+  before tagging instead. Use a fine-grained PAT as `github-token` if you want
+  PR checks on it too.
 
-### GitHub release
-
-Create a release from the tag with notes copied from `CHANGELOG.md`.
-
-### What not to automate yet
-
-- Pushing to npm on every `main` commit (wait for explicit release tags).
-- Registry publish before npm (registry metadata points at npm artifacts).
-- Docker / hosted deploy (Tier 2).
 
 ## Code of conduct
 
