@@ -101,12 +101,11 @@ function locationOf(value: unknown): string {
   if (!value) return "";
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(locationOf).filter(Boolean).join("; ");
-  const node = value as Record<string, any>;
+  const node = value as Record<string, unknown>;
   const address = node.address ?? node;
   if (typeof address === "string") return address;
-  return [address?.addressLocality, address?.addressRegion, address?.addressCountry]
-    .filter((part) => typeof part === "string" && part)
-    .join(", ");
+  const { addressLocality, addressRegion, addressCountry } = (address ?? {}) as Record<string, unknown>;
+  return [addressLocality, addressRegion, addressCountry].filter((part) => typeof part === "string" && part).join(", ");
 }
 
 /** Every posting a careers page states, as jobs. */

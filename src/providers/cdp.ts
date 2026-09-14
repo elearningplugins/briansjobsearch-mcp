@@ -1,7 +1,7 @@
 import { log } from "../log.js";
 
 interface PendingCall {
-  resolve: (value: any) => void;
+  resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 }
 
@@ -56,7 +56,7 @@ export class CdpClient {
   private receive(raw: string) {
     let message: { id?: number; error?: { message?: string }; result?: unknown };
     try {
-      message = JSON.parse(raw);
+      message = JSON.parse(raw) as typeof message;
     } catch {
       return;
     }
@@ -68,13 +68,14 @@ export class CdpClient {
     else call.resolve(message.result);
   }
 
-  send<T = any>(method: string, params: object = {}, sessionId?: string): Promise<T> {
+  send<T = unknown>(method: string, params: object = {}, sessionId?: string): Promise<T> {
     if (!this.socket) throw new Error("CDP client is not connected");
     const id = this.nextId++;
     const payload = JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) });
 
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      // The reply is whatever Chrome sends; the caller's T is its claim about that, not a check.
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
       this.socket!.send(payload);
       setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`CDP ${method} timed out`));

@@ -136,7 +136,7 @@ export async function fetchApple(
 
   const search =
     deps.search ??
-    (async (body: unknown, ctx: { token: string; cookie: string }) => {
+    (async (body: unknown, ctx: { token: string; cookie: string }): Promise<unknown> => {
       const response = await httpFetch(`${BASE}/api/v1/search`, {
         method: "POST",
         headers: {
@@ -163,7 +163,7 @@ export async function fetchApple(
           { query, filters: {}, page, locale: "en-us", sort: "newest", format: { longDate: "MMMM D, YYYY" } },
           session,
         );
-        const parsed = parseAppleJobs(payload as never);
+        const parsed = parseAppleJobs(payload as Parameters<typeof parseAppleJobs>[0]);
         readAnything = true;
         for (const posting of parsed) byUrl.set(posting.apply_url, posting);
         if (parsed.length < PAGE_SIZE) break;

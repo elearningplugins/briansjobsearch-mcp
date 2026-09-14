@@ -22,6 +22,7 @@ import {
   CATALOG_LIMIT_MAX,
 } from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
+import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
 
@@ -146,7 +147,7 @@ function readStdin(): Promise<string> {
   return new Promise((resolve) => {
     let data = "";
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => (data += chunk));
+    process.stdin.on("data", (chunk: string) => (data += chunk));
     process.stdin.on("end", () => resolve(data));
   });
 }
@@ -230,7 +231,11 @@ async function main() {
       // Snapped rather than trusted: an off-list value used to select nothing.
       window: typeof flags.window === "string" ? snapWindow(flags.window) : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
-      sponsors: typeof flags.sponsors === "string" ? JSON.parse(readFileSync(flags.sponsors, "utf8")) : undefined,
+      // A local file the operator wrote; it is trusted as far as its shape goes.
+      sponsors:
+        typeof flags.sponsors === "string"
+          ? (JSON.parse(readFileSync(flags.sponsors, "utf8")) as Sponsor[])
+          : undefined,
     });
 
     const out = typeof flags.out === "string" ? flags.out : "report.html";

@@ -5,6 +5,7 @@ import { locationLabel, parseLocation } from "../core/location.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
+  // eslint-disable-next-line @typescript-eslint/no-base-to-string -- esc takes whatever a template hands it; an object renders as [object Object] rather than throwing
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

@@ -21,6 +21,50 @@ const stdoutRestrictions = [
   },
 ];
 
+// External JSON must be `unknown` at the adapter boundary and narrowed before use. These are errors in every module except the ones below, which are still being migrated (issue #109, phase 5); remove a file from the list once it is clean, and never add one.
+const typeBoundaryRules = [
+  "@typescript-eslint/no-explicit-any",
+  "@typescript-eslint/no-unsafe-assignment",
+  "@typescript-eslint/no-unsafe-member-access",
+  "@typescript-eslint/no-unsafe-call",
+  "@typescript-eslint/no-unsafe-argument",
+  "@typescript-eslint/no-unsafe-return",
+  "@typescript-eslint/no-base-to-string",
+  "@typescript-eslint/restrict-template-expressions",
+  "@typescript-eslint/restrict-plus-operands",
+];
+const legacyTypeBoundaries = [
+  "src/core/expandBoards.ts",
+  "src/core/resolveBoard.ts",
+  "src/core/vendorSearch.ts",
+  "src/core/zoho.ts",
+  "src/enrich/page.ts",
+  "test/braveApi.test.ts",
+  "test/catalogSweep.test.ts",
+  "test/distribution.test.ts",
+  "test/expandBoards.test.ts",
+  "test/familyMemory.test.ts",
+  "test/guard.test.ts",
+  "test/helpers/noNetwork.ts",
+  "test/helpers/zohoEmbraceStub.ts",
+  "test/http.test.ts",
+  "test/jobStream.test.ts",
+  "test/learnedBoards.test.ts",
+  "test/legStatus.test.ts",
+  "test/liveness.test.ts",
+  "test/mcpServer.test.ts",
+  "test/providerSelection.test.ts",
+  "test/resolveBoard.test.ts",
+  "test/routeRegistry.test.ts",
+  "test/searxng.test.ts",
+  "test/serpExtractor.test.ts",
+  "test/toolResult.test.ts",
+  "test/vendorSearch.test.ts",
+  "test/verifyJobs.test.ts",
+  "test/wellfoundLeg.test.ts",
+  "test/zoho.test.ts",
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -88,16 +132,7 @@ export default tseslint.config(
         { allowThrowingAny: true, allowThrowingUnknown: true },
       ],
       "@typescript-eslint/only-throw-error": ["error", { allowThrowingAny: true, allowThrowingUnknown: true }],
-      "@typescript-eslint/no-explicit-any": "warn",
-      // The unsafe-* family is a separate migration (issue #109, phase 5); keep it visible without blocking.
-      "@typescript-eslint/no-unsafe-assignment": "warn",
-      "@typescript-eslint/no-unsafe-member-access": "warn",
-      "@typescript-eslint/no-unsafe-call": "warn",
-      "@typescript-eslint/no-unsafe-argument": "warn",
-      "@typescript-eslint/no-unsafe-return": "warn",
-      "@typescript-eslint/no-base-to-string": "warn",
-      "@typescript-eslint/restrict-template-expressions": "warn",
-      "@typescript-eslint/restrict-plus-operands": "warn",
+      ...Object.fromEntries(typeBoundaryRules.map((rule) => [rule, "error"])),
       "import-x/no-cycle": ["error", { ignoreExternal: true }],
       "import-x/no-unresolved": "error",
       "import-x/no-extraneous-dependencies": [
@@ -138,6 +173,10 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    files: legacyTypeBoundaries,
+    rules: Object.fromEntries(typeBoundaryRules.map((rule) => [rule, "warn"])),
   },
   // Shared runtime modules must keep stdout clear for the MCP transport.
   {

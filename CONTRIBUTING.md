@@ -51,8 +51,11 @@ smoke test in CI remains the runtime proof that stdout stays clean.
 
 **Warnings do not fail CI.** They are the `any` and `no-unsafe-*` findings in
 external-payload handling, kept visible while that code is migrated to
-`unknown` plus narrowing, one adapter at a time. Do not add new ones; do not
-silence existing ones with a cast.
+`unknown` plus narrowing, one adapter at a time. Those rules are errors in
+every file except the ones named in `legacyTypeBoundaries` in
+`eslint.config.mjs`; when you clean a file, delete it from that list so it
+stays clean, and never add a file to it. A cast is not a migration — narrow
+external JSON at the boundary and let the types flow from there.
 
 Formatting is Prettier's, at a 120-column width with the defaults otherwise
 (double quotes, semicolons, two-space indent). `.prettierignore` keeps it off

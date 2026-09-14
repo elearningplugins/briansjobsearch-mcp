@@ -702,7 +702,7 @@ export function loadCatalog(): CatalogRow[] {
   }
   const path = catalogPath();
   try {
-    const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
+    const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")) as EncodedCatalog);
     cached = { rows: withLearned([...decoded.rows]), shipped: decoded.rows, version: decoded.version };
     mergedLearnedAt = learnedVersion();
     shippedMeta = {
