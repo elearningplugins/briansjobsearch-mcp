@@ -260,7 +260,7 @@ test("the payload cursor and the instruction beside it agree", async () => {
     warnings: [], cursors: [2, 4], next_cursor: 5,
     meta: { roles: ["QA"], boards_read: 0, slice_total: 0, found: 2, elapsed_ms: 1, exhaustive: true, superseded: 0, duplicates: 0, merged: 2, legs: [] },
   };
-  const page = JSON.parse(sweepResultsStructured(view, { since: 1, next_step: "go", max_bytes: 950 }).content[0]!.text!);
+  const page = JSON.parse(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
   assert.equal(page.jobs.length, 1);
   assert.equal(page.next_cursor, 3, "after the slot actually shown");
   const quoted = /since: (\d+)/.exec(page.next_step)!;

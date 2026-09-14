@@ -19,12 +19,11 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { decodeCatalog, encodeCatalog, rowFromDataset, countCatalog, gateCatalog, CATALOG_FILE } from "../src/core/catalog.js";
-import type { EncodedCatalog } from "../src/core/catalog.js";
+import type { EncodedCatalog, CatalogRow, DatasetRow } from "../src/core/catalog.js";
 import { mergeContributions } from "../src/core/learnedBoards.js";
 import { atsScrapersSource, boardsFromCsvUrls, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
 import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
-import type { CatalogRow, DatasetRow } from "../src/core/catalog.js";
 
 const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet";
 

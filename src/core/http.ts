@@ -154,6 +154,7 @@ async function underDeadline<T>(read: () => Promise<T>, response: Response, sign
 function guardBody(response: Response, signal?: AbortSignal): Response {
   if (!signal) return response;
   for (const name of ["json", "text"] as const) {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- rebound to the response on the next line
     const original = response[name];
     // A stubbed response in a test may not offer both.
     if (typeof original !== "function") continue;
@@ -739,6 +740,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
       if (attempt >= retries) break;
     }
   }
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrows whatever the last attempt threw, Error or not
   throw lastError ?? new Error(`fetch failed: ${url}`);
 }
 
@@ -787,6 +789,7 @@ export async function httpText(
       log.debug("fetch body failed", { url, attempt, error: String(error) });
     }
   }
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrows whatever the last attempt threw, Error or not
   throw lastError ?? new Error(`fetch failed: ${url}`);
 }
 

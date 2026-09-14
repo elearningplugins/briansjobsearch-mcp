@@ -49,7 +49,6 @@ export function renderTable(): string {
     .sort(([, a], [, b]) => a.label.localeCompare(b.label))
     .map(([slug, fact]) => {
       const searched = SOURCES.find((s) => s.slug === slug);
-      const notes = fact.notes ? ` ${fact.notes}` : "";
       return `| **${fact.label}** | \`${slug}\` | ${searched ? "yes" : "via a group"} | ${fact.how} | ${fact.perPosting ? "per posting" : "per board"} | ${cell(fact.date)} | ${PRECISION[fact.precision]} | ${cell(fact.pay)} | ${cell(fact.remote)} |`;
     });
 

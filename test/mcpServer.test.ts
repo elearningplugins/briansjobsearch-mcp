@@ -431,7 +431,7 @@ test("deep_sweep reports rate limits over the wire", async () => {
 test("server version in initialize matches package.json", async () => {
   const { client, close } = await connect();
   try {
-    const ver = await client.getServerVersion();
+    const ver = client.getServerVersion();
     assert.equal(ver?.version, packageVersion());
     assert.equal(ver?.name, "briansjobsearch-mcp");
   } finally {
@@ -495,7 +495,7 @@ function startStalledSweep(boards_read = 24_400, slice_total = 93_308) {
     { roles: ["QA Engineer"], freshness_hours: 72 } as never,
     async ({ onProgress }) => {
       onProgress({ boards_read, slice_total, jobs: 0 });
-      return await new Promise(() => {});
+      return new Promise(() => {});
     },
   );
 }

@@ -35,6 +35,9 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && chmod +x dist/src/cli/index.js dist/src/mcp/index.js",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "check": "npm run lint",
     "prepare": "npm run build",
     "start": "node dist/src/mcp/index.js",
     "cli": "node dist/src/cli/index.js",
@@ -65,10 +68,16 @@
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.2",
+    "@eslint/js": "^9.39.5",
     "@stryker-mutator/core": "^9.2.0",
     "@stryker-mutator/typescript-checker": "^9.2.0",
     "@types/node": "^22.0.0",
+    "eslint": "^9.39.5",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-import-x": "^4.17.1",
     "fast-check": "^4.9.0",
-    "typescript": "^5.6.0"
+    "globals": "^16.5.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.70.0"
   }
 }

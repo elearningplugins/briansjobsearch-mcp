@@ -12,7 +12,7 @@ export function jsonByteSize(payload: unknown): number {
 
 function serializePayload(payload: unknown): string {
   const limit = maxToolResultBytes();
-  let text = JSON.stringify(payload, null, 2);
+  const text = JSON.stringify(payload, null, 2);
   if (jsonByteSize(payload) > limit) {
     return JSON.stringify({
       error: "tool result truncated",

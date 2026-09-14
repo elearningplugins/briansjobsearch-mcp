@@ -1,6 +1,5 @@
 import { adjacentRoles, baseTitle } from "./roleSynonyms.js";
-import { buildQueries } from "./queries.js";
-import { resolveSources } from "./queries.js";
+import { buildQueries, resolveSources } from "./queries.js";
 import type { FindJobsInput } from "./types.js";
 
 export interface PlannedSearch {

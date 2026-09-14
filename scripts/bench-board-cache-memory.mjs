@@ -92,27 +92,6 @@ const sample = boards.slice(0, sampleSize);
 console.log(`sample: ${sample.length} real boards from the shipped catalog`);
 console.log(`heap limit: ${(HEAP_LIMIT_BYTES / 1e9).toFixed(2)} GB\n`);
 
-/**
- * Memory actually retained, with collection forced either side.
- *
- * `heapUsed` alone is not enough now that entries are Buffers: their bytes live
- * in ArrayBuffers, outside the JS heap. Measuring only the heap is what let a
- * version of this cache retain 16KB an entry while reporting tens of bytes —
- * the payload was tiny and the allocation under it was not, and nothing here
- * could see the difference.
- */
-async function retained(fn) {
-  global.gc();
-  const m0 = process.memoryUsage();
-  const value = await fn();
-  global.gc();
-  const m1 = process.memoryUsage();
-  return {
-    bytes: m1.heapUsed - m0.heapUsed + (m1.arrayBuffers - m0.arrayBuffers),
-    value,
-  };
-}
-
 const results = [];
 for (const name of running) {
   const strategy = STRATEGIES[name];
@@ -152,6 +131,7 @@ for (const name of running) {
     cache.resetBoardCache();
     global.gc(); global.gc();
     const m1 = process.memoryUsage();
+    // `heapUsed` alone is not enough now that entries are Buffers: their bytes live in ArrayBuffers, outside the JS heap, and measuring only the heap once let this cache retain 16KB an entry while reporting tens of bytes.
     const bytes =
       m0.heapUsed - m1.heapUsed + (m0.arrayBuffers - m1.arrayBuffers);
     // Put it back: the second-search leg below is the point of the cache.

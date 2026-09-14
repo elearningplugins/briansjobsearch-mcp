@@ -21,7 +21,41 @@ npm test
 2. Branch from `main` (or the active release branch named in the open PR).
 3. Keep diffs focused — match surrounding style and naming.
 4. Add or update tests when behavior changes.
-5. Run `npm test` before opening a PR.
+5. Run `npm run check` and `npm test` before opening a PR.
+
+## Static checks
+
+```bash
+npm run lint        # read-only; the same command CI runs
+npm run lint:fix    # apply ESLint's safe fixes
+npm run check       # every read-only check (lint today; more as #109 lands)
+```
+
+`eslint.config.mjs` holds the configuration. It is type-aware, so it takes
+roughly 30 seconds over the whole tree; pass file paths to lint a few files.
+
+**Errors fail CI.** They cover the things `tsc` does not: promises that are
+never awaited or handled, promises used as conditions, unused imports and
+variables, unexplained `@ts-` suppressions, runtime import cycles, imports of
+tests or entry points from shared runtime code, Node built-ins without the
+`node:` prefix, and — because stdout *is* the MCP transport — any
+`console.log`/`console.info`/`process.stdout.write` outside `src/cli/`. Log
+through `src/log.ts`, which writes to stderr. The check matches direct calls
+only; an alias like `const out = console` slips past it, and the pruned MCP
+smoke test in CI remains the runtime proof that stdout stays clean.
+
+**Warnings do not fail CI.** They are the `any` and `no-unsafe-*` findings in
+external-payload handling, kept visible while that code is migrated to
+`unknown` plus narrowing, one adapter at a time. Do not add new ones; do not
+silence existing ones with a cast.
+
+Conventions:
+
+- An intentionally unused parameter or binding starts with `_`.
+- `// eslint-disable-next-line <rule> -- <why>` on the one line that needs it,
+  never a file-wide disable. An unused directive is itself an error.
+- In tests, `test(...)`, `describe(...)` and the hooks are known-safe calls; any
+  other promise you forget to await is still reported.
 
 ## Tests
 

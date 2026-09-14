@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
+// eslint-disable-next-line import-x/no-cycle -- see the matching note in learnedBoards.ts
 import {
   readLearned,
   learnedFromCatalogRows,

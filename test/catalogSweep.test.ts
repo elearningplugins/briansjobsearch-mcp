@@ -294,7 +294,7 @@ test("a match is attributed to the board it actually came from", async () => {
   // found anywhere on the platform.
   const clock = { now: 0 };
   const recorded: string[] = [];
-  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => ({
+  const expand = async (_input: { boards: Array<{ source: string; token: string }> }) => ({
     jobs: [
       {
         id: "1", title: "QA Engineer", company: "Real Co", location: "", remote: false,

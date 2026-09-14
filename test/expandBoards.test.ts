@@ -10,10 +10,9 @@ import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, app
   workableSearchCompany,
   paylocityEmployer,
 } from "../src/core/expandBoards.js";
-import { boardCacheStats, resetBoardCache } from "../src/core/boardCache.js";
+import { boardCacheStats, resetBoardCache, rememberPostings } from "../src/core/boardCache.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
-import { rememberPostings } from "../src/core/boardCache.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 

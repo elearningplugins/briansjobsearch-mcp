@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
+// eslint-disable-next-line import-x/no-cycle -- catalog merges learned rows and this filters against shipped keys; both are lazy calls, so the cycle is safe at load time (issue #109 follow-up)
 import { shippedCatalog } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
 import { isExcludedBoard } from "./sources.js";
@@ -347,17 +348,6 @@ export function resetLearnedCache(): void {
   indexes.clear();
   appendedSince.clear();
   version++;
-}
-
-function sameBoards(a: LearnedBoard[], b: LearnedBoard[]): boolean {
-  return a.length === b.length && a.every((board, i) => board.source === b[i]?.source && board.token === b[i]?.token && board.last_seen === b[i]?.last_seen);
-}
-
-function changedAny(existing: LearnedBoard[], merged: LearnedBoard[]): boolean {
-  return existing.some((board) => {
-    const after = merged.find((m) => m.source === board.source && m.token === board.token);
-    return !after || after.last_seen !== board.last_seen || after.name !== board.name;
-  });
 }
 
 /**

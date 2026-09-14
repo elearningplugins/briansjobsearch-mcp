@@ -3,7 +3,6 @@ import type { SweepView } from "../core/sweepJobs.js";
 import { errorResult, jsonByteSize, structuredResult } from "./toolResult.js";
 
 export interface SweepResultsStructuredOptions {
-  since?: number;
   next_step: string;
   /** Test seam — default reads BJS_MAX_TOOL_RESULT_BYTES. */
   max_bytes?: number;
@@ -13,7 +12,6 @@ function buildPayload(
   view: SweepView,
   jobs: Job[],
   next_step: string,
-  baseSince: number,
 ): Omit<SweepView, "cursors"> & { next_step: string; search_id: string } {
   const paginated = jobs.length < view.jobs.length;
   // Resumed from the slot the last shown job occupies, not from a count of the jobs shown.
@@ -30,12 +28,11 @@ export function sweepResultsStructured(
   opts: SweepResultsStructuredOptions,
 ) {
   const limit = opts.max_bytes ?? Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
-  const baseSince = opts.since ?? 0;
   let jobs = view.jobs;
   let next_step = opts.next_step;
 
   while (jobs.length > 0) {
-    const payload = buildPayload(view, jobs, next_step, baseSince);
+    const payload = buildPayload(view, jobs, next_step);
     if (jsonByteSize(payload) <= limit) {
       return structuredResult(payload as unknown as Record<string, unknown>);
     }
@@ -51,7 +48,7 @@ export function sweepResultsStructured(
       `call again with since: ${resumeAt !== undefined ? resumeAt + 1 : view.next_cursor} for the rest.`;
   }
 
-  const minimal = buildPayload(view, [], opts.next_step, baseSince);
+  const minimal = buildPayload(view, [], opts.next_step);
   if (jsonByteSize(minimal) <= limit) {
     return structuredResult({
       ...minimal,

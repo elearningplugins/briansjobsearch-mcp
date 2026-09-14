@@ -51,6 +51,7 @@ function runExtractor(engine: string, dom: Record<string, unknown>) {
     closest: (s: string) => (node.closestFor ? node.closestFor(s) : null),
   });
   void el;
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the extractor is browser source shipped as a string, so the test must evaluate it
   const fn = new Function("document", "location", `return (${extractorFor(engine)});`);
   return fn(dom.document, dom.location);
 }

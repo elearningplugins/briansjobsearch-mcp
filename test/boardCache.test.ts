@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 import {

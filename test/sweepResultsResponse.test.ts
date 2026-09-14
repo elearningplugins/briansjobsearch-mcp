@@ -53,7 +53,6 @@ test("sweepResultsStructured paginates jobs and sets next_cursor to since plus r
   const since = 0;
   const view = fakeSweepView(40, since);
   const out = sweepResultsStructured(view, {
-    since,
     next_step: "Finished.",
     max_bytes: 4_000,
   });
@@ -70,7 +69,6 @@ test("sweepResultsStructured keeps next_cursor at the sweep total when the full 
   const since = 2;
   const view = fakeSweepView(5, since);
   const out = sweepResultsStructured(view, {
-    since,
     next_step: "Still reading.",
     max_bytes: 8_000,
   });

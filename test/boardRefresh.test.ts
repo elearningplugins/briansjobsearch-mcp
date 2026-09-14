@@ -68,7 +68,7 @@ test("a source inside its TTL is skipped, not refreshed again", async () => {
   let hnRan = false;
   const result = await refreshStaleBoardSources({
     path,
-    hackerNews: (async () => { hnRan = true; return (await hnResult()()); }) as never,
+    hackerNews: (async () => { hnRan = true; return hnResult()(); }) as never,
     bluesky: bskyResult() as never,
   });
   assert.equal(hnRan, false);
@@ -93,7 +93,7 @@ test("concurrent refreshes coalesce into one", async () => {
   const slowHn = (async () => {
     runs++;
     await new Promise((r) => setTimeout(r, 20));
-    return await hnResult()();
+    return hnResult()();
   }) as never;
 
   const [a, b] = await Promise.all([

@@ -147,7 +147,7 @@ export async function fetchApple(
         retries: 1,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
+      return response.json();
     });
 
   const queries = roles.filter((r) => r.trim()).slice(0, MAX_APPLE_QUERIES);

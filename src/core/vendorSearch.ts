@@ -401,7 +401,7 @@ export async function vendorSearch(
     );
   }
 
-  deadlineTimer && clearTimeout(deadlineTimer);
+  if (deadlineTimer) clearTimeout(deadlineTimer);
 
   // A board named by a search is a board this tool can read directly for ever after, which is worth more than the postings that revealed it.
   const uniqueBoards = [...new Map(boards.map((b) => [`${b.source}:${b.token}`, b])).values()];

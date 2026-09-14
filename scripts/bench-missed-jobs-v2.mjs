@@ -537,7 +537,6 @@ async function main() {
     freshness_hours: FRESHNESS,
     sources: ["ashby", "greenhouse", "lever", "zoho"],
   });
-  const allQueries = buildQueries({ roles: ROLES, freshness_hours: FRESHNESS, sources: ["ashby", "zoho"] });
 
   console.log("=== Comprehensive missed-jobs benchmark v2 ===");
   console.log(`Provider: ${process.env.BJS_SEARCH_PROVIDER}`);

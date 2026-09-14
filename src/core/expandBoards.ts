@@ -1158,7 +1158,7 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
     .slice(0, MAX_RIPPLING_DATE_LOOKUPS)
     .map((href) => (href.startsWith("http") ? href : `https://jobs.jobvite.com${href}`));
 
-  return await mapLimit(links, 4, async (url) => {
+  return mapLimit(links, 4, async (url) => {
     try {
       const page = await httpFetch(url, { timeoutMs: 15_000, retries: 0 });
       const body = page.ok ? await page.text() : "";

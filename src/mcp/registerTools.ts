@@ -21,8 +21,7 @@ import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
 import { resolveSources } from "../core/queries.js";
-import { selectRoutes } from "../core/routeRegistry.js";
-import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
+import { selectRoutes, ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -50,8 +49,6 @@ import {
   vendorSearchOutputSchema,
   verifyJobsOutputSchema,
 } from "./outputSchemas.js";
-
-const SOURCE_SLUGS = SOURCES.map((s) => s.slug);
 
 const findJobsShape = {
   roles: z.array(z.string()).min(1)
@@ -882,7 +879,6 @@ export function registerTools(server: McpServer): void {
         }
         const shown = lookup.view;
         return sweepResultsStructured(shown, {
-          since,
           next_step:
             shown.status === "running"
               ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
@@ -899,7 +895,6 @@ export function registerTools(server: McpServer): void {
         return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
       }
       return sweepResultsStructured(shown.view, {
-        since,
         next_step:
           shown.view.status === "running"
             ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.view.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
