@@ -6,6 +6,72 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-09-14
+
+### Added
+
+- The Wellfound `/role/` browse crawl runs as a default leg of `find_jobs` and
+  of every sweep, additive to the `site:wellfound.com` query that missed a live
+  posting fourteen hours old. Pacing, caps and rate-limit handling are
+  preserved; a direct search runs a bounded shape of it and says what it did
+  not read. (#73)
+- Per-leg status on a long run: `pending`, `running`, `complete`, `capped`,
+  `failed` or `skipped`, with requests, candidates, jobs and rate limiting.
+  `capped` is the distinction that matters — a leg that stopped against its
+  budget is finished but not whole. A failing leg no longer fails the run.
+  `sweep_results` also returns `search_id` beside `id`. (#74)
+- Cross-leg deduplication resolves the same opening reached by several routes
+  in favour of the first-party copy, publishing each logical posting exactly
+  once so a caller polling with a cursor never receives it twice. (#76)
+
+- Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
+  reordered by boards the family memory has matched, then by the industries a
+  role family concentrates in (`src/core/roleIndustries.ts`). Always a
+  permutation of the same slice — no source or board is dropped, and an
+  exhaustive sweep returns the same postings it did before. Measured live:
+  early yield improved in 8 of 8 paired trials across four role families.
+  Ordering uses every role family the caller asked about, and a matched board is
+  remembered for the family of the *posting* rather than of the query.
+- `npm run bench:sources` — a stratified survey of how often each platform's
+  boards actually carry a role, conditioned on industry. Manual, one pass,
+  roughly `per × sources` requests; never scheduled and never in CI.
+- `AI Engineer`, `AI/ML`, `generative AI` and `LLM` titles now reach the data
+  family. "AI Engineer" is among the most-searched titles and previously matched
+  nothing, so it got no role widening and no ordering at all.
+- `sweep_results` returns `warnings`, and sweeps raise them as they happen
+  rather than only in the final result. A crawl that runs for an hour behind a
+  poll can now say what went wrong while it is still going wrong.
+- `catalog.catalogSliceRows`.
+
+
+- Adaptive per-host request limiting (`BJS_HOST_MAX_CONCURRENT`,
+  `BJS_HOST_MIN_CONCURRENT`). The existing cooloff only reacted after a host had
+  already refused us; nothing prevented the burst that earns the first 429. A
+  single-platform sweep was measured at 32 concurrent reads and 400 requests a
+  second against one ATS. Each host now starts at a ceiling, halves on a 429,
+  and earns slots back on sustained success, and requests to a host under
+  strikes are spaced rather than released together when its cooloff expires.
+- `BJS_HOST_MAX_WAIT_MS` (default 10s): a request stops waiting out a host's
+  cooloff past this and is reported as throttled instead. Consecutive refusals
+  double the wait toward a minute and a sweep holds several slots per host, so
+  one platform having a bad day could take workers out of a run with 126,000
+  other boards to read. Strikes also decay: a refusal well after the previous
+  cooloff expired restarts the backoff rather than continuing an old burst,
+  which previously could only be cleared by a success the host was too deep in
+  cooloff to be asked for.
+- `sweep_results` reports `meta.throttled` — boards refused with HTTP 429, per
+  platform, summed over the run — plus one warning saying so. Refusals were
+  previously visible only as page-level warnings that were capped at fifty and
+  never added up, so a sweep that tripped a limit reported a fraction of a
+  platform as though that were its contents.
+
+
+- Tier 3 distribution metadata: `server.json`, `SECURITY.md`, `RELEASING.md`,
+  `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub templates, Dependabot.
+- Tier 2 prep: `SweepStore` wiring, `registerTools()` extraction, OAuth scope and
+  data-retention docs.
+- MCP `outputSchema` + `structuredContent` on all 16 tools (0.4.0).
+
 ### Changed
 
 - The default tool listing is ten tools rather than sixteen, and `tools/list`
@@ -28,6 +94,33 @@ All notable changes to this project are documented here. The format follows
   refresh learns enter the next search, which the run says rather than implies.
   `BJS_BOARD_REFRESH=off` disables it; `BJS_BOARD_REFRESH_TTL_MS` sets the
   cadence. (#75)
+
+
+- README install section: private-repo clone + build is the only working path
+  today; MCP config examples lead with direct `node` path (byte-clean stdout);
+  `npm start --silent` documented as a Cursor convenience alternative; note
+  that `server.json` describes an unpublished npm package.
+- MCP stdio server exits quietly on `EPIPE` when the host closes its pipe.
+- Release steps moved from `RELEASING.md` into `CONTRIBUTING.md`.
+- Runtime-data docs: document both JSONL persistence files and `BJS_FAMILY_MEMORY=off`.
+- MCP tool annotations: `render_report` is a local, non-destructive side effect
+  (creates a new HTML file); tools that start sweeps or persist learned boards
+  use `readOnlyHint: false` with `destructiveHint: false` so clients do not
+  treat them as destructive writes.
+
+### Removed
+
+- Source ranking from the sweep ordering, before it ever shipped in a release.
+  Ordering platforms by matches-per-board-catalogued sorted the slice into
+  contiguous blocks, so the first thousand boards became a single ATS: two live
+  Data Engineer trials found zero jobs where the same sweep without it found
+  thirteen, and a simulation on the real catalog puts the chance of a zero-yield
+  opening at 100% whenever that one platform is quiet. A stratified survey also
+  showed the estimate was biased — family-memory density is density of boards
+  *read* — and ranked Lever last of the three platforms a random sample puts
+  first. Source does carry real signal beyond industry (22.7% of Lever's
+  software boards versus 2.0% of Join's), so this is worth redoing from measured
+  rates and interleaved rather than blocked; `bench:sources` is the calibration.
 
 ### Fixed
 
@@ -128,79 +221,6 @@ All notable changes to this project are documented here. The format follows
   SmartRecruiters complete, carrying Workable's jobs and the combined request
   count. (#74)
 
-### Added
-
-- The Wellfound `/role/` browse crawl runs as a default leg of `find_jobs` and
-  of every sweep, additive to the `site:wellfound.com` query that missed a live
-  posting fourteen hours old. Pacing, caps and rate-limit handling are
-  preserved; a direct search runs a bounded shape of it and says what it did
-  not read. (#73)
-- Per-leg status on a long run: `pending`, `running`, `complete`, `capped`,
-  `failed` or `skipped`, with requests, candidates, jobs and rate limiting.
-  `capped` is the distinction that matters — a leg that stopped against its
-  budget is finished but not whole. A failing leg no longer fails the run.
-  `sweep_results` also returns `search_id` beside `id`. (#74)
-- Cross-leg deduplication resolves the same opening reached by several routes
-  in favour of the first-party copy, publishing each logical posting exactly
-  once so a caller polling with a cursor never receives it twice. (#76)
-
-- Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
-  reordered by boards the family memory has matched, then by the industries a
-  role family concentrates in (`src/core/roleIndustries.ts`). Always a
-  permutation of the same slice — no source or board is dropped, and an
-  exhaustive sweep returns the same postings it did before. Measured live:
-  early yield improved in 8 of 8 paired trials across four role families.
-  Ordering uses every role family the caller asked about, and a matched board is
-  remembered for the family of the *posting* rather than of the query.
-- `npm run bench:sources` — a stratified survey of how often each platform's
-  boards actually carry a role, conditioned on industry. Manual, one pass,
-  roughly `per × sources` requests; never scheduled and never in CI.
-- `AI Engineer`, `AI/ML`, `generative AI` and `LLM` titles now reach the data
-  family. "AI Engineer" is among the most-searched titles and previously matched
-  nothing, so it got no role widening and no ordering at all.
-- `sweep_results` returns `warnings`, and sweeps raise them as they happen
-  rather than only in the final result. A crawl that runs for an hour behind a
-  poll can now say what went wrong while it is still going wrong.
-- `catalog.catalogSliceRows`.
-
-### Added
-
-- Adaptive per-host request limiting (`BJS_HOST_MAX_CONCURRENT`,
-  `BJS_HOST_MIN_CONCURRENT`). The existing cooloff only reacted after a host had
-  already refused us; nothing prevented the burst that earns the first 429. A
-  single-platform sweep was measured at 32 concurrent reads and 400 requests a
-  second against one ATS. Each host now starts at a ceiling, halves on a 429,
-  and earns slots back on sustained success, and requests to a host under
-  strikes are spaced rather than released together when its cooloff expires.
-- `BJS_HOST_MAX_WAIT_MS` (default 10s): a request stops waiting out a host's
-  cooloff past this and is reported as throttled instead. Consecutive refusals
-  double the wait toward a minute and a sweep holds several slots per host, so
-  one platform having a bad day could take workers out of a run with 126,000
-  other boards to read. Strikes also decay: a refusal well after the previous
-  cooloff expired restarts the backoff rather than continuing an old burst,
-  which previously could only be cleared by a success the host was too deep in
-  cooloff to be asked for.
-- `sweep_results` reports `meta.throttled` — boards refused with HTTP 429, per
-  platform, summed over the run — plus one warning saying so. Refusals were
-  previously visible only as page-level warnings that were capped at fifty and
-  never added up, so a sweep that tripped a limit reported a fraction of a
-  platform as though that were its contents.
-
-### Removed
-
-- Source ranking from the sweep ordering, before it ever shipped in a release.
-  Ordering platforms by matches-per-board-catalogued sorted the slice into
-  contiguous blocks, so the first thousand boards became a single ATS: two live
-  Data Engineer trials found zero jobs where the same sweep without it found
-  thirteen, and a simulation on the real catalog puts the chance of a zero-yield
-  opening at 100% whenever that one platform is quiet. A stratified survey also
-  showed the estimate was biased — family-memory density is density of boards
-  *read* — and ranked Lever last of the three platforms a random sample puts
-  first. Source does carry real signal beyond industry (22.7% of Lever's
-  software boards versus 2.0% of Join's), so this is worth redoing from measured
-  rates and interleaved rather than blocked; `bench:sources` is the calibration.
-
-### Fixed
 
 - Job remote flags agree with known workplace classifications: hybrid and
   onsite postings are non-remote, while explicitly remote postings are remote.
@@ -301,28 +321,6 @@ All notable changes to this project are documented here. The format follows
   those limits rather than falling back to the default: `Number("nonsense")` is
   `NaN` and every comparison against `NaN` is false, so the guard never fired.
 
-### Changed
-
-- README install section: private-repo clone + build is the only working path
-  today; MCP config examples lead with direct `node` path (byte-clean stdout);
-  `npm start --silent` documented as a Cursor convenience alternative; note
-  that `server.json` describes an unpublished npm package.
-- MCP stdio server exits quietly on `EPIPE` when the host closes its pipe.
-- Release steps moved from `RELEASING.md` into `CONTRIBUTING.md`.
-- Runtime-data docs: document both JSONL persistence files and `BJS_FAMILY_MEMORY=off`.
-- MCP tool annotations: `render_report` is a local, non-destructive side effect
-  (creates a new HTML file); tools that start sweeps or persist learned boards
-  use `readOnlyHint: false` with `destructiveHint: false` so clients do not
-  treat them as destructive writes.
-
-### Added
-
-- Tier 3 distribution metadata: `server.json`, `SECURITY.md`, `RELEASING.md`,
-  `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub templates, Dependabot.
-- Tier 2 prep: `SweepStore` wiring, `registerTools()` extraction, OAuth scope and
-  data-retention docs.
-- MCP `outputSchema` + `structuredContent` on all 16 tools (0.4.0).
-
 ## [0.2.0] - 2026-08-30
 
 ### Security
@@ -352,5 +350,6 @@ All notable changes to this project are documented here. The format follows
 - README and server instructions no longer claim the process stores nothing;
   document sweep memory, report files, and learned boards.
 
-[Unreleased]: https://github.com/elearningplugins/briansjobsearch-mcp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/elearningplugins/briansjobsearch-mcp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/elearningplugins/briansjobsearch-mcp/compare/v0.2.0...v0.4.0
 [0.2.0]: https://github.com/elearningplugins/briansjobsearch-mcp/releases/tag/v0.2.0
