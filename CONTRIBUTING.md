@@ -28,7 +28,8 @@ npm test
 ```bash
 npm run lint        # read-only; the same command CI runs
 npm run lint:fix    # apply ESLint's safe fixes
-npm run check       # every read-only check (lint today; more as #109 lands)
+npm run lint:workflows  # actionlint (+ ShellCheck if installed) over .github/workflows
+npm run check       # every read-only check; the full test suite is `npm test`
 ```
 
 `eslint.config.mjs` holds the configuration. It is type-aware, so it takes
@@ -56,6 +57,12 @@ Conventions:
   never a file-wide disable. An unused directive is itself an error.
 - In tests, `test(...)`, `describe(...)` and the hooks are known-safe calls; any
   other promise you forget to await is still reported.
+
+`npm run lint:workflows` uses an `actionlint` on your PATH if there is one,
+and otherwise downloads the release pinned in `scripts/actionlint.sh`, checks
+its SHA-256, and caches it under `~/.cache/briansjobsearch-mcp`. Install
+ShellCheck (`brew install shellcheck`) so the inline `run:` steps are checked
+too; CI's runner has it. Bump the version and every checksum together.
 
 ## Tests
 

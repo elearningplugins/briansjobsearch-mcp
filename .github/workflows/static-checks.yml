@@ -1,13 +1,19 @@
 name: static-checks
 
-# Read-only lint on every pull request and push to main. It runs once, on
+# Read-only checks on every pull request and push to main. They run once, on
 # Node 24, rather than across the test matrix: the findings do not depend on
 # the runtime, and the test workflow already proves Node 20 can install, build
 # and run the suite. `npm ci` runs `prepare`, which builds; the build is not
 # needed for lint but is the same install a contributor gets.
 #
-# Nothing here is wrapped in `continue-on-error`. Warnings are the type-boundary
-# migration tracked in #109 and do not fail the job; errors do.
+# Nothing here is wrapped in `continue-on-error`. ESLint warnings are the
+# type-boundary migration tracked in #109 and do not fail the job; errors do.
+#
+# actionlint is pinned by version and checksum in scripts/actionlint.sh, so
+# the same binary runs here and locally (`npm run lint:workflows`). The
+# ubuntu runner ships ShellCheck, which actionlint uses for inline `run:`
+# steps; the workflows are linted, not executed, so nothing releases or
+# publishes from this job.
 on:
   pull_request:
   push:
@@ -26,3 +32,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: shellcheck --version
+      - run: npm run lint:workflows
