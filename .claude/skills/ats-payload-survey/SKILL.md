@@ -96,14 +96,14 @@ Full results in `references/findings.md`, endpoints in
 `references/platform-triage.md`. The shape of the errors matters more
 than the specifics:
 
-| The dataset said | The platform actually does |
-| --- | --- |
-| JazzHR: **0%** of 145,000 postings dated | states `datePosted` on every posting page |
-| GoHire: **13%** dated | states it on every posting page checked |
-| JobScore: no usable date field | three date fields; it is `opened_date`, not `posted_at` |
-| Greenhouse: `first_published` on **56%** | **100%** across 1,246 live postings |
-| Paycom: **100%** dated | 14% share one date — a backfill artifact; pages carry none |
-| ApplicantPro: `posted_date` on 67% | the feed calls it `startDateRef`, and states it on all |
+| The dataset said                         | The platform actually does                                 |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| JazzHR: **0%** of 145,000 postings dated | states `datePosted` on every posting page                  |
+| GoHire: **13%** dated                    | states it on every posting page checked                    |
+| JobScore: no usable date field           | three date fields; it is `opened_date`, not `posted_at`    |
+| Greenhouse: `first_published` on **56%** | **100%** across 1,246 live postings                        |
+| Paycom: **100%** dated                   | 14% share one date — a backfill artifact; pages carry none |
+| ApplicantPro: `posted_date` on 67%       | the feed calls it `startDateRef`, and states it on all     |
 
 Four platforms were nearly rejected on a summary. Reading one payload reversed
 the answer each time, at a cost of one HTTP request.

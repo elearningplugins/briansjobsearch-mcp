@@ -23,10 +23,7 @@ function buildPayload(
 }
 
 /** Build a schema-valid sweep_results payload that fits under the byte cap. */
-export function sweepResultsStructured(
-  view: SweepView,
-  opts: SweepResultsStructuredOptions,
-) {
+export function sweepResultsStructured(view: SweepView, opts: SweepResultsStructuredOptions) {
   const limit = opts.max_bytes ?? Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
   let jobs = view.jobs;
   let next_step = opts.next_step;

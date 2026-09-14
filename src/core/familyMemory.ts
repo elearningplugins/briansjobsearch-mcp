@@ -135,9 +135,8 @@ export function recordFamilyMatches(
     if (!added.length) return;
 
     mkdirSync(dirname(path), { recursive: true });
-    const perFamily = index.size > FAMILY_MEMORY_MAX
-      ? [...index.values()].filter((r) => r.family === family).length
-      : index.size;
+    const perFamily =
+      index.size > FAMILY_MEMORY_MAX ? [...index.values()].filter((r) => r.family === family).length : index.size;
     if (perFamily > FAMILY_MEMORY_MAX) {
       const kept = prune(index);
       index.clear();

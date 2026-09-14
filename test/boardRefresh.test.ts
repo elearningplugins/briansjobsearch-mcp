@@ -22,17 +22,21 @@ function statePath(): string {
   return join(mkdtempSync(join(tmpdir(), "bjs-refresh-")), "board-refresh.json");
 }
 
-const hnResult = (boards = 2) => async () => ({
-  boards: Array.from({ length: boards }, (_, i) => ({ source: "ashby", token: `t${i}` })),
-  warnings: [],
-  meta: { queries: 144, succeeded: 144, comments: 1000, candidates: boards, rejected: 0, elapsed_ms: 1 },
-});
+const hnResult =
+  (boards = 2) =>
+  async () => ({
+    boards: Array.from({ length: boards }, (_, i) => ({ source: "ashby", token: `t${i}` })),
+    warnings: [],
+    meta: { queries: 144, succeeded: 144, comments: 1000, candidates: boards, rejected: 0, elapsed_ms: 1 },
+  });
 
-const bskyResult = (boards = 1) => async () => ({
-  boards: Array.from({ length: boards }, (_, i) => ({ source: "lever", token: `b${i}` })),
-  warnings: [],
-  meta: { feeds: 2, requests: 25, succeeded: 2, posts: 100, candidates: boards, rejected: 0, elapsed_ms: 1 },
-});
+const bskyResult =
+  (boards = 1) =>
+  async () => ({
+    boards: Array.from({ length: boards }, (_, i) => ({ source: "lever", token: `b${i}` })),
+    warnings: [],
+    meta: { feeds: 2, requests: 25, succeeded: 2, posts: 100, candidates: boards, rejected: 0, elapsed_ms: 1 },
+  });
 
 test.beforeEach(() => resetBoardRefresh());
 
@@ -40,7 +44,10 @@ test("a source that has never run is stale, and a refresh makes it current", asy
   const path = statePath();
   const before = boardRefreshStatus(Date.now(), path);
   assert.deepEqual(before.stale, BOARD_SOURCE_IDS);
-  assert.equal(before.sources.every((s) => s.last_run_at === null), true);
+  assert.equal(
+    before.sources.every((s) => s.last_run_at === null),
+    true,
+  );
 
   const result = await refreshStaleBoardSources({
     path,
@@ -68,7 +75,10 @@ test("a source inside its TTL is skipped, not refreshed again", async () => {
   let hnRan = false;
   const result = await refreshStaleBoardSources({
     path,
-    hackerNews: (async () => { hnRan = true; return hnResult()(); }) as never,
+    hackerNews: (async () => {
+      hnRan = true;
+      return hnResult()();
+    }) as never,
     bluesky: bskyResult() as never,
   });
   assert.equal(hnRan, false);
@@ -79,7 +89,16 @@ test("a source inside its TTL is skipped, not refreshed again", async () => {
 test("a record older than the TTL is stale again", () => {
   const path = statePath();
   writeRefreshState(
-    { "hacker-news": { last_run_at: Date.now() - REFRESH_TTL_MS - 1, ok: true, boards: 5, requests: 144, succeeded: 144, warnings: [] } },
+    {
+      "hacker-news": {
+        last_run_at: Date.now() - REFRESH_TTL_MS - 1,
+        ok: true,
+        boards: 5,
+        requests: 144,
+        succeeded: 144,
+        warnings: [],
+      },
+    },
     path,
   );
   const status = boardRefreshStatus(Date.now(), path);
@@ -109,7 +128,9 @@ test("a failing source records the failure and never throws", async () => {
   const path = statePath();
   const result = await refreshStaleBoardSources({
     path,
-    hackerNews: (async () => { throw new Error("Algolia 503"); }) as never,
+    hackerNews: (async () => {
+      throw new Error("Algolia 503");
+    }) as never,
     bluesky: bskyResult() as never,
   });
   assert.deepEqual(result.refreshed, BOARD_SOURCE_IDS);
@@ -135,8 +156,12 @@ test("refreshes are disabled when the learned store is off", async () => {
     const path = statePath();
     const result = await refreshStaleBoardSources({
       path,
-      hackerNews: (async () => { throw new Error("must not run"); }) as never,
-      bluesky: (async () => { throw new Error("must not run"); }) as never,
+      hackerNews: (async () => {
+        throw new Error("must not run");
+      }) as never,
+      bluesky: (async () => {
+        throw new Error("must not run");
+      }) as never,
     });
     assert.deepEqual(result.refreshed, []);
     assert.deepEqual(result.skipped, BOARD_SOURCE_IDS);
@@ -168,10 +193,33 @@ test("a sweep starts a stale refresh in the background and says so", async () =>
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({
+        jobs: [],
+        warnings: [],
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 0,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 0,
+        },
+      }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: ["hacker-news"] }),
-        start: () => { started++; },
+        start: () => {
+          started++;
+        },
       },
     },
   );
@@ -187,10 +235,33 @@ test("a sweep starts nothing when every board source is current", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({
+        jobs: [],
+        warnings: [],
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 0,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 0,
+        },
+      }),
       boardRefresh: {
         status: () => ({ enabled: true, ttl_ms: REFRESH_TTL_MS, sources: [], stale: [] }),
-        start: () => { started++; },
+        start: () => {
+          started++;
+        },
       },
     },
   );
@@ -205,15 +276,22 @@ test("a structurally invalid record is discarded, not fed to new Date", () => {
   assert.deepEqual(readRefreshState(path), {});
   const status = boardRefreshStatus(Date.now(), path);
   assert.deepEqual(status.stale, BOARD_SOURCE_IDS);
-  assert.equal(status.sources.every((s) => s.last_run_at === null), true);
+  assert.equal(
+    status.sources.every((s) => s.last_run_at === null),
+    true,
+  );
 });
 
 test("a record with the wrong field types anywhere is discarded whole", () => {
   const path = statePath();
-  writeFileSync(path, JSON.stringify({
-    "hacker-news": { last_run_at: Date.now(), ok: "yes", boards: 1, requests: 1, warnings: [] },
-    bluesky: { last_run_at: Date.now(), ok: true, boards: 1, requests: 1, succeeded: 1, warnings: [1, 2] },
-  }), "utf8");
+  writeFileSync(
+    path,
+    JSON.stringify({
+      "hacker-news": { last_run_at: Date.now(), ok: "yes", boards: 1, requests: 1, warnings: [] },
+      bluesky: { last_run_at: Date.now(), ok: true, boards: 1, requests: 1, succeeded: 1, warnings: [1, 2] },
+    }),
+    "utf8",
+  );
   assert.deepEqual(readRefreshState(path), {});
 });
 
@@ -234,9 +312,32 @@ test("a sweep survives a refresh schedule that cannot be read", async () => {
     { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: false },
     {
       catalog: [],
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
+      wellfound: async () => ({
+        jobs: [],
+        warnings: [],
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 0,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 0,
+        },
+      }),
       boardRefresh: {
-        status: () => { throw new Error("EACCES"); },
+        status: () => {
+          throw new Error("EACCES");
+        },
         start: () => {},
       },
     },
@@ -248,7 +349,10 @@ test("a sweep survives a refresh schedule that cannot be read", async () => {
 
 test("the schedule is written through a temp file, leaving no partial state", () => {
   const path = statePath();
-  writeRefreshState({ "hacker-news": { last_run_at: 1, ok: true, boards: 0, requests: 0, succeeded: 0, warnings: [] } }, path);
+  writeRefreshState(
+    { "hacker-news": { last_run_at: 1, ok: true, boards: 0, requests: 0, succeeded: 0, warnings: [] } },
+    path,
+  );
   assert.equal(existsSync(path), true);
   assert.equal(existsSync(`${path}.${process.pid}.tmp`), false, "the temp file is renamed, not left behind");
 });
@@ -259,7 +363,8 @@ test("a refresh where every query failed is recorded as a failure", async () => 
   await refreshStaleBoardSources({
     path,
     hackerNews: (async () => ({
-      boards: [], warnings: ["q1 failed", "q2 failed"],
+      boards: [],
+      warnings: ["q1 failed", "q2 failed"],
       meta: { queries: 144, succeeded: 0, comments: 0, candidates: 0, rejected: 0, elapsed_ms: 1 },
     })) as never,
     bluesky: bskyResult() as never,
@@ -275,7 +380,8 @@ test("a partly successful refresh is still a success", async () => {
   await refreshStaleBoardSources({
     path,
     hackerNews: (async () => ({
-      boards: [{ source: "ashby", token: "acme" }], warnings: ["one query failed"],
+      boards: [{ source: "ashby", token: "acme" }],
+      warnings: ["one query failed"],
       meta: { queries: 144, succeeded: 143, comments: 10, candidates: 1, rejected: 0, elapsed_ms: 1 },
     })) as never,
     bluesky: bskyResult() as never,
@@ -292,7 +398,8 @@ test("a Bluesky refresh where no feed answered is recorded as a failure", async 
     path,
     hackerNews: hnResult() as never,
     bluesky: (async () => ({
-      boards: [], warnings: ["feed a failed", "feed b failed"],
+      boards: [],
+      warnings: ["feed a failed", "feed b failed"],
       meta: { feeds: 2, requests: 0, succeeded: 0, posts: 0, candidates: 0, rejected: 0, elapsed_ms: 1 },
     })) as never,
   });

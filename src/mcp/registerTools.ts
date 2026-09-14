@@ -11,7 +11,15 @@ import { createSweepRunner } from "../core/sweepRunner.js";
 import { normalizeRoles } from "../core/normalize.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
 import { BOARD_SOURCES, expandBoards } from "../core/expandBoards.js";
-import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import {
+  catalogBoards,
+  catalogIndustries,
+  catalogMeta,
+  countCatalog,
+  lookupByName,
+  careerUrl,
+  CATALOG_LIMIT_MAX,
+} from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
@@ -51,38 +59,101 @@ import {
 } from "./outputSchemas.js";
 
 const findJobsShape = {
-  roles: z.array(z.string()).min(1)
-    .describe('Job titles to search for, e.g. ["Senior Product Manager", "Product Lead"]. Include adjacent titles — each is searched separately across every ATS.'),
-  keywords: z.array(z.string()).optional()
-    .describe('Optional skills or domain terms to add to every query, e.g. ["fintech", "B2B SaaS"]. Keep to two or three; each one narrows results.'),
-  location: z.string().optional()
-    .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
-  role_breadth: z.enum(["near", "broad"]).optional()
-    .describe("Title breadth for expand_boards and catalog sweeps. Default broad includes generic adjacent titles. plan_search with full_sweep always widens web queries broadly (QA includes SDET, Test Engineer, etc.), regardless of this flag."),
-  remote: z.boolean().optional()
-    .describe("true keeps remote postings; false keeps non-remote, including hybrid and unknown with a false fallback. Omit for both."),
-  freshness_hours: z.number().int().positive().max(24 * 365).optional()
+  roles: z
+    .array(z.string())
+    .min(1)
+    .describe(
+      'Job titles to search for, e.g. ["Senior Product Manager", "Product Lead"]. Include adjacent titles — each is searched separately across every ATS.',
+    ),
+  keywords: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Optional skills or domain terms to add to every query, e.g. ["fintech", "B2B SaaS"]. Keep to two or three; each one narrows results.',
+    ),
+  location: z
+    .string()
+    .optional()
+    .describe(
+      'Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.',
+    ),
+  role_breadth: z
+    .enum(["near", "broad"])
+    .optional()
+    .describe(
+      "Title breadth for expand_boards and catalog sweeps. Default broad includes generic adjacent titles. plan_search with full_sweep always widens web queries broadly (QA includes SDET, Test Engineer, etc.), regardless of this flag.",
+    ),
+  remote: z
+    .boolean()
+    .optional()
+    .describe(
+      "true keeps remote postings; false keeps non-remote, including hybrid and unknown with a false fallback. Omit for both.",
+    ),
+  freshness_hours: z
+    .number()
+    .int()
+    .positive()
+    .max(24 * 365)
+    .optional()
     .describe("How recent a posting must be, in hours. Defaults to 24 — the window this tool is built around."),
-  seniority: z.enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"]).optional()
+  seniority: z
+    .enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"])
+    .optional()
     .describe("Optional seniority term added to the query."),
-  sources: z.array(z.string()).optional()
-    .describe("ATS slugs from list_sources. Default: all non-aggregators. Also limits the background sweep; SmartRecruiters and Workable indexes run only when included."),
-  exclude: z.array(z.string()).optional()
-    .describe("Terms or company names to filter out of the results."),
-  limit: z.number().int().positive().max(MAX_LIMIT).optional()
+  sources: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "ATS slugs from list_sources. Default: all non-aggregators. Also limits the background sweep; SmartRecruiters and Workable indexes run only when included.",
+    ),
+  exclude: z.array(z.string()).optional().describe("Terms or company names to filter out of the results."),
+  limit: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_LIMIT)
+    .optional()
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
-  use_catalog: z.boolean().optional()
-    .describe("Read shipped catalog boards and SmartRecruiters/Workable indexes too. Default true. false selects search-only; on plan_search it also skips the default full_sweep crawl."),
-  catalog_budget_ms: z.number().int().positive().max(120_000).optional()
-    .describe("Catalog budget in ms, default 12000. Reads 50 boards per page; stops at enough jobs, the budget, or slice end, and reports which."),
-  vendor_budget_ms: z.number().int().positive().max(120_000).optional()
-    .describe("SmartRecruiters/Workable index budget in ms, default 8000. Stops before a request would overrun; meta.vendor.exhausted is false when titles went unsearched."),
-  catalog_country: z.string().optional()
+  use_catalog: z
+    .boolean()
+    .optional()
+    .describe(
+      "Read shipped catalog boards and SmartRecruiters/Workable indexes too. Default true. false selects search-only; on plan_search it also skips the default full_sweep crawl.",
+    ),
+  catalog_budget_ms: z
+    .number()
+    .int()
+    .positive()
+    .max(120_000)
+    .optional()
+    .describe(
+      "Catalog budget in ms, default 12000. Reads 50 boards per page; stops at enough jobs, the budget, or slice end, and reports which.",
+    ),
+  vendor_budget_ms: z
+    .number()
+    .int()
+    .positive()
+    .max(120_000)
+    .optional()
+    .describe(
+      "SmartRecruiters/Workable index budget in ms, default 8000. Stops before a request would overrun; meta.vendor.exhausted is false when titles went unsearched.",
+    ),
+  catalog_country: z
+    .string()
+    .optional()
     .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
-  catalog_industry: z.string().optional()
-    .describe('Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.'),
-  full_sweep: z.boolean().optional()
-    .describe("Start an exhaustive background catalog sweep; poll sweep_results while running web searches. Default true on plan_search; false returns a plan only. On find_jobs, opt in with true to replace the 12s catalog sample."),
+  catalog_industry: z
+    .string()
+    .optional()
+    .describe(
+      'Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.',
+    ),
+  full_sweep: z
+    .boolean()
+    .optional()
+    .describe(
+      "Start an exhaustive background catalog sweep; poll sweep_results while running web searches. Default true on plan_search; false returns a plan only. On find_jobs, opt in with true to replace the 12s catalog sample.",
+    ),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
@@ -110,7 +181,7 @@ const SWEEP_RESULTS_DESCRIPTION = [
   "",
   "Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. A posting is published once however many legs found it; `meta.superseded` counts those a better copy arrived for after you were handed the first, and `meta.duplicates` those that were the same posting again.",
   "",
-  "`meta.legs` is the per-leg lifecycle: pending, running, complete, capped, failed or skipped. Read `capped` carefully — the leg finished against its own bound, so its coverage is partial rather than whole, and \"complete\" is the only state that means it read everything it was going to. `skipped` means not searched, never searched and empty. One leg failing does not fail the run.",
+  '`meta.legs` is the per-leg lifecycle: pending, running, complete, capped, failed or skipped. Read `capped` carefully — the leg finished against its own bound, so its coverage is partial rather than whole, and "complete" is the only state that means it read everything it was going to. `skipped` means not searched, never searched and empty. One leg failing does not fail the run.',
   "",
   "`boards_read` of `slice_total` is the catalog coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` says what the sweep honored (roles, freshness, sources, catalog filters) against the plan fields left to web searches (keywords, location, seniority); its `legs` says which leg applied which, because they differ.",
   "",
@@ -140,19 +211,19 @@ const EXPAND_BOARDS_DESCRIPTION = [
   "",
   "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in. Name resolve probes Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit.",
   "",
-  "Results from time-stamped ATS APIs carry freshness_confidence \"high\"; day-resolution boards (including Zoho's Date_Opened) are \"medium\". Nothing is stored between calls; board names are rediscovered from the URLs each time.",
+  'Results from time-stamped ATS APIs carry freshness_confidence "high"; day-resolution boards (including Zoho\'s Date_Opened) are "medium". Nothing is stored between calls; board names are rediscovered from the URLs each time.',
 ].join("\n");
 
 const CATALOG_BOARDS_DESCRIPTION = [
   "Get a page of ATS board tokens to expand, without needing a search engine to reveal them first.",
   "",
-  "There is no global \"search Ashby for QA\" API. Ashby, Greenhouse, Lever, Zoho Recruit and the rest publish one board per company and nothing else, so a role can only reach an ATS once something has revealed which boards exist. Search was that something — and search ranks on accumulated links, so a board nobody has linked to is invisible and so is every posting on it.",
+  'There is no global "search Ashby for QA" API. Ashby, Greenhouse, Lever, Zoho Recruit and the rest publish one board per company and nothing else, so a role can only reach an ATS once something has revealed which boards exist. Search was that something — and search ranks on accumulated links, so a board nobody has linked to is invisible and so is every posting on it.',
   "",
   "This tool is the board list. Filter by platform, country and industry; pass `boards` straight to expand_boards with your roles. Catalog first, search second: search is now the way to reach employers the catalog does not know, rather than the only way in.",
   "",
   "It takes no job title, deliberately. Titles are matched against postings that have actually been fetched, inside expand_boards, where widening a role costs nothing because the whole board is already in memory. A title here would only filter company names.",
   "",
-  "The catalog is a partial list of employers and always will be. It never claims completeness: every response carries `total` for the slice and a warning naming the page it actually covered. Say \"the catalog knows 608 Ashby software boards in the US and I read the first 50\" — never \"there are no QA jobs\".",
+  'The catalog is a partial list of employers and always will be. It never claims completeness: every response carries `total` for the slice and a warning naming the page it actually covered. Say "the catalog knows 608 Ashby software boards in the US and I read the first 50" — never "there are no QA jobs".',
   "",
   "It holds boards, never postings: no titles, no dates, no salaries. Every posting and every timestamp still comes from a live ATS fetch, so a stale row costs one wasted request, not a wrong answer.",
   "",
@@ -186,7 +257,7 @@ const CAREER_PAGE_DESCRIPTION = [
 const VENDOR_SEARCH_DESCRIPTION = [
   "Search every company on the ATS platforms that publish a cross-company index — one request, no search engine, and the platform's own timestamps.",
   "",
-  "The rule everywhere else here is that no global search exists: a platform publishes one board per company, so a role reaches it only once a board token is known. SmartRecruiters and Workable are the exceptions. Both run a public, keyless index across every company on them, so this answers \"who is hiring for this, anywhere on these platforms, and when did they post it\" in about two seconds. A live query returned a posting 21 minutes old.",
+  'The rule everywhere else here is that no global search exists: a platform publishes one board per company, so a role reaches it only once a board token is known. SmartRecruiters and Workable are the exceptions. Both run a public, keyless index across every company on them, so this answers "who is hiring for this, anywhere on these platforms, and when did they post it" in about two seconds. A live query returned a posting 21 minutes old.',
   "",
   "Run it first, always. It is the cheapest thing here by a wide margin, and SmartRecruiters names each company's board token, so every search also teaches the catalog boards it can read directly ever after — one Dynamics search learned 62.",
   "",
@@ -194,7 +265,7 @@ const VENDOR_SEARCH_DESCRIPTION = [
 ].join("\n");
 
 const DEEP_SWEEP_DESCRIPTION = [
-  "Start a sweep of the whole catalog and watch it as it runs. For when the question is \"find this job wherever it is\" rather than \"what went up today\".",
+  'Start a sweep of the whole catalog and watch it as it runs. For when the question is "find this job wherever it is" rather than "what went up today".',
   "",
   "126,000 boards is the better part of an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Call sweep_results with that id every few seconds and print what is new: results arrive throughout, not in a lump at the end.",
   "",
@@ -210,7 +281,7 @@ const VERIFY_JOBS_DESCRIPTION = [
   "",
   "Prefer this over trusting a search engine's recency filter. An engine's \"past 24 hours\" is a guess about when it crawled the page; the ATS timestamp is when the job was actually published. Pass freshness_hours (default 24) and postings outside the window are dropped, with the reason given in `rejected`.",
   "",
-  "Anything discarded comes back in `rejected` with a reason, so you can tell the user \"3 of those are already closed\" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.",
+  'Anything discarded comes back in `rejected` with a reason, so you can tell the user "3 of those are already closed" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.',
   "",
   "Not every returned posting was confirmed: when a host refuses the liveness check the posting is kept, because a refusal is not evidence the job is gone. `meta.unverified_urls` names those links — call them unconfirmed, not open.",
 ].join("\n");
@@ -228,15 +299,25 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
   "",
-  "Every apply_url has been checked to still resolve to a live posting, except those `meta.unverified_urls` names — the host refused to confirm them, so call those links unconfirmed. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
+  'Every apply_url has been checked to still resolve to a live posting, except those `meta.unverified_urls` names — the host refused to confirm them, so call those links unconfirmed. posted_at is only trustworthy when freshness_confidence is "high" (an authoritative ATS timestamp); "low" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.',
 ].join("\n");
 
 const discoverWellfoundShape = {
-  roles: z.array(z.string()).min(1)
-    .describe('Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.'),
-  location: z.string().optional()
+  roles: z
+    .array(z.string())
+    .min(1)
+    .describe(
+      'Job titles to browse for, e.g. ["Senior QA Engineer"]. Seniority is stripped, since Wellfound browse pages are keyed on the bare role.',
+    ),
+  location: z
+    .string()
+    .optional()
     .describe('Optional location, e.g. "United States". Adds the located list alongside the remote one.'),
-  limit: z.number().int().nonnegative().optional()
+  limit: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
     .describe("Maximum posting URLs to return. Default 100. Pass 0 for no limit."),
 };
 
@@ -252,20 +333,22 @@ const DISCOVER_WELLFOUND_DESCRIPTION = [
   "Wellfound rate-limits hard. Discovery is paced and stops the moment it is refused; verify what it returns before asking for more, and if verify_jobs reports the host blocked the request, wait rather than treating those postings as gone.",
 ].join("\n");
 
-const jobShape = z.object({
-  id: z.string().optional(),
-  title: z.string(),
-  company: z.string(),
-  location: z.string().optional(),
-  remote: z.boolean().optional(),
-  workplace: z.enum(["remote", "hybrid", "onsite"]).nullable().optional(),
-  posted_at: z.string().nullable().optional(),
-  freshness_confidence: z.enum(["high", "medium", "low"]).optional(),
-  source: z.string().optional(),
-  apply_url: z.string(),
-  snippet: z.string().optional(),
-  salary: z.string().nullable().optional(),
-}).passthrough();
+const jobShape = z
+  .object({
+    id: z.string().optional(),
+    title: z.string(),
+    company: z.string(),
+    location: z.string().optional(),
+    remote: z.boolean().optional(),
+    workplace: z.enum(["remote", "hybrid", "onsite"]).nullable().optional(),
+    posted_at: z.string().nullable().optional(),
+    freshness_confidence: z.enum(["high", "medium", "low"]).optional(),
+    source: z.string().optional(),
+    apply_url: z.string(),
+    snippet: z.string().optional(),
+    salary: z.string().nullable().optional(),
+  })
+  .passthrough();
 
 /** How much of a sweep's catalog slice has been read, as a whole percent. */
 function sweepPercent(meta: { boards_read: number; slice_total: number }): number {
@@ -285,22 +368,49 @@ function runningSweep(id?: string): { id: string; boards_read: number; slice_tot
 }
 
 const renderReportShape = {
-  sweep_id: z.string().optional()
-    .describe("The sweep these jobs came from, when they came from one. Coverage is stamped on the page from this sweep and no other — without it, a report rendered while some unrelated sweep happens to be running would carry that sweep's numbers, which describe a search the reader never made."),
-  jobs: z.array(jobShape).min(1)
-    .describe("The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here."),
-  title: z.string().optional()
-    .describe('The theme of the search as a person would say it — "QA", "Remote QA roles". Heads the report. Leave the time window out of it: the dropdown beside the title already states it, and a title reading "last 7 days" next to a "Past Week" selector says the same thing twice and disagrees the moment the reader changes it.'),
-  window: z.string().optional()
-    .describe("Which time filter is selected when the page loads, in hours (\"24\", \"168\", \"720\") or \"all\". Set it to the window the search actually used, or the report opens on 24h and looks empty. A value between the page's fixed ranges — \"336\" for a fortnight — widens to the next one up, so nothing asked for is hidden."),
-  query: z.string().optional()
-    .describe("The search that produced this, echoed back on the page for context."),
-  path: z.string().optional()
-    .describe("Where to write the file. Defaults to a timestamped file under BJS_REPORT_DIR or the system temp directory. Paths must stay under that directory unless BJS_REPORT_ALLOW_ARBITRARY is set."),
-  open: z.boolean().optional()
-    .describe("Open the report in the desktop's default browser. Default true. Opening is best-effort — on a headless or remote host it is skipped and the tool still succeeds, reporting `opened: false`."),
-  allow_partial: z.boolean().optional()
-    .describe("Render even though a catalog sweep is still running. Refused by default: a report built from a quarter-read sweep looks complete and silently omits most of the catalog. Pass true ONLY when the user has asked for a report before the sweep finishes — never to get past the refusal on your own judgement. The page is stamped with the coverage it was built from."),
+  sweep_id: z
+    .string()
+    .optional()
+    .describe(
+      "The sweep these jobs came from, when they came from one. Coverage is stamped on the page from this sweep and no other — without it, a report rendered while some unrelated sweep happens to be running would carry that sweep's numbers, which describe a search the reader never made.",
+    ),
+  jobs: z
+    .array(jobShape)
+    .min(1)
+    .describe(
+      "The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here.",
+    ),
+  title: z
+    .string()
+    .optional()
+    .describe(
+      'The theme of the search as a person would say it — "QA", "Remote QA roles". Heads the report. Leave the time window out of it: the dropdown beside the title already states it, and a title reading "last 7 days" next to a "Past Week" selector says the same thing twice and disagrees the moment the reader changes it.',
+    ),
+  window: z
+    .string()
+    .optional()
+    .describe(
+      'Which time filter is selected when the page loads, in hours ("24", "168", "720") or "all". Set it to the window the search actually used, or the report opens on 24h and looks empty. A value between the page\'s fixed ranges — "336" for a fortnight — widens to the next one up, so nothing asked for is hidden.',
+    ),
+  query: z.string().optional().describe("The search that produced this, echoed back on the page for context."),
+  path: z
+    .string()
+    .optional()
+    .describe(
+      "Where to write the file. Defaults to a timestamped file under BJS_REPORT_DIR or the system temp directory. Paths must stay under that directory unless BJS_REPORT_ALLOW_ARBITRARY is set.",
+    ),
+  open: z
+    .boolean()
+    .optional()
+    .describe(
+      "Open the report in the desktop's default browser. Default true. Opening is best-effort — on a headless or remote host it is skipped and the tool still succeeds, reporting `opened: false`.",
+    ),
+  allow_partial: z
+    .boolean()
+    .optional()
+    .describe(
+      "Render even though a catalog sweep is still running. Refused by default: a report built from a quarter-read sweep looks complete and silently omits most of the catalog. Pass true ONLY when the user has asked for a report before the sweep finishes — never to get past the refusal on your own judgement. The page is stamped with the coverage it was built from.",
+    ),
 };
 
 const RENDER_REPORT_DESCRIPTION = [
@@ -333,7 +443,7 @@ export const SERVER_INSTRUCTIONS = [
   "",
   "**expand_boards is not optional.** Pass it every URL your searches returned, stale ones included. Search engines rank on accumulated links, so a job posted today is effectively invisible to them — but the company that posted it ranks fine, and expand_boards turns that pointer into the company's whole board with authoritative timestamps. Skip it and you will silently miss every posting published today, which is exactly the job this tool exists to find, and the run will still look like it succeeded. A stale search hit is a pointer to a board, not a dead end.",
   "",
-  "plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses \"Software Development Engineer in Test\" and \"Playwright Specialist Sales Engineer\" entirely. Then run the precise `searches`.",
+  'plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses "Software Development Engineer in Test" and "Playwright Specialist Sales Engineer" entirely. Then run the precise `searches`.',
   "",
   "Widen the roles before you start. plan_search includes adjacent titles in `searches` automatically when full_sweep is on (default) and still lists `suggested_adjacent_roles` for anything you may want to add. The background sweep widens the same way. expand_boards widens automatically, because there it costs nothing.",
   "",
@@ -390,26 +500,52 @@ export function registerTools(server: McpServer): void {
       description: VERIFY_JOBS_DESCRIPTION,
       outputSchema: verifyJobsOutputSchema,
       inputSchema: {
-        urls: z.array(
-          z.union([
-            z.string(),
-            z.object({
-              url: z.string(),
-              title: z.string().optional(),
-              snippet: z.string().optional(),
-            }),
-          ]),
-        ).min(1).describe(`Posting URLs to verify, up to ${MAX_VERIFY_URLS}. Pass the search result's title and snippet too where you have them — they are used as a fallback when a page cannot be parsed.`),
-        freshness_hours: z.number().int().min(0).max(24 * 365).optional()
+        urls: z
+          .array(
+            z.union([
+              z.string(),
+              z.object({
+                url: z.string(),
+                title: z.string().optional(),
+                snippet: z.string().optional(),
+              }),
+            ]),
+          )
+          .min(1)
+          .describe(
+            `Posting URLs to verify, up to ${MAX_VERIFY_URLS}. Pass the search result's title and snippet too where you have them — they are used as a fallback when a page cannot be parsed.`,
+          ),
+        freshness_hours: z
+          .number()
+          .int()
+          .min(0)
+          .max(24 * 365)
+          .optional()
           .describe("Drop postings published outside this window. Default 24. Pass 0 to skip freshness filtering."),
-        drop_undated: z.boolean().optional()
-          .describe("Drop postings whose date could not be established, rather than returning them flagged low confidence. Default false."),
-        require_live: z.boolean().optional()
+        drop_undated: z
+          .boolean()
+          .optional()
+          .describe(
+            "Drop postings whose date could not be established, rather than returning them flagged low confidence. Default false.",
+          ),
+        require_live: z
+          .boolean()
+          .optional()
           .describe("Confirm each posting is still open. Default true. Only disable if you have already checked."),
         exclude: z.array(z.string()).optional().describe("Terms or company names to filter out."),
-        limit: z.number().int().positive().max(MAX_VERIFY_URLS).optional()
+        limit: z
+          .number()
+          .int()
+          .positive()
+          .max(MAX_VERIFY_URLS)
+          .optional()
           .describe("Maximum jobs to return. Default 25."),
-        concurrency: z.number().int().positive().max(16).optional()
+        concurrency: z
+          .number()
+          .int()
+          .positive()
+          .max(16)
+          .optional()
           .describe("Postings read at once. Default 6. Lower it for a host that rate-limits hard, such as Wellfound."),
       },
     },
@@ -429,27 +565,76 @@ export function registerTools(server: McpServer): void {
       description: EXPAND_BOARDS_DESCRIPTION,
       outputSchema: expandBoardsOutputSchema,
       inputSchema: {
-        urls: z.array(z.string()).optional()
-          .describe("Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company."),
-        boards: z.array(z.object({ source: z.enum(BOARD_SOURCES), token: z.string() })).optional()
-          .describe("Board tokens to expand directly, as catalog_boards, scan_site and expand_career_page return them: [{ source, token }]. This is the catalog leg of the run — the half that does not depend on a search engine having ranked the board. Pass the `boards` array through unchanged."),
-        companies: z.array(z.string()).optional()
-          .describe('Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped.'),
-        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+        urls: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Posting URLs from your searches. Greenhouse, Lever and Ashby URLs are used to identify boards; others are ignored. Stale results are fine — they are only used to find the company.",
+          ),
+        boards: z
+          .array(z.object({ source: z.enum(BOARD_SOURCES), token: z.string() }))
+          .optional()
+          .describe(
+            "Board tokens to expand directly, as catalog_boards, scan_site and expand_career_page return them: [{ source, token }]. This is the catalog leg of the run — the half that does not depend on a search engine having ranked the board. Pass the `boards` array through unchanged.",
+          ),
+        companies: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped.',
+          ),
+        freshness_hours: z
+          .number()
+          .int()
+          .positive()
+          .max(24 * 365)
+          .optional()
           .describe("Only return postings published within this window. Default 24."),
-        roles: z.array(z.string()).optional()
-          .describe("Keep only postings whose title contains all the words of one of these terms, e.g. [\"Product Manager\"]. Omit to get everything posted in the window."),
-        widen_roles: z.boolean().optional()
-          .describe("Also match adjacent titles — \"QA Engineer\" then also matching \"Quality Assurance Engineer\", \"SDET\" and \"Test Engineer\". Default true. Widening is broad rather than precise: asking for QA also returns hardware and manufacturing test roles, so it finds far more and asks you to discard some. Set false for the literal phrase only."),
-        role_breadth: z.enum(["near", "broad"]).optional()
-          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not. Measured on Greenhouse over 30 days: literal 104 postings, near widening, broad 675."),
-        keywords: z.array(z.string()).optional()
-          .describe("Skills or technologies to match against the posting's text as well as its title, e.g. [\"Playwright\", \"Kubernetes\"]. Use this when the user names a tool rather than a job — no posting has \"Playwright\" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only."),
+        roles: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Keep only postings whose title contains all the words of one of these terms, e.g. ["Product Manager"]. Omit to get everything posted in the window.',
+          ),
+        widen_roles: z
+          .boolean()
+          .optional()
+          .describe(
+            'Also match adjacent titles — "QA Engineer" then also matching "Quality Assurance Engineer", "SDET" and "Test Engineer". Default true. Widening is broad rather than precise: asking for QA also returns hardware and manufacturing test roles, so it finds far more and asks you to discard some. Set false for the literal phrase only.',
+          ),
+        role_breadth: z
+          .enum(["near", "broad"])
+          .optional()
+          .describe(
+            'How far widening reaches. "broad" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns "Mechanical Test Engineer" and "Design Quality Engineer", because a title matches when all its words appear. "near" keeps only titles naming the same job: "Quality Assurance Engineer" and "SDET" stay, the hardware roles do not. Measured on Greenhouse over 30 days: literal 104 postings, near widening, broad 675.',
+          ),
+        keywords: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Skills or technologies to match against the posting\'s text as well as its title, e.g. ["Playwright", "Kubernetes"]. Use this when the user names a tool rather than a job — no posting has "Playwright" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only.',
+          ),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
-        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback. Filtered Workday searches attempt up to five details per requested result, capped at 50 per call; unchecked candidates are skipped with a warning."),
-        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
-        include_undated: z.boolean().optional()
-          .describe("Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set."),
+        remote: z
+          .boolean()
+          .optional()
+          .describe(
+            "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback. Filtered Workday searches attempt up to five details per requested result, capped at 50 per call; unchecked candidates are skipped with a warning.",
+          ),
+        limit: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            "Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one.",
+          ),
+        include_undated: z
+          .boolean()
+          .optional()
+          .describe(
+            "Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.",
+          ),
       },
     },
     async (args, extra) =>
@@ -480,7 +665,7 @@ export function registerTools(server: McpServer): void {
           return errorResult(
             `Sweep ${running.id} is still running — ${running.boards_read} of ${running.slice_total} boards read (${pct}%). ` +
               `A report rendered now would omit the other ${100 - pct}% of the catalog while looking complete, and its postings ` +
-              "have not been through the sweep's salary pass. Poll sweep_results until status is no longer \"running\", then render. " +
+              'have not been through the sweep\'s salary pass. Poll sweep_results until status is no longer "running", then render. ' +
               "If the user has asked for a report before the sweep finishes, pass allow_partial: true and it will be rendered with its coverage stated on the page.",
           );
         }
@@ -501,9 +686,7 @@ export function registerTools(server: McpServer): void {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, html);
 
-        const opened = args.open === false
-          ? { opened: false, reason: "open: false was passed" }
-          : openInBrowser(path);
+        const opened = args.open === false ? { opened: false, reason: "open: false was passed" } : openInBrowser(path);
 
         return structuredResult({
           path,
@@ -531,15 +714,20 @@ export function registerTools(server: McpServer): void {
       outputSchema: discoverWellfoundOutputSchema,
     },
     async (args) =>
-      guarded("discover_wellfound", undefined, async () => {
-        const result = await discoverWellfound(args);
-        return {
-          urls: result.urls,
-          count: result.urls.length,
-          pages: result.pages,
-          next_step: "Pass these to verify_jobs for dates, pay and liveness.",
-        };
-      }, { structured: true }),
+      guarded(
+        "discover_wellfound",
+        undefined,
+        async () => {
+          const result = await discoverWellfound(args);
+          return {
+            urls: result.urls,
+            count: result.urls.length,
+            pages: result.pages,
+            next_step: "Pass these to verify_jobs for dates, pay and liveness.",
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -552,48 +740,55 @@ export function registerTools(server: McpServer): void {
       outputSchema: listSourcesOutputSchema,
     },
     async () =>
-      guarded("list_sources", undefined, async () => ({
-        sources: SOURCES.map((source) => ({
-          slug: source.slug,
-          label: source.label,
-          searched_by_default: DEFAULT_SOURCES.includes(source.slug),
-          authoritative_timestamp: Boolean(source.structured),
-          aggregator: Boolean(source.aggregator),
-        })),
-        default_sources: DEFAULT_SOURCES,
-        // Derived from the route registry, so this listing cannot describe a set of routes the server does not actually run.
-        routes: ROUTES.map((route) => ({
-          id: route.id,
-          label: route.label,
-          kind: route.kind,
-          output: route.output,
-          selector: route.selector,
-          searched_by_default: route.default,
-          cadence_only: Boolean(route.cadence_only),
-          caller_directed: Boolean(route.caller_directed),
-          selectable: !route.cadence_only && !route.internal && !route.caller_directed,
-          ...(route.caller_directed ? { call_instead: route.id === "career-page" ? "expand_career_page" : "scan_site" } : {}),
-          ...(route.excluded_reason ? { excluded_reason: route.excluded_reason } : {}),
-          filters: route.filters,
-          bounds: route.bounds,
-          authoritative_timestamp: route.authoritative_timestamp,
-          aggregator: route.aggregator,
-        })),
-        default_routes: DEFAULT_ROUTES.map((route) => route.id),
-        // Exactly the tokens `sources` accepts, so a caller never passes one this server rejects.
-        source_tokens: ROUTE_SELECTORS,
-        everything_means: EVERYTHING_MEANS,
-        // Hacker News and Bluesky do not answer a search — they acquire board ids, which enter later catalog loads.
-        board_refresh: {
-          ...boardRefreshStatus(),
-          note:
-            "Board discovery runs on a refresh cadence, not per search. A stale source is refreshed in the " +
-            "background when a sweep starts; the boards it learns enter the next search, not the one that " +
-            "triggered it. Set BJS_BOARD_REFRESH=off to disable, or BJS_BOARD_REFRESH_TTL_MS to change the cadence.",
-        },
-        // The configured search backend is deliberately not reported here.
-        note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
-      }), { structured: true }),
+      guarded(
+        "list_sources",
+        undefined,
+        async () => ({
+          sources: SOURCES.map((source) => ({
+            slug: source.slug,
+            label: source.label,
+            searched_by_default: DEFAULT_SOURCES.includes(source.slug),
+            authoritative_timestamp: Boolean(source.structured),
+            aggregator: Boolean(source.aggregator),
+          })),
+          default_sources: DEFAULT_SOURCES,
+          // Derived from the route registry, so this listing cannot describe a set of routes the server does not actually run.
+          routes: ROUTES.map((route) => ({
+            id: route.id,
+            label: route.label,
+            kind: route.kind,
+            output: route.output,
+            selector: route.selector,
+            searched_by_default: route.default,
+            cadence_only: Boolean(route.cadence_only),
+            caller_directed: Boolean(route.caller_directed),
+            selectable: !route.cadence_only && !route.internal && !route.caller_directed,
+            ...(route.caller_directed
+              ? { call_instead: route.id === "career-page" ? "expand_career_page" : "scan_site" }
+              : {}),
+            ...(route.excluded_reason ? { excluded_reason: route.excluded_reason } : {}),
+            filters: route.filters,
+            bounds: route.bounds,
+            authoritative_timestamp: route.authoritative_timestamp,
+            aggregator: route.aggregator,
+          })),
+          default_routes: DEFAULT_ROUTES.map((route) => route.id),
+          // Exactly the tokens `sources` accepts, so a caller never passes one this server rejects.
+          source_tokens: ROUTE_SELECTORS,
+          everything_means: EVERYTHING_MEANS,
+          // Hacker News and Bluesky do not answer a search — they acquire board ids, which enter later catalog loads.
+          board_refresh: {
+            ...boardRefreshStatus(),
+            note:
+              "Board discovery runs on a refresh cadence, not per search. A stale source is refreshed in the " +
+              "background when a sweep starts; the boards it learns enter the next search, not the one that " +
+              "triggered it. Set BJS_BOARD_REFRESH=off to disable, or BJS_BOARD_REFRESH_TTL_MS to change the cadence.",
+          },
+          // The configured search backend is deliberately not reported here.
+          note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
+        }),
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -604,60 +799,103 @@ export function registerTools(server: McpServer): void {
       description: CATALOG_BOARDS_DESCRIPTION,
       outputSchema: catalogBoardsOutputSchema,
       inputSchema: {
-        sources: z.array(z.string()).optional()
-          .describe('ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.'),
-        country: z.string().optional()
+        sources: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.',
+          ),
+        country: z
+          .string()
+          .optional()
           .describe('Country as the dataset spells it, lowercased, e.g. "united states". Omit for every country.'),
-        industry: z.string().optional()
-          .describe('Industry as the dataset spells it, e.g. "computer software", "hospital & health care". Omit for every industry — but a slice above 1000 boards then serves one page only, unless allow_unfiltered is set. The `industries` list in the response names the real values.'),
-        limit: z.number().int().nonnegative().optional()
-          .describe(`Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX} — or **0 for the whole slice**, which is what a run that must reach every board wants. Fifty is about what expand_boards reads comfortably inside one call.`),
-        offset: z.number().int().nonnegative().optional()
-          .describe("Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat."),
-        allow_unfiltered: z.boolean().optional()
-          .describe("Page through a large slice that has no industry filter. Off by default: a whole platform is thousands of boards, and paging it 50 at a time is a crawl."),
-        include_unclassified: z.boolean().optional()
-          .describe("Keep boards that carry no industry or country. About a third of the catalog was imported from a board list rather than the company dataset, so it has neither — and an `industry` or `country` filter drops every one of them. Pass this to filter on what is known without discarding what is merely unrecorded."),
-        company: z.string().optional()
-          .describe('Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.'),
+        industry: z
+          .string()
+          .optional()
+          .describe(
+            'Industry as the dataset spells it, e.g. "computer software", "hospital & health care". Omit for every industry — but a slice above 1000 boards then serves one page only, unless allow_unfiltered is set. The `industries` list in the response names the real values.',
+          ),
+        limit: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            `Boards per page. Default 50, cap ${CATALOG_LIMIT_MAX} — or **0 for the whole slice**, which is what a run that must reach every board wants. Fifty is about what expand_boards reads comfortably inside one call.`,
+          ),
+        offset: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            "Where the page starts. Use the `next_offset` from the previous response; paging is stable, so pages never overlap or repeat.",
+          ),
+        allow_unfiltered: z
+          .boolean()
+          .optional()
+          .describe(
+            "Page through a large slice that has no industry filter. Off by default: a whole platform is thousands of boards, and paging it 50 at a time is a crawl.",
+          ),
+        include_unclassified: z
+          .boolean()
+          .optional()
+          .describe(
+            "Keep boards that carry no industry or country. About a third of the catalog was imported from a board list rather than the company dataset, so it has neither — and an `industry` or `country` filter drops every one of them. Pass this to filter on what is known without discarding what is merely unrecorded.",
+          ),
+        company: z
+          .string()
+          .optional()
+          .describe(
+            'Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.',
+          ),
       },
     },
-    async (args) => guarded("catalog_boards", undefined, async () => {
-      if (args.company) {
-        const rows = lookupByName(args.company).filter(
-          (row) => !args.sources?.length || args.sources.map((s) => s.toLowerCase()).includes(row.source),
-        );
-        return {
-          boards: rows.map(({ source, token }) => ({ source, token })),
-          catalog_exported: catalogMeta().generated_at,
-          rows: rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
-          total: rows.length,
-          warnings: rows.length
-            ? rows.length > 1
-              ? [`"${args.company}" names ${rows.length} boards. They are different companies unless you know otherwise — pick by platform, or expand both and read the postings.`]
-              : []
-            : [
-                `The catalog does not know "${args.company}". It is a partial list. Pass the name to expand_boards \`companies\` instead, which probes the platforms directly, or find the company with a search.`,
-              ],
-          next_step:
-            "Pass `boards` to expand_boards with your roles and freshness_hours.",
-        };
-      }
+    async (args) =>
+      guarded(
+        "catalog_boards",
+        undefined,
+        async () => {
+          if (args.company) {
+            const rows = lookupByName(args.company).filter(
+              (row) => !args.sources?.length || args.sources.map((s) => s.toLowerCase()).includes(row.source),
+            );
+            return {
+              boards: rows.map(({ source, token }) => ({ source, token })),
+              catalog_exported: catalogMeta().generated_at,
+              rows: rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
+              total: rows.length,
+              warnings: rows.length
+                ? rows.length > 1
+                  ? [
+                      `"${args.company}" names ${rows.length} boards. They are different companies unless you know otherwise — pick by platform, or expand both and read the postings.`,
+                    ]
+                  : []
+                : [
+                    `The catalog does not know "${args.company}". It is a partial list. Pass the name to expand_boards \`companies\` instead, which probes the platforms directly, or find the company with a search.`,
+                  ],
+              next_step: "Pass `boards` to expand_boards with your roles and freshness_hours.",
+            };
+          }
 
-      const page = catalogBoards(args);
-      return {
-        ...page,
-        catalog_exported: catalogMeta().generated_at,
-        rows: page.rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
-        industries: args.industry ? undefined : catalogIndustries(undefined, { sources: args.sources, country: args.country }).slice(0, 20),
-        catalog: page.total === 0 ? countCatalog() : undefined,
-        next_step:
-          `Pass \`boards\` to expand_boards with your roles and freshness_hours. ` +
-          (page.next_offset === null
-            ? "This is the last page of the slice."
-            : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
-      };
-    }, { structured: true }),
+          const page = catalogBoards(args);
+          return {
+            ...page,
+            catalog_exported: catalogMeta().generated_at,
+            rows: page.rows.map((row) => ({ ...row, career_url: careerUrl(row) })),
+            industries: args.industry
+              ? undefined
+              : catalogIndustries(undefined, { sources: args.sources, country: args.country }).slice(0, 20),
+            catalog: page.total === 0 ? countCatalog() : undefined,
+            next_step:
+              `Pass \`boards\` to expand_boards with your roles and freshness_hours. ` +
+              (page.next_offset === null
+                ? "This is the last page of the slice."
+                : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -668,23 +906,33 @@ export function registerTools(server: McpServer): void {
       description: SCAN_SITE_DESCRIPTION,
       outputSchema: scanSiteOutputSchema,
       inputSchema: {
-        sites: z.array(z.string()).min(1).max(20)
-          .describe('Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.'),
+        sites: z
+          .array(z.string())
+          .min(1)
+          .max(20)
+          .describe(
+            'Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.',
+          ),
       },
     },
     async ({ sites }) =>
-      guarded("scan_site", undefined, async () => {
-        const results = await Promise.all(sites.map((site) => scanSite(site)));
-        const boards = results.flatMap((r) => r.boards);
-        return {
-          sites: results.map((r) => ({ site: r.site, boards: r.boards, ...r.meta })),
-          boards,
-          warnings: results.flatMap((r) => r.warnings),
-          next_step: boards.length
-            ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
-            : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
-        };
-      }, { structured: true }),
+      guarded(
+        "scan_site",
+        undefined,
+        async () => {
+          const results = await Promise.all(sites.map((site) => scanSite(site)));
+          const boards = results.flatMap((r) => r.boards);
+          return {
+            sites: results.map((r) => ({ site: r.site, boards: r.boards, ...r.meta })),
+            boards,
+            warnings: results.flatMap((r) => r.warnings),
+            next_step: boards.length
+              ? "Pass `boards` to expand_boards with your roles and freshness_hours. These boards are now remembered, so a later run will not need to scan again."
+              : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -695,42 +943,72 @@ export function registerTools(server: McpServer): void {
       description: CAREER_PAGE_DESCRIPTION,
       outputSchema: expandCareerPageOutputSchema,
       inputSchema: {
-        urls: z.array(z.string()).min(1).max(10)
-          .describe("Careers page or job posting URLs, e.g. [\"https://careers.deliveryhero.com/jobs\"]."),
-        roles: z.array(z.string()).optional()
+        urls: z
+          .array(z.string())
+          .min(1)
+          .max(10)
+          .describe('Careers page or job posting URLs, e.g. ["https://careers.deliveryhero.com/jobs"].'),
+        roles: z
+          .array(z.string())
+          .optional()
           .describe("Keep only postings whose title matches one of these. Omit for everything the page states."),
-        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+        freshness_hours: z
+          .number()
+          .int()
+          .positive()
+          .max(24 * 365)
+          .optional()
           .describe("Only return postings published within this window. Default 24."),
-        follow: z.boolean().optional()
-          .describe("When the page states no postings itself, read a bounded number of the postings it links to. Default true — a listing page rarely carries the markup, each posting's own page does."),
-        include_undated: z.boolean().optional()
-          .describe("Also return postings the page gave no date for. They come back with posted_at: null and low confidence. Default true here, because a page that omits a date says nothing about whether the job is new."),
-        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
+        follow: z
+          .boolean()
+          .optional()
+          .describe(
+            "When the page states no postings itself, read a bounded number of the postings it links to. Default true — a listing page rarely carries the markup, each posting's own page does.",
+          ),
+        include_undated: z
+          .boolean()
+          .optional()
+          .describe(
+            "Also return postings the page gave no date for. They come back with posted_at: null and low confidence. Default true here, because a page that omits a date says nothing about whether the job is new.",
+          ),
+        limit: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            "Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one.",
+          ),
       },
     },
     async (args) =>
-      guarded("expand_career_page", undefined, async () => {
-        const results = await Promise.all(
-          args.urls.map((url) =>
-            expandCareerPage(url, {
-              roles: args.roles,
-              freshness_hours: args.freshness_hours,
-              follow: args.follow ?? true,
-              include_undated: args.include_undated ?? true,
-              limit: args.limit,
-            }),
-          ),
-        );
-        const jobs = results.flatMap((r) => r.jobs);
-        return {
-          jobs,
-          warnings: results.flatMap((r) => r.warnings),
-          meta: results.map((r) => r.meta),
-          next_step: jobs.length
-            ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
-            : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
-        };
-      }, { structured: true }),
+      guarded(
+        "expand_career_page",
+        undefined,
+        async () => {
+          const results = await Promise.all(
+            args.urls.map((url) =>
+              expandCareerPage(url, {
+                roles: args.roles,
+                freshness_hours: args.freshness_hours,
+                follow: args.follow ?? true,
+                include_undated: args.include_undated ?? true,
+                limit: args.limit,
+              }),
+            ),
+          );
+          const jobs = results.flatMap((r) => r.jobs);
+          return {
+            jobs,
+            warnings: results.flatMap((r) => r.warnings),
+            meta: results.map((r) => r.meta),
+            next_step: jobs.length
+              ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
+              : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -741,17 +1019,47 @@ export function registerTools(server: McpServer): void {
       description: VENDOR_SEARCH_DESCRIPTION,
       outputSchema: vendorSearchOutputSchema,
       inputSchema: {
-        roles: z.array(z.string()).min(1)
+        roles: z
+          .array(z.string())
+          .min(1)
           .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
-        freshness_hours: z.number().int().positive().max(24 * 365).optional()
+        freshness_hours: z
+          .number()
+          .int()
+          .positive()
+          .max(24 * 365)
+          .optional()
           .describe("Only return postings published within this window. Default 24."),
-        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback."),
+        remote: z
+          .boolean()
+          .optional()
+          .describe(
+            "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback.",
+          ),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
-        widen_roles: z.boolean().optional()
-          .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
-        limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
-        budget_ms: z.number().int().positive().max(120_000).optional()
-          .describe("Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched."),
+        widen_roles: z
+          .boolean()
+          .optional()
+          .describe(
+            "Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24.",
+          ),
+        limit: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            "Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one.",
+          ),
+        budget_ms: z
+          .number()
+          .int()
+          .positive()
+          .max(120_000)
+          .optional()
+          .describe(
+            "Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched.",
+          ),
       },
     },
     async (args, extra) =>
@@ -782,78 +1090,118 @@ export function registerTools(server: McpServer): void {
       description: DEEP_SWEEP_DESCRIPTION,
       outputSchema: deepSweepOutputSchema,
       inputSchema: {
-        roles: z.array(z.string()).min(1).describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
-        sources: z.array(z.string()).optional().describe("Limit to these platforms. Omit for every platform in the catalog."),
+        roles: z
+          .array(z.string())
+          .min(1)
+          .describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
+        sources: z
+          .array(z.string())
+          .optional()
+          .describe("Limit to these platforms. Omit for every platform in the catalog."),
         country: z.string().optional().describe('Dataset country, e.g. "united states".'),
         industry: z.string().optional().describe('Dataset industry, e.g. "computer software".'),
-        freshness_hours: z.number().int().positive().max(24 * 365 * 3).optional()
-          .describe("Only return postings published within this window. Default 24. Widen it when hunting a specific title rather than today's postings."),
-        exhaustive: z.boolean().optional()
-          .describe("Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep."),
+        freshness_hours: z
+          .number()
+          .int()
+          .positive()
+          .max(24 * 365 * 3)
+          .optional()
+          .describe(
+            "Only return postings published within this window. Default 24. Widen it when hunting a specific title rather than today's postings.",
+          ),
+        exhaustive: z
+          .boolean()
+          .optional()
+          .describe(
+            "Read every board in the slice rather than stopping at a budget. Default true for this tool — that is what makes it a sweep.",
+          ),
         concurrency: z.number().int().positive().max(16).optional().describe("Pages read at once. Default 8."),
-        widen_roles: z.boolean().optional().describe("Also match adjacent titles — \"QA\" then also matching \"SDET\" and \"Software Engineer in Test\". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched."),
-        role_breadth: z.enum(["near", "broad"]).optional()
-          .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
-        remote: z.boolean().optional()
-          .describe("true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback."),
+        widen_roles: z
+          .boolean()
+          .optional()
+          .describe(
+            'Also match adjacent titles — "QA" then also matching "SDET" and "Software Engineer in Test". Default false, unlike vendor_search: a sweep is expensive, and widening multiplies what counts as a match across every board rather than what is fetched.',
+          ),
+        role_breadth: z
+          .enum(["near", "broad"])
+          .optional()
+          .describe(
+            'How far widening reaches. "broad" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns "Mechanical Test Engineer" and "Design Quality Engineer", because a title matches when all its words appear. "near" keeps only titles naming the same job: "Quality Assurance Engineer" and "SDET" stay, the hardware roles do not.',
+          ),
+        remote: z
+          .boolean()
+          .optional()
+          .describe(
+            "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback.",
+          ),
       },
     },
     async (args) =>
-      guarded("deep_sweep", undefined, () => {
-        const roles = normalizeRoles(args.roles);
-        if (!roles.length) {
-          return {
-            status: "rejected",
-            rejection_reason: "No roles were provided after trimming whitespace.",
-          };
-        }
-        // Resolved to runnable slugs, or "GreenHouse" and a caller-directed token each start a sweep that the equivalent request would have shared.
-        const requested = normalizeSources(args.sources);
-        const runnable = requested ? resolveSources(requested).map((source) => source.slug) : undefined;
-        if (requested) {
-          // Every named source, not just the whole list: ["greenhouse", "career-page"] used to sweep Greenhouse alone and report success, so the caller believed both routes were searched.
-          const sweepable = new Set(runnable);
-          const unsweepable = requested.filter((token) => !sweepable.has(token));
-          if (unsweepable.length) {
-            const selection = selectRoutes(unsweepable);
-            const instead = selection.caller_directed.map((token) =>
-              token === "career-page" ? "expand_career_page" : "scan_site",
-            );
+      guarded(
+        "deep_sweep",
+        undefined,
+        () => {
+          const roles = normalizeRoles(args.roles);
+          if (!roles.length) {
             return {
               status: "rejected",
-              rejection_reason:
-                `A sweep reads catalogued boards, and ${unsweepable.join(", ")} name(s) nothing it can sweep. ` +
-                (selection.caller_directed.length
-                  ? `${selection.caller_directed.join(" and ")} need(s) a URL or domain a \`sources\` array cannot carry. `
-                  : "") +
-                "Call list_sources for the slugs a sweep accepts, and drop or replace the rest.",
-              ...(instead.length ? { call_instead: instead } : {}),
+              rejection_reason: "No roles were provided after trimming whitespace.",
             };
           }
-        }
-        const sweepInput = { ...args, roles, sources: runnable, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
-        const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
+          // Resolved to runnable slugs, or "GreenHouse" and a caller-directed token each start a sweep that the equivalent request would have shared.
+          const requested = normalizeSources(args.sources);
+          const runnable = requested ? resolveSources(requested).map((source) => source.slug) : undefined;
+          if (requested) {
+            // Every named source, not just the whole list: ["greenhouse", "career-page"] used to sweep Greenhouse alone and report success, so the caller believed both routes were searched.
+            const sweepable = new Set(runnable);
+            const unsweepable = requested.filter((token) => !sweepable.has(token));
+            if (unsweepable.length) {
+              const selection = selectRoutes(unsweepable);
+              const instead = selection.caller_directed.map((token) =>
+                token === "career-page" ? "expand_career_page" : "scan_site",
+              );
+              return {
+                status: "rejected",
+                rejection_reason:
+                  `A sweep reads catalogued boards, and ${unsweepable.join(", ")} name(s) nothing it can sweep. ` +
+                  (selection.caller_directed.length
+                    ? `${selection.caller_directed.join(" and ")} need(s) a URL or domain a \`sources\` array cannot carry. `
+                    : "") +
+                  "Call list_sources for the slugs a sweep accepts, and drop or replace the rest.",
+                ...(instead.length ? { call_instead: instead } : {}),
+              };
+            }
+          }
+          const sweepInput = {
+            ...args,
+            roles,
+            sources: runnable,
+            exhaustive: args.exhaustive ?? true,
+            concurrency: args.concurrency ?? 8,
+          };
+          const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
 
-        if (handle.status === "rejected") {
-          return {
-            status: handle.status,
-            rejection_reason: handle.rejection_reason,
-            active_sweeps: handle.active_sweeps,
-            next_step:
-              handle.active_sweeps?.length
+          if (handle.status === "rejected") {
+            return {
+              status: handle.status,
+              rejection_reason: handle.rejection_reason,
+              active_sweeps: handle.active_sweeps,
+              next_step: handle.active_sweeps?.length
                 ? `Poll sweep_results on sweep_id "${handle.active_sweeps[0]}" instead of starting another crawl.`
                 : "Provide at least one non-blank role and try again.",
-          };
-        }
+            };
+          }
 
-        return {
-          sweep_id: handle.id,
-          status: handle.status,
-          next_step:
-            `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
-            "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
-        };
-      }, { structured: true }),
+          return {
+            sweep_id: handle.id,
+            status: handle.status,
+            next_step:
+              `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
+              "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -864,8 +1212,16 @@ export function registerTools(server: McpServer): void {
       outputSchema: sweepResultsOutputSchema,
       description: SWEEP_RESULTS_DESCRIPTION,
       inputSchema: {
-        sweep_id: z.string().optional().describe("The id plan_search or deep_sweep returned. Omit for the most recent sweep."),
-        since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
+        sweep_id: z
+          .string()
+          .optional()
+          .describe("The id plan_search or deep_sweep returned. Omit for the most recent sweep."),
+        since: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
       },
     },
     async ({ sweep_id, since }) => {
@@ -875,7 +1231,9 @@ export function registerTools(server: McpServer): void {
           return errorResult(`Sweep "${sweep_id}" has expired. Start a new sweep with plan_search or deep_sweep.`);
         }
         if (lookup.kind === "missing") {
-          return errorResult(`No sweep with id "${sweep_id}" in this session. Start one with plan_search (default) or deep_sweep.`);
+          return errorResult(
+            `No sweep with id "${sweep_id}" in this session. Start one with plan_search (default) or deep_sweep.`,
+          );
         }
         const shown = lookup.view;
         return sweepResultsStructured(shown, {
@@ -888,11 +1246,15 @@ export function registerTools(server: McpServer): void {
 
       const recent = listSweeps()[0];
       if (!recent) {
-        return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
+        return errorResult(
+          "No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.",
+        );
       }
       const shown = lookupSweep(recent.id, { since });
       if (shown.kind !== "found") {
-        return errorResult("No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.");
+        return errorResult(
+          "No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.",
+        );
       }
       return sweepResultsStructured(shown.view, {
         next_step:
@@ -909,40 +1271,56 @@ export function registerTools(server: McpServer): void {
       title: "Find boards named in Hacker News comments",
       annotations: TOOL_ANNOTATIONS.discover_hacker_news,
       description: [
-        "Search twenty years of \"Who is hiring?\" threads for links to ATS boards, and learn the ones that answer. Keyless, dated, about fifteen requests.",
+        'Search twenty years of "Who is hiring?" threads for links to ATS boards, and learn the ones that answer. Keyless, dated, about fifteen requests.',
         "",
         "The richest board source here by a wide margin: fifteen requests returned 1,228 comments carrying 525 distinct boards, 230 of which the shipped catalog did not have.",
         "",
-        "It searches for the link rather than the words — \"hiring\" finds opinions about hiring, \"ashbyhq.com\" finds boards.",
+        'It searches for the link rather than the words — "hiring" finds opinions about hiring, "ashbyhq.com" finds boards.',
         "",
         "People type these by hand, so about a quarter do not resolve: a platform's own blog, or a company that has since closed its board. Every candidate is read once before it is kept, and what fails is reported rather than quietly stored.",
         "",
         "Not a job source. The comments are months or years old; what is durable is the board, which expand_boards then reads for what is open today.",
       ].join("\n"),
       inputSchema: {
-        queries: z.array(z.string()).optional()
+        queries: z
+          .array(z.string())
+          .optional()
           .describe('Domains to search for, e.g. ["ashbyhq.com"]. Omit for every ATS domain this tool knows.'),
-        per_query: z.number().int().positive().max(1000).optional()
+        per_query: z
+          .number()
+          .int()
+          .positive()
+          .max(1000)
+          .optional()
           .describe("Comments per query. Default 100, cap 1000 — deeper reaches further back in the archive."),
-        validate: z.boolean().optional()
-          .describe("Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever."),
+        validate: z
+          .boolean()
+          .optional()
+          .describe(
+            "Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever.",
+          ),
       },
       outputSchema: discoverHackerNewsOutputSchema,
     },
     async (args) =>
-      guarded("discover_hacker_news", undefined, async () => {
-        const result = await discoverHackerNewsBoards({
-          queries: args.queries,
-          perQuery: args.per_query,
-          validate: args.validate === false ? null : undefined,
-        });
-        return {
-          ...result,
-          next_step: result.boards.length
-            ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
-            : "No board links in those comments.",
-        };
-      }, { structured: true }),
+      guarded(
+        "discover_hacker_news",
+        undefined,
+        async () => {
+          const result = await discoverHackerNewsBoards({
+            queries: args.queries,
+            perQuery: args.per_query,
+            validate: args.validate === false ? null : undefined,
+          });
+          return {
+            ...result,
+            next_step: result.boards.length
+              ? "Pass `boards` to expand_boards with your roles for what is open on them now. They are in the catalog from here on."
+              : "No board links in those comments.",
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -958,22 +1336,37 @@ export function registerTools(server: McpServer): void {
         "Yield, measured: five feeds, 1,560 posts, 26 distinct boards, seven of which the shipped catalog did not have — GSK, Bristol Myers Squibb and Wellcome among them. Run it when you want boards the catalog lacks; the postings themselves still come from expand_boards.",
       ].join("\n"),
       inputSchema: {
-        feeds: z.array(z.string()).optional()
-          .describe("Feed URIs (at://…/app.bsky.feed.generator/…). Omit for the curated set. Find more with app.bsky.unspecced.getPopularFeedGenerators?query=jobs, which needs no account either."),
-        max_pages: z.number().int().positive().max(20).optional().describe("Pages read per feed, 100 posts each. Default 5."),
+        feeds: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Feed URIs (at://…/app.bsky.feed.generator/…). Omit for the curated set. Find more with app.bsky.unspecced.getPopularFeedGenerators?query=jobs, which needs no account either.",
+          ),
+        max_pages: z
+          .number()
+          .int()
+          .positive()
+          .max(20)
+          .optional()
+          .describe("Pages read per feed, 100 posts each. Default 5."),
       },
       outputSchema: discoverBlueskyOutputSchema,
     },
     async (args) =>
-      guarded("discover_bluesky", undefined, async () => {
-        const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
-        return {
-          ...result,
-          next_step: result.boards.length
-            ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
-            : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
-        };
-      }, { structured: true }),
+      guarded(
+        "discover_bluesky",
+        undefined,
+        async () => {
+          const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
+          return {
+            ...result,
+            next_step: result.boards.length
+              ? "Pass `boards` to expand_boards with your roles — the postings come from the ATS, not from the posts. These boards are now remembered, so a later run needs no Bluesky at all."
+              : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
+          };
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(
@@ -986,18 +1379,26 @@ export function registerTools(server: McpServer): void {
       outputSchema: refineSearchOutputSchema,
       inputSchema: {
         previous_input: z.object(findJobsShape).describe("The exact input object from the previous find_jobs call."),
-        directive: z.enum(["broaden", "narrow", "more_recent"])
-          .describe("broaden: widen the window and drop filters. narrow: tighten to the highest-signal sources. more_recent: shrink the time window only."),
+        directive: z
+          .enum(["broaden", "narrow", "more_recent"])
+          .describe(
+            "broaden: widen the window and drop filters. narrow: tighten to the highest-signal sources. more_recent: shrink the time window only.",
+          ),
       },
     },
     async ({ previous_input, directive }) =>
-      guarded("refine_search", undefined, async () => {
-        const refined = refineSearch(previous_input, directive as RefineDirective);
-        return {
-          input: refined.input,
-          changes: refined.changes,
-          next_step: "Call find_jobs with the `input` object above.",
-        };
-      }, { structured: true }),
+      guarded(
+        "refine_search",
+        undefined,
+        async () => {
+          const refined = refineSearch(previous_input, directive as RefineDirective);
+          return {
+            input: refined.input,
+            changes: refined.changes,
+            next_step: "Call find_jobs with the `input` object above.",
+          };
+        },
+        { structured: true },
+      ),
   );
 }

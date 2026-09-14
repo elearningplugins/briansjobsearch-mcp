@@ -121,7 +121,10 @@ test("what it finds is remembered, so a board seen once is known for good", asyn
     validate: async (boards) => boards,
     record: (boards) => learned.push(...boards),
   });
-  assert.deepEqual(learned.map((b) => b.token), ["acme"]);
+  assert.deepEqual(
+    learned.map((b) => b.token),
+    ["acme"],
+  );
 });
 
 // Bluesky used to record whatever it parsed while Hacker News probed first, so the two disagreed.
@@ -135,8 +138,14 @@ test("a board that does not answer is neither returned nor learned", async () =>
     validate: async (boards) => boards.filter((b) => b.token === "acme"),
     record: (boards) => learned.push(...boards),
   });
-  assert.deepEqual(result.boards.map((b) => b.token), ["acme"]);
-  assert.deepEqual(learned.map((b) => b.token), ["acme"]);
+  assert.deepEqual(
+    result.boards.map((b) => b.token),
+    ["acme"],
+  );
+  assert.deepEqual(
+    learned.map((b) => b.token),
+    ["acme"],
+  );
   assert.equal(result.meta.candidates, 2);
   assert.equal(result.meta.rejected, 1);
   assert.match(result.warnings.join(" "), /did not answer/);
@@ -160,7 +169,10 @@ test("property: every board returned came from a link in the feed", () => {
     fc.property(fc.array(fc.webUrl(), { maxLength: 12 }), (links) => {
       const boards = boardsInFeed({ feed: [post("hiring", links)] } as never);
       for (const board of boards) {
-        assert.ok(links.some((link) => link.includes(board.token)), "no board is invented");
+        assert.ok(
+          links.some((link) => link.includes(board.token)),
+          "no board is invented",
+        );
       }
     }),
   );

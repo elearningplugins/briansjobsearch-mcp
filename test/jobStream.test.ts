@@ -91,7 +91,9 @@ test("polling with a cursor never republishes a logical posting", async () => {
   let finish: (() => void) | null = null;
   const handle = startSweep({ roles: ["QA Engineer"] }, async ({ onJob }) => {
     publish = onJob;
-    await new Promise<void>((resolve) => { finish = resolve; });
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     return { boards_read: 0, slice_total: 0 };
   });
 
@@ -156,7 +158,15 @@ test("narrowing sources narrows the per-leg contract too", () => {
 test("a record bridging two identities merges the slots it proves are one", () => {
   const stream = new JobStream();
   // Slot 0: known only by URL — no company or title, so no fuzzy key.
-  stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  stream.add(
+    job({
+      company: "",
+      title: "",
+      apply_url: "https://acme.com/careers/qa",
+      freshness_confidence: "low",
+      source: "careers-pages",
+    }),
+  );
   // Slot 1: known only by identity, at a different URL.
   stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
   assert.equal(stream.jobs.length, 2, "two roads, not yet known to meet");
@@ -171,7 +181,15 @@ test("a record bridging two identities merges the slots it proves are one", () =
 // A cursor is an index into the slot array, so a retired slot must not shift the jobs behind it into a position the caller has already read past.
 test("merging never shifts a job into a position a cursor has passed", () => {
   const stream = new JobStream();
-  stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  stream.add(
+    job({
+      company: "",
+      title: "",
+      apply_url: "https://acme.com/careers/qa",
+      freshness_confidence: "low",
+      source: "careers-pages",
+    }),
+  );
   stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
   stream.add(job({ company: "Beta", title: "Dev", apply_url: "https://boards.greenhouse.io/beta/jobs/9" }));
   const cursorAfterThree = stream.length;
@@ -179,15 +197,20 @@ test("merging never shifts a job into a position a cursor has passed", () => {
   stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
   assert.deepEqual(stream.since(cursorAfterThree), [], "no already-read job is handed over again");
   assert.equal(stream.length, cursorAfterThree, "a merge retires a slot, it does not add one");
-  assert.deepEqual(
-    stream.jobs.map((j) => j.company).sort(),
-    ["Acme", "Beta"],
-  );
+  assert.deepEqual(stream.jobs.map((j) => j.company).sort(), ["Acme", "Beta"]);
 });
 
 test("a later arrival matching a retired slot's key lands on the survivor", () => {
   const stream = new JobStream();
-  stream.add(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  stream.add(
+    job({
+      company: "",
+      title: "",
+      apply_url: "https://acme.com/careers/qa",
+      freshness_confidence: "low",
+      source: "careers-pages",
+    }),
+  );
   stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
   stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
   const again = stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
@@ -199,7 +222,13 @@ test("a later arrival matching a retired slot's key lands on the survivor", () =
 test("the stream and batch dedupe agree on the bridging case", async () => {
   const { dedupe } = await import("../src/core/dedupe.js");
   const arrivals = [
-    job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }),
+    job({
+      company: "",
+      title: "",
+      apply_url: "https://acme.com/careers/qa",
+      freshness_confidence: "low",
+      source: "careers-pages",
+    }),
     job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }),
     job({ apply_url: "https://acme.com/careers/qa" }),
   ];
@@ -213,10 +242,24 @@ test("a byte-truncated page resumes at the slot shown, not at a job count", asyn
   const { sweepResultsStructured } = await import("../src/mcp/sweepResultsResponse.js");
   // Slot 0 retired by a merge; live jobs sit at slots 1 and 3.
   const view = {
-    id: "s", status: "done" as const,
+    id: "s",
+    status: "done" as const,
     jobs: [job({ apply_url: "https://a/1" }), job({ company: "Beta", title: "Dev", apply_url: "https://b/9" })],
-    warnings: [], cursors: [1, 3], next_cursor: 4,
-    meta: { roles: ["QA"], boards_read: 0, slice_total: 0, found: 2, elapsed_ms: 1, exhaustive: true, superseded: 0, duplicates: 0, merged: 1, legs: [] },
+    warnings: [],
+    cursors: [1, 3],
+    next_cursor: 4,
+    meta: {
+      roles: ["QA"],
+      boards_read: 0,
+      slice_total: 0,
+      found: 2,
+      elapsed_ms: 1,
+      exhaustive: true,
+      superseded: 0,
+      duplicates: 0,
+      merged: 1,
+      legs: [],
+    },
   };
   const page = JSON.parse(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
   assert.equal(page.jobs.length, 1, "the cap truncated the page");
@@ -232,12 +275,22 @@ test("the stream reports gapped cursors after a merge retires a slot", async () 
   let finish: (() => void) | null = null;
   const handle = startSweep({ roles: ["QA"] }, async ({ onJob }) => {
     publish = onJob;
-    await new Promise<void>((r) => { finish = r; });
+    await new Promise<void>((r) => {
+      finish = r;
+    });
     return { boards_read: 0, slice_total: 0 };
   });
   await new Promise((r) => setTimeout(r, 5));
 
-  publish!(job({ company: "", title: "", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low", source: "careers-pages" }));
+  publish!(
+    job({
+      company: "",
+      title: "",
+      apply_url: "https://acme.com/careers/qa",
+      freshness_confidence: "low",
+      source: "careers-pages",
+    }),
+  );
   publish!(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
   publish!(job({ company: "Beta", title: "Dev", apply_url: "https://boards.greenhouse.io/beta/jobs/9" }));
   publish!(job({ apply_url: "https://acme.com/careers/qa" }));
@@ -255,10 +308,24 @@ test("the stream reports gapped cursors after a merge retires a slot", async () 
 test("the payload cursor and the instruction beside it agree", async () => {
   const { sweepResultsStructured } = await import("../src/mcp/sweepResultsResponse.js");
   const view = {
-    id: "s", status: "done" as const,
+    id: "s",
+    status: "done" as const,
     jobs: [job({ apply_url: "https://a/1" }), job({ company: "Beta", title: "Dev", apply_url: "https://b/9" })],
-    warnings: [], cursors: [2, 4], next_cursor: 5,
-    meta: { roles: ["QA"], boards_read: 0, slice_total: 0, found: 2, elapsed_ms: 1, exhaustive: true, superseded: 0, duplicates: 0, merged: 2, legs: [] },
+    warnings: [],
+    cursors: [2, 4],
+    next_cursor: 5,
+    meta: {
+      roles: ["QA"],
+      boards_read: 0,
+      slice_total: 0,
+      found: 2,
+      elapsed_ms: 1,
+      exhaustive: true,
+      superseded: 0,
+      duplicates: 0,
+      merged: 2,
+      legs: [],
+    },
   };
   const page = JSON.parse(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
   assert.equal(page.jobs.length, 1);

@@ -205,7 +205,12 @@ export class InMemorySweepStore {
           record.throttled = meta.throttled;
         }
         record.finished_at = Date.now();
-        log.info("sweep finished", { id: record.id, jobs: record.stream.jobs.length, boards: meta.boards_read, status: record.status });
+        log.info("sweep finished", {
+          id: record.id,
+          jobs: record.stream.jobs.length,
+          boards: meta.boards_read,
+          status: record.status,
+        });
       })
       .catch((error) => {
         record.status = abort.signal.aborted ? "cancelled" : "failed";
@@ -230,9 +235,7 @@ export class InMemorySweepStore {
 
   list(): SweepView[] {
     purgeExpired(this.sweeps);
-    return [...this.sweeps.values()]
-      .sort((a, b) => b.started_at - a.started_at)
-      .map((r) => toView(r));
+    return [...this.sweeps.values()].sort((a, b) => b.started_at - a.started_at).map((r) => toView(r));
   }
 
   reset(): void {

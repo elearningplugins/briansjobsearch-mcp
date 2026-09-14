@@ -25,7 +25,10 @@ interface BraveWebResult {
 
 /** Strips the <strong> tags Brave wraps around matched terms. */
 function clean(value: string): string {
-  return value.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  return value
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**

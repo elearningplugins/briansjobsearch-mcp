@@ -140,14 +140,23 @@ test("SmartRecruiters locations and remote flags survive the crossing", () => {
 test("a SmartRecruiters posting with no date is kept, and said to have none", () => {
   // An opening without a timestamp is still an opening.
   const { jobs } = parseSmartRecruiters({
-    content: [{ id: "1", name: "QA", company: { identifier: "acme", name: "Acme" }, applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa" }],
+    content: [
+      {
+        id: "1",
+        name: "QA",
+        company: { identifier: "acme", name: "Acme" },
+        applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa",
+      },
+    ],
   });
   assert.equal(jobs[0]!.posted_at, null);
   assert.equal(jobs[0]!.freshness_confidence, "low");
 });
 
 test("a SmartRecruiters entry with no apply URL is not a job", () => {
-  const { jobs } = parseSmartRecruiters({ content: [{ id: "1", name: "QA", company: { identifier: "a", name: "A" } }] });
+  const { jobs } = parseSmartRecruiters({
+    content: [{ id: "1", name: "QA", company: { identifier: "a", name: "A" } }],
+  });
   assert.deepEqual(jobs, []);
 });
 
@@ -204,8 +213,14 @@ function fakeFetcher(pages: Record<string, unknown>) {
 test("a search asks both platforms and merges what they return", async () => {
   const { asked, fetch } = fakeFetcher({});
   await vendorSearch({ roles: ["QA Engineer"], freshness_hours: 24 }, { fetch, now: () => NOW, record: () => {} });
-  assert.ok(asked.some((u) => u.includes("smartrecruiters")), "SmartRecruiters was asked");
-  assert.ok(asked.some((u) => u.includes("workable")), "Workable was asked");
+  assert.ok(
+    asked.some((u) => u.includes("smartrecruiters")),
+    "SmartRecruiters was asked",
+  );
+  assert.ok(
+    asked.some((u) => u.includes("workable")),
+    "Workable was asked",
+  );
 });
 
 test("every role is searched, because employers name the same job differently", async () => {
@@ -217,13 +232,17 @@ test("every role is searched, because employers name the same job differently", 
 
 test("limit zero returns all unique jobs across pages and roles", async () => {
   const job = (id: string, title: string) => ({
-    title, state: "published", created: new Date(NOW).toISOString(),
-    company: { title: `Acme ${id}` }, url: `https://jobs.workable.com/view/${id}`,
+    title,
+    state: "published",
+    created: new Date(NOW).toISOString(),
+    company: { title: `Acme ${id}` },
+    url: `https://jobs.workable.com/view/${id}`,
   });
   const first = job("unlimited-1", "QA Engineer");
   const { asked, fetch } = fakeFetcher({
     "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer": {
-      jobs: [first, job("unlimited-2", "QA Engineer")], nextPageToken: "next",
+      jobs: [first, job("unlimited-2", "QA Engineer")],
+      nextPageToken: "next",
     },
     "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer&pageToken=next": {
       jobs: [first, job("unlimited-3", "QA Engineer")],
@@ -243,13 +262,19 @@ test("limit zero returns all unique jobs across pages and roles", async () => {
 });
 
 test("positive and omitted vendor limits retain their existing caps", async (t) => {
-  for (const [name, limit, expected] of [["positive", 2, 2], ["default", undefined, 50]] as const) {
+  for (const [name, limit, expected] of [
+    ["positive", 2, 2],
+    ["default", undefined, 50],
+  ] as const) {
     await t.test(name, async () => {
       const { asked, fetch } = fakeFetcher({
         "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer": {
           jobs: Array.from({ length: 110 }, (_, i) => ({
-            title: "QA Engineer", state: "published", created: new Date(NOW - i * 1_000).toISOString(),
-            company: { title: `Acme ${i}` }, url: `https://jobs.workable.com/view/capped-${i}`,
+            title: "QA Engineer",
+            state: "published",
+            created: new Date(NOW - i * 1_000).toISOString(),
+            company: { title: `Acme ${i}` },
+            url: `https://jobs.workable.com/view/capped-${i}`,
           })),
         },
       });
@@ -259,7 +284,10 @@ test("positive and omitted vendor limits retain their existing caps", async (t) 
       );
       assert.equal(result.jobs.length, expected);
       assert.equal(result.jobs[0]!.posted_at, new Date(NOW).toISOString());
-      assert.equal(asked.some((url) => /SDET/.test(url)), false);
+      assert.equal(
+        asked.some((url) => /SDET/.test(url)),
+        false,
+      );
       assert.equal(result.meta.exhausted, false);
     });
   }
@@ -273,12 +301,21 @@ test("limit zero still respects vendor page and request caps", async () => {
         if (url.includes("smartrecruiters")) return { content: [] };
         const title = new URL(url).searchParams.get("query")!;
         const page = new URL(url).searchParams.get("pageToken") ?? "0";
-        return { nextPageToken: String(Number(page) + 1), jobs: [{
-          title, state: "published", created: new Date(NOW).toISOString(),
-          company: { title: `Acme ${page}` }, url: `https://jobs.workable.com/view/${encodeURIComponent(title)}-${page}`,
-        }] };
+        return {
+          nextPageToken: String(Number(page) + 1),
+          jobs: [
+            {
+              title,
+              state: "published",
+              created: new Date(NOW).toISOString(),
+              company: { title: `Acme ${page}` },
+              url: `https://jobs.workable.com/view/${encodeURIComponent(title)}-${page}`,
+            },
+          ],
+        };
       },
-      now: () => NOW, record: () => {},
+      now: () => NOW,
+      record: () => {},
     },
   );
   assert.equal(result.meta.queries, MAX_VENDOR_QUERIES);
@@ -289,11 +326,15 @@ test("limit zero still respects vendor page and request caps", async () => {
 
 test("postings outside the freshness window are dropped", async () => {
   const old = {
-    content: [{
-      id: "1", name: "QA Engineer", company: { identifier: "acme", name: "Acme" },
-      releasedDate: "2026-06-01T00:00:00.000Z",
-      applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa",
-    }],
+    content: [
+      {
+        id: "1",
+        name: "QA Engineer",
+        company: { identifier: "acme", name: "Acme" },
+        releasedDate: "2026-06-01T00:00:00.000Z",
+        applyUrl: "https://jobs.smartrecruiters.com/acme/1-qa",
+      },
+    ],
   };
   const fetcher = fakeFetcher({});
   const result = await vendorSearch(
@@ -309,7 +350,7 @@ test("a job inside the window comes back, and its board is remembered", async ()
   const result = await vendorSearch(
     { roles: ["Tester", "D365"], freshness_hours: 24, widen_roles: false },
     {
-      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      fetch: async (u) => (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>,
       now: () => NOW,
       record: (boards) => learned.push(...boards),
     },
@@ -322,7 +363,11 @@ test("the same posting found twice is returned once", async () => {
   const result = await vendorSearch(
     // Both titles match the same two postings, once per role searched.
     { roles: ["Tester", "D365"], widen_roles: false },
-    { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+    {
+      fetch: async (u) => (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>,
+      now: () => NOW,
+      record: () => {},
+    },
   );
   assert.equal(result.jobs.length, 2, "two roles searched, the same two postings returned once each");
 });
@@ -350,9 +395,11 @@ test("paging is bounded, however many results a platform claims", async () => {
     {
       fetch: async (u) => {
         calls++;
-        return (u.includes("smartrecruiters")
-          ? { totalFound: 100_000, content: SR_PAGE.content }
-          : { totalSize: 100_000, nextPageToken: "more", jobs: WORKABLE_PAGE.jobs }) as Record<string, unknown>;
+        return (
+          u.includes("smartrecruiters")
+            ? { totalFound: 100_000, content: SR_PAGE.content }
+            : { totalSize: 100_000, nextPageToken: "more", jobs: WORKABLE_PAGE.jobs }
+        ) as Record<string, unknown>;
       },
       now: () => NOW,
       record: () => {},
@@ -386,35 +433,73 @@ test("a keyword match in the company name is not a match in the job", async () =
   // The vendor indexes search descriptions and company names alike, so a "Dynamics 365" search returned bet365's Customer Research Manager.
   const page = {
     content: [
-      { id: "1", name: "Customer Research Manager", company: { identifier: "Bet3651", name: "bet365" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm" },
-      { id: "2", name: "D365 Operations Subject Matter Expert", company: { identifier: "Rotork", name: "Rotork" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Rotork/2-d365" },
+      {
+        id: "1",
+        name: "Customer Research Manager",
+        company: { identifier: "Bet3651", name: "bet365" },
+        releasedDate: "2026-08-26T13:00:00.000Z",
+        applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm",
+      },
+      {
+        id: "2",
+        name: "D365 Operations Subject Matter Expert",
+        company: { identifier: "Rotork", name: "Rotork" },
+        releasedDate: "2026-08-26T13:00:00.000Z",
+        applyUrl: "https://jobs.smartrecruiters.com/Rotork/2-d365",
+      },
     ],
   };
   const result = await vendorSearch(
     { roles: ["Dynamics 365", "D365"], freshness_hours: 24, widen_roles: false },
-    { fetch: async (u) => ((u.includes("smartrecruiters") ? page : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+    {
+      fetch: async (u) => (u.includes("smartrecruiters") ? page : { jobs: [] }) as Record<string, unknown>,
+      now: () => NOW,
+      record: () => {},
+    },
   );
-  assert.deepEqual(result.jobs.map((j) => j.company), ["Rotork"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.company),
+    ["Rotork"],
+  );
 });
 
 test("the board is still learned from a posting whose title did not match", async () => {
   // The job is not what was asked for; the board is still a board, and knowing it is the durable half of what a vendor search buys.
   const page = {
-    content: [{ id: "1", name: "Customer Research Manager", company: { identifier: "Bet3651", name: "bet365" }, releasedDate: "2026-08-26T13:00:00.000Z", applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm" }],
+    content: [
+      {
+        id: "1",
+        name: "Customer Research Manager",
+        company: { identifier: "Bet3651", name: "bet365" },
+        releasedDate: "2026-08-26T13:00:00.000Z",
+        applyUrl: "https://jobs.smartrecruiters.com/Bet3651/1-crm",
+      },
+    ],
   };
   const learned: Array<{ token: string }> = [];
   const result = await vendorSearch(
     { roles: ["Dynamics 365"], freshness_hours: 24, widen_roles: false },
-    { fetch: async (u) => ((u.includes("smartrecruiters") ? page : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: (b) => learned.push(...b) },
+    {
+      fetch: async (u) => (u.includes("smartrecruiters") ? page : { jobs: [] }) as Record<string, unknown>,
+      now: () => NOW,
+      record: (b) => learned.push(...b),
+    },
   );
   assert.deepEqual(result.jobs, []);
-  assert.deepEqual(learned.map((b) => b.token), ["Bet3651"]);
+  assert.deepEqual(
+    learned.map((b) => b.token),
+    ["Bet3651"],
+  );
 });
 
 test("no roles means no title filter, and everything the platform returned", async () => {
   const result = await vendorSearch(
     { roles: [], freshness_hours: 24 },
-    { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+    {
+      fetch: async (u) => (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>,
+      now: () => NOW,
+      record: () => {},
+    },
   );
   assert.equal(result.jobs.length, 0, "with no role there is nothing to search for either");
 });
@@ -451,7 +536,10 @@ test("sources smartrecruiters queries only SmartRecruiters", async () => {
     },
   );
   assert.ok(urls.every((u) => u.includes("smartrecruiters")));
-  assert.equal(urls.some((u) => u.includes("workable")), false);
+  assert.equal(
+    urls.some((u) => u.includes("workable")),
+    false,
+  );
   assert.deepEqual(result.meta.platforms, ["smartrecruiters"]);
 });
 
@@ -464,7 +552,7 @@ test("remote true keeps only remote postings from vendor indexes", async () => {
   const result = await vendorSearch(
     { roles: ["Manager"], freshness_hours: 24 * 365, remote: true, widen_roles: false },
     {
-      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      fetch: async (u) => (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>,
       now: () => NOW,
       record: () => {},
     },
@@ -478,7 +566,7 @@ test("remote false drops remote postings from vendor indexes", async () => {
   const result = await vendorSearch(
     { roles: ["Tester"], freshness_hours: 24 * 365, remote: false, widen_roles: false },
     {
-      fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>),
+      fetch: async (u) => (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>,
       now: () => NOW,
       record: () => {},
     },
@@ -531,7 +619,12 @@ test("a budget stops before the request that would overrun it", async () => {
 test("a budget that cut the search short is reported, not swallowed", async () => {
   const clock = fakeClock(5_000);
   const result = await vendorSearch(
-    { roles: ["Nothing Matches This", "Nor This", "Nor This Either"], widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
+    {
+      roles: ["Nothing Matches This", "Nor This", "Nor This Either"],
+      widen_roles: false,
+      freshness_hours: 24,
+      budget_ms: 8_000,
+    },
     { fetch: clock.fetch, now: clock.now, record: () => {} },
   );
   assert.equal(result.meta.exhausted, false);
@@ -549,8 +642,14 @@ test("a budget large enough to finish leaves the run exhausted and unwarned", as
     { fetch: clock.fetch, now: clock.now, record: () => {} },
   );
   // The clock is not what bounded this run: SmartRecruiters was still serving full pages at the three-page cap, which is its own warning.
-  assert.equal(result.warnings.some((w) => /budget/.test(w)), false);
-  assert.equal(result.warnings.every((w) => /page cap/.test(w)), true);
+  assert.equal(
+    result.warnings.some((w) => /budget/.test(w)),
+    false,
+  );
+  assert.equal(
+    result.warnings.every((w) => /page cap/.test(w)),
+    true,
+  );
 });
 
 test("a platform that runs dry inside the cap is exhausted and unwarned", async () => {
@@ -566,7 +665,11 @@ test("the request cap also leaves the run unexhausted, not just the clock", asyn
   const roles = Array.from({ length: 8 }, (_, i) => `Nothing Matches This ${i}`);
   const result = await vendorSearch(
     { roles, widen_roles: false, freshness_hours: 24 },
-    { fetch: async (u) => ((u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>), now: () => NOW, record: () => {} },
+    {
+      fetch: async (u) => (u.includes("smartrecruiters") ? SR_PAGE : { jobs: [] }) as Record<string, unknown>,
+      now: () => NOW,
+      record: () => {},
+    },
   );
   assert.equal(result.meta.queries, MAX_VENDOR_QUERIES);
   assert.equal(result.meta.exhausted, false);
@@ -578,7 +681,12 @@ test("a budget bounds the work even when the platforms are the slow part", async
   const clock = fakeClock(40_000);
   const started = clock.now();
   const result = await vendorSearch(
-    { roles: Array.from({ length: 8 }, (_, i) => `Nothing Matches This ${i}`), widen_roles: false, freshness_hours: 24, budget_ms: 8_000 },
+    {
+      roles: Array.from({ length: 8 }, (_, i) => `Nothing Matches This ${i}`),
+      widen_roles: false,
+      freshness_hours: 24,
+      budget_ms: 8_000,
+    },
     { fetch: clock.fetch, now: clock.now, record: () => {} },
   );
   assert.equal(result.meta.queries, 1, "one request is unavoidable; the other 23 are not");
@@ -589,7 +697,9 @@ test("a budget bounds the work even when the platforms are the slow part", async
 test("a budget ends a request already in flight, not just the next one", async (t) => {
   // The gap the soft check alone leaves: an endpoint that has stopped answering altogether passes every "would the next one fit" test, because the first request never comes back to be measured.
   const realFetch = globalThis.fetch;
-  t.after(() => { globalThis.fetch = realFetch; });
+  t.after(() => {
+    globalThis.fetch = realFetch;
+  });
   let calls = 0;
   globalThis.fetch = (async (_url: string, init: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
@@ -606,7 +716,11 @@ test("a budget ends a request already in flight, not just the next one", async (
   assert.equal(result.meta.exhausted, false);
   assert.deepEqual(result.jobs, []);
   // The deadline is ours; blaming the platform for it would send the caller hunting a SmartRecruiters outage that never happened.
-  assert.equal(result.warnings.some((w) => /failed/.test(w)), false, JSON.stringify(result.warnings));
+  assert.equal(
+    result.warnings.some((w) => /failed/.test(w)),
+    false,
+    JSON.stringify(result.warnings),
+  );
   assert.ok(result.warnings.some((w) => /budget/.test(w)));
 });
 
@@ -631,16 +745,18 @@ test("one SmartRecruiters posting is one job, whichever URL shape it arrives in"
 test("pay is read from the whole description, not the snippet's opening", () => {
   // The snippet keeps the first 400 characters — the "About us" paragraph — and pay is stated at the bottom.
   const page = {
-    jobs: [{
-      id: "pay1",
-      title: "QA Engineer",
-      state: "published",
-      created: "2026-08-26T09:00:00.000Z",
-      company: { id: "z", title: "Acme" },
-      location: { city: "Austin", subregion: "Texas", countryName: "United States" },
-      url: "https://jobs.workable.com/view/pay/qa-engineer",
-      description: `<p>${"About Acme. ".repeat(60)}</p><p>The base salary range for this role is $120,000 - $150,000.</p>`,
-    }],
+    jobs: [
+      {
+        id: "pay1",
+        title: "QA Engineer",
+        state: "published",
+        created: "2026-08-26T09:00:00.000Z",
+        company: { id: "z", title: "Acme" },
+        location: { city: "Austin", subregion: "Texas", countryName: "United States" },
+        url: "https://jobs.workable.com/view/pay/qa-engineer",
+        description: `<p>${"About Acme. ".repeat(60)}</p><p>The base salary range for this role is $120,000 - $150,000.</p>`,
+      },
+    ],
   };
   const [job] = parseWorkable(page).jobs;
   assert.equal(job.salary, "$120,000 - $150,000");
@@ -655,18 +771,33 @@ test("the vendor leg looks for pay too, on the postings it returns", async () =>
     const url = String(input);
     if (url.includes("api.smartrecruiters.com") && /postings\/\d+/.test(url)) {
       detail.push(url);
-      return new Response(JSON.stringify({ jobAd: { sections: {
-        jobDescription: { title: "The role", text: "<p>Base salary: $140,000 - $175,000.</p>" },
-      } } }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          jobAd: {
+            sections: {
+              jobDescription: { title: "The role", text: "<p>Base salary: $140,000 - $175,000.</p>" },
+            },
+          },
+        }),
+        { status: 200 },
+      );
     }
     if (url.includes("jobs.smartrecruiters.com/sr-jobs/search")) {
-      return new Response(JSON.stringify({ content: [{
-        id: "744000111222333", name: "QA Engineer",
-        company: { identifier: "Acme", name: "Acme" },
-        releasedDate: new Date().toISOString(),
-        location: { city: "Austin", country: "us", remote: false, hybrid: false },
-        applyUrl: "https://jobs.smartrecruiters.com/Acme/744000111222333",
-      }] }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          content: [
+            {
+              id: "744000111222333",
+              name: "QA Engineer",
+              company: { identifier: "Acme", name: "Acme" },
+              releasedDate: new Date().toISOString(),
+              location: { city: "Austin", country: "us", remote: false, hybrid: false },
+              applyUrl: "https://jobs.smartrecruiters.com/Acme/744000111222333",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
     }
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
   }) as typeof fetch;
@@ -690,11 +821,15 @@ test("per-platform metadata separates a failing platform from a working one", as
       fetch: async (url) => {
         if (url.includes("smartrecruiters")) throw new Error("HTTP 503");
         return {
-          jobs: [{
-            title: "QA Engineer", company: { title: "Acme" },
-            url: "https://apply.workable.com/acme/j/ABC/",
-            created_at: new Date().toISOString(), location: { location_str: "Remote" },
-          }],
+          jobs: [
+            {
+              title: "QA Engineer",
+              company: { title: "Acme" },
+              url: "https://apply.workable.com/acme/j/ABC/",
+              created_at: new Date().toISOString(),
+              location: { location_str: "Remote" },
+            },
+          ],
         };
       },
       record: () => {},
@@ -731,11 +866,15 @@ test("an unspent Workable page token at the cap is reported as not exhausted", a
     { roles: ["QA Engineer"], widen_roles: false, freshness_hours: 24 * 365, sources: ["workable"] },
     {
       fetch: async () => ({
-        jobs: [{
-          title: "QA Engineer", company: { title: "Acme" },
-          url: "https://apply.workable.com/acme/j/ABC/",
-          created_at: new Date().toISOString(), location: { location_str: "Remote" },
-        }],
+        jobs: [
+          {
+            title: "QA Engineer",
+            company: { title: "Acme" },
+            url: "https://apply.workable.com/acme/j/ABC/",
+            created_at: new Date().toISOString(),
+            location: { location_str: "Remote" },
+          },
+        ],
         nextPageToken: "more",
       }),
       record: () => {},
@@ -751,11 +890,15 @@ test("a platform that runs out before the cap is still exhausted", async () => {
     { roles: ["QA Engineer"], widen_roles: false, freshness_hours: 24 * 365, sources: ["workable"] },
     {
       fetch: async () => ({
-        jobs: [{
-          title: "QA Engineer", company: { title: "Acme" },
-          url: "https://apply.workable.com/acme/j/ABC/",
-          created_at: new Date().toISOString(), location: { location_str: "Remote" },
-        }],
+        jobs: [
+          {
+            title: "QA Engineer",
+            company: { title: "Acme" },
+            url: "https://apply.workable.com/acme/j/ABC/",
+            created_at: new Date().toISOString(),
+            location: { location_str: "Remote" },
+          },
+        ],
       }),
       record: () => {},
     },
@@ -770,7 +913,10 @@ test("a short final page inside the cap is not reported as capped", async () => 
     { fetch: async () => SR_PAGE as Record<string, unknown>, record: () => {} },
   );
   assert.equal(result.meta.exhausted, true, "a page the platform did not fill is the end of the results");
-  assert.equal(result.warnings.some((w) => /page cap/.test(w)), false);
+  assert.equal(
+    result.warnings.some((w) => /page cap/.test(w)),
+    false,
+  );
 });
 
 // P1 from review: the aggregate was ANDed into every platform, so one platform's own cap marked a fully-read sibling capped too.
@@ -778,8 +924,7 @@ test("one platform's cap does not mark the other capped", async () => {
   const result = await vendorSearch(
     { roles: ["Software Tester"], widen_roles: false, freshness_hours: 24 * 365 * 5 },
     {
-      fetch: async (url) =>
-        (url.includes("smartrecruiters") ? FULL_SR_PAGE : { jobs: [] }) as Record<string, unknown>,
+      fetch: async (url) => (url.includes("smartrecruiters") ? FULL_SR_PAGE : { jobs: [] }) as Record<string, unknown>,
       record: () => {},
     },
   );

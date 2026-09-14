@@ -19,7 +19,12 @@ function allowArbitraryPaths(): boolean {
 }
 
 function slugify(title: string | undefined): string {
-  return (title ?? "jobs").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "jobs";
+  return (
+    (title ?? "jobs")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "jobs"
+  );
 }
 
 function ensureUnderRoot(candidate: string, root: string): string {

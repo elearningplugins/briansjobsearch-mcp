@@ -159,7 +159,6 @@ export function pack(json: Buffer): Buffer {
   return exact;
 }
 
-
 const entries = new Map<string, Entry>();
 let hits = 0;
 let misses = 0;
@@ -187,9 +186,7 @@ export function flatten<T>(value: T): T {
     // utf16le, not utf8: a posting that carries a lone surrogate — scraped
     // markup does — survives a UTF-16 round trip unchanged, where UTF-8 would
     // silently replace it with U+FFFD. Copying a string must not edit it.
-    return (
-      value.length < 13 ? value : Buffer.from(value, "utf16le").toString("utf16le")
-    ) as unknown as T;
+    return (value.length < 13 ? value : Buffer.from(value, "utf16le").toString("utf16le")) as unknown as T;
   }
   if (Array.isArray(value)) return value.map(flatten) as unknown as T;
   if (value && typeof value === "object") {

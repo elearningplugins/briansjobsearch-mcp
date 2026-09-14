@@ -101,7 +101,12 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
 /** The whole description as words, for the salary reader. */
 function fullText(html: unknown): string {
   if (typeof html !== "string") return "";
-  return html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function snippetFrom(html: unknown): string {
@@ -205,10 +210,7 @@ export interface VendorSearchResult {
 }
 
 /** Searches every platform that publishes a cross-company index. */
-export async function vendorSearch(
-  input: VendorSearchInput,
-  deps: VendorSearchDeps = {},
-): Promise<VendorSearchResult> {
+export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchDeps = {}): Promise<VendorSearchResult> {
   const started = Date.now();
   const now = deps.now ?? Date.now;
   const record = deps.record ?? ((boards) => recordLearnedBoards(boards));
@@ -254,7 +256,10 @@ export async function vendorSearch(
     const meta = perPlatform[platform];
     if (meta?.exhausted) {
       meta.exhausted = false;
-      note(platform, `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`);
+      note(
+        platform,
+        `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`,
+      );
     }
     return true;
   };
@@ -334,7 +339,10 @@ export async function vendorSearch(
           // Only a page the platform actually filled means another exists; a short final page is the end of the results, cap or no cap.
           if (page === MAX_VENDOR_PAGES - 1 && returned >= SMARTRECRUITERS_PAGE) {
             perPlatform.smartrecruiters!.exhausted = false;
-            note("smartrecruiters", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`);
+            note(
+              "smartrecruiters",
+              `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`,
+            );
           }
         } catch (error) {
           // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
@@ -357,7 +365,9 @@ export async function vendorSearch(
         try {
           queries++;
           perPlatform.workable!.queries++;
-          const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+          const payload = await timed(
+            `${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`,
+          );
           const parsed = parseWorkable(payload);
           keep(parsed, "workable");
           token = typeof parsed.next === "string" ? parsed.next : null;
@@ -365,7 +375,10 @@ export async function vendorSearch(
           // Workable hands back a page token, so an unspent one at the cap is not an inference: there are demonstrably more results.
           if (page === MAX_VENDOR_PAGES - 1) {
             perPlatform.workable!.exhausted = false;
-            note("workable", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`);
+            note(
+              "workable",
+              `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`,
+            );
           }
         } catch (error) {
           if (isAbortError(error)) {
@@ -412,9 +425,7 @@ export async function vendorSearch(
   // Pay, for the postings actually returned.
   const returned = unique.slice(0, limit);
   if (returned.length) {
-    const remaining = input.budget_ms === undefined
-      ? undefined
-      : Math.max(0, clockStart + input.budget_ms - now());
+    const remaining = input.budget_ms === undefined ? undefined : Math.max(0, clockStart + input.budget_ms - now());
     if (remaining === 0) {
       warnings.push(
         "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
@@ -434,7 +445,13 @@ export async function vendorSearch(
 
   const elapsed = Date.now() - started;
   const exhausted = globalExhausted && Object.values(perPlatform).every((meta) => meta.exhausted);
-  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
+  log.info("vendor search", {
+    queries,
+    jobs: unique.length,
+    boards: uniqueBoards.length,
+    elapsed_ms: elapsed,
+    exhausted,
+  });
 
   return {
     jobs: returned,

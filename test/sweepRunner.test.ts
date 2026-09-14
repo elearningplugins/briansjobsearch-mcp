@@ -33,10 +33,7 @@ test("createSweepRunner throws when the abort signal is already set", async () =
   const runner = createSweepRunner({ roles: ["QA Engineer"], sources: ["greenhouse"] });
   const ac = new AbortController();
   ac.abort(new Error("cancelled"));
-  await assert.rejects(
-    () => runner({ onJob: () => {}, onProgress: () => {}, signal: ac.signal }),
-    /cancelled/,
-  );
+  await assert.rejects(() => runner({ onJob: () => {}, onProgress: () => {}, signal: ac.signal }), /cancelled/);
 });
 
 test("createSweepRunner returns catalog sweep board counts", async () => {
@@ -44,14 +41,17 @@ test("createSweepRunner returns catalog sweep board counts", async () => {
     { source: "greenhouse" as const, token: "acme", name: "Acme", industry: "", country: "" },
     { source: "greenhouse" as const, token: "beta", name: "Beta", industry: "", country: "" },
   ];
-  const runner = createSweepRunner({
-    roles: ["QA Engineer"],
-    sources: ["greenhouse"],
-    exhaustive: true,
-  }, {
-    catalog,
-    expand: async () => ({ jobs: [], warnings: [] }),
-  });
+  const runner = createSweepRunner(
+    {
+      roles: ["QA Engineer"],
+      sources: ["greenhouse"],
+      exhaustive: true,
+    },
+    {
+      catalog,
+      expand: async () => ({ jobs: [], warnings: [] }),
+    },
+  );
   const result = await runner({
     onJob: () => {},
     onProgress: () => {},

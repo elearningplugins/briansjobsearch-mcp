@@ -68,9 +68,7 @@ function rejectBrowserSearchInMcp(env: NodeJS.ProcessEnv, forced: string | undef
   }
 }
 
-export async function createProviderAsync(
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<SearchProvider> {
+export async function createProviderAsync(env: NodeJS.ProcessEnv = process.env): Promise<SearchProvider> {
   const forced = env.BJS_SEARCH_PROVIDER?.trim().toLowerCase();
   const openSerpEndpoint = env.BJS_OPENSERP_ENDPOINT?.trim() || DEFAULT_OPENSERP_ENDPOINT;
   const searxngEndpoint = env.BJS_SEARXNG_ENDPOINT?.trim() || DEFAULT_SEARXNG_ENDPOINT;
@@ -90,15 +88,15 @@ export async function createProviderAsync(
   }
   rejectBrowserSearchInMcp(env, forced);
   if (
-    forced === "openserp"
-    || (!forced && !isMcpStdio(env) && (await OpenSerpProvider.isAvailable(openSerpEndpoint)))
+    forced === "openserp" ||
+    (!forced && !isMcpStdio(env) && (await OpenSerpProvider.isAvailable(openSerpEndpoint)))
   ) {
     log.info(`search provider: openserp (${engine}) via ${openSerpEndpoint}`);
     return new OpenSerpProvider(openSerpEndpoint, engine);
   }
   if (
-    forced === "chrome"
-    || (!forced && shouldAutoDetectChromeCdp(env) && (await ChromeProvider.isAvailable(endpoint)))
+    forced === "chrome" ||
+    (!forced && shouldAutoDetectChromeCdp(env) && (await ChromeProvider.isAvailable(endpoint)))
   ) {
     log.info(`search provider: chrome (${engine}) via ${endpoint}`);
     return new ChromeProvider(endpoint, engine);

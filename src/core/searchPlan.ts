@@ -182,9 +182,7 @@ function discoverySweeps(input: FindJobsInput, freshnessHours: number): PlannedS
   // — the difference is only what happens next: a Greenhouse hit expands into a
   // whole board, while the others must be verified posting by posting.
   const sources = resolveSources(input.sources).filter((s) => !s.aggregator);
-  const tail = [input.remote === false ? "" : "remote", input.location ?? ""]
-    .filter(Boolean)
-    .join(" ");
+  const tail = [input.remote === false ? "" : "remote", input.location ?? ""].filter(Boolean).join(" ");
 
   const sweeps: PlannedSearch[] = [];
   const seen = new Set<string>();
@@ -214,9 +212,7 @@ function discoverySweeps(input: FindJobsInput, freshnessHours: number): PlannedS
   }
   // Board-publishing platforms first: one hit there is worth a whole board,
   // while a hit anywhere else is worth exactly one posting.
-  return sweeps.sort(
-    (a, b) => Number(b.authoritative_timestamp) - Number(a.authoritative_timestamp),
-  );
+  return sweeps.sort((a, b) => Number(b.authoritative_timestamp) - Number(a.authoritative_timestamp));
 }
 
 /**
@@ -238,11 +234,10 @@ function plannedCatalog(input: FindJobsInput): PlannedCatalog {
     tool: "catalog_boards",
     filter: { sources: [...sources], limit: 50, offset: 0 },
     why: sources.length
-      ? "There is no global \"search Ashby for QA\" API: every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list, so run this slice in parallel with the searches rather than after them. It is a partial list of employers — search is how you reach the ones it does not know."
+      ? 'There is no global "search Ashby for QA" API: every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list, so run this slice in parallel with the searches rather than after them. It is a partial list of employers — search is how you reach the ones it does not know.'
       : "None of the sources you asked for are in the board catalog, so search is the only way to reveal their boards. The catalog holds " +
         `${CATALOGUED_SOURCES.join(", ")} among others; ask for one of those to use it.`,
-    then:
-      "Pass the returned `boards` straight to expand_boards with your roles and freshness_hours, then page with `next_offset` until you have enough jobs or run out of budget. Add `industry` and `country` to narrow a slice that is too broad — a whole platform is thousands of boards. Never report a slice as the number of jobs that exist; the response says how big it was and which page you read.",
+    then: "Pass the returned `boards` straight to expand_boards with your roles and freshness_hours, then page with `next_offset` until you have enough jobs or run out of budget. Add `industry` and `country` to narrow a slice that is too broad — a whole platform is thousands of boards. Never report a slice as the number of jobs that exist; the response says how big it was and which page you read.",
   };
 }
 
@@ -270,8 +265,7 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
         label: source?.label ?? query.source,
         priority: priorityFor(query.source, structured),
         google_url:
-          `https://www.google.com/search?q=${encodeURIComponent(query.query)}` +
-          googleTimeParam(freshnessHours),
+          `https://www.google.com/search?q=${encodeURIComponent(query.query)}` + googleTimeParam(freshnessHours),
         authoritative_timestamp: structured,
       };
     })
@@ -283,7 +277,8 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
     catalog: plannedCatalog(input),
     next_step: {
       tool: "expand_boards",
-      first: "Run the `board_discovery` sweeps before the precise `searches`. They are broad on purpose and exist to reveal which companies are hiring on expandable ATS platforms (Greenhouse, Lever, Ashby, Zoho Recruit, and the rest marked structured); a stale or off-title hit is still a board, and that is all expand_boards needs.",
+      first:
+        "Run the `board_discovery` sweeps before the precise `searches`. They are broad on purpose and exist to reveal which companies are hiring on expandable ATS platforms (Greenhouse, Lever, Ashby, Zoho Recruit, and the rest marked structured); a stale or off-title hit is still a board, and that is all expand_boards needs.",
       why:
         "Pass every URL these searches return — including the stale ones — to expand_boards before verifying. " +
         "Search engines rank on accumulated links, so a posting published today is effectively invisible to them, " +
@@ -311,14 +306,14 @@ export function buildSearchPlan(input: FindJobsInput): SearchPlan {
       "Zoho Recruit is expandable the same way Greenhouse, Lever and Ashby are: any `*.zohorecruit.com` hit (including a stale or closed requisition) is a pointer to the employer Careers portal. Pass it to expand_boards — do not stop at the single posting Google ranked, and do not rely on title-only `site:zohorecruit.com` for same-day roles. Prefer `site:{subdomain}.zohorecruit.com` once you have a portal pointer; use industry-copy sweeps on `site:zohorecruit.com` when the employer is still unknown.",
       `Run these searches with your own web search tool, highest priority first, one per ATS platform, targeting the last ${freshnessHours} hours.`,
       "If your search tool takes a domain filter (Claude Code's WebSearch calls it `allowed_domains`), pass `query` together with `allowed_domains`. That measurably beats putting `site:` in the text: the filter is enforced before ranking, so it returns roughly twice as many usable results, no off-domain noise, and none of the years-old high-authority pages a text match drags in. Fall back to `site_query` only if your tool has no domain filter.",
-      "Ask the search for each result's age, then use it only to throw candidates away. Appending something like \"For each result, report its page_age and how many days ago it was published\" to the query gets ages back for most results, because the underlying search returns a `page_age` field that structured results usually drop.",
-      "Treat that age as a floor, not a measurement: it is the last crawl, not the publication. Measured against authoritative ATS timestamps it understated age every time — \"3 days\" was really 11, \"48 days\" was really 73. So a small age proves nothing and still has to be verified, while a large one is decisive: every candidate reported older than ~130 days turned out to be dead. Discard the old ones before spending a fetch on them, and never report these ages to the user as the posting date.",
+      'Ask the search for each result\'s age, then use it only to throw candidates away. Appending something like "For each result, report its page_age and how many days ago it was published" to the query gets ages back for most results, because the underlying search returns a `page_age` field that structured results usually drop.',
+      'Treat that age as a floor, not a measurement: it is the last crawl, not the publication. Measured against authoritative ATS timestamps it understated age every time — "3 days" was really 11, "48 days" was really 73. So a small age proves nothing and still has to be verified, while a large one is decisive: every candidate reported older than ~130 days turned out to be dead. Discard the old ones before spending a fetch on them, and never report these ages to the user as the posting date.',
       "Open the promising postings directly rather than trusting the search snippet — the snippet often lags the posting.",
       "Discard anything that 404s, redirects to a board root, or says it is no longer accepting applications. A dead link is worse than one fewer job.",
       "Where the same job appears on both an aggregator and the employer's own ATS, keep the ATS link — that is where the person should apply.",
       "Deduplicate on the apply URL first, then on company plus title.",
       "Only trust a posted date you read from the posting itself. If you cannot establish one, say the date is unknown rather than implying the job is fresh.",
-      "Never try to *constrain* the search by date — that is different from asking it to report ages. Recency operators are unreliable or ignored: the literal phrase \"posted in the past 24 hours\" acts as a relevance constraint and made results markedly older, the current year is inert for job postings, and negative terms, `after:` and `inurl:` are frequently dropped. Ask for ages, filter them yourself, and enforce every exclusion on the results rather than in the query.",
+      'Never try to *constrain* the search by date — that is different from asking it to report ages. Recency operators are unreliable or ignored: the literal phrase "posted in the past 24 hours" acts as a relevance constraint and made results markedly older, the current year is inert for job postings, and negative terms, `after:` and `inurl:` are frequently dropped. Ask for ages, filter them yourself, and enforce every exclusion on the results rather than in the query.',
       `Stop once you have ${input.limit ?? 25} verified postings, or once the priority-1 and priority-2 searches are exhausted.`,
     ],
   };

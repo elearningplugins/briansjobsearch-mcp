@@ -35,7 +35,8 @@ export function isPrivateIp(address: string): boolean {
   if (ip.includes(":")) {
     const lower = ip.toLowerCase();
     if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // unique local
-    if (lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb")) return true; // link-local
+    if (lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb"))
+      return true; // link-local
     return false;
   }
   const parts = ip.split(".").map((p) => Number(p));

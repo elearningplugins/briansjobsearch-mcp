@@ -32,7 +32,9 @@ export function feedUrl(feed: string, cursor: string | null): string {
 }
 
 interface FeedPage {
-  feed?: Array<{ post?: { record?: { text?: string; facets?: Array<{ features?: Array<{ uri?: string }> }> } } }> | null;
+  feed?: Array<{
+    post?: { record?: { text?: string; facets?: Array<{ features?: Array<{ uri?: string }> }> } };
+  }> | null;
   cursor?: string;
 }
 
@@ -144,7 +146,14 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
   if (validate && kept.length) record(kept.map((b) => ({ ...b, name: "" })));
 
   const elapsed = Date.now() - started;
-  log.info("bluesky discovery", { feeds: feeds.length, requests, posts, candidates: boards.length, boards: kept.length, elapsed_ms: elapsed });
+  log.info("bluesky discovery", {
+    feeds: feeds.length,
+    requests,
+    posts,
+    candidates: boards.length,
+    boards: kept.length,
+    elapsed_ms: elapsed,
+  });
   return {
     boards: kept,
     warnings,

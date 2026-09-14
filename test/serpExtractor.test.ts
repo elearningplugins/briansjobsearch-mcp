@@ -79,7 +79,10 @@ function googleDom(cite: string, href = "/goto?url=CAESoQEB6zswFfRdrJc") {
     querySelector: () => null,
     querySelectorAll: (s: string) => (s.includes("h3") ? [anchor] : []),
   };
-  return { document, location: { hostname: "www.google.com", pathname: "/search", href: "https://www.google.com/search" } };
+  return {
+    document,
+    location: { hostname: "www.google.com", pathname: "/search", href: "https://www.google.com/search" },
+  };
 }
 
 test("a Google result whose href is an opaque /goto redirect is still returned", () => {

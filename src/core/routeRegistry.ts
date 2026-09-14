@@ -25,15 +25,7 @@ export type RouteOutput = "jobs" | "urls" | "boards";
 
 /** Filters a route genuinely applies to its own results. */
 export type RouteFilter =
-  | "roles"
-  | "keywords"
-  | "location"
-  | "seniority"
-  | "remote"
-  | "exclude"
-  | "freshness_hours"
-  | "country"
-  | "industry";
+  "roles" | "keywords" | "location" | "seniority" | "remote" | "exclude" | "freshness_hours" | "country" | "industry";
 
 export interface SearchRoute {
   /** Stable id. Also the `sources` token when `selector` is not set. */
@@ -103,7 +95,8 @@ function indexRoutes(): SearchRoute[] {
     selector: platform,
     default: true,
     filters: ["roles", "remote", "exclude", "freshness_hours"],
-    bounds: "Shared vendor budget (default 8s) across at most 24 queries and 3 pages each; reports `exhausted` when titles went unsearched.",
+    bounds:
+      "Shared vendor budget (default 8s) across at most 24 queries and 3 pages each; reports `exhausted` when titles went unsearched.",
     runner: "core/vendorSearch.vendorSearch",
     authoritative_timestamp: true,
     aggregator: false,
@@ -121,7 +114,8 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     default: true,
     // Discovery applies roles and location; verification applies freshness and exclude, and the leg itself applies remote.
     filters: ["roles", "location", "freshness_hours", "exclude", "remote"],
-    bounds: "One `/role/` page per role, fetched sequentially with a 1.2s gap; stops on the first rate-limited response.",
+    bounds:
+      "One `/role/` page per role, fetched sequentially with a 1.2s gap; stops on the first rate-limited response.",
     runner: "core/wellfound.discoverWellfound",
     authoritative_timestamp: false,
     aggregator: false,
@@ -164,7 +158,8 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     selector: "career-page",
     // Needs a URL the caller supplies, so it cannot run as part of an unqualified "search everything" — there is nothing to point it at.
     default: false,
-    excluded_reason: "Needs a career-page URL from the caller; there is nothing to point it at in an unqualified search.",
+    excluded_reason:
+      "Needs a career-page URL from the caller; there is nothing to point it at in an unqualified search.",
     filters: ["roles", "freshness_hours"],
     bounds: `Follows at most ${MAX_FOLLOWED_PAGES} linked pages from the page given.`,
     runner: "core/careerPage.expandCareerPage",
@@ -179,7 +174,8 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     output: "boards",
     selector: "site-scan",
     default: false,
-    excluded_reason: "Needs a company domain from the caller; there is nothing to point it at in an unqualified search.",
+    excluded_reason:
+      "Needs a company domain from the caller; there is nothing to point it at in an unqualified search.",
     filters: [],
     bounds: `At most ${MAX_SCAN_PAGES} pages and 4 scripts per site.`,
     runner: "core/siteScan.scanSite",
@@ -195,7 +191,8 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     selector: "hacker-news",
     // Emits boards, not jobs, and the boards it finds are the same ones the catalog already holds a day later.
     default: false,
-    excluded_reason: "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
+    excluded_reason:
+      "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
     cadence_only: true,
     filters: [],
     bounds: "The most recent monthly thread, read once; comment pages are bounded by the thread.",
@@ -210,7 +207,8 @@ const SPECIAL_ROUTES: SearchRoute[] = [
     output: "boards",
     selector: "bluesky",
     default: false,
-    excluded_reason: "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
+    excluded_reason:
+      "Feeds the board catalog rather than answering a query; runs on a refresh cadence, not per search.",
     cadence_only: true,
     filters: [],
     bounds: "A fixed set of job feeds, paged with a cursor up to the caller's page limit.",
@@ -249,9 +247,7 @@ export const CALLER_DIRECTED_SELECTORS: string[] = [
 ];
 
 /** Tokens naming a stage of every search, which `sources` does not select. */
-export const INTERNAL_SELECTORS: string[] = [
-  ...new Set(ROUTES.filter((r) => r.internal).map((r) => r.selector)),
-];
+export const INTERNAL_SELECTORS: string[] = [...new Set(ROUTES.filter((r) => r.internal).map((r) => r.selector))];
 
 /** Tokens naming a refresh route, which `sources` cannot start or suppress. */
 export const CADENCE_ONLY_SELECTORS: string[] = [
@@ -286,7 +282,14 @@ export interface RouteSelection {
 export function selectRoutes(sources?: string[]): RouteSelection {
   const named = normalizeSources(sources) ?? [];
   if (!named.length) {
-    return { routes: DEFAULT_ROUTES, unknown: [], cadence_only: [], caller_directed: [], internal: [], everything: true };
+    return {
+      routes: DEFAULT_ROUTES,
+      unknown: [],
+      cadence_only: [],
+      caller_directed: [],
+      internal: [],
+      everything: true,
+    };
   }
 
   // A refresh route is never selected by a search: it keeps the board catalog current on its own clock, and naming it here used to look like it enabled something.

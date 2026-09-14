@@ -91,10 +91,7 @@ function rank(a: Job, b: Job): number {
 }
 
 /** The whole pipeline: discovery -> enrichment -> dedupe -> freshness -> liveness. */
-export async function findJobs(
-  input: FindJobsInput,
-  deps: FindJobsDeps = {},
-): Promise<FindJobsResult> {
+export async function findJobs(input: FindJobsInput, deps: FindJobsDeps = {}): Promise<FindJobsResult> {
   // A provider we created is ours to shut down; one passed in belongs to the caller.
   const provider = deps.provider ?? (await createProviderAsync());
   try {
@@ -181,7 +178,6 @@ async function runPipeline(
   }
 
   const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
-
 
   // --- discovery -----------------------------------------------------------
   const queries = buildQueries({ ...input, roles: searchRoles, sources: sources.map((s) => s.slug) });
@@ -351,7 +347,12 @@ async function runPipeline(
   }
 
   if (!rawHits.length && !catalogJobs.length && !vendorJobs.length && !wellfoundJobs.length) {
-    return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
+    return emptyResult(
+      provider.name,
+      sources.map((s) => s.slug),
+      warnings.concat("No postings matched this search."),
+      started,
+    );
   }
 
   // --- enrichment ----------------------------------------------------------
@@ -381,7 +382,10 @@ async function runPipeline(
       title: fields.title,
       company: fields.company,
       location: fields.location,
-      remote: remoteForWorkplace(workplace, fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`)),
+      remote: remoteForWorkplace(
+        workplace,
+        fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
+      ),
       workplace,
       posted_at: fields.posted_at,
       freshness_confidence: fields.freshness_confidence,
@@ -400,7 +404,9 @@ async function runPipeline(
         "They are not closed — they are simply unread, and retrying later may return them.",
     );
   }
-  const openJobs = enriched.filter((entry) => entry !== null && !entry.closed && entry.job.title).map((entry) => entry!.job);
+  const openJobs = enriched
+    .filter((entry) => entry !== null && !entry.closed && entry.job.title)
+    .map((entry) => entry!.job);
 
   // --- board expansion ------------------------------------------------------
 
@@ -427,8 +433,7 @@ async function runPipeline(
     } catch (error) {
       // Discovery already produced results; losing the expansion should degrade the run, not fail it — but say so, because the run is now blind to anything posted today.
       warnings.push(
-        "Board expansion failed, so this run cannot include postings published in the last day or so: " +
-          String(error),
+        "Board expansion failed, so this run cannot include postings published in the last day or so: " + String(error),
       );
     }
   }
@@ -436,8 +441,8 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter((job) =>
-    !excluded(job, input.exclude ?? []) && (input.remote === undefined || job.remote === input.remote),
+  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter(
+    (job) => !excluded(job, input.exclude ?? []) && (input.remote === undefined || job.remote === input.remote),
   );
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
@@ -457,11 +462,17 @@ async function runPipeline(
         ...outcome,
         // Restored in rank order, because the leg's postings skipped the check rather than failing it.
         live: ranked.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)),
-        blockedUrls: [...outcome.blockedUrls, ...alreadyChecked.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url)],
+        blockedUrls: [
+          ...outcome.blockedUrls,
+          ...alreadyChecked.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url),
+        ],
       }));
 
   if (liveness.dead.length) {
-    log.info("dropped dead postings", liveness.dead.map((d) => `${d.job.apply_url} (${d.reason})`));
+    log.info(
+      "dropped dead postings",
+      liveness.dead.map((d) => `${d.job.apply_url} (${d.reason})`),
+    );
     warnings.push(`Dropped ${liveness.dead.length} posting(s) whose apply link no longer resolves to a live posting.`);
   }
 
@@ -502,12 +513,7 @@ async function runPipeline(
   };
 }
 
-function emptyResult(
-  provider: string,
-  queried: string[],
-  warnings: string[],
-  started: number,
-): FindJobsResult {
+function emptyResult(provider: string, queried: string[], warnings: string[], started: number): FindJobsResult {
   return {
     jobs: [],
     warnings,

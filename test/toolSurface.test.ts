@@ -20,7 +20,13 @@ async function connect() {
   const client = new Client({ name: "test", version: "0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { client, close: async () => { resetSweeps(); await Promise.all([client.close(), server.close()]); } };
+  return {
+    client,
+    close: async () => {
+      resetSweeps();
+      await Promise.all([client.close(), server.close()]);
+    },
+  };
 }
 
 test("the default listing stays inside its tool count and byte budget", async () => {
@@ -41,7 +47,10 @@ test("the default listing stays inside its tool count and byte budget", async ()
 
     for (const tool of listed.tools) {
       const size = Buffer.byteLength(tool.description ?? "");
-      assert.ok(size <= DESCRIPTION_BYTES_MAX, `${tool.name} description is ${size} bytes, budget ${DESCRIPTION_BYTES_MAX}`);
+      assert.ok(
+        size <= DESCRIPTION_BYTES_MAX,
+        `${tool.name} description is ${size} bytes, budget ${DESCRIPTION_BYTES_MAX}`,
+      );
     }
   } finally {
     await close();

@@ -40,10 +40,7 @@ test("the forced browser provider honours the chosen engine", async () => {
 });
 
 test("forcing serper without a key is an error, not a silent downgrade", async () => {
-  await assert.rejects(
-    () => createProviderAsync({ ...NO_CHROME, BJS_SEARCH_PROVIDER: "serper" }),
-    /SERPER_API_KEY/,
-  );
+  await assert.rejects(() => createProviderAsync({ ...NO_CHROME, BJS_SEARCH_PROVIDER: "serper" }), /SERPER_API_KEY/);
 });
 
 test("the scraping chain is paced by its most fragile member", async () => {
@@ -79,5 +76,8 @@ test("MCP stdio mode does not auto-select chrome when CDP is listening", async (
   }) as typeof fetch;
   const provider = await createProviderAsync({ BJS_MCP_STDIO: "1" });
   assert.doesNotMatch(provider.name, /^chrome:/);
-  assert.equal(urls.some((url) => url.endsWith("/json/version")), false);
+  assert.equal(
+    urls.some((url) => url.endsWith("/json/version")),
+    false,
+  );
 });

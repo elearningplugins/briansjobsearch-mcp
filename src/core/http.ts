@@ -268,9 +268,7 @@ const recycleAfterOrigins = () => {
 type DispatcherSlot = Record<symbol, { constructor: new () => unknown; close?: () => Promise<void> } | undefined>;
 
 function dispatcherKey(): symbol | undefined {
-  return Object.getOwnPropertySymbols(globalThis).find((sym) =>
-    String(sym).includes("undici.globalDispatcher"),
-  );
+  return Object.getOwnPropertySymbols(globalThis).find((sym) => String(sym).includes("undici.globalDispatcher"));
 }
 
 /**
@@ -403,7 +401,11 @@ export function hostCooloffState(host: string): { until: number; strikes: number
 }
 
 function hostOf(url: string): string {
-  try { return new URL(url).hostname.toLowerCase(); } catch { return url; }
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return url;
+  }
 }
 
 /** Each consecutive 429 doubles the wait; the first success clears it. */
@@ -422,7 +424,10 @@ export function noteHostThrottled(url: string, now = Date.now()): void {
   const stale = previous ? now - previous.until > cooloffMaxMs() : false;
   const strikes = stale ? 1 : (previous?.strikes ?? 0) + 1;
   const base = cooloffBaseMs();
-  if (base <= 0) { hostCooloff.set(host, { until: 0, strikes, at: now }); return; }
+  if (base <= 0) {
+    hostCooloff.set(host, { until: 0, strikes, at: now });
+    return;
+  }
   const wait = Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
   hostCooloff.set(host, { until: now + wait, strikes, at: now });
 }
@@ -612,9 +617,7 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
     // once — the thundering herd that earns the next 429 and doubles the wait
     // again, which is exactly how a single refusal escalates into a minute.
     const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
-    const behind = spacing
-      ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing
-      : 0;
+    const behind = spacing ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing : 0;
     const readyAt = Math.max(Date.now(), state?.until ?? 0, behind);
     const wait = readyAt - Date.now();
     // Waiting a minute for one board, while holding a slot, is never the best

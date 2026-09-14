@@ -13,9 +13,17 @@ import type { Job } from "../src/core/types.js";
 
 function job(company: string): Job {
   return {
-    id: company, title: "QA Engineer", company, location: "", remote: false,
-    posted_at: "2026-08-26T00:00:00.000Z", freshness_confidence: "high",
-    source: "ashby", apply_url: `https://jobs.ashbyhq.com/${company}/1`, snippet: "", salary: null,
+    id: company,
+    title: "QA Engineer",
+    company,
+    location: "",
+    remote: false,
+    posted_at: "2026-08-26T00:00:00.000Z",
+    freshness_confidence: "high",
+    source: "ashby",
+    apply_url: `https://jobs.ashbyhq.com/${company}/1`,
+    snippet: "",
+    salary: null,
   };
 }
 
@@ -25,10 +33,14 @@ test("reset aborts running sweeps before forgetting them", async () => {
   startSweep({ roles: ["QA"] }, async ({ signal }) => {
     assert.ok(signal);
     await new Promise<void>((resolve) => {
-      signal.addEventListener("abort", () => {
-        aborted = true;
-        resolve();
-      }, { once: true });
+      signal.addEventListener(
+        "abort",
+        () => {
+          aborted = true;
+          resolve();
+        },
+        { once: true },
+      );
     });
     return { boards_read: 0, slice_total: 1 };
   });
@@ -56,14 +68,20 @@ test("a sweep starts and answers immediately, rather than blocking for an hour",
   // What it has found so far is readable straight away.
   await new Promise((r) => setTimeout(r, 5));
   const early = getSweep(handle.id)!;
-  assert.deepEqual(early.jobs.map((j) => j.company), ["acme"]);
+  assert.deepEqual(
+    early.jobs.map((j) => j.company),
+    ["acme"],
+  );
   assert.equal(early.status, "running");
 
   release();
   await new Promise((r) => setTimeout(r, 5));
   const done = getSweep(handle.id)!;
   assert.equal(done.status, "done");
-  assert.deepEqual(done.jobs.map((j) => j.company), ["acme", "beta"]);
+  assert.deepEqual(
+    done.jobs.map((j) => j.company),
+    ["acme", "beta"],
+  );
   assert.equal(done.meta.boards_read, 100);
 });
 
@@ -78,7 +96,10 @@ test("only the jobs a caller has not seen are handed back", async () => {
   await new Promise((r) => setTimeout(r, 5));
 
   const first = getSweep(handle.id, { since: 0 })!;
-  assert.deepEqual(first.jobs.map((j) => j.company), ["one", "two"]);
+  assert.deepEqual(
+    first.jobs.map((j) => j.company),
+    ["one", "two"],
+  );
   assert.equal(first.next_cursor, 2);
 
   const second = getSweep(handle.id, { since: first.next_cursor })!;
@@ -142,7 +163,10 @@ test("the same posting found by two legs of a sweep is shown once", async () => 
     return { boards_read: 1, slice_total: 1 };
   });
   await new Promise((r) => setTimeout(r, 5));
-  assert.deepEqual(getSweep(handle.id)!.jobs.map((j) => j.company), ["acme", "beta"]);
+  assert.deepEqual(
+    getSweep(handle.id)!.jobs.map((j) => j.company),
+    ["acme", "beta"],
+  );
 });
 
 test("a duplicate never advances the cursor, so a poller is not shown a gap", async () => {

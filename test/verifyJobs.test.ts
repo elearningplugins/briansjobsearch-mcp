@@ -25,7 +25,9 @@ function stubAts(jobs: Record<string, { title: string; posted: string | null; st
 
     if (url.startsWith(GH)) {
       return {
-        status: 200, ok: true, url,
+        status: 200,
+        ok: true,
+        url,
         json: async () => ({
           title: job.title,
           company_name: "Acme",
@@ -38,7 +40,13 @@ function stubAts(jobs: Record<string, { title: string; posted: string | null; st
       } as Response;
     }
     // The liveness fetch of the posting page.
-    return { status: 200, ok: true, url, text: async () => `<h1>${job.title}</h1> Apply now`, json: async () => ({}) } as Response;
+    return {
+      status: 200,
+      ok: true,
+      url,
+      text: async () => `<h1>${job.title}</h1> Apply now`,
+      json: async () => ({}),
+    } as Response;
   }) as typeof fetch;
 }
 
@@ -71,14 +79,35 @@ test("verify_jobs preserves explicit Ashby and Lever workplace classifications",
   for (const source of ["ashby", "lever"] as const) {
     await t.test(source, async () => {
       const id = "b33161f0-1879-40c6-918a-4894fd8f0119";
-      const url = source === "ashby" ? `https://jobs.ashbyhq.com/conflicting/${id}` : `https://jobs.lever.co/conflicting/${id}`;
-      globalThis.fetch = (async () => new Response(JSON.stringify(source === "ashby" ? {
-        jobs: [{ id, title: "QA Engineer", location: "Chicago", publishedAt: hoursAgo(1),
-          isRemote: true, workplaceType: "Hybrid", jobUrl: url }],
-      } : {
-        text: "QA Engineer", categories: { location: "Remote - Chicago" },
-        workplaceType: "Hybrid Remote", createdAt: Date.now(), hostedUrl: url,
-      }), { status: 200 })) as typeof fetch;
+      const url =
+        source === "ashby" ? `https://jobs.ashbyhq.com/conflicting/${id}` : `https://jobs.lever.co/conflicting/${id}`;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify(
+            source === "ashby"
+              ? {
+                  jobs: [
+                    {
+                      id,
+                      title: "QA Engineer",
+                      location: "Chicago",
+                      publishedAt: hoursAgo(1),
+                      isRemote: true,
+                      workplaceType: "Hybrid",
+                      jobUrl: url,
+                    },
+                  ],
+                }
+              : {
+                  text: "QA Engineer",
+                  categories: { location: "Remote - Chicago" },
+                  workplaceType: "Hybrid Remote",
+                  createdAt: Date.now(),
+                  hostedUrl: url,
+                },
+          ),
+          { status: 200 },
+        )) as typeof fetch;
       const result = await verifyJobs({ urls: [url], require_live: false });
       assert.equal(result.jobs.length, 1);
       assert.equal(result.jobs[0]!.workplace, "hybrid");
@@ -164,7 +193,7 @@ test("an empty input is an empty result with a warning, never an error", async (
 });
 
 test("the batch is capped and the cap is disclosed", async () => {
-  stubAts({ "job": { title: "Product Manager", posted: hoursAgo(1) } });
+  stubAts({ job: { title: "Product Manager", posted: hoursAgo(1) } });
   const urls = Array.from({ length: MAX_VERIFY_URLS + 5 }, (_, i) => `https://acme.com/job/${i}`);
   const result = await verifyJobs({ urls, freshness_hours: 0, require_live: false });
   assert.equal(result.meta.submitted, MAX_VERIFY_URLS);
@@ -173,8 +202,14 @@ test("the batch is capped and the cap is disclosed", async () => {
 
 test("a closed posting says which evidence closed it", () => {
   assert.equal(closedReason("gone", "HTTP 404"), "the posting is gone (HTTP 404)");
-  assert.equal(closedReason("delisted", "Ashby marks it isListed: false"), "the platform no longer lists this posting (Ashby marks it isListed: false)");
-  assert.equal(closedReason("stated-filled", 'the page says "this position has been filled"'), 'the posting says it is closed (the page says "this position has been filled")');
+  assert.equal(
+    closedReason("delisted", "Ashby marks it isListed: false"),
+    "the platform no longer lists this posting (Ashby marks it isListed: false)",
+  );
+  assert.equal(
+    closedReason("stated-filled", 'the page says "this position has been filled"'),
+    'the posting says it is closed (the page says "this position has been filled")',
+  );
   // Named as the employer's claim, not as fact: an unmaintained expiry date is
   // a common false positive and the caller should be able to see it as one.
   assert.equal(closedReason("expired", "2026-05-20"), "the employer's stated expiry has passed (2026-05-20)");
@@ -189,10 +224,13 @@ test("an elapsed validThrough is reported with its date, not as a bare closure",
     validThrough: "2026-05-20",
     hiringOrganization: { name: "City of Detroit" },
   })}</script>`;
-  globalThis.fetch = (async () => ({
-    ok: true, status: 200, headers: new Headers({ "content-type": "text/html" }),
-    text: async () => page,
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "text/html" }),
+      text: async () => page,
+    }) as Response) as typeof fetch;
 
   const result = await verifyJobs({
     urls: ["https://www.governmentjobs.com/careers/detroit/jobs/5337305/qa-analyst"],
@@ -209,9 +247,7 @@ test("an elapsed validThrough is reported with its date, not as a bare closure",
 test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
   stubEmbraceZoho();
   const result = await verifyJobs({
-    urls: [
-      "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
-    ],
+    urls: ["https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer"],
     // Day-resolution midnight UTC falls outside a strict 24h window the next morning.
     freshness_hours: 24 * 14,
     require_live: true,
@@ -234,7 +270,9 @@ function stubAtsRefusingLiveness(jobs: Record<string, { title: string; posted: s
     if (!job) return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
     if (url.startsWith(GH)) {
       return {
-        status: 200, ok: true, url,
+        status: 200,
+        ok: true,
+        url,
         json: async () => ({
           title: job.title,
           company_name: "Acme",
@@ -249,7 +287,13 @@ function stubAtsRefusingLiveness(jobs: Record<string, { title: string; posted: s
     if (match === refuse) {
       return { status: 429, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
     }
-    return { status: 200, ok: true, url, text: async () => `<h1>${job.title}</h1> Apply now`, json: async () => ({}) } as Response;
+    return {
+      status: 200,
+      ok: true,
+      url,
+      text: async () => `<h1>${job.title}</h1> Apply now`,
+      json: async () => ({}),
+    } as Response;
   }) as typeof fetch;
 }
 
@@ -259,25 +303,22 @@ test("unverified_live counts only the postings actually returned", async () => {
     "111": { title: "Product Manager", posted: hoursAgo(2) },
     "222": { title: "Staff Engineer", posted: hoursAgo(3) },
   };
-  const urls = [
-    "https://job-boards.greenhouse.io/acme/jobs/111",
-    "https://job-boards.greenhouse.io/acme/jobs/222",
-  ];
+  const urls = ["https://job-boards.greenhouse.io/acme/jobs/111", "https://job-boards.greenhouse.io/acme/jobs/222"];
 
   stubAtsRefusingLiveness(fixture, "222");
   const capped = await verifyJobs({ urls, limit: 1 });
   assert.equal(capped.jobs.length, 1, "the limit kept one");
   assert.equal(capped.meta.unverified_live, 0, "and the refused posting was not it");
-  assert.ok(
-    !capped.warnings.some((w) => w.includes("not liveness-checked")),
-    "so there is nothing to disclose",
-  );
+  assert.ok(!capped.warnings.some((w) => w.includes("not liveness-checked")), "so there is nothing to disclose");
 
   stubAtsRefusingLiveness(fixture, "222");
   const both = await verifyJobs({ urls, limit: 25 });
   assert.equal(both.jobs.length, 2, "both are returned, the refused one included");
   assert.equal(both.meta.unverified_live, 1, "and now it counts");
-  assert.ok(both.warnings.some((w) => w.includes("not liveness-checked")), "and is disclosed");
+  assert.ok(
+    both.warnings.some((w) => w.includes("not liveness-checked")),
+    "and is disclosed",
+  );
 });
 
 // P1 from review: enrichPage returned null for a 403, so a refused posting became "no job posting could be read" with blocked: 0 and the leg looked complete.
@@ -293,7 +334,10 @@ test("a 403 during enrichment is a refusal, not an unreadable page", async () =>
     result.rejected.some((r) => r.reason.includes("refused or failed")),
     `expected a refusal reason, got ${JSON.stringify(result.rejected)}`,
   );
-  assert.ok(result.warnings.some((w) => w.includes("refused or failed the request")), "and it is disclosed");
+  assert.ok(
+    result.warnings.some((w) => w.includes("refused or failed the request")),
+    "and it is disclosed",
+  );
   assert.equal(result.meta.blocked_rate_limited, 0, "a 403 is a refusal, not rate limiting");
 });
 
@@ -312,7 +356,10 @@ test("the verify_jobs output schema declares every field the tool returns", asyn
   assert.ok(result.meta.unverified_urls.length > 0, "the run really did produce the field");
   // Strict on meta too, because that is the object the undeclared fields were landing in.
   const metaShape = (verifyJobsOutputSchema.meta as unknown as { shape: Record<string, unknown> }).shape;
-  const parsed = z.object({ ...verifyJobsOutputSchema, meta: z.object(metaShape as never).strict() }).strict().safeParse(result);
+  const parsed = z
+    .object({ ...verifyJobsOutputSchema, meta: z.object(metaShape as never).strict() })
+    .strict()
+    .safeParse(result);
   assert.ok(parsed.success, `structuredContent must satisfy its own schema: ${JSON.stringify(parsed.error?.issues)}`);
 });
 
@@ -327,7 +374,9 @@ test("meta.requests counts the requests actually issued, fallbacks included", as
       return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
     }
     return {
-      status: 200, ok: true, url,
+      status: 200,
+      ok: true,
+      url,
       text: async () => `<h1>Product Manager</h1><p>Acme is hiring. Apply now.</p>`,
       json: async () => ({}),
     } as Response;
@@ -342,12 +391,18 @@ test("meta.requests counts the requests actually issued, fallbacks included", as
 });
 
 test("verification preserves TELECOMMUTE over onsite title wording", async () => {
-  globalThis.fetch = (async () => new Response(`<script type="application/ld+json">${JSON.stringify({
-    "@type": "JobPosting", title: "QA Engineer (in-person onboarding)",
-    datePosted: hoursAgo(1), jobLocationType: "TELECOMMUTE",
-    jobLocation: { address: { addressLocality: "Chicago", addressCountry: "US" } },
-    hiringOrganization: { name: "Example" },
-  })}</script>`, { status: 200 })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      `<script type="application/ld+json">${JSON.stringify({
+        "@type": "JobPosting",
+        title: "QA Engineer (in-person onboarding)",
+        datePosted: hoursAgo(1),
+        jobLocationType: "TELECOMMUTE",
+        jobLocation: { address: { addressLocality: "Chicago", addressCountry: "US" } },
+        hiringOrganization: { name: "Example" },
+      })}</script>`,
+      { status: 200 },
+    )) as typeof fetch;
   const result = await verifyJobs({ urls: ["https://example.com/jobs/structured-remote"], require_live: false });
   assert.equal(result.jobs.length, 1);
   assert.equal(result.jobs[0]!.workplace, "remote");

@@ -36,9 +36,7 @@ function decodeZohoEntities(text: string): string {
  * portal that has openings.
  */
 export function parseZohoJobsList(html: string): Array<Record<string, any>> {
-  const match =
-    html.match(/value="(\[[^"]*)"\s+id=["']jobs["']/) ||
-    html.match(/id=["']jobs["']\s+value="(\[[^"]*)"/);
+  const match = html.match(/value="(\[[^"]*)"\s+id=["']jobs["']/) || html.match(/id=["']jobs["']\s+value="(\[[^"]*)"/);
   if (!match) return [];
   const list = decodeZohoEmbeddedJson<Array<Record<string, any>>>(match[1]);
   return Array.isArray(list) ? list : [];
@@ -83,14 +81,15 @@ export function parseZohoCompanyName(html: string, fallbackToken: string): strin
     .replace(/[-_]+/g, " ")
     .trim()
     .split(/\s+/)
-    .map((word) =>
-      word.length > 3 && word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word,
-    )
+    .map((word) => (word.length > 3 && word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word))
     .join(" ");
 }
 
 export function zohoTitleSlug(title: string): string {
-  return title.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+  return title
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
 }
 
 /** True when the HTML looks like a Zoho public Careers portal. */

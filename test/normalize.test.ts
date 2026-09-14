@@ -22,8 +22,5 @@ test("a posting id keeps its case, because it may be meaningful", () => {
   // Only the first segment is lowered. Lowering the whole path would risk
   // collapsing two genuinely different postings whose ids differ in case.
   assert.ok(normalizeUrl("https://job-boards.greenhouse.io/acme/jobs/ABC123").endsWith("ABC123"));
-  assert.notEqual(
-    normalizeUrl("https://jobs.ashbyhq.com/acme/AbC"),
-    normalizeUrl("https://jobs.ashbyhq.com/acme/abc"),
-  );
+  assert.notEqual(normalizeUrl("https://jobs.ashbyhq.com/acme/AbC"), normalizeUrl("https://jobs.ashbyhq.com/acme/abc"));
 });

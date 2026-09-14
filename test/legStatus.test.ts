@@ -9,10 +9,29 @@ import type { Job } from "../src/core/types.js";
 const noWellfound = async () => ({
   jobs: [],
   warnings: [],
-  meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 },
+  meta: {
+    pages: [],
+    unreachable: 0,
+    planned: 0,
+    read: 0,
+    stopped: null,
+    failed: false,
+    failure_reason: null,
+    rate_limited: false,
+    refused: 0,
+    requests: 1,
+    urls_found: 0,
+    urls_verified: 0,
+    unverified_live: 0,
+    unverified_urls: [],
+    jobs: 0,
+    elapsed_ms: 0,
+  },
 });
 const noVendor = async () => ({
-  jobs: [], boards: [], warnings: [],
+  jobs: [],
+  boards: [],
+  warnings: [],
   meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
 });
 
@@ -24,7 +43,10 @@ function collect() {
   return { legs, onLeg };
 }
 
-async function runSweep(input: Parameters<typeof createSweepRunner>[0], deps: Parameters<typeof createSweepRunner>[1] = {}) {
+async function runSweep(
+  input: Parameters<typeof createSweepRunner>[0],
+  deps: Parameters<typeof createSweepRunner>[1] = {},
+) {
   const { legs, onLeg } = collect();
   const warnings: string[] = [];
   const jobs: Job[] = [];
@@ -62,7 +84,10 @@ test("legs keep the order they were registered in, so a status list does not res
   tracker.register("a", "A");
   tracker.register("b", "B");
   tracker.update("a", { state: "complete" });
-  assert.deepEqual(tracker.list().map((l) => l.leg), ["a", "b"]);
+  assert.deepEqual(
+    tracker.list().map((l) => l.leg),
+    ["a", "b"],
+  );
   assert.equal(tracker.settled, false);
 });
 
@@ -90,9 +115,14 @@ test("an index leg that stopped against its budget is capped, not complete", asy
     { roles: ["QA Engineer"], exhaustive: false },
     {
       vendorSearch: (async () => ({
-        jobs: [], boards: [], warnings: [],
+        jobs: [],
+        boards: [],
+        warnings: [],
         meta: {
-          queries: 7, platforms: ["smartrecruiters"], elapsed_ms: 10, exhausted: false,
+          queries: 7,
+          platforms: ["smartrecruiters"],
+          elapsed_ms: 10,
+          exhausted: false,
           per_platform: { smartrecruiters: { queries: 7, jobs: 0, exhausted: false, failed: false, warnings: [] } },
         },
       })) as never,
@@ -111,7 +141,24 @@ test("a Wellfound leg that was rate-limited is capped and says so", async () => 
       wellfound: async () => ({
         jobs: [],
         warnings: [],
-        meta: { pages: [{ url: "p", status: 429, postings: 0, kept: 0 }], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, failure_reason: null, rate_limited: true, refused: 0, requests: 1, urls_found: 2, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 1 },
+        meta: {
+          pages: [{ url: "p", status: 429, postings: 0, kept: 0 }],
+          unreachable: 0,
+          planned: 1,
+          read: 1,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: true,
+          refused: 0,
+          requests: 1,
+          urls_found: 2,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 1,
+        },
       }),
     },
   );
@@ -127,15 +174,45 @@ test("a failed catalog leg does not fail the run", async () => {
     { roles: ["QA Engineer"], exhaustive: false },
     {
       wellfound: async () => ({
-        jobs: [{
-          id: "1", title: "QA Engineer", company: "Acme", location: "Remote", remote: true,
-          workplace: "remote", posted_at: "2026-09-04T00:00:00.000Z", freshness_confidence: "high",
-          source: "wellfound", apply_url: "https://wellfound.com/jobs/1-qa", snippet: "", salary: null,
-        } as Job],
+        jobs: [
+          {
+            id: "1",
+            title: "QA Engineer",
+            company: "Acme",
+            location: "Remote",
+            remote: true,
+            workplace: "remote",
+            posted_at: "2026-09-04T00:00:00.000Z",
+            freshness_confidence: "high",
+            source: "wellfound",
+            apply_url: "https://wellfound.com/jobs/1-qa",
+            snippet: "",
+            salary: null,
+          } as Job,
+        ],
         warnings: [],
-        meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 1, urls_verified: 1, unverified_live: 0, unverified_urls: [], jobs: 1, elapsed_ms: 1 },
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 1,
+          urls_verified: 1,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 1,
+          elapsed_ms: 1,
+        },
       }),
-      sweep: (async () => { throw new Error("catalog exploded"); }) as never,
+      sweep: (async () => {
+        throw new Error("catalog exploded");
+      }) as never,
     },
   );
   assert.equal(legs.get("catalog")!.state, "failed");
@@ -155,7 +232,10 @@ test("the sweep view carries the leg statuses and a search_id alias", async () =
   });
   await new Promise((r) => setTimeout(r, 10));
   const view = getSweep(handle.id)!;
-  assert.deepEqual(view.meta.legs.map((l) => [l.leg, l.state]), [["catalog", "complete"]]);
+  assert.deepEqual(
+    view.meta.legs.map((l) => [l.leg, l.state]),
+    [["catalog", "complete"]],
+  );
 
   const payload = JSON.parse(sweepResultsStructured(view, { next_step: "go" }).content[0]!.text!);
   assert.equal(payload.search_id, view.id, "the same run under the comprehensive-run name");
@@ -169,12 +249,22 @@ test("one index platform failing does not make the other's numbers its own", asy
     { roles: ["QA Engineer"], exhaustive: false },
     {
       vendorSearch: (async () => ({
-        jobs: [], boards: [],
+        jobs: [],
+        boards: [],
         warnings: ['SmartRecruiters search for "QA Engineer" failed: HTTP 503'],
         meta: {
-          queries: 4, platforms: ["smartrecruiters", "workable"], elapsed_ms: 10, exhausted: true,
+          queries: 4,
+          platforms: ["smartrecruiters", "workable"],
+          elapsed_ms: 10,
+          exhausted: true,
           per_platform: {
-            smartrecruiters: { queries: 1, jobs: 0, exhausted: false, failed: true, warnings: ['SmartRecruiters search for "QA Engineer" failed: HTTP 503'] },
+            smartrecruiters: {
+              queries: 1,
+              jobs: 0,
+              exhausted: false,
+              failed: true,
+              warnings: ['SmartRecruiters search for "QA Engineer" failed: HTTP 503'],
+            },
             workable: { queries: 3, jobs: 7, exhausted: true, failed: false, warnings: [] },
           },
         },
@@ -199,9 +289,14 @@ test("a budget that stops the run caps every platform, not just one", async () =
     { roles: ["QA Engineer"], exhaustive: false },
     {
       vendorSearch: (async () => ({
-        jobs: [], boards: [], warnings: [],
+        jobs: [],
+        boards: [],
+        warnings: [],
         meta: {
-          queries: 6, platforms: ["smartrecruiters", "workable"], elapsed_ms: 10, exhausted: false,
+          queries: 6,
+          platforms: ["smartrecruiters", "workable"],
+          elapsed_ms: 10,
+          exhausted: false,
           per_platform: {
             smartrecruiters: { queries: 3, jobs: 2, exhausted: false, failed: false, warnings: [] },
             workable: { queries: 3, jobs: 1, exhausted: false, failed: false, warnings: [] },
@@ -226,7 +321,11 @@ test("a catalog leg that dies late keeps the coverage it reached", async () => {
       catalog: [],
       wellfound: noWellfound,
       boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
-      sweep: (async (_input: unknown, _catalog: unknown, deps: { onProgress?: (p: { boards_read: number; slice_total: number; jobs: number }) => void }) => {
+      sweep: (async (
+        _input: unknown,
+        _catalog: unknown,
+        deps: { onProgress?: (p: { boards_read: number; slice_total: number; jobs: number }) => void },
+      ) => {
         deps.onProgress?.({ boards_read: 100, slice_total: 1000, jobs: 0 });
         throw new Error("catalog exploded");
       }) as never,
@@ -251,10 +350,19 @@ test("find_jobs asks the vendor index only for the platforms named", async () =>
       provider: { name: "stub", search: async () => [] } as never,
       skipLiveness: true,
       wellfound: noWellfound,
-      sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never,
+      sweep: (async () => ({
+        jobs: [],
+        warnings: [],
+        meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 },
+      })) as never,
       vendorSearch: (async (input: { sources?: string[] }) => {
         asked = input.sources;
-        return { jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } };
+        return {
+          jobs: [],
+          boards: [],
+          warnings: [],
+          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+        };
       }) as never,
     },
   );

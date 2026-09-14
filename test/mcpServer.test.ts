@@ -202,7 +202,9 @@ test("a deep sweep does not widen titles behind the caller's back", async () => 
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
-    const schema = tools.find((t) => t.name === "deep_sweep")!.inputSchema as { properties: Record<string, { description?: string }> };
+    const schema = tools.find((t) => t.name === "deep_sweep")!.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
     assert.match(schema.properties.widen_roles!.description ?? "", /default false/i);
   } finally {
     await close();
@@ -491,13 +493,10 @@ test("sweep_results without a started sweep returns isError", async () => {
 
 /** A sweep that starts, reports partial progress, and never finishes. */
 function startStalledSweep(boards_read = 24_400, slice_total = 93_308) {
-  return startSweep(
-    { roles: ["QA Engineer"], freshness_hours: 72 } as never,
-    async ({ onProgress }) => {
-      onProgress({ boards_read, slice_total, jobs: 0 });
-      return new Promise(() => {});
-    },
-  );
+  return startSweep({ roles: ["QA Engineer"], freshness_hours: 72 } as never, async ({ onProgress }) => {
+    onProgress({ boards_read, slice_total, jobs: 0 });
+    return new Promise(() => {});
+  });
 }
 
 const ONE_JOB = [{ title: "QA", company: "Acme", apply_url: "https://example.com/jobs/1" }];
@@ -527,7 +526,11 @@ test("allow_partial renders, and stamps the coverage on the page", async () => {
   try {
     const sweep = startStalledSweep();
     const body = await callJson(client, "render_report", {
-      jobs: ONE_JOB, title: "Partial", open: false, allow_partial: true, sweep_id: sweep.id,
+      jobs: ONE_JOB,
+      title: "Partial",
+      open: false,
+      allow_partial: true,
+      sweep_id: sweep.id,
     });
     assert.ok(body.path);
     const html = readFileSync(body.path, "utf8");
@@ -543,7 +546,9 @@ test("a finished sweep leaves render_report alone, and stamps nothing", async ()
   try {
     // No sweep at all is the same case as a sweep that has finished: nothing is running, so there is nothing to warn about and nothing to stamp.
     const body = await callJson(client, "render_report", {
-      jobs: ONE_JOB, title: "Complete", open: false,
+      jobs: ONE_JOB,
+      title: "Complete",
+      open: false,
     });
     const html = readFileSync(body.path, "utf8");
     assert.doesNotMatch(html, /Partial results/);
@@ -572,7 +577,9 @@ test("an unrelated search renders while a sweep runs, and borrows none of its co
     startStalledSweep();
     // No sweep_id: these jobs are not that sweep's, and nothing here can know what coverage they had.
     const body = await callJson(client, "render_report", {
-      jobs: ONE_JOB, title: "Unrelated", open: false,
+      jobs: ONE_JOB,
+      title: "Unrelated",
+      open: false,
     });
     assert.ok(body.path, "renders rather than being refused");
     const html = readFileSync(body.path, "utf8");
@@ -587,7 +594,10 @@ test("naming a sweep that has finished stamps nothing and refuses nothing", asyn
   const { client, close } = await connect();
   try {
     const body = await callJson(client, "render_report", {
-      jobs: ONE_JOB, title: "Done", open: false, sweep_id: "no-such-sweep",
+      jobs: ONE_JOB,
+      title: "Done",
+      open: false,
+      sweep_id: "no-such-sweep",
     });
     assert.ok(body.path);
     assert.doesNotMatch(readFileSync(body.path, "utf8"), /Partial results/);

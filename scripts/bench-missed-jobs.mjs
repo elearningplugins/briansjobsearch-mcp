@@ -27,22 +27,18 @@ const TARGETS = {
   secondNature: {
     label: "Second Nature Staff QA",
     test: (j) =>
-      /second nature/i.test(`${j.company} ${j.apply_url}`) &&
-      /staff/i.test(j.title) &&
-      /quality|qa/i.test(j.title),
+      /second nature/i.test(`${j.company} ${j.apply_url}`) && /staff/i.test(j.title) && /quality|qa/i.test(j.title),
     id: "30798d80-7661-4ad4-8c0a-1245b119b317",
   },
   embrace: {
     label: "Embrace Senior QA",
     test: (j) =>
-      /embrace|720166000044120234/i.test(`${j.company} ${j.apply_url}`) &&
-      /senior qa automation/i.test(j.title),
+      /embrace|720166000044120234/i.test(`${j.company} ${j.apply_url}`) && /senior qa automation/i.test(j.title),
     id: "720166000044120234",
   },
 };
 
-const STALE_SN_URL =
-  "https://jobs.ashbyhq.com/second-nature/6ac49e4d-9541-41c0-b523-2eafd8206c92";
+const STALE_SN_URL = "https://jobs.ashbyhq.com/second-nature/6ac49e4d-9541-41c0-b523-2eafd8206c92";
 const EMBRACE_URL =
   "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer";
 
@@ -101,10 +97,7 @@ async function runSequence(seq) {
     case "verify-both-direct":
       return timed(seq.name, () =>
         verifyJobs({
-          urls: [
-            `https://jobs.ashbyhq.com/second-nature/${TARGETS.secondNature.id}`,
-            EMBRACE_URL,
-          ],
+          urls: [`https://jobs.ashbyhq.com/second-nature/${TARGETS.secondNature.id}`, EMBRACE_URL],
           freshness_hours: FRESHNESS,
         }),
       );
@@ -164,10 +157,7 @@ async function runSequence(seq) {
 
     case "search-zoho-industry-verify": {
       return timed(seq.name, async () => {
-        const raw = await search(
-          'site:zohorecruit.com "450+ banks and credit unions"',
-          "zoho",
-        );
+        const raw = await search('site:zohorecruit.com "450+ banks and credit unions"', "zoho");
         const urls = raw.map((h) => h.url).filter((u) => /zohorecruit\.com/.test(u));
         if (!urls.length) {
           return { jobs: [], warnings: ["zoho industry search returned 0 URLs"] };
@@ -188,9 +178,7 @@ async function runSequence(seq) {
     }
 
     case "verify-embrace-only":
-      return timed(seq.name, () =>
-        verifyJobs({ urls: [EMBRACE_URL], freshness_hours: FRESHNESS }),
-      );
+      return timed(seq.name, () => verifyJobs({ urls: [EMBRACE_URL], freshness_hours: FRESHNESS }));
 
     case "delegated-best-practice": {
       return timed(seq.name, async () => {
@@ -217,10 +205,7 @@ async function runSequence(seq) {
           allJobs.push(...exp.jobs);
         }
         // Zoho: industry sweep + verify
-        const zoRaw = await search(
-          'site:zohorecruit.com "450+ banks and credit unions"',
-          "zoho",
-        );
+        const zoRaw = await search('site:zohorecruit.com "450+ banks and credit unions"', "zoho");
         const zoUrls = zoRaw.map((h) => h.url).filter((u) => /zohorecruit\.com/.test(u));
         if (zoUrls.length) {
           const ver = await verifyJobs({
@@ -246,9 +231,7 @@ async function runSequence(seq) {
       return timed(seq.name, () =>
         Promise.race([
           findJobs({ roles: ROLES, sources: ["ashby"], freshness_hours: FRESHNESS, limit: 25 }),
-          new Promise((_, rej) =>
-            setTimeout(() => rej(new Error("timeout 120s")), 120_000),
-          ),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout 120s")), 120_000)),
         ]),
       );
 
@@ -256,9 +239,7 @@ async function runSequence(seq) {
       return timed(seq.name, () =>
         Promise.race([
           findJobs({ roles: ROLES, sources: ["zoho"], freshness_hours: FRESHNESS, limit: 25 }),
-          new Promise((_, rej) =>
-            setTimeout(() => rej(new Error("timeout 120s")), 120_000),
-          ),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout 120s")), 120_000)),
         ]),
       );
 
@@ -287,12 +268,18 @@ async function main() {
   process.env.BJS_SEARCH_PROVIDER = process.env.BJS_SEARCH_PROVIDER || "scrape";
   process.env.BJS_LOG_LEVEL = "error";
 
-  const plan = buildSearchPlan({ roles: ROLES, freshness_hours: FRESHNESS, sources: ["ashby", "greenhouse", "lever", "zoho"] });
+  const plan = buildSearchPlan({
+    roles: ROLES,
+    freshness_hours: FRESHNESS,
+    sources: ["ashby", "greenhouse", "lever", "zoho"],
+  });
   console.log("=== Missed-jobs benchmark ===");
   console.log(`Provider: ${process.env.BJS_SEARCH_PROVIDER}`);
   console.log(`Freshness: ${FRESHNESS}h`);
   console.log(`Targets: ${TARGETS.secondNature.label}, ${TARGETS.embrace.label}`);
-  console.log(`board_discovery sweeps (ashby+zoho): ${plan.board_discovery.filter((s) => ["ashby", "zoho"].includes(s.source)).length}`);
+  console.log(
+    `board_discovery sweeps (ashby+zoho): ${plan.board_discovery.filter((s) => ["ashby", "zoho"].includes(s.source)).length}`,
+  );
   console.log("");
 
   const results = [];
@@ -301,9 +288,7 @@ async function main() {
     const row = await runSequence(seq);
     results.push(row);
     const err = row.error ? ` ERROR: ${row.error}` : "";
-    console.log(
-      `${row.found.padEnd(12)} ${String(row.ms).padStart(7)}ms  ${row.jobCount} jobs  ${seq.name}${err}`,
-    );
+    console.log(`${row.found.padEnd(12)} ${String(row.ms).padStart(7)}ms  ${row.jobCount} jobs  ${seq.name}${err}`);
     if (row.warnings?.length) {
       for (const w of row.warnings) console.log(`           ! ${w.slice(0, 120)}`);
     }

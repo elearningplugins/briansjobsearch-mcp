@@ -100,8 +100,14 @@ test("filterLive splits a batch into live and dead", async () => {
   }));
 
   const result = await filterLive(jobs, 2);
-  assert.deepEqual(result.live.map((j) => j.id), ["1"]);
-  assert.deepEqual(result.dead.map((d) => d.job.id), ["2"]);
+  assert.deepEqual(
+    result.live.map((j) => j.id),
+    ["1"],
+  );
+  assert.deepEqual(
+    result.dead.map((d) => d.job.id),
+    ["2"],
+  );
 });
 
 test("looksClosed matches the common ATS closure notices", () => {

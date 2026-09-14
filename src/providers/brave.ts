@@ -45,7 +45,8 @@ export function parseBraveResults(html: string, source: string): RawHit[] {
       block.match(/search-snippet-title[^"]*"[^>]*title="([^"]*)"/)?.[1] ??
       block.match(/search-snippet-title[^>]*>([\s\S]{0,300}?)<\/div>/)?.[1] ??
       "";
-    const snippet = block.match(/generic-snippet[\s\S]{0,400}?class="content[^"]*"[^>]*>([\s\S]{0,700}?)<\/div>/)?.[1] ?? "";
+    const snippet =
+      block.match(/generic-snippet[\s\S]{0,400}?class="content[^"]*"[^>]*>([\s\S]{0,700}?)<\/div>/)?.[1] ?? "";
 
     hits.push({
       url: href,

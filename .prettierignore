@@ -1,0 +1,20 @@
+# Build output, dependencies, and mutation sandboxes.
+dist/
+build/
+node_modules/
+.stryker-tmp/
+coverage/
+reports/
+
+# Generated or historical artifacts and data: catalogs, benchmark results, validation runs.
+data/
+docs/
+test-runs/
+examples/
+bench-report.md
+validation-report.md
+ATS-COVERAGE.md
+CHANGELOG.md
+package-lock.json
+scripts/fixtures/
+test/queries.json

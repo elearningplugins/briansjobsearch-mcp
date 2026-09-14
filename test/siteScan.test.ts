@@ -36,9 +36,7 @@ test("a bare hostname with no scheme is still a board", () => {
   // The Numentica case: numentica.com is an Angular app whose HTML shell holds
   // no careers link at all, and the only trace of the ATS is the string
   // "numentica.zohorecruit.com" inside a 975KB JavaScript bundle.
-  assert.deepEqual(boardsIn('t.href="numentica.zohorecruit.com/careers"'), [
-    { source: "zoho", token: "numentica" },
-  ]);
+  assert.deepEqual(boardsIn('t.href="numentica.zohorecruit.com/careers"'), [{ source: "zoho", token: "numentica" }]);
   assert.deepEqual(boardsIn("const board='acme.bamboohr.com'"), [{ source: "bamboohr", token: "acme" }]);
 });
 
@@ -185,7 +183,8 @@ test("a site that cannot be reached is a warning, never a throw", async () => {
 
 test("the scan is bounded: it never reads more than its page and script caps", async () => {
   const pages: Record<string, string> = {
-    "https://acme.com/": Array.from({ length: 40 }, (_, i) => `<a href="/careers-${i}">Careers ${i}</a>`).join("") +
+    "https://acme.com/":
+      Array.from({ length: 40 }, (_, i) => `<a href="/careers-${i}">Careers ${i}</a>`).join("") +
       Array.from({ length: 40 }, (_, i) => `<script src="s${i}.js"></script>`).join(""),
   };
   for (let i = 0; i < 40; i++) {
@@ -220,7 +219,13 @@ test("nothing is remembered when nothing was found", async () => {
 // ---------------------------------------------------------------------------
 
 test("a domain is accepted however the user writes it", () => {
-  for (const input of ["numentica.com", "https://numentica.com", "http://www.numentica.com/", "WWW.Numentica.com", "https://numentica.com/careers?x=1"]) {
+  for (const input of [
+    "numentica.com",
+    "https://numentica.com",
+    "http://www.numentica.com/",
+    "WWW.Numentica.com",
+    "https://numentica.com/careers?x=1",
+  ]) {
     assert.equal(normalizeSite(input), "https://numentica.com/", input);
   }
 });
@@ -262,8 +267,15 @@ test("a Zoho portal on a company's own domain is recognised by what it serves", 
 test("a page that merely mentions Zoho is not a career site", () => {
   // "We use Zoho" on a marketing page must not become a board that 404s.
   assert.equal(whiteLabelBoardIn("<p>We run our hiring on Zoho Recruit.</p>", "https://acme.com/"), null);
-  assert.equal(whiteLabelBoardIn('<script src="https://static.zohocdn.com/crm/analytics.js"></script>', "https://acme.com/"), null);
-  assert.equal(whiteLabelBoardIn('<div id="jobs"></div>', "https://acme.com/"), null, "a jobs div alone is any careers page");
+  assert.equal(
+    whiteLabelBoardIn('<script src="https://static.zohocdn.com/crm/analytics.js"></script>', "https://acme.com/"),
+    null,
+  );
+  assert.equal(
+    whiteLabelBoardIn('<div id="jobs"></div>', "https://acme.com/"),
+    null,
+    "a jobs div alone is any careers page",
+  );
 });
 
 test("the underlying tenant wins over the custom domain when the page names it", () => {

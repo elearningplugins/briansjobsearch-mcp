@@ -98,9 +98,7 @@ export function parseLearned(text: string): LearnedBoard[] {
 /** Keeps the most recently seen boards, so the bound drops what is least likely to still exist. */
 export function pruneLearned(boards: LearnedBoard[], max = LEARNED_BOARDS_MAX): LearnedBoard[] {
   if (boards.length <= max) return boards;
-  return [...boards]
-    .sort((a, b) => Date.parse(b.last_seen || "0") - Date.parse(a.last_seen || "0"))
-    .slice(0, max);
+  return [...boards].sort((a, b) => Date.parse(b.last_seen || "0") - Date.parse(a.last_seen || "0")).slice(0, max);
 }
 
 /**
@@ -410,7 +408,6 @@ export function mergeContributions(dataset: CatalogRow[], contributions: BoardCo
   }
   return [...dataset, ...added];
 }
-
 
 /**
  * The boards a run learned, written up for a maintainer.

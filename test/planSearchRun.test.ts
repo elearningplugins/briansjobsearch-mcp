@@ -43,7 +43,12 @@ test("use_catalog false returns a search-only plan with no sweep", () => {
   let started = 0;
   const result = runPlanSearch(
     { roles: ["QA Engineer"], use_catalog: false },
-    { startFullSweep: () => { started++; return { id: "nope", status: "running" }; } },
+    {
+      startFullSweep: () => {
+        started++;
+        return { id: "nope", status: "running" };
+      },
+    },
   );
   assert.equal(planSearchFullSweep({ roles: ["QA"], use_catalog: false }), false);
   assert.equal(result.full_sweep, false);
@@ -66,7 +71,12 @@ test("runPlanSearch with blank roles does not start a sweep", () => {
   let started = 0;
   const result = runPlanSearch(
     { roles: [" "] },
-    { startFullSweep: () => { started++; return { id: "nope", status: "running" }; } },
+    {
+      startFullSweep: () => {
+        started++;
+        return { id: "nope", status: "running" };
+      },
+    },
   );
   assert.equal(result.full_sweep, false);
   assert.equal(started, 0);

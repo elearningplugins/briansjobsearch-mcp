@@ -69,12 +69,18 @@ test("a board is only learned once it has answered", async () => {
   const learned: string[] = [];
   const result = await discoverHackerNewsBoards({
     queries: ["ashbyhq.com"],
-    fetch: async () => [comment("https:&#x2F;&#x2F;jobs.ashbyhq.com&#x2F;live"), comment("https:&#x2F;&#x2F;jobs.ashbyhq.com&#x2F;dead")],
+    fetch: async () => [
+      comment("https:&#x2F;&#x2F;jobs.ashbyhq.com&#x2F;live"),
+      comment("https:&#x2F;&#x2F;jobs.ashbyhq.com&#x2F;dead"),
+    ],
     validate: async (boards) => boards.filter((b) => b.token === "live"),
     record: (boards) => learned.push(...boards.map((b) => b.token)),
   });
   assert.deepEqual(learned, ["live"]);
-  assert.deepEqual(result.boards.map((b) => b.token), ["live"]);
+  assert.deepEqual(
+    result.boards.map((b) => b.token),
+    ["live"],
+  );
   assert.equal(result.meta.rejected, 1);
 });
 
@@ -86,7 +92,10 @@ test("validation can be turned off, and then nothing is learned unchecked", asyn
     fetch: async () => [comment("https:&#x2F;&#x2F;jobs.ashbyhq.com&#x2F;unchecked")],
     record: (boards) => learned.push(...boards.map((b) => b.token)),
   });
-  assert.deepEqual(result.boards.map((b) => b.token), ["unchecked"]);
+  assert.deepEqual(
+    result.boards.map((b) => b.token),
+    ["unchecked"],
+  );
   assert.deepEqual(learned, [], "unvalidated boards are returned but never written down");
 });
 
@@ -100,7 +109,10 @@ test("one failed query does not lose the others", async () => {
     validate: async (boards) => boards,
     record: () => {},
   });
-  assert.deepEqual(result.boards.map((b) => b.token), ["acme"]);
+  assert.deepEqual(
+    result.boards.map((b) => b.token),
+    ["acme"],
+  );
   assert.ok(result.warnings.some((w) => /rate limited/.test(w)));
 });
 

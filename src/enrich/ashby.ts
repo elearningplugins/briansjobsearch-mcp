@@ -38,10 +38,10 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
   const ref = parseAshbyUrl(url);
   if (!ref) return null;
 
-  const response = await httpFetch(
-    `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(ref.board)}`,
-    { timeoutMs: 12_000, retries: 1 },
-  );
+  const response = await httpFetch(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(ref.board)}`, {
+    timeoutMs: 12_000,
+    retries: 1,
+  });
   if (!response.ok) return null;
 
   const board = (await response.json()) as { jobs?: AshbyJob[] };
@@ -49,9 +49,15 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
   if (!job) {
     // Present on the board API means live; absent means pulled down.
     return {
-      title: "", company: ref.board, location: "", posted_at: null,
-      freshness_confidence: "low", apply_url: url, snippet: "",
-      source: "ashby", closed: "gone",
+      title: "",
+      company: ref.board,
+      location: "",
+      posted_at: null,
+      freshness_confidence: "low",
+      apply_url: url,
+      snippet: "",
+      source: "ashby",
+      closed: "gone",
       closedDetail: "the board API no longer carries this posting",
     };
   }

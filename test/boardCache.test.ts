@@ -20,7 +20,9 @@ import {
   BOARD_CACHE_ENTRY_OVERHEAD_BYTES,
 } from "../src/core/boardCache.js";
 
-const POSTINGS = [{ title: "QA Engineer", company: "Acme", location: "", posted_at: null, apply_url: "https://x/1", snippet: "" }];
+const POSTINGS = [
+  { title: "QA Engineer", company: "Acme", location: "", posted_at: null, apply_url: "https://x/1", snippet: "" },
+];
 
 test("a board read once is readable again without asking the network", () => {
   resetBoardCache();
@@ -145,7 +147,6 @@ test("a flattened snippet no longer pins the document it came from", () => {
   // A flat copy is its own storage; approximateBytes charges for what is kept.
   assert.equal(approximateBytes(flat), 600);
 });
-
 
 /**
  * A payload the cache cannot shrink.

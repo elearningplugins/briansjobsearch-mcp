@@ -41,7 +41,9 @@ export function appleLocation(locations: AppleSearchResult["locations"]): string
   if (!Array.isArray(locations)) return "";
   return locations
     .map((place) =>
-      [place?.city, place?.stateProvince, place?.countryName].filter((part) => typeof part === "string" && part.trim()).join(", "),
+      [place?.city, place?.stateProvince, place?.countryName]
+        .filter((part) => typeof part === "string" && part.trim())
+        .join(", "),
     )
     .filter(Boolean)
     .join("; ");

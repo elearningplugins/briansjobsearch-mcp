@@ -53,10 +53,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     return {
       ...plan,
       full_sweep: false,
-      guidance: [
-        "No roles were provided after trimming whitespace; no catalog sweep was started.",
-        ...plan.guidance,
-      ],
+      guidance: ["No roles were provided after trimming whitespace; no catalog sweep was started.", ...plan.guidance],
     };
   }
 
@@ -99,8 +96,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     sweep_filter_contract: sweepFilterContract,
     next_step: {
       ...plan.next_step,
-      first:
-        `${sweepLine} While it runs, execute every query in board_discovery first, then searches, with your web search tool; pass every URL to expand_boards.`,
+      first: `${sweepLine} While it runs, execute every query in board_discovery first, then searches, with your web search tool; pass every URL to expand_boards.`,
     },
     guidance: [sweepLine, sweepFilterContract.note, ...plan.guidance],
   };

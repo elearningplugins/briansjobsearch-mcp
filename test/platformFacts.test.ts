@@ -19,7 +19,8 @@ const repoFile = (relative: string) => resolve(process.cwd(), relative);
 
 test("every expandable platform has a documented row", async () => {
   const source = readFileSync(repoFile("src/core/expandBoards.ts"), "utf8");
-  const block = source.match(/const FETCHERS: Record<BoardSource,[\s\S]*?\n\};/)?.[0];
+  // The type parameter may wrap across lines; the keys are what matter.
+  const block = source.match(/const FETCHERS: Record<\s*BoardSource,[\s\S]*?= \{\n([\s\S]*?)\n\};/)?.[1];
   assert.ok(block, "the FETCHERS map should be findable");
   const wired = [...block.matchAll(/^\s{2}([a-z]+):/gm)].map((m) => m[1]);
 
@@ -75,11 +76,7 @@ test("every expandable platform is marked as having an authoritative timestamp",
   for (const slug of Object.keys(PLATFORM_FACTS)) {
     const source = SOURCES.find((s) => s.slug === slug);
     assert.ok(source, `${slug} can be expanded but has no source of its own, so it cannot be prioritised`);
-    assert.equal(
-      source!.structured,
-      true,
-      `${slug} publishes an authoritative timestamp but is not marked structured`,
-    );
+    assert.equal(source!.structured, true, `${slug} publishes an authoritative timestamp but is not marked structured`);
   }
 });
 

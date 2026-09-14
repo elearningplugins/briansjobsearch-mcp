@@ -103,7 +103,13 @@ test("Embrace Software resolves on Zoho Recruit via the Careers portal", async (
 // ---------------------------------------------------------------------------
 
 const CATALOG: CatalogRow[] = [
-  { source: "ashby", token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+  {
+    source: "ashby",
+    token: "second-nature",
+    name: "Second Nature",
+    industry: "computer software",
+    country: "united states",
+  },
   { source: "greenhouse", token: "embrace", name: "Embrace", industry: "internet", country: "united states" },
   { source: "smartrecruiters", token: "bigco", name: "BigCo", industry: "internet", country: "united states" },
 ];
@@ -135,7 +141,10 @@ test("a catalogued board on a platform that cannot be probed is not offered as o
   const candidates = probeCandidates("BigCo", ["greenhouse", "lever", "ashby"], CATALOG);
   // "bigco" is still a blind token guess on the probeable platforms; what must
   // not appear is the catalogued SmartRecruiters board itself.
-  assert.equal(candidates.some((c) => String(c.source) === "smartrecruiters"), false);
+  assert.equal(
+    candidates.some((c) => String(c.source) === "smartrecruiters"),
+    false,
+  );
 });
 
 test("an uncatalogued company probes exactly as it did before", () => {

@@ -32,6 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: shellcheck --version
       - run: npm run lint:workflows
       # `npm ci` already built dist through `prepare`; the checker only reads README.md and the shipped facts, no network.

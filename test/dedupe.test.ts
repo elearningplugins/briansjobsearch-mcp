@@ -31,10 +31,7 @@ test("normalizeUrl strips tracking params, www, and trailing slashes", () => {
 });
 
 test("normalizeUrl keeps params that identify the posting", () => {
-  assert.equal(
-    normalizeUrl("https://acme.com/careers?gh_jid=123"),
-    "https://acme.com/careers?gh_jid=123",
-  );
+  assert.equal(normalizeUrl("https://acme.com/careers?gh_jid=123"), "https://acme.com/careers?gh_jid=123");
 });
 
 test("fuzzyKey ignores word order and job-board noise", () => {
@@ -45,16 +42,17 @@ test("fuzzyKey ignores word order and job-board noise", () => {
 });
 
 test("dedupe collapses the same URL reached with different tracking params", () => {
-  const result = dedupe([
-    job(),
-    job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1?utm_campaign=z" }),
-  ]);
+  const result = dedupe([job(), job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1?utm_campaign=z" })]);
   assert.equal(result.length, 1);
 });
 
 test("dedupe collapses the same posting across two hosts and keeps the ATS copy", () => {
   const result = dedupe([
-    job({ source: "careers-pages", apply_url: "https://acme.com/careers/product-manager", snippet: "a longer snippet from the careers page" }),
+    job({
+      source: "careers-pages",
+      apply_url: "https://acme.com/careers/product-manager",
+      snippet: "a longer snippet from the careers page",
+    }),
     job({ source: "greenhouse", apply_url: "https://job-boards.greenhouse.io/acme/jobs/1" }),
   ]);
   assert.equal(result.length, 1);
@@ -165,12 +163,24 @@ test("different companies never merge on title alone", () => {
  * jobs. Scale is the only honest signal, so scale is what is asked about.
  */
 const at = (company: string, title: string, location: string, posted = "2026-08-20T00:00:00Z"): Job =>
-  ({ id: `${company}-${title}-${location}`, title, company, location, remote: false,
-     posted_at: posted, freshness_confidence: "high", source: "lever",
-     apply_url: `https://jobs.lever.co/x/${encodeURIComponent(location)}`, snippet: "", salary: null }) as Job;
+  ({
+    id: `${company}-${title}-${location}`,
+    title,
+    company,
+    location,
+    remote: false,
+    posted_at: posted,
+    freshness_confidence: "high",
+    source: "lever",
+    apply_url: `https://jobs.lever.co/x/${encodeURIComponent(location)}`,
+    snippet: "",
+    salary: null,
+  }) as Job;
 
 test("a handful of cities is several real jobs and is left alone", () => {
-  const jobs = ["London", "Toronto", "New York"].map((c) => at("BrainStation", "Business Development Representative", c));
+  const jobs = ["London", "Toronto", "New York"].map((c) =>
+    at("BrainStation", "Business Development Representative", c),
+  );
   const out = collapseLocationSpread(jobs);
   assert.equal(out.collapsed, 0);
   assert.equal(out.jobs.length, 3, "all three survive — a reader in New York must still see theirs");

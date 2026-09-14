@@ -60,9 +60,7 @@ export interface VerifyJobsResult {
   };
 }
 
-function normalizeInput(
-  entries: VerifyJobsInput["urls"],
-): Array<{ url: string; title: string; snippet: string }> {
+function normalizeInput(entries: VerifyJobsInput["urls"]): Array<{ url: string; title: string; snippet: string }> {
   const seen = new Set<string>();
   const out: Array<{ url: string; title: string; snippet: string }> = [];
 
@@ -143,45 +141,46 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   let blockedLive = new Set<string>();
   let livenessRateLimited = 0;
   const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
-  const enrichment = await withRequestCount(() => mapLimit(examined, concurrency, async (candidate) => {
-    let fields;
-    try {
-      fields = await enrich({
-      url: candidate.url,
-      title: candidate.title,
-      snippet: candidate.snippet,
-        source: sourceForUrl(candidate.url),
-      });
-    } catch (error) {
-      if (
-        error instanceof RateLimitedError ||
-        error instanceof BlockedError ||
-        error instanceof TransientError
-      ) {
-        blocked++;
-        if (error instanceof RateLimitedError) blockedRateLimited++;
-        return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true };
+  const enrichment = await withRequestCount(() =>
+    mapLimit(examined, concurrency, async (candidate) => {
+      let fields;
+      try {
+        fields = await enrich({
+          url: candidate.url,
+          title: candidate.title,
+          snippet: candidate.snippet,
+          source: sourceForUrl(candidate.url),
+        });
+      } catch (error) {
+        if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError) {
+          blocked++;
+          if (error instanceof RateLimitedError) blockedRateLimited++;
+          return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true };
+        }
+        throw error;
       }
-      throw error;
-    }
-    const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
-    const job: Job = {
-      id: jobId(fields.apply_url),
-      title: fields.title,
-      company: fields.company,
-      location: fields.location,
-      remote: remoteForWorkplace(workplace, fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`)),
-      workplace,
-      posted_at: fields.posted_at,
-      freshness_confidence: fields.freshness_confidence,
-      source: fields.source || sourceForUrl(fields.apply_url),
-      apply_url: fields.apply_url,
-      snippet: fields.snippet,
-      // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
-      salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
-    };
-    return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
-  }));
+      const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
+      const job: Job = {
+        id: jobId(fields.apply_url),
+        title: fields.title,
+        company: fields.company,
+        location: fields.location,
+        remote: remoteForWorkplace(
+          workplace,
+          fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
+        ),
+        workplace,
+        posted_at: fields.posted_at,
+        freshness_confidence: fields.freshness_confidence,
+        source: fields.source || sourceForUrl(fields.apply_url),
+        apply_url: fields.apply_url,
+        snippet: fields.snippet,
+        // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
+        salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
+      };
+      return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
+    }),
+  );
   const enriched = enrichment.result;
   requests += enrichment.requests;
 
@@ -284,12 +283,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   };
 }
 
-function empty(
-  warnings: string[],
-  rejected: RejectedJob[],
-  submitted: number,
-  started: number,
-): VerifyJobsResult {
+function empty(warnings: string[], rejected: RejectedJob[], submitted: number, started: number): VerifyJobsResult {
   return {
     jobs: [],
     rejected,

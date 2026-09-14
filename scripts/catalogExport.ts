@@ -18,7 +18,14 @@ import { spawnSync } from "node:child_process";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { decodeCatalog, encodeCatalog, rowFromDataset, countCatalog, gateCatalog, CATALOG_FILE } from "../src/core/catalog.js";
+import {
+  decodeCatalog,
+  encodeCatalog,
+  rowFromDataset,
+  countCatalog,
+  gateCatalog,
+  CATALOG_FILE,
+} from "../src/core/catalog.js";
 import type { EncodedCatalog, CatalogRow, DatasetRow } from "../src/core/catalog.js";
 import { mergeContributions } from "../src/core/learnedBoards.js";
 import { atsScrapersSource, boardsFromCsvUrls, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
@@ -34,9 +41,27 @@ const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet"
  */
 const ATS_SCRAPERS = "https://raw.githubusercontent.com/kalil0321/ats-scrapers/HEAD/ats-companies";
 const ATS_SCRAPERS_FILES = [
-  "adp", "ashby", "bamboohr", "breezy", "greenhouse", "jazzhr", "jobvite", "join_com",
-  "lever", "oracle", "paylocity", "personio", "pinpoint", "recruitee", "recruiterbox",
-  "rippling", "smartrecruiters", "teamtailor", "ukg", "workable", "workday",
+  "adp",
+  "ashby",
+  "bamboohr",
+  "breezy",
+  "greenhouse",
+  "jazzhr",
+  "jobvite",
+  "join_com",
+  "lever",
+  "oracle",
+  "paylocity",
+  "personio",
+  "pinpoint",
+  "recruitee",
+  "recruiterbox",
+  "rippling",
+  "smartrecruiters",
+  "teamtailor",
+  "ukg",
+  "workable",
+  "workday",
 ];
 
 /** Fetches their CSVs, or reads them from a directory already downloaded. */
@@ -48,7 +73,9 @@ async function readAtsScrapers(dir: string | null, strict: boolean): Promise<Cat
     try {
       csv = dir
         ? readFileSync(resolve(dir, `${file}.csv`), "utf8")
-        : await fetch(`${ATS_SCRAPERS}/${file}.csv`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))));
+        : await fetch(`${ATS_SCRAPERS}/${file}.csv`).then((r) =>
+            r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)),
+          );
     } catch (error) {
       if (strict) throw error;
       console.error(`  ${file}: could not be read (${String(error)})`);
@@ -82,7 +109,7 @@ json.dump(rows, sys.stdout)
 async function main(): Promise<void> {
   const out = resolve("data", "catalog", CATALOG_FILE);
   const currentEncoded = existsSync(out)
-    ? JSON.parse(gunzipSync(readFileSync(out)).toString("utf8")) as EncodedCatalog
+    ? (JSON.parse(gunzipSync(readFileSync(out)).toString("utf8")) as EncodedCatalog)
     : null;
   const strictImports = process.argv.includes("--strict-imports");
   const positional = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : undefined;
@@ -169,7 +196,9 @@ async function main(): Promise<void> {
     console.error(`gate      rejected ${gated.rejected.length} unaddressable row(s):`);
     for (const [source, count] of [...bySource].sort((a, b) => b[1] - a[1])) {
       const example = gated.rejected.find((r) => r.row.source === source)!;
-      console.error(`  ${source.padEnd(16)} ${String(count).padStart(5)}   e.g. ${example.row.token.slice(0, 40)} — ${example.reason.slice(0, 70)}`);
+      console.error(
+        `  ${source.padEnd(16)} ${String(count).padStart(5)}   e.g. ${example.row.token.slice(0, 40)} — ${example.reason.slice(0, 70)}`,
+      );
     }
   }
 
@@ -201,8 +230,12 @@ async function main(): Promise<void> {
   console.log(`dropped   ${dropped} (no slug, or an ATS with no board fetcher)`);
   console.log(`deduped   ${gated.kept.length - kept} repeat source:token`);
   console.log(`gated     ${gated.rejected.length} row(s) that could not address their own board`);
-  if (contributed.length) console.log(`merged    ${withContributions.length - rows.length} contributed board(s) of ${contributed.length} offered`);
-  if (imported.length) console.log(`imported  ${addedFromScrapers.length} new board(s) from ats-scrapers, of ${imported.length} listed`);
+  if (contributed.length)
+    console.log(
+      `merged    ${withContributions.length - rows.length} contributed board(s) of ${contributed.length} offered`,
+    );
+  if (imported.length)
+    console.log(`imported  ${addedFromScrapers.length} new board(s) from ats-scrapers, of ${imported.length} listed`);
   console.log(`wrote     ${kept} boards → ${out} (${(gz.length / 1e6).toFixed(2)} MB gzipped)`);
   for (const { source, boards } of countCatalog(gated.kept)) console.log(`  ${source.padEnd(16)} ${boards}`);
 }

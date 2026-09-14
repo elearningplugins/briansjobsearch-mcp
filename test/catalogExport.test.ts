@@ -19,11 +19,18 @@ test("catalog export refreshes a release-sized shipped catalog when parquet is a
     industry: "",
     country: "",
   }));
-  const catalog = gzipSync(Buffer.from(JSON.stringify(encodeCatalog(rows, {
-    version: "v1",
-    generated_at: "2026-01-01T00:00:00.000Z",
-    source_dataset: "fixture",
-  }))), { level: 9 });
+  const catalog = gzipSync(
+    Buffer.from(
+      JSON.stringify(
+        encodeCatalog(rows, {
+          version: "v1",
+          generated_at: "2026-01-01T00:00:00.000Z",
+          source_dataset: "fixture",
+        }),
+      ),
+    ),
+    { level: 9 },
+  );
   const catalogPath = join(catalogDir, CATALOG_FILE);
   writeFileSync(catalogPath, catalog);
 
@@ -34,12 +41,11 @@ test("catalog export refreshes a release-sized shipped catalog when parquet is a
   assert.match(result.stdout, /unchanged 130000 boards/);
   assert.deepEqual(readFileSync(catalogPath), catalog);
 
-  const failed = spawnSync(process.execPath, [
-    resolve("dist/scripts/catalogExport.js"),
-    "--strict-imports",
-    "--boards-csv",
-    join(cwd, "missing.csv"),
-  ], { cwd, encoding: "utf8" });
+  const failed = spawnSync(
+    process.execPath,
+    [resolve("dist/scripts/catalogExport.js"), "--strict-imports", "--boards-csv", join(cwd, "missing.csv")],
+    { cwd, encoding: "utf8" },
+  );
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /ENOENT/);
 });

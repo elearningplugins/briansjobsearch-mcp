@@ -89,7 +89,8 @@ export function platformTableDrift(readme: string): string | null {
   if (from < 0 || to < 0) return `README.md is missing the ${START} / ${END} markers.`;
   if (to < from) return `README.md has the ${END} marker before ${START}.`;
   const embedded = readme.slice(from, to + END.length);
-  if (embedded.trim() !== renderTable().trim()) return "README.md's platform table is out of date — run `npm run docs:platforms`.";
+  if (embedded.trim() !== renderTable().trim())
+    return "README.md's platform table is out of date — run `npm run docs:platforms`.";
   return null;
 }
 

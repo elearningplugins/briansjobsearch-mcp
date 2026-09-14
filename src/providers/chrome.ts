@@ -65,7 +65,6 @@ export class ChromeProvider implements SearchProvider {
   /** How long to leave a challenge on screen for a person to solve. */
   private readonly challengeWaitMs: number;
 
-
   constructor(
     private readonly endpoint = DEFAULT_CDP_ENDPOINT,
     private readonly engine = "google",

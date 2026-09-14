@@ -103,11 +103,7 @@ export interface PageHandle {
 }
 
 /** Opens a tab and navigates it, leaving it open for the caller to work with. */
-export async function openPage(
-  client: CdpClient,
-  url: string,
-  settleMs = 1_200,
-): Promise<PageHandle> {
+export async function openPage(client: CdpClient, url: string, settleMs = 1_200): Promise<PageHandle> {
   const { targetId } = await client.send<{ targetId: string }>("Target.createTarget", {
     url: "about:blank",
   });
@@ -120,7 +116,7 @@ export async function openPage(
   await client.send("Runtime.enable", {}, sessionId);
   await client.send("Page.navigate", { url }, sessionId);
 
-  const evaluate = async <T,>(expression: string): Promise<T | undefined> => {
+  const evaluate = async <T>(expression: string): Promise<T | undefined> => {
     const evaluated = await client.send<{ result?: { value?: T } }>(
       "Runtime.evaluate",
       { expression, returnByValue: true, awaitPromise: true },
@@ -149,10 +145,7 @@ export async function openPage(
         // window is minimised or buried behind other apps -- the usual case for
         // a browser launched in the background -- the user is told to look at
         // something they cannot see. Restore the window first.
-        const { windowId } = await client.send<{ windowId: number }>(
-          "Browser.getWindowForTarget",
-          { targetId },
-        );
+        const { windowId } = await client.send<{ windowId: number }>("Browser.getWindowForTarget", { targetId });
         await client.send("Browser.setWindowBounds", {
           windowId,
           bounds: { windowState: "normal" },

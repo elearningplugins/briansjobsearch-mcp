@@ -66,10 +66,7 @@ export class Pacer {
   async wait(): Promise<void> {
     const now = Date.now();
     const readyAt = Math.max(now, this.nextSlot);
-    const jittered =
-      this.intervalMs > 0
-        ? this.intervalMs * (1 + (Math.random() * 2 - 1) * this.jitter)
-        : 0;
+    const jittered = this.intervalMs > 0 ? this.intervalMs * (1 + (Math.random() * 2 - 1) * this.jitter) : 0;
     this.nextSlot = readyAt + Math.max(0, jittered);
     const delay = readyAt - now;
     if (delay > 0) await sleep(delay);
@@ -104,14 +101,9 @@ export function sleep(ms: number): Promise<void> {
 }
 
 /** Reads pacing from the environment, falling back to the provider's own hint. */
-export function pacerFor(
-  providerIntervalMs: number | undefined,
-  env: NodeJS.ProcessEnv = process.env,
-): Pacer {
+export function pacerFor(providerIntervalMs: number | undefined, env: NodeJS.ProcessEnv = process.env): Pacer {
   const configured = Number(env.BJS_SEARCH_INTERVAL_MS);
-  const intervalMs = Number.isFinite(configured) && configured >= 0
-    ? configured
-    : (providerIntervalMs ?? 0);
+  const intervalMs = Number.isFinite(configured) && configured >= 0 ? configured : (providerIntervalMs ?? 0);
 
   const cooloff = Number(env.BJS_COOLOFF_MS);
   const maxChallenges = Number(env.BJS_MAX_CHALLENGES);

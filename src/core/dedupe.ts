@@ -20,8 +20,7 @@ function better(candidate: Job, incumbent: Job): boolean {
   const byAuthority = authority(candidate) - authority(incumbent);
   if (byAuthority !== 0) return byAuthority > 0;
   const confidence = { high: 2, medium: 1, low: 0 } as const;
-  const byConfidence =
-    confidence[candidate.freshness_confidence] - confidence[incumbent.freshness_confidence];
+  const byConfidence = confidence[candidate.freshness_confidence] - confidence[incumbent.freshness_confidence];
   if (byConfidence !== 0) return byConfidence > 0;
   return candidate.snippet.length > incumbent.snippet.length;
 }
@@ -67,9 +66,7 @@ export function collapseLocationSpread(
     const places = new Set(group.map((j) => j.location || "")).size;
     if (places <= max) continue;
     // Keep the freshest, so the surviving row is the one worth acting on.
-    const keep = [...group].sort(
-      (a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""),
-    )[0]!;
+    const keep = [...group].sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""))[0]!;
     for (const job of group) if (job !== keep) drop.add(job);
     roles.push(`${keep.company} — ${keep.title} (${places} locations)`);
   }

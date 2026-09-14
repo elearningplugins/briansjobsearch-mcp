@@ -72,7 +72,9 @@ export function jobLinksIn(html: string, pageUrl: string): string[] {
 
     // A posting's path names the role or its id, beyond the section it sits in.
     const segments = url.pathname.split("/").filter(Boolean);
-    const sectionAt = segments.findIndex((s2) => /^(jobs?|careers?|vacanc(y|ies)|positions?|opportunit(y|ies)|stellen|offres)$/i.test(s2));
+    const sectionAt = segments.findIndex((s2) =>
+      /^(jobs?|careers?|vacanc(y|ies)|positions?|opportunit(y|ies)|stellen|offres)$/i.test(s2),
+    );
     if (sectionAt < 0 || segments.length <= sectionAt + 1) continue;
 
     url.hash = "";
@@ -204,10 +206,18 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
   try {
     page = await fetchPage(url);
   } catch (error) {
-    return { jobs: [], warnings: [`Could not read ${url}: ${String(error)}`], meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started } };
+    return {
+      jobs: [],
+      warnings: [`Could not read ${url}: ${String(error)}`],
+      meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started },
+    };
   }
   if (!page.ok) {
-    return { jobs: [], warnings: [`${url} answered ${page.status}.`], meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started } };
+    return {
+      jobs: [],
+      warnings: [`${url} answered ${page.status}.`],
+      meta: { url, postings_seen: 0, returned: 0, pages_followed: 0, elapsed_ms: Date.now() - started },
+    };
   }
 
   const all = jobsFromCareerPage(page.text, url);
@@ -262,6 +272,12 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
   return {
     jobs: returned,
     warnings,
-    meta: { url, postings_seen: all.length, returned: returned.length, pages_followed: followed, elapsed_ms: Date.now() - started },
+    meta: {
+      url,
+      postings_seen: all.length,
+      returned: returned.length,
+      pages_followed: followed,
+      elapsed_ms: Date.now() - started,
+    },
   };
 }

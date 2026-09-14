@@ -102,7 +102,7 @@ const pct = (value: number | null) => (value === null ? "n/a" : `${(value * 100)
  */
 function loadOracleFile(path: string): { jobs: OracleJob[]; blockedQueries: number; totalQueries: number } {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-  const entries = Array.isArray(parsed) ? parsed : (parsed as { jobs?: unknown[] }).jobs ?? [];
+  const entries = Array.isArray(parsed) ? parsed : ((parsed as { jobs?: unknown[] }).jobs ?? []);
 
   const jobs: OracleJob[] = [];
   for (const entry of entries) {
@@ -152,7 +152,16 @@ async function gradeQuery(
     sources: query.sources,
   };
   const result = planOnlyMode
-    ? { jobs: [], warnings: ["find_jobs was skipped (--plan-only)."], meta: { queried_sources: [], provider: "skipped", counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0 }, elapsed_ms: 0 } }
+    ? {
+        jobs: [],
+        warnings: ["find_jobs was skipped (--plan-only)."],
+        meta: {
+          queried_sources: [],
+          provider: "skipped",
+          counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0 },
+          elapsed_ms: 0,
+        },
+      }
     : await findJobs(input, { provider });
 
   // --- recall / extras ----------------------------------------------------
@@ -200,17 +209,18 @@ async function gradeQuery(
   });
   // The plan a host AI would run must be the same search the oracle ran.
   const planQuerySet = new Set(plan.searches.map((s) => s.query));
-  const oracleQuerySet = new Set(bjsQueries({
-    label: query.label,
-    roles: query.roles,
-    location: query.location,
-    excludeRemote: query.excludeRemote,
-    freshness_hours: query.freshness_hours,
-    sources: query.sources,
-  }).map((q: { query: string }) => q.query));
+  const oracleQuerySet = new Set(
+    bjsQueries({
+      label: query.label,
+      roles: query.roles,
+      location: query.location,
+      excludeRemote: query.excludeRemote,
+      freshness_hours: query.freshness_hours,
+      sources: query.sources,
+    }).map((q: { query: string }) => q.query),
+  );
   const planMatchesOracle =
-    planQuerySet.size === oracleQuerySet.size &&
-    [...planQuerySet].every((q) => oracleQuerySet.has(q));
+    planQuerySet.size === oracleQuerySet.size && [...planQuerySet].every((q) => oracleQuerySet.has(q));
 
   const verified = await verifyJobs({
     urls: oracle.jobs.map((job) => ({ url: job.apply_url, title: job.title })),
@@ -283,9 +293,7 @@ function renderReport(reports: QueryReport[], suite: Suite, providerName: string
   }
 
   const common = reports.filter((r) => r.shape === "common" && r.recall !== null);
-  const commonRecall = common.length
-    ? common.reduce((sum, r) => sum + (r.recall ?? 0), 0) / common.length
-    : null;
+  const commonRecall = common.length ? common.reduce((sum, r) => sum + (r.recall ?? 0), 0) / common.length : null;
   const deadRates = reports.filter((r) => r.deadLinkRate !== null);
   const deadRate = deadRates.length
     ? deadRates.reduce((sum, r) => sum + (r.deadLinkRate ?? 0), 0) / deadRates.length

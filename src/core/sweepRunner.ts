@@ -31,10 +31,7 @@ export interface SweepRunnerDeps {
 }
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
-export function createSweepRunner(
-  input: CatalogSweepInput,
-  deps: SweepRunnerDeps = {},
-): SweepRunner {
+export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDeps = {}): SweepRunner {
   return async ({ onJob, onProgress, onWarning, onLeg, signal }) => {
     if (signal?.aborted) throw signal.reason;
     // Kept so a leg that dies late reports the coverage it did reach; returning zeroes made the store overwrite real progress with them.
@@ -54,7 +51,9 @@ export function createSweepRunner(
       if (!route) continue;
       leg(id, {
         state: selected.has(id) ? "pending" : "skipped",
-        ...(selected.has(id) ? {} : { detail: `not selected by sources: ${(input.sources ?? []).join(", ") || "none"}` }),
+        ...(selected.has(id)
+          ? {}
+          : { detail: `not selected by sources: ${(input.sources ?? []).join(", ") || "none"}` }),
       });
     }
     // Board discovery is not a leg of this sweep: what it learns lands in the catalog for the next one.
@@ -160,7 +159,11 @@ export function createSweepRunner(
       const wellfoundBounded = wellfound.meta.read < wellfound.meta.planned;
       const wellfoundState = wellfound.meta.failed
         ? "failed"
-        : wellfound.meta.rate_limited || wellfound.meta.refused > 0 || wellfound.meta.unverified_live > 0 || wellfound.meta.unreachable > 0 || wellfoundBounded
+        : wellfound.meta.rate_limited ||
+            wellfound.meta.refused > 0 ||
+            wellfound.meta.unverified_live > 0 ||
+            wellfound.meta.unreachable > 0 ||
+            wellfoundBounded
           ? "capped"
           : "complete";
       leg("wellfound-roles", {
@@ -182,11 +185,15 @@ export function createSweepRunner(
             : wellfound.meta.refused > 0
               ? { detail: `${wellfound.meta.refused} Wellfound posting page(s) were refused or failed` }
               : wellfound.meta.unverified_live > 0
-                ? { detail: `${wellfound.meta.unverified_live} posting(s) returned without a liveness check, because Wellfound refused it` }
+                ? {
+                    detail: `${wellfound.meta.unverified_live} posting(s) returned without a liveness check, because Wellfound refused it`,
+                  }
                 : wellfound.meta.unreachable > 0
                   ? { detail: `${wellfound.meta.unreachable} browse page(s) could not be reached` }
                   : wellfoundBounded
-                    ? { detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound` }
+                    ? {
+                        detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound`,
+                      }
                     : {}),
       });
     }
@@ -222,7 +229,9 @@ export function createSweepRunner(
       rate_limited: throttled > 0,
       ...(result.meta.exhausted
         ? {}
-        : { detail: `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound` }),
+        : {
+            detail: `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`,
+          }),
     });
     return {
       boards_read: result.meta.boards_read,

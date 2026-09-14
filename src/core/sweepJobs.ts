@@ -62,10 +62,7 @@ export interface SweepView {
   };
 }
 
-export type SweepLookup =
-  | { kind: "found"; view: SweepView }
-  | { kind: "missing" }
-  | { kind: "expired" };
+export type SweepLookup = { kind: "found"; view: SweepView } | { kind: "missing" } | { kind: "expired" };
 
 /** @deprecated Import from inMemorySweepStore — re-exported for tests. */
 export { MAX_RUNNING_SWEEPS } from "./inMemorySweepStore.js";

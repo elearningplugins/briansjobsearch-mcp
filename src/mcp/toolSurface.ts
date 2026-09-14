@@ -4,16 +4,13 @@ import { ListToolsRequestSchema, type ListToolsResult } from "@modelcontextproto
 
 // Tools kept callable but off the default listing, each with the reason it is no longer worth a client's context.
 export const HIDDEN_TOOLS: Record<string, string> = {
-  discover_wellfound:
-    "Runs automatically as the wellfound-roles leg of find_jobs and every sweep (#73).",
+  discover_wellfound: "Runs automatically as the wellfound-roles leg of find_jobs and every sweep (#73).",
   discover_hacker_news:
     "Runs on the board-refresh cadence rather than per search (#75); its boards reach searches through the catalog.",
   discover_bluesky:
     "Runs on the board-refresh cadence rather than per search (#75); its boards reach searches through the catalog.",
-  vendor_search:
-    "Runs automatically as the cross-company index leg of find_jobs and every sweep.",
-  deep_sweep:
-    "plan_search starts the same sweep by default and returns its id; call this only to start a second one.",
+  vendor_search: "Runs automatically as the cross-company index leg of find_jobs and every sweep.",
+  deep_sweep: "plan_search starts the same sweep by default and returns its id; call this only to start a second one.",
   refine_search:
     "Its policy is expressible in ordinary find_jobs and plan_search inputs; it spent 4,935 bytes of listing on a helper.",
 };
@@ -33,9 +30,11 @@ export function isHidden(name: string, env = process.env): boolean {
 export function applyToolSurface(server: McpServer, env = process.env): void {
   const inner = server.server;
   // Reaching into the SDK's private handler map is the price of filtering the listing without reimplementing it.
-  const handlers = (inner as unknown as {
-    _requestHandlers?: Map<string, (request: unknown, extra: unknown) => Promise<unknown>>;
-  })._requestHandlers;
+  const handlers = (
+    inner as unknown as {
+      _requestHandlers?: Map<string, (request: unknown, extra: unknown) => Promise<unknown>>;
+    }
+  )._requestHandlers;
   const existing = handlers?.get(ListToolsRequestSchema.shape.method.value);
   if (!existing) return;
 

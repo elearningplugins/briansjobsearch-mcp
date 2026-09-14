@@ -261,7 +261,20 @@ export function normalizeToken(source: BoardSource, token: string): string {
   }
   // Only where the token is a hostname label. Elsewhere — Workday sites,
   // Oracle sites, Greenhouse and Lever paths — case can be meaningful.
-  const SUBDOMAIN_TOKENS: BoardSource[] = ["trakstar", "applicantpro", "isolved", "pinpoint", "bamboohr", "jazzhr", "breezy", "teamtailor", "recruitee", "personio", "zoho", "workable"];
+  const SUBDOMAIN_TOKENS: BoardSource[] = [
+    "trakstar",
+    "applicantpro",
+    "isolved",
+    "pinpoint",
+    "bamboohr",
+    "jazzhr",
+    "breezy",
+    "teamtailor",
+    "recruitee",
+    "personio",
+    "zoho",
+    "workable",
+  ];
   if (SUBDOMAIN_TOKENS.includes(source)) out = out.toLowerCase();
   return out.trim();
 }
@@ -344,9 +357,7 @@ export function encodeCatalog(rows: CatalogRow[], meta: CatalogMeta): EncodedCat
 export function decodeCatalog(encoded: EncodedCatalog): CatalogMeta & { rows: CatalogRow[] } {
   const fields = encoded.fields ?? [];
   if (fields.length !== FIELDS.length || FIELDS.some((f, i) => fields[i] !== f)) {
-    throw new Error(
-      `catalog field order is ${JSON.stringify(fields)}, expected ${JSON.stringify(FIELDS)}`,
-    );
+    throw new Error(`catalog field order is ${JSON.stringify(fields)}, expected ${JSON.stringify(FIELDS)}`);
   }
   const rows: CatalogRow[] = encoded.rows.map(([source, token, name, industry, country, url]) => {
     const row: CatalogRow = {
@@ -502,7 +513,21 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
 }
 
 /** Legal suffixes are not part of a company's identity; word stems are. */
-const LEGAL_SUFFIXES = new Set(["inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "plc", "sa", "bv", "ag", "the"]);
+const LEGAL_SUFFIXES = new Set([
+  "inc",
+  "llc",
+  "ltd",
+  "limited",
+  "corp",
+  "corporation",
+  "co",
+  "gmbh",
+  "plc",
+  "sa",
+  "bv",
+  "ag",
+  "the",
+]);
 
 /**
  * Flattens a company name to the form two spellings of it share.
@@ -680,7 +705,11 @@ export function loadCatalog(): CatalogRow[] {
     const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(path)).toString("utf8")));
     cached = { rows: withLearned([...decoded.rows]), shipped: decoded.rows, version: decoded.version };
     mergedLearnedAt = learnedVersion();
-    shippedMeta = { version: decoded.version, generated_at: decoded.generated_at, source_dataset: decoded.source_dataset };
+    shippedMeta = {
+      version: decoded.version,
+      generated_at: decoded.generated_at,
+      source_dataset: decoded.source_dataset,
+    };
     versions.set(decoded.rows, decoded.version);
     log.debug("catalog loaded", { path, rows: decoded.rows.length, version: decoded.version });
   } catch (error) {

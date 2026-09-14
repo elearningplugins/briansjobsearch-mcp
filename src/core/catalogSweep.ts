@@ -467,7 +467,14 @@ export async function catalogSweep(
   }
 
   const elapsed = now() - started;
-  log.info("catalog sweep", { pages: pagesRead, boards: boardsRead, total, found: jobs.length, elapsed_ms: elapsed, exhausted });
+  log.info("catalog sweep", {
+    pages: pagesRead,
+    boards: boardsRead,
+    total,
+    found: jobs.length,
+    elapsed_ms: elapsed,
+    exhausted,
+  });
   return {
     jobs,
     warnings,

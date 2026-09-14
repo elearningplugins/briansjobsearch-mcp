@@ -11,7 +11,13 @@ import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
-import { cachedPostings, cachedUnreachable, forgetUnreachable, rememberPostings, rememberUnreachable } from "./boardCache.js";
+import {
+  cachedPostings,
+  cachedUnreachable,
+  forgetUnreachable,
+  rememberPostings,
+  rememberUnreachable,
+} from "./boardCache.js";
 import {
   isZohoCareersPortal,
   parseZohoCompanyName,
@@ -70,9 +76,29 @@ export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
  * "careerbuilder" are all real boards, and a longer list starts eating them.
  */
 const RESERVED_PATHS = new Set([
-  "blog", "careers", "career", "about", "pricing", "privacy", "terms", "legal",
-  "login", "signin", "signup", "search", "help", "support", "docs", "api",
-  "embed", "static", "assets", "images", "favicon.ico", "robots.txt", "sitemap.xml",
+  "blog",
+  "careers",
+  "career",
+  "about",
+  "pricing",
+  "privacy",
+  "terms",
+  "legal",
+  "login",
+  "signin",
+  "signup",
+  "search",
+  "help",
+  "support",
+  "docs",
+  "api",
+  "embed",
+  "static",
+  "assets",
+  "images",
+  "favicon.ico",
+  "robots.txt",
+  "sitemap.xml",
 ]);
 
 /**
@@ -128,10 +154,34 @@ const MAX_ZOHO_DATE_LOOKUPS = 40;
  * so a new platform cannot be reachable in the core and rejected at the wire.
  */
 export const BOARD_SOURCES = [
-  "greenhouse", "lever", "ashby", "smartrecruiters", "breezy", "workday", "rippling", "paylocity",
-  "join", "ultipro", "personio", "jobvite", "adp", "oracle", "jazzhr", "isolved", "jobscore",
-  "gohire", "bamboohr", "applicantpro", "trakstar", "pinpoint", "teamtailor", "recruitee",
-  "workable", "jobdiva", "zoho", "apple",
+  "greenhouse",
+  "lever",
+  "ashby",
+  "smartrecruiters",
+  "breezy",
+  "workday",
+  "rippling",
+  "paylocity",
+  "join",
+  "ultipro",
+  "personio",
+  "jobvite",
+  "adp",
+  "oracle",
+  "jazzhr",
+  "isolved",
+  "jobscore",
+  "gohire",
+  "bamboohr",
+  "applicantpro",
+  "trakstar",
+  "pinpoint",
+  "teamtailor",
+  "recruitee",
+  "workable",
+  "jobdiva",
+  "zoho",
+  "apple",
   "dayforce",
 ] as const;
 
@@ -284,7 +334,10 @@ export function boardFromUrl(url: string): BoardRef | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-  const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+  const segments = parsed.pathname
+    .split("/")
+    .filter(Boolean)
+    .map((s) => decodeURIComponent(s));
   // Only meaningful where the company *is* the first path segment. Elsewhere
   // — BambooHR's /careers, JobScore's /careers/<token> — the path is the
   // platform's own routing and says nothing about the company.
@@ -302,8 +355,13 @@ export function boardFromUrl(url: string): BoardRef | null {
     // same way. It was not listed, so every posting on it resolved to no board
     // at all — and a job whose board cannot be named also loses its pay, because
     // the salary lookup derives the token from this URL.
-    if (token && (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io"
-      || host === "boards.eu.greenhouse.io" || host === "job-boards.eu.greenhouse.io")) {
+    if (
+      token &&
+      (host === "boards.greenhouse.io" ||
+        host === "job-boards.greenhouse.io" ||
+        host === "boards.eu.greenhouse.io" ||
+        host === "job-boards.eu.greenhouse.io")
+    ) {
       return { source: "greenhouse", token };
     }
     return null;
@@ -315,9 +373,7 @@ export function boardFromUrl(url: string): BoardRef | null {
     // Current URLs are /<locale>/<tenant>/<board>/jobs/<id>; older links omit
     // the locale. The board code is not needed by the anonymous tenant feed.
     const tenant = /^[a-z]{2}-[A-Z]{2}$/.test(segments[0] ?? "") ? segments[1] : segments[0];
-    return tenant && !RESERVED_PATHS.has(tenant.toLowerCase())
-      ? { source: "dayforce", token: tenant }
-      : null;
+    return tenant && !RESERVED_PATHS.has(tenant.toLowerCase()) ? { source: "dayforce", token: tenant } : null;
   }
   if (host === "ats.rippling.com") return token ? { source: "rippling", token } : null;
   // ADP serves boards from two hosts: workforcenow keys the account on a cid
@@ -559,28 +615,31 @@ export function dayforcePostedAt(value: unknown): string | null {
 /** Dayforce's anonymous tenant feed publishes an authoritative posting day. */
 async function fetchDayforce(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   if (!/^[a-z0-9_-]+$/i.test(token)) return null;
-  const body = await cachedJson<unknown>(
-    `https://www.dayforcehcm.com/api/${encodeURIComponent(token)}/V1/JobFeeds`,
-    { timeoutMs: 20_000, retries: 1 },
-  );
+  const body = await cachedJson<unknown>(`https://www.dayforcehcm.com/api/${encodeURIComponent(token)}/V1/JobFeeds`, {
+    timeoutMs: 20_000,
+    retries: 1,
+  });
   if (!Array.isArray(body)) return null;
   return (body as DayforcePosting[]).flatMap((job) => {
     const title = String(job.Title ?? "").trim();
     const applyUrl = String(job.ApplyUrl ?? job.JobDetailsUrl ?? "").trim();
     if (!title || !applyUrl) return [];
     const description = String(job.Description ?? "");
-    return [{
-      title,
-      company: String(job.CompanyName ?? job.ParentCompanyName ?? token).trim(),
-      location: [job.City, job.State, job.Country].filter(Boolean).join(", ") || (job.IsVirtualLocation ? "Remote" : ""),
-      posted_at: dayforcePostedAt(job.DatePosted),
-      dayResolutionOnly: true,
-      apply_url: applyUrl,
-      snippet: plainText(description).slice(0, 300),
-      remote: job.IsVirtualLocation,
-      salary: dayforcePay(job),
-      text: wantText ? plainText(description) : undefined,
-    }];
+    return [
+      {
+        title,
+        company: String(job.CompanyName ?? job.ParentCompanyName ?? token).trim(),
+        location:
+          [job.City, job.State, job.Country].filter(Boolean).join(", ") || (job.IsVirtualLocation ? "Remote" : ""),
+        posted_at: dayforcePostedAt(job.DatePosted),
+        dayResolutionOnly: true,
+        apply_url: applyUrl,
+        snippet: plainText(description).slice(0, 300),
+        remote: job.IsVirtualLocation,
+        salary: dayforcePay(job),
+        text: wantText ? plainText(description) : undefined,
+      },
+    ];
   });
 }
 
@@ -610,8 +669,13 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
   if (!response.ok) return null;
   const body = (await response.json()) as {
     jobs?: Array<{
-      title?: string; company_name?: string; absolute_url?: string; content?: string;
-      location?: { name?: string }; first_published?: string; updated_at?: string;
+      title?: string;
+      company_name?: string;
+      absolute_url?: string;
+      content?: string;
+      location?: { name?: string };
+      first_published?: string;
+      updated_at?: string;
     }>;
   };
   return (body.jobs ?? []).map((job) => {
@@ -678,14 +742,19 @@ export function mentionsAny(posting: { title: string; text?: string }, terms: st
  * named, so it is folded in rather than left out with the prose.
  */
 async function fetchLever(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
-  const response = await httpFetch(
-    `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`,
-    { timeoutMs: 20_000, retries: 1 },
-  );
+  const response = await httpFetch(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`, {
+    timeoutMs: 20_000,
+    retries: 1,
+  });
   if (!response.ok) return null;
   const body = (await response.json()) as Array<{
-    text?: string; createdAt?: number; hostedUrl?: string; applyUrl?: string;
-    descriptionPlain?: string; additionalPlain?: string; workplaceType?: string;
+    text?: string;
+    createdAt?: number;
+    hostedUrl?: string;
+    applyUrl?: string;
+    descriptionPlain?: string;
+    additionalPlain?: string;
+    workplaceType?: string;
     lists?: Array<{ text?: string; content?: string }>;
     categories?: { location?: string };
   }>;
@@ -700,15 +769,17 @@ async function fetchLever(token: string, _roles?: string[], wantText = false): P
     // The snippet is the first 300 characters and pay is stated at the end, so
     // reading the snippet for it found nothing — while the whole description
     // sat right here in the same response, already paid for.
-    salary: extractSalary(
-      [posting.descriptionPlain ?? "", posting.additionalPlain ?? ""].join(" ").replace(/\s+/g, " "),
-    ) || null,
+    salary:
+      extractSalary([posting.descriptionPlain ?? "", posting.additionalPlain ?? ""].join(" ").replace(/\s+/g, " ")) ||
+      null,
     text: wantText
-      ? plainText([
-          posting.descriptionPlain ?? "",
-          ...(posting.lists ?? []).map((l) => `${l.text ?? ""} ${l.content ?? ""}`),
-          posting.additionalPlain ?? "",
-        ].join(" "))
+      ? plainText(
+          [
+            posting.descriptionPlain ?? "",
+            ...(posting.lists ?? []).map((l) => `${l.text ?? ""} ${l.content ?? ""}`),
+            posting.additionalPlain ?? "",
+          ].join(" "),
+        )
       : undefined,
     remote: /remote/i.test(`${posting.workplaceType ?? ""} ${posting.categories?.location ?? ""}`),
     workplace: classifyWorkplace(posting.workplaceType, posting.categories?.location),
@@ -728,33 +799,41 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
   if (!response.ok) return null;
   const body = (await response.json()) as {
     jobs?: Array<{
-      title?: string; location?: string; publishedAt?: string; isListed?: boolean;
-      isRemote?: boolean; jobUrl?: string; applyUrl?: string; descriptionPlain?: string;
+      title?: string;
+      location?: string;
+      publishedAt?: string;
+      isListed?: boolean;
+      isRemote?: boolean;
+      jobUrl?: string;
+      applyUrl?: string;
+      descriptionPlain?: string;
       workplaceType?: string;
       compensation?: { scrapeableCompensationSalarySummary?: string; compensationTierSummary?: string };
     }>;
   };
-  return (body.jobs ?? [])
-    // A board only lists what is open, so isListed:false is already closed.
-    .filter((job) => job.isListed !== false)
-    .map((job) => ({
-      title: (job.title ?? "").trim(),
-      company: companyFromToken(token),
-      location: job.location ?? "",
-      posted_at: job.publishedAt ?? null,
-      apply_url: job.jobUrl ?? job.applyUrl ?? "",
-      snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
-      text: wantText ? plainText(job.descriptionPlain ?? "") : undefined,
-      remote: Boolean(job.isRemote),
-      workplace: classifyWorkplace(job.workplaceType, job.location),
-      // Ashby states pay in `compensation`, so it arrives with the board rather
-      // than costing a request per posting.
-      salary:
-        job.compensation?.scrapeableCompensationSalarySummary ||
-        extractSalary(job.compensation?.compensationTierSummary) ||
-        extractSalary(job.descriptionPlain) ||
-        null,
-    }));
+  return (
+    (body.jobs ?? [])
+      // A board only lists what is open, so isListed:false is already closed.
+      .filter((job) => job.isListed !== false)
+      .map((job) => ({
+        title: (job.title ?? "").trim(),
+        company: companyFromToken(token),
+        location: job.location ?? "",
+        posted_at: job.publishedAt ?? null,
+        apply_url: job.jobUrl ?? job.applyUrl ?? "",
+        snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+        text: wantText ? plainText(job.descriptionPlain ?? "") : undefined,
+        remote: Boolean(job.isRemote),
+        workplace: classifyWorkplace(job.workplaceType, job.location),
+        // Ashby states pay in `compensation`, so it arrives with the board rather
+        // than costing a request per posting.
+        salary:
+          job.compensation?.scrapeableCompensationSalarySummary ||
+          extractSalary(job.compensation?.compensationTierSummary) ||
+          extractSalary(job.descriptionPlain) ||
+          null,
+      }))
+  );
 }
 
 /**
@@ -789,7 +868,10 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null>
   if (!response.ok) return null;
   const body = (await response.json()) as {
     content?: Array<{
-      id?: string; name?: string; releasedDate?: string; company?: { name?: string };
+      id?: string;
+      name?: string;
+      releasedDate?: string;
+      company?: { name?: string };
       location?: { city?: string; region?: string; country?: string; remote?: boolean; hybrid?: boolean };
     }>;
   };
@@ -814,7 +896,10 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   });
   if (!response.ok) return null;
   const body = (await response.json()) as Array<{
-    name?: string; url?: string; published_date?: string; salary?: unknown;
+    name?: string;
+    url?: string;
+    published_date?: string;
+    salary?: unknown;
     location?: { name?: string; is_remote?: boolean; city?: string; country?: { name?: string } } | string;
     company?: { name?: string };
   }>;
@@ -823,9 +908,7 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   return body.map((job) => {
     const loc = job.location;
     const locationText =
-      typeof loc === "string"
-        ? loc
-        : [loc?.name, loc?.city, loc?.country?.name].filter(Boolean).join(", ");
+      typeof loc === "string" ? loc : [loc?.name, loc?.city, loc?.country?.name].filter(Boolean).join(", ");
     return {
       title: job.name ?? "",
       company: job.company?.name ?? companyFromToken(token),
@@ -916,7 +999,9 @@ async function fetchRippling(token: string): Promise<RawPosting[] | null> {
   if (!response.ok) return null;
 
   const body = (await response.json()) as Array<{
-    uuid?: string; name?: string; url?: string;
+    uuid?: string;
+    name?: string;
+    url?: string;
     workLocation?: { label?: string };
   }>;
   if (!Array.isArray(body)) return [];
@@ -972,7 +1057,7 @@ export function paylocityEmployer(html: string, title: string): string {
   const suffix = ` - ${title.replace(/\s+/g, " ").trim()}`;
   const name = heading.toLowerCase().endsWith(suffix.toLowerCase())
     ? heading.slice(0, heading.length - suffix.length)
-    : heading.split(" - ")[0] ?? "";
+    : (heading.split(" - ")[0] ?? "");
   const cleaned = name.replace(/[-–—\s]+$/, "").trim();
   // A title that is only the job title tells us nothing about the employer.
   return cleaned && cleaned.toLowerCase() !== title.trim().toLowerCase() ? cleaned : "";
@@ -1002,10 +1087,12 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
       company: companyFromToken(token),
       location,
       posted_at: job.PublishedDate ? new Date(String(job.PublishedDate)).toISOString() : null,
-      apply_url: job.JobId
-        ? `https://recruiting.paylocity.com/recruiting/jobs/Details/${job.JobId}`
-        : "",
-      snippet: String(job.Description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
+      apply_url: job.JobId ? `https://recruiting.paylocity.com/recruiting/jobs/Details/${job.JobId}` : "",
+      snippet: String(job.Description ?? "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300),
       // Paylocity states this outright on about two postings in five, in
       // IsRemote and IndeedRemoteType. Its own answer beats reading the
       // location text, which names a city even for remote work.
@@ -1036,10 +1123,11 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
 
   for (let page = 1; page <= Math.min(pageCount, MAX_JOIN_PAGES); page++) {
     const suffix = page === 1 ? "" : `?page=${page}`;
-    const response = await httpFetch(
-      `https://join.com/companies/${encodeURIComponent(token)}${suffix}`,
-      { headers: { accept: "text/html" }, timeoutMs: 20_000, retries: 1 },
-    );
+    const response = await httpFetch(`https://join.com/companies/${encodeURIComponent(token)}${suffix}`, {
+      headers: { accept: "text/html" },
+      timeoutMs: 20_000,
+      retries: 1,
+    });
     if (!response.ok) break;
 
     const data = parseNextData((await response.text()).slice(0, 600_000));
@@ -1089,19 +1177,30 @@ async function fetchUltipro(token: string): Promise<RawPosting[] | null> {
 
   const body = (await response.json()) as {
     opportunities?: Array<{
-      Id?: string; Title?: string; PostedDate?: string; BriefDescription?: string;
-      Locations?: Array<{ LocalizedDescription?: string }>; JobLocationType?: string;
+      Id?: string;
+      Title?: string;
+      PostedDate?: string;
+      BriefDescription?: string;
+      Locations?: Array<{ LocalizedDescription?: string }>;
+      JobLocationType?: string;
     }>;
   };
   return (body.opportunities ?? []).map((job) => {
-    const location = job.Locations?.map((l) => l.LocalizedDescription).filter(Boolean).join("; ") ?? "";
+    const location =
+      job.Locations?.map((l) => l.LocalizedDescription)
+        .filter(Boolean)
+        .join("; ") ?? "";
     return {
       title: job.Title ?? "",
       company: companyFromToken(tenant),
       location,
       posted_at: job.PostedDate ? new Date(job.PostedDate).toISOString() : null,
       apply_url: job.Id ? `${base}/OpportunityDetail?opportunityId=${job.Id}` : "",
-      snippet: (job.BriefDescription ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300),
+      snippet: (job.BriefDescription ?? "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300),
       remote: /remote/i.test(`${job.JobLocationType ?? ""} ${location}`),
     };
   });
@@ -1119,7 +1218,10 @@ export function parsePersonioXml(xml: string): Array<Record<string, string>> {
       createdAt: field("createdAt"),
       office: field("office"),
       schedule: field("schedule"),
-      description: field("jobDescription").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+      description: field("jobDescription")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
     });
   }
   return out;
@@ -1175,7 +1277,14 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
         remote: /remote/i.test(`${location} ${title}`),
       } satisfies RawPosting;
     } catch {
-      return { title: "", company: token, location: "", posted_at: null, apply_url: url, snippet: "" } satisfies RawPosting;
+      return {
+        title: "",
+        company: token,
+        location: "",
+        posted_at: null,
+        apply_url: url,
+        snippet: "",
+      } satisfies RawPosting;
     }
   });
 }
@@ -1190,15 +1299,18 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
  */
 async function fetchAdp(token: string): Promise<RawPosting[] | null> {
   const base = "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1";
-  const response = await httpFetch(
-    `${base}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`,
-    { headers: { accept: "application/json" }, timeoutMs: 25_000, retries: 1 },
-  );
+  const response = await httpFetch(`${base}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`, {
+    headers: { accept: "application/json" },
+    timeoutMs: 25_000,
+    retries: 1,
+  });
   if (!response.ok) return null;
 
   const body = (await response.json()) as {
     jobRequisitions?: Array<{
-      itemID?: string; requisitionTitle?: string; postDate?: string;
+      itemID?: string;
+      requisitionTitle?: string;
+      postDate?: string;
       requisitionLocations?: Array<{ nameCode?: { shortName?: string } }>;
       payGradeRange?: {
         minimumRate?: { amountValue?: number; currencyCode?: string };
@@ -1230,10 +1342,14 @@ async function fetchAdp(token: string): Promise<RawPosting[] | null> {
 }
 
 /** ADP states pay as a structured range: {minimumRate, maximumRate}. */
-function adpPay(range: {
-  minimumRate?: { amountValue?: number; currencyCode?: string };
-  maximumRate?: { amountValue?: number; currencyCode?: string };
-} | undefined): string | null {
+function adpPay(
+  range:
+    | {
+        minimumRate?: { amountValue?: number; currencyCode?: string };
+        maximumRate?: { amountValue?: number; currencyCode?: string };
+      }
+    | undefined,
+): string | null {
   const min = range?.minimumRate?.amountValue;
   const max = range?.maximumRate?.amountValue;
   if (!Number.isFinite(min) || !Number.isFinite(max) || !min || !max) return null;
@@ -1380,10 +1496,11 @@ function oracleRemote(code: unknown, label: unknown, location: unknown): boolean
  * supporting it and dismissing it.
  */
 async function fetchJobscore(token: string): Promise<RawPosting[] | null> {
-  const response = await httpFetch(
-    `https://careers.jobscore.com/careers/${encodeURIComponent(token)}/feed`,
-    { headers: { accept: "application/json" }, timeoutMs: 20_000, retries: 1 },
-  );
+  const response = await httpFetch(`https://careers.jobscore.com/careers/${encodeURIComponent(token)}/feed`, {
+    headers: { accept: "application/json" },
+    timeoutMs: 20_000,
+    retries: 1,
+  });
   if (!response.ok) return null;
 
   const payload = (await response.json()) as any;
@@ -1398,7 +1515,11 @@ async function fetchJobscore(token: string): Promise<RawPosting[] | null> {
       location: String(job.location ?? where),
       posted_at: job.opened_date ? new Date(String(job.opened_date)).toISOString() : null,
       apply_url: String(job.detail_url ?? job.share_url ?? job.apply_url ?? ""),
-      snippet: String(job.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 400),
+      snippet: String(job.description ?? "")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 400),
       // The flag is a sentence — "Yes | Can telecommute ..." — not a boolean.
       remote: /^yes/i.test(String(job.remote ?? "")),
       salary: job.formatted_public_compensation
@@ -1573,7 +1694,8 @@ const APPLICANTPRO_PARAMS = JSON.stringify({
 async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
   const base = `https://${encodeURIComponent(token)}.applicantpro.com`;
   const page = await boardCache.run(`${base}/jobs/`, () =>
-    httpText(`${base}/jobs/`, { timeoutMs: 20_000, retries: 1 }));
+    httpText(`${base}/jobs/`, { timeoutMs: 20_000, retries: 1 }),
+  );
   if (!page.ok) return null;
   const siteId = applicantProDomainId(page.text);
   // The board exists but its feed cannot be addressed: unreachable, not empty.
@@ -1621,24 +1743,26 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
  * all a feed can legally contain without declaring more.
  */
 export function decodeEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
-    .replace(/&nbsp;/gi, " ")
-    // Dashes and quotes employers actually type. &mdash; is the one that
-    // matters most here: Esri writes its pay as "$79,664 &mdash; $133,120 USD",
-    // and left undecoded the range falls apart and only the top figure is read
-    // — which reports the ceiling of a band as if it were the salary.
-    .replace(/&[mn]dash;/gi, "\u2014")
-    .replace(/&hellip;/gi, "…")
-    .replace(/&[lr]squo;/gi, "'")
-    .replace(/&[lr]dquo;/gi, '"')
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;|&#39;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    // Ampersand last, so "&amp;lt;" does not become "<".
-    .replace(/&amp;/gi, "&");
+  return (
+    text
+      .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+      .replace(/&nbsp;/gi, " ")
+      // Dashes and quotes employers actually type. &mdash; is the one that
+      // matters most here: Esri writes its pay as "$79,664 &mdash; $133,120 USD",
+      // and left undecoded the range falls apart and only the top figure is read
+      // — which reports the ceiling of a band as if it were the salary.
+      .replace(/&[mn]dash;/gi, "\u2014")
+      .replace(/&hellip;/gi, "…")
+      .replace(/&[lr]squo;/gi, "'")
+      .replace(/&[lr]dquo;/gi, '"')
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;|&#39;/gi, "'")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      // Ampersand last, so "&amp;lt;" does not become "<".
+      .replace(/&amp;/gi, "&")
+  );
 }
 
 /** One `<item>` of a Trakstar job feed, flattened. */
@@ -1655,9 +1779,7 @@ export function parseTrakstarFeed(xml: string): Array<Record<string, string>> {
       state: field("job:locationState"),
       country: field("job:locationCountry"),
       positionType: field("job:positionType"),
-      description: decodeEntities(
-        decodeEntities(field("description")).replace(/<[^>]+>/g, " "),
-      )
+      description: decodeEntities(decodeEntities(field("description")).replace(/<[^>]+>/g, " "))
         .replace(/\s+/g, " ")
         .trim(),
     });
@@ -1862,7 +1984,11 @@ async function fetchRecruitee(token: string): Promise<RawPosting[] | null> {
   return offers.map((offer) => {
     // published_at is when it went live; created_at is when it was drafted, and
     // can be days earlier. The question being asked is about the former.
-    const stamp = Date.parse(String(offer.published_at ?? offer.created_at ?? "").replace(" UTC", "Z").replace(" ", "T"));
+    const stamp = Date.parse(
+      String(offer.published_at ?? offer.created_at ?? "")
+        .replace(" UTC", "Z")
+        .replace(" ", "T"),
+    );
     const location = String(offer.location ?? [offer.city, offer.country].filter(Boolean).join(", "));
     return {
       title: String(offer.title ?? "").trim(),
@@ -1941,9 +2067,10 @@ async function fetchWorkable(token: string): Promise<RawPosting[] | null> {
       snippet: description.slice(0, 300),
       // Stated outright, and worth trusting over the location: these postings
       // name a city and are remote anyway.
-      remote: typeof job.telecommuting === "boolean"
-        ? job.telecommuting
-        : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${job.title ?? ""}`),
+      remote:
+        typeof job.telecommuting === "boolean"
+          ? job.telecommuting
+          : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${job.title ?? ""}`),
       salary: extractSalary(description) || null,
       // published_on is a calendar day, with no time of day stated.
       dayResolutionOnly: true,
@@ -2043,19 +2170,19 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   const jobs = zohoPublishedJobs(parseZohoJobsList(page.text));
   const company = parseZohoCompanyName(page.text, token);
   return jobs.map((job) => {
-      const title = String(job.Posting_Title ?? job.Job_Opening_Name ?? "");
-      const id = String(job.id);
-      return {
-        title,
-        company,
-        location: [job.City, job.Country].filter(Boolean).join(", "),
-        posted_at: null,
-        apply_url: `https://${zohoHost(token)}/jobs/careers/${id}/${zohoTitleSlug(title)}`,
-        snippet: "",
-        remote: Boolean(job.Remote_Job),
-        dayResolutionOnly: true,
-      };
-    });
+    const title = String(job.Posting_Title ?? job.Job_Opening_Name ?? "");
+    const id = String(job.id);
+    return {
+      title,
+      company,
+      location: [job.City, job.Country].filter(Boolean).join(", "),
+      posted_at: null,
+      apply_url: `https://${zohoHost(token)}/jobs/careers/${id}/${zohoTitleSlug(title)}`,
+      snippet: "",
+      remote: Boolean(job.Remote_Job),
+      dayResolutionOnly: true,
+    };
+  });
 }
 
 /** Fill `posted_at` from Zoho detail pages for a capped set of postings. */
@@ -2079,7 +2206,10 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
  * — six thousand roles behind a paged API — where handing the terms to its own
  * search is the difference between finding a title and never reaching it.
  */
-const FETCHERS: Record<BoardSource, (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>> = {
+const FETCHERS: Record<
+  BoardSource,
+  (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>
+> = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
   ashby: fetchAshby,
@@ -2188,14 +2318,21 @@ export const EMBED_PARAMS = ["gh_jid", "gh_src", "ashby_jid", "lever-origin", "l
  */
 export function workableSearchCompany(raw: string): string | null {
   let url: URL;
-  try { url = new URL(raw); } catch { return null; }
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
   if (url.hostname.replace(/^www\./, "").toLowerCase() !== "jobs.workable.com") return null;
   const slug = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");
   // "...-in-<place>-at-<company>": the last "-at-" wins, because a place can
   // contain one and the company is always last.
   const at = slug.toLowerCase().lastIndexOf("-at-");
   if (at < 0) return null;
-  const name = slug.slice(at + 4).replace(/[.\s]+$/, "").trim();
+  const name = slug
+    .slice(at + 4)
+    .replace(/[.\s]+$/, "")
+    .trim();
   return name.length > 1 ? name : null;
 }
 
@@ -2203,18 +2340,23 @@ export function embeddedBoardCompanies(urls: string[]): string[] {
   const out = new Set<string>();
   for (const raw of urls) {
     const workable = workableSearchCompany(raw);
-    if (workable) { out.add(workable); continue; }
+    if (workable) {
+      out.add(workable);
+      continue;
+    }
     let url: URL;
-    try { url = new URL(raw); } catch { continue; }
+    try {
+      url = new URL(raw);
+    } catch {
+      continue;
+    }
     // Only when the URL is not already a board we can read directly.
     if (boardFromUrl(raw)) continue;
     if (!EMBED_PARAMS.some((p) => url.searchParams.has(p))) continue;
     const host = url.hostname.replace(/^www\./, "").toLowerCase();
     const label = host.split(".")[0];
     // "careers.acme.com" and "jobs.acme.com" name the company one label along.
-    const name = ["careers", "jobs", "job", "apply", "boards", "work"].includes(label)
-      ? host.split(".")[1]
-      : label;
+    const name = ["careers", "jobs", "job", "apply", "boards", "work"].includes(label) ? host.split(".")[1] : label;
     if (name && name.length > 1) out.add(name);
   }
   return [...out];
@@ -2246,9 +2388,7 @@ export function titleMatches(title: string, roles: string[]): boolean {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
   };
-  return roles.some((role) =>
-    role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord),
-  );
+  return roles.some((role) => role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord));
 }
 
 /**
@@ -2502,7 +2642,6 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const excludes = (input.exclude ?? []).filter((e) => e.trim());
   const boardOfJob = new Map<string, BoardRef>();
 
-
   // Zoho's list has no dates — `Date_Opened` is on each detail page. Open those
   // only when a freshness cut needs them: role matches, or the whole board when
   // undated rows would otherwise be dropped. Callers who ask for `include_undated`
@@ -2511,13 +2650,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     perBoard.filter((row) => row.board.source === "zoho" && row.postings.length),
     4,
     async (row) => {
-      const titled = roles.length
-        ? row.postings.filter((p) => titleMatches(p.title, roles))
-        : row.postings;
-      const needDates =
-        roles.length > 0 || !input.include_undated
-          ? titled.slice(0, MAX_ZOHO_DATE_LOOKUPS)
-          : [];
+      const titled = roles.length ? row.postings.filter((p) => titleMatches(p.title, roles)) : row.postings;
+      const needDates = roles.length > 0 || !input.include_undated ? titled.slice(0, MAX_ZOHO_DATE_LOOKUPS) : [];
       // Past the cap a posting stays undated, which usually means dropped. Say
       // so: a quietly shortened board looks identical to a board with less on it.
       if (titled.length > needDates.length && needDates.length > 0) {
@@ -2578,9 +2712,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       // A platform that states the arrangement is believed; otherwise the
       // location and title are read, and silence stays silent.
-      const workplace =
-        posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
-      const remote = remoteForWorkplace(workplace, posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`));
+      const workplace = posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
+      const remote = remoteForWorkplace(
+        workplace,
+        posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`),
+      );
       // `remote` reads both ways. It used to only exclude: `true` was the
       // default and did nothing, so a caller who wanted remote work had no way
       // to say so and had to filter the results themselves.
@@ -2680,7 +2816,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
   const empties = boardStats.filter((b) => b.reachable && b.postings === 0);
   if (empties.length) {
-    warnings.push(`${empties.length} board(s) are open but list no postings: ${empties.map((b) => b.token).join(", ")}.`);
+    warnings.push(
+      `${empties.length} board(s) are open but list no postings: ${empties.map((b) => b.token).join(", ")}.`,
+    );
   }
 
   // A board commonly carries one role several times, once per location, each
@@ -2743,7 +2881,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       );
     }
     if (excludedByWorkplace) {
-      warnings.push(`Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`);
+      warnings.push(
+        `Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`,
+      );
     }
   } else {
     await sharpenWorkdayPostings(returned);
@@ -2813,7 +2953,7 @@ function leverText(posting: any): string {
   // at all. Prefer plain where it exists and fall back to the HTML, which is
   // stripped below either way.
   const either = (plain: unknown, html: unknown) =>
-    (typeof plain === "string" && plain.trim() ? plain : typeof html === "string" ? html : "");
+    typeof plain === "string" && plain.trim() ? plain : typeof html === "string" ? html : "";
   return [
     either(posting?.descriptionPlain, posting?.description),
     either(posting?.descriptionBodyPlain, posting?.descriptionBody),
@@ -2863,7 +3003,11 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
       const site = parts[jobIndex - 1];
       const detail = `${url.origin}/wday/cxs/${tenant}/${site}/${parts.slice(jobIndex).join("/")}`;
 
-      const response = await httpFetch(detail, { timeoutMs: 15_000, retries: 0, headers: { accept: "application/json" } });
+      const response = await httpFetch(detail, {
+        timeoutMs: 15_000,
+        retries: 0,
+        headers: { accept: "application/json" },
+      });
       if (!response.ok) return;
       const info = ((await response.json()) as any)?.jobPostingInfo ?? {};
       if (info.startDate) {
@@ -2962,13 +3106,19 @@ const EMPLOYER_PHRASES = [
  * Diodes Incorporated seeks…", where the name is real and simply has a heading
  * in front of it.
  */
-const NOT_A_NAME = /^(?:the|we|our|this|job|role|position|summary|location|who|what|why|about|join|overview|description|responsibilities|qualifications|us|you|are)$/i;
+const NOT_A_NAME =
+  /^(?:the|we|our|this|job|role|position|summary|location|who|what|why|about|join|overview|description|responsibilities|qualifications|us|you|are)$/i;
 
 export function employerFromDescription(text: string | null | undefined): string {
-  const prose = String(text ?? "").replace(/\s+/g, " ").trim();
+  const prose = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!prose) return "";
   for (const pattern of EMPLOYER_PHRASES) {
-    const found = prose.match(pattern)?.[1]?.replace(/[.,'’]+$/, "").trim();
+    const found = prose
+      .match(pattern)?.[1]
+      ?.replace(/[.,'’]+$/, "")
+      .trim();
     if (!found || found.length < 3) continue;
     const words = found.split(/\s+/);
     while (words.length && NOT_A_NAME.test(words[0]!)) words.shift();
@@ -2999,7 +3149,6 @@ function fillSnippet(job: Job, text: string): void {
 }
 
 export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
-
   await mapLimit(jobs, 5, async (job) => {
     // Pay is the usual reason to open a posting, but not the only one: an ADP
     // board names no employer at all, and the description is where the company
@@ -3015,9 +3164,8 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
       // below, losing pay silently. But the URL is not reliable either, because
       // employers front their board on their own domain, so the board we just
       // expanded is the better answer whenever we have it.
-      const token = boardOfJob?.get(job.apply_url)?.token
-        ?? boardForJob.get(job)?.token
-        ?? boardFromUrl(job.apply_url)?.token;
+      const token =
+        boardOfJob?.get(job.apply_url)?.token ?? boardForJob.get(job)?.token ?? boardFromUrl(job.apply_url)?.token;
       if (!token) return;
       if (job.source === "adp") {
         // ADP's list carries no description; its detail does, and that is the
@@ -3076,7 +3224,9 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         const r = await httpFetch(job.apply_url, { timeoutMs: 15_000, retries: 0 });
         if (!r.ok) return;
         const html = (await r.text()).slice(0, 400_000);
-        const range = html.match(/"PayRange"\s*:\s*\{[^}]*"PayRangeMinimum"\s*:\s*([\d.]+|null)[^}]*"PayRangeMaximum"\s*:\s*([\d.]+|null)/);
+        const range = html.match(
+          /"PayRange"\s*:\s*\{[^}]*"PayRangeMinimum"\s*:\s*([\d.]+|null)[^}]*"PayRangeMaximum"\s*:\s*([\d.]+|null)/,
+        );
         const currency = html.match(/"PayRangeCurrencyCode"\s*:\s*"([A-Z]{3})"/)?.[1] ?? "USD";
         if (range && range[1] !== "null" && range[2] !== "null") {
           const symbol = currency === "USD" ? "$" : `${currency} `;
@@ -3151,8 +3301,7 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         // /jobs/<id> on the platform's own host, ?gh_jid=<id> on the employer's.
         // Reading only the first lost pay on every embedded board — esri.com,
         // fglife.com, jobs.elastic.co — where the id is right there in the query.
-        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1]
-          ?? job.apply_url.match(/[?&]gh_jid=(\d+)/)?.[1];
+        const id = job.apply_url.match(/jobs\/(\d+)/)?.[1] ?? job.apply_url.match(/[?&]gh_jid=(\d+)/)?.[1];
         if (!id) return;
         const r = await httpFetch(
           `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs/${id}`,
@@ -3177,7 +3326,11 @@ function empty(warnings: string[], started: number): ExpandBoardsResult {
     jobs: [],
     warnings,
     meta: {
-      boards: [], boards_expanded: 0, postings_seen: 0, fresh: 0, returned: 0,
+      boards: [],
+      boards_expanded: 0,
+      postings_seen: 0,
+      fresh: 0,
+      returned: 0,
       elapsed_ms: Date.now() - started,
     },
   };

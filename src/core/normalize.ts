@@ -44,7 +44,8 @@ export function jobId(applyUrl: string): string {
   return createHash("sha256").update(normalizeUrl(applyUrl)).digest("hex").slice(0, 16);
 }
 
-const NOISE_WORDS = /\b(remote|hybrid|onsite|on-site|full[- ]time|part[- ]time|contract|w2|usa?|united states|hiring|apply|job|jobs|career|careers)\b/gi;
+const NOISE_WORDS =
+  /\b(remote|hybrid|onsite|on-site|full[- ]time|part[- ]time|contract|w2|usa?|united states|hiring|apply|job|jobs|career|careers)\b/gi;
 
 /** Loose key for fuzzy company+title matching. Order-insensitive, noise-stripped. */
 export function fuzzyKey(company: string, title: string, location?: string): string {

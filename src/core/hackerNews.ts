@@ -75,7 +75,6 @@ export interface HackerNewsResult {
   };
 }
 
-
 export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Promise<HackerNewsResult> {
   const started = Date.now();
   const queries = input.queries?.length ? input.queries : ATS_QUERIES;
@@ -122,6 +121,15 @@ export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Pro
   if (validate && boards.length) record(boards.map((b) => ({ ...b, name: "" })));
 
   const elapsed = Date.now() - started;
-  log.info("hacker news discovery", { queries: queries.length, comments, candidates: found.length, kept: boards.length });
-  return { boards, warnings, meta: { queries: queries.length, succeeded, comments, candidates: found.length, rejected, elapsed_ms: elapsed } };
+  log.info("hacker news discovery", {
+    queries: queries.length,
+    comments,
+    candidates: found.length,
+    kept: boards.length,
+  });
+  return {
+    boards,
+    warnings,
+    meta: { queries: queries.length, succeeded, comments, candidates: found.length, rejected, elapsed_ms: elapsed },
+  };
 }

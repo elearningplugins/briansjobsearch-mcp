@@ -15,19 +15,26 @@ const PAGE_INTERVAL_MS = 1_200;
 
 /** Wellfound's role slugs are kebab-case: "Senior QA Engineer" -> "qa-engineer". */
 export function roleSlug(role: string): string {
-  return role
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is.
-    .filter((word) => !["senior", "sr", "junior", "jr", "staff", "principal", "lead", "ii", "iii"].includes(word))
-    .join("-");
+  return (
+    role
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(/\s+/)
+      // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is.
+      .filter((word) => !["senior", "sr", "junior", "jr", "staff", "principal", "lead", "ii", "iii"].includes(word))
+      .join("-")
+  );
 }
 
 /** Wellfound writes locations as kebab-case too: "United States" -> "united-states". */
 export function locationSlug(location: string): string {
-  return location.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).join("-");
+  return location
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .join("-");
 }
 
 /** The browse pages to read for a set of roles. */
@@ -120,7 +127,10 @@ export async function discoverWellfound(input: {
     if (index > 0) await sleep(PAGE_INTERVAL_MS);
     // Checked again after the gap: the gap is 1.2s of a budget that can be four, so a check taken only before it starts a 20-second request past the deadline.
     if (outOfTime()) {
-      log.info("wellfound discovery hit its budget during the inter-page gap", { after: index, budget_ms: input.budget_ms });
+      log.info("wellfound discovery hit its budget during the inter-page gap", {
+        after: index,
+        budget_ms: input.budget_ms,
+      });
       stopped = "budget";
       break;
     }
