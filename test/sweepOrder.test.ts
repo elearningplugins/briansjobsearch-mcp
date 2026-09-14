@@ -107,7 +107,11 @@ test("boards in the same tier keep catalog order, so a sweep repeats and can be 
 test("every industry named for a family actually occurs in the shipped catalog", () => {
   // A typo here is invisible at runtime: the family simply matches nothing and
   // the sweep quietly falls back to catalog order without saying so.
-  const shipped = new Set(loadCatalog().map((row) => row.industry).filter(Boolean));
+  const shipped = new Set(
+    loadCatalog()
+      .map((row) => row.industry)
+      .filter(Boolean),
+  );
   const missing: string[] = [];
   for (const [family, industries] of Object.entries(FAMILY_INDUSTRIES)) {
     for (const industry of industries) {

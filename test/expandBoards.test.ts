@@ -1,19 +1,40 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { list, rec } from "../src/core/json.js";
+import { urlOf } from "./helpers/urlOf.js";
+
 import { withDeadline } from "../src/core/deadline.js";
 
-import { expandBoards, boardFromUrl, zohoHost, titleMatches, bambooLocation, applicantProDomainId, applicantProPay, parseTrakstarFeed, pinpointPay, parseTeamtailorFeed, recruiteePay, collapseWorkableJobs, jobDivaLocation, jobDivaRemote, jobDivaPay, dayforcePay, dayforcePostedAt, decodeEntities,
+import {
+  expandBoards,
+  boardFromUrl,
+  zohoHost,
+  titleMatches,
+  bambooLocation,
+  applicantProDomainId,
+  applicantProPay,
+  parseTrakstarFeed,
+  pinpointPay,
+  parseTeamtailorFeed,
+  recruiteePay,
+  collapseWorkableJobs,
+  jobDivaLocation,
+  jobDivaRemote,
+  jobDivaPay,
+  dayforcePay,
+  dayforcePostedAt,
+  decodeEntities,
   embeddedBoardCompanies,
   plainText,
   mentionsAny,
   workableSearchCompany,
   paylocityEmployer,
+  type BoardSource,
 } from "../src/core/expandBoards.js";
-import { boardCacheStats, resetBoardCache } from "../src/core/boardCache.js";
+import { boardCacheStats, resetBoardCache, rememberPostings } from "../src/core/boardCache.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
 import { extractSalary } from "../src/enrich/salary.js";
-import { rememberPostings } from "../src/core/boardCache.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 
@@ -28,10 +49,12 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString(
 function stubGreenhouse(jobs: Array<{ title: string; hours: number }>) {
   const seen: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     seen.push(url);
     return {
-      status: 200, ok: true, url,
+      status: 200,
+      ok: true,
+      url,
       json: async () => ({
         jobs: jobs.map((j, i) => ({
           title: j.title,
@@ -48,32 +71,59 @@ function stubGreenhouse(jobs: Array<{ title: string; hours: number }>) {
 }
 
 test("SmartRecruiters and Breezy board tokens are recognised", () => {
-  assert.deepEqual(boardFromUrl("https://jobs.smartrecruiters.com/ADCEnergy/743999848103226"), { source: "smartrecruiters", token: "ADCEnergy" });
+  assert.deepEqual(boardFromUrl("https://jobs.smartrecruiters.com/ADCEnergy/743999848103226"), {
+    source: "smartrecruiters",
+    token: "ADCEnergy",
+  });
   // Breezy identifies the company by subdomain rather than path.
   assert.deepEqual(boardFromUrl("https://adbro.breezy.hr/p/abc123-role"), { source: "breezy", token: "adbro" });
 });
 
 test("board tokens are read from posting URLs of each supported ATS", () => {
-  assert.deepEqual(boardFromUrl("https://job-boards.greenhouse.io/gympass/jobs/8733968002"), { source: "greenhouse", token: "gympass" });
+  assert.deepEqual(boardFromUrl("https://job-boards.greenhouse.io/gympass/jobs/8733968002"), {
+    source: "greenhouse",
+    token: "gympass",
+  });
   assert.deepEqual(boardFromUrl("https://boards.greenhouse.io/acme/jobs/1"), { source: "greenhouse", token: "acme" });
-  assert.deepEqual(boardFromUrl("https://jobs.lever.co/sprucesystems/abc-def"), { source: "lever", token: "sprucesystems" });
+  assert.deepEqual(boardFromUrl("https://jobs.lever.co/sprucesystems/abc-def"), {
+    source: "lever",
+    token: "sprucesystems",
+  });
   assert.deepEqual(boardFromUrl("https://jobs.ashbyhq.com/harvey/8d09-2528"), { source: "ashby", token: "harvey" });
-  assert.deepEqual(boardFromUrl("https://jobs.dayforcehcm.com/en-US/acams/CANDIDATEPORTAL/jobs/1801"), { source: "dayforce", token: "acams" });
-  assert.deepEqual(boardFromUrl("https://jobs.dayforcehcm.com/acams/CANDIDATEPORTAL"), { source: "dayforce", token: "acams" });
+  assert.deepEqual(boardFromUrl("https://jobs.dayforcehcm.com/en-US/acams/CANDIDATEPORTAL/jobs/1801"), {
+    source: "dayforce",
+    token: "acams",
+  });
+  assert.deepEqual(boardFromUrl("https://jobs.dayforcehcm.com/acams/CANDIDATEPORTAL"), {
+    source: "dayforce",
+    token: "acams",
+  });
 });
 
 test("Dayforce expands its anonymous feed with dates, pay and virtual location", async () => {
   const seen: string[] = [];
   const postedDay = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10);
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     seen.push(url);
-    return new Response(JSON.stringify([{
-      Title: "QA Engineer", Description: "Build reliable tests", CompanyName: "ACAMS",
-      ApplyUrl: "https://jobs.dayforcehcm.com/en-US/acams/CANDIDATEPORTAL/jobs/1/apply",
-      City: "Chicago", State: "IL", Country: "US", DatePosted: `${postedDay}T06:00:00`,
-      MinHiringRate: 95000, MaxHiringRate: 110000, IsVirtualLocation: true,
-    }]), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(
+      JSON.stringify([
+        {
+          Title: "QA Engineer",
+          Description: "Build reliable tests",
+          CompanyName: "ACAMS",
+          ApplyUrl: "https://jobs.dayforcehcm.com/en-US/acams/CANDIDATEPORTAL/jobs/1/apply",
+          City: "Chicago",
+          State: "IL",
+          Country: "US",
+          DatePosted: `${postedDay}T06:00:00`,
+          MinHiringRate: 95000,
+          MaxHiringRate: 110000,
+          IsVirtualLocation: true,
+        },
+      ]),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
   }) as typeof fetch;
   // Calendar-day timestamps from an hour ago can be over 24h old just after UTC midnight.
   const result = await expandBoards({ boards: [{ source: "dayforce", token: "acams" }], freshness_hours: 48 });
@@ -127,7 +177,10 @@ test("only postings inside the window come back, newest first", async () => {
     freshness_hours: 24,
   });
 
-  assert.deepEqual(result.jobs.map((j) => j.title), ["Designer", "Product Manager"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.title),
+    ["Designer", "Product Manager"],
+  );
   assert.equal(result.meta.postings_seen, 3);
   assert.equal(result.meta.fresh, 2);
 });
@@ -161,7 +214,10 @@ test("a role filter matches on every word, not the whole string", async () => {
     urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
     roles: ["Product Manager"],
   });
-  assert.deepEqual(result.jobs.map((j) => j.title), ["Senior Product Manager, Growth"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.title),
+    ["Senior Product Manager, Growth"],
+  );
 });
 
 test("titleMatches needs all words present, in any order", () => {
@@ -178,11 +234,14 @@ test("URLs with no supported board explain why, rather than failing silently", a
 });
 
 test("an undated posting is never presented as fresh", async () => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(),
-    json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
-    text: async () => "",
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
+      text: async () => "",
+    }) as Response) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"] });
   // Returned, because 26 of the 54 sources publish no timestamp and dropping
@@ -193,11 +252,14 @@ test("an undated posting is never presented as fresh", async () => {
 });
 
 test("a strictly dated set is still available on request", async () => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(),
-    json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
-    text: async () => "",
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
+      text: async () => "",
+    }) as Response) as typeof fetch;
   const result = await expandBoards({
     urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
     include_undated: false,
@@ -214,19 +276,22 @@ test("a board with nothing new says so", async () => {
 
 test("the same role posted once per location is collapsed", async () => {
   // One role, three location-specific posting ids: distinct URLs, one job.
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(),
-    json: async () => ({
-      jobs: [0, 1, 2].map((i) => ({
-        title: "Senior Strategist, Programmatic",
-        company_name: "Power Digital",
-        absolute_url: `https://job-boards.greenhouse.io/pd/jobs/${i}`,
-        location: { name: "Remote" },
-        first_published: hoursAgo(2),
-      })),
-    }),
-    text: async () => "",
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({
+        jobs: [0, 1, 2].map((i) => ({
+          title: "Senior Strategist, Programmatic",
+          company_name: "Power Digital",
+          absolute_url: `https://job-boards.greenhouse.io/pd/jobs/${i}`,
+          location: { name: "Remote" },
+          first_published: hoursAgo(2),
+        })),
+      }),
+      text: async () => "",
+    }) as Response) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/pd/jobs/0"] });
   assert.equal(result.jobs.length, 1);
@@ -257,11 +322,16 @@ test("Workday's prose dates are parsed, and vague ones refused", async () => {
 });
 
 test("a day-resolution source is reported as medium confidence, not high", async () => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(),
-    json: async () => ({ jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Remote", postedOn: "Posted Today" }] }),
-    text: async () => "",
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({
+        jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Remote", postedOn: "Posted Today" }],
+      }),
+      text: async () => "",
+    }) as Response) as typeof fetch;
 
   const result = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
   assert.equal(result.jobs.length, 1);
@@ -272,11 +342,18 @@ test("a day-resolution source is reported as medium confidence, not high", async
 test("a Workday board names its company the way every other source does", async () => {
   // The tenant went through raw, so the report read "adient" and "ecolab"
   // beside "Adient"-cased names from every other platform.
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(),
-    json: async () => ({ jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Riverside MO", postedOn: "Posted Today" }] }),
-    text: async () => "",
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({
+        jobPostings: [
+          { title: "Engineer", externalPath: "/job/x", locationsText: "Riverside MO", postedOn: "Posted Today" },
+        ],
+      }),
+      text: async () => "",
+    }) as Response) as typeof fetch;
 
   const result = await expandBoards({ boards: [{ source: "workday", token: "adient.wd3/external" }] });
   assert.equal(result.jobs[0].company, "Adient");
@@ -292,10 +369,15 @@ test("a Workday posting URL yields its tenant and site", () => {
 test("join.com jobs are read out of the embedded Next.js payload", async () => {
   const { parseNextData } = await import("../src/core/expandBoards.js");
   const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
-    props: { pageProps: { initialState: { jobs: { items: [{ id: "1", title: "Engineer", createdAt: "2026-08-20T10:00:00Z" }] } } } },
+    props: {
+      pageProps: {
+        initialState: { jobs: { items: [{ id: "1", title: "Engineer", createdAt: "2026-08-20T10:00:00Z" }] } },
+      },
+    },
   })}</script>`;
   const data = parseNextData(html);
-  assert.equal(data?.props.pageProps.initialState.jobs.items[0].title, "Engineer");
+  const items = rec(rec(rec(rec(data?.props).pageProps).initialState).jobs).items;
+  assert.equal(rec(list(items)[0]).title, "Engineer");
   assert.equal(parseNextData("<html>no payload</html>"), null);
 });
 
@@ -313,17 +395,27 @@ test("Personio's XML feed yields positions with createdAt", async () => {
 
 test("board URLs resolve for the newly supported platforms", () => {
   assert.deepEqual(boardFromUrl("https://join.com/companies/adcell/1660-trainee"), { source: "join", token: "adcell" });
-  assert.deepEqual(boardFromUrl("https://add2-gmbh.jobs.personio.de/job/2742319"), { source: "personio", token: "add2-gmbh" });
-  assert.deepEqual(boardFromUrl("https://jobs.jobvite.com/adeptgroup/job/oYkezfwP"), { source: "jobvite", token: "adeptgroup" });
+  assert.deepEqual(boardFromUrl("https://add2-gmbh.jobs.personio.de/job/2742319"), {
+    source: "personio",
+    token: "add2-gmbh",
+  });
+  assert.deepEqual(boardFromUrl("https://jobs.jobvite.com/adeptgroup/job/oYkezfwP"), {
+    source: "jobvite",
+    token: "adeptgroup",
+  });
   // jobs.jobvite.com/job/<id> carries no company in the path — not a board token.
   assert.equal(boardFromUrl("https://jobs.jobvite.com/job/oYkezfwP"), null);
   assert.equal(boardFromUrl("https://jobs.jobvite.com/job"), null);
   assert.deepEqual(
-    boardFromUrl("https://recruiting2.ultipro.com/ada1005adamc/JobBoard/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd/OpportunityDetail?opportunityId=x"),
+    boardFromUrl(
+      "https://recruiting2.ultipro.com/ada1005adamc/JobBoard/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd/OpportunityDetail?opportunityId=x",
+    ),
     { source: "ultipro", token: "ada1005adamc/298dfc8d-0342-49c0-a4dc-8a2c3497b3bd" },
   );
   assert.deepEqual(
-    boardFromUrl("https://recruiting.paylocity.com/recruiting/jobs/All/8759d8d9-b6f5-49b5-b817-f3c4f69a25ed/ADC/Available-Positions"),
+    boardFromUrl(
+      "https://recruiting.paylocity.com/recruiting/jobs/All/8759d8d9-b6f5-49b5-b817-f3c4f69a25ed/ADC/Available-Positions",
+    ),
     { source: "paylocity", token: "8759d8d9-b6f5-49b5-b817-f3c4f69a25ed" },
   );
 });
@@ -331,32 +423,69 @@ test("board URLs resolve for the newly supported platforms", () => {
 test("pay is fetched for the survivors, since board listings omit it", async () => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     requested.push(url);
     // The board listing carries no pay at all.
     if (url.includes("/boards/acme/jobs") && !/jobs\/\d+$/.test(url)) {
-      return { status: 200, ok: true, url, text: async () => "", json: async () => ({
-        jobs: [{ title: "QA Engineer", company_name: "Acme", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/7", location: { name: "Remote" }, first_published: hoursAgo(2) }],
-      }) } as Response;
+      return {
+        status: 200,
+        ok: true,
+        url,
+        text: async () => "",
+        json: async () => ({
+          jobs: [
+            {
+              title: "QA Engineer",
+              company_name: "Acme",
+              absolute_url: "https://job-boards.greenhouse.io/acme/jobs/7",
+              location: { name: "Remote" },
+              first_published: hoursAgo(2),
+            },
+          ],
+        }),
+      } as Response;
     }
     // The posting itself states it.
-    return { status: 200, ok: true, url, text: async () => "", json: async () => ({
-      content: "&lt;p&gt;The range is $135,000-$170,000 per year.&lt;/p&gt;",
-    }) } as Response;
+    return {
+      status: 200,
+      ok: true,
+      url,
+      text: async () => "",
+      json: async () => ({
+        content: "&lt;p&gt;The range is $135,000-$170,000 per year.&lt;/p&gt;",
+      }),
+    } as Response;
   }) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"] });
   assert.equal(result.jobs[0].salary, "$135,000-$170,000 per year");
-  assert.ok(requested.some((u) => /jobs\/7$/.test(u)), "it must open the posting to find pay");
+  assert.ok(
+    requested.some((u) => /jobs\/7$/.test(u)),
+    "it must open the posting to find pay",
+  );
 });
 
 test("defer_salary: true skips the extra request", async () => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    requested.push(input.toString());
-    return { status: 200, ok: true, url: input.toString(), text: async () => "", json: async () => ({
-      jobs: [{ title: "QA Engineer", company_name: "Acme", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/7", location: { name: "Remote" }, first_published: hoursAgo(2) }],
-    }) } as Response;
+    requested.push(urlOf(input));
+    return {
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      text: async () => "",
+      json: async () => ({
+        jobs: [
+          {
+            title: "QA Engineer",
+            company_name: "Acme",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/7",
+            location: { name: "Remote" },
+            first_published: hoursAgo(2),
+          },
+        ],
+      }),
+    } as Response;
   }) as typeof fetch;
 
   const result = await expandBoards({ urls: ["https://job-boards.greenhouse.io/acme/jobs/1"], defer_salary: true });
@@ -375,17 +504,23 @@ test("board tokens are made presentable without guessing", async () => {
 });
 
 test("ADP requisitions are read with their post dates", async () => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(), text: async () => "",
-    json: async () => ({
-      jobRequisitions: [{
-        itemID: "9205227542328_1",
-        requisitionTitle: "Flagger Supervisor",
-        postDate: hoursAgo(5),
-        requisitionLocations: [{ nameCode: { shortName: " Kingston, NY, US" } }],
-      }],
-    }),
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      text: async () => "",
+      json: async () => ({
+        jobRequisitions: [
+          {
+            itemID: "9205227542328_1",
+            requisitionTitle: "Flagger Supervisor",
+            postDate: hoursAgo(5),
+            requisitionLocations: [{ nameCode: { shortName: " Kingston, NY, US" } }],
+          },
+        ],
+      }),
+    }) as Response) as typeof fetch;
 
   const result = await expandBoards({
     boards: [{ source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715" }],
@@ -400,7 +535,9 @@ test("ADP requisitions are read with their post dates", async () => {
 
 test("an ADP career URL yields its cid", () => {
   assert.deepEqual(
-    boardFromUrl("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=33574b24-a1c3-467a-bbff-bb9062661715"),
+    boardFromUrl(
+      "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=33574b24-a1c3-467a-bbff-bb9062661715",
+    ),
     { source: "adp", token: "33574b24-a1c3-467a-bbff-bb9062661715" },
   );
   // No cid means no board to expand.
@@ -416,7 +553,10 @@ test("a posting dated in the future is a broken feed, not a fresh job", async ()
     urls: ["https://job-boards.greenhouse.io/acme/jobs/1"],
     defer_salary: true,
   });
-  assert.deepEqual(result.jobs.map((j) => j.title), ["Real"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.title),
+    ["Real"],
+  );
 });
 
 test("a small clock skew is tolerated rather than treated as future-dated", async () => {
@@ -435,7 +575,7 @@ test("a small clock skew is tolerated rather than treated as future-dated", asyn
 test("an unreachable board is reported separately from an empty one", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     // Ashby: one token 404s, the other returns a real but empty board.
     if (url.includes("/gone")) return new Response("no", { status: 404 });
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
@@ -482,10 +622,7 @@ test("tokens survive names that would not round-trip through a display name", ()
     boardFromUrl("https://job-boards.greenhouse.io/paretocaptiveservicesllc/jobs/4705528006")?.token,
     "paretocaptiveservicesllc",
   );
-  assert.equal(
-    boardFromUrl("https://job-boards.greenhouse.io/alphafmcroles/jobs/8729829002")?.token,
-    "alphafmcroles",
-  );
+  assert.equal(boardFromUrl("https://job-boards.greenhouse.io/alphafmcroles/jobs/8729829002")?.token, "alphafmcroles");
 });
 
 // --- find_jobs expands boards itself ----------------------------------------
@@ -503,20 +640,22 @@ test("find_jobs expands the boards behind its search hits", async () => {
     name: "stub",
     concurrency: 1,
     async search() {
-      return [{
-        url: "https://job-boards.greenhouse.io/stubco/jobs/1",
-        title: "QA Engineer at StubCo",
-        snippet: "",
-        source: "greenhouse",
-      }];
+      return [
+        {
+          url: "https://job-boards.greenhouse.io/stubco/jobs/1",
+          title: "QA Engineer at StubCo",
+          snippet: "",
+          source: "greenhouse",
+        },
+      ];
     },
     async close() {},
   };
 
   const expandedUrls: string[] = [];
   const original = globalThis.fetch;
-  globalThis.fetch = (async (input: any) => {
-    const url = String(input?.url ?? input);
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
     // The board request is the thing under test: it proves the stale hit was
     // treated as a pointer to a board rather than as a job.
     if (url.includes("boards-api.greenhouse.io")) {
@@ -532,11 +671,14 @@ test("find_jobs expands the boards behind its search hits", async () => {
         provider,
         skipLiveness: true,
         sweep: (async () => ({
-          jobs: [], warnings: [],
+          jobs: [],
+          warnings: [],
           meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 },
         })) as never,
         vendorSearch: (async () => ({
-          jobs: [], boards: [], warnings: [],
+          jobs: [],
+          boards: [],
+          warnings: [],
           meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
         })) as never,
       },
@@ -574,14 +716,14 @@ test("an Oracle URL with no site falls back to the default site", () => {
 });
 
 test("JazzHR and isolved take their token from the subdomain", () => {
-  assert.deepEqual(
-    boardFromUrl("https://10pearls.applytojob.com/apply/3jbnEGJNrN/Senior-Desktop-Support-Engineer"),
-    { source: "jazzhr", token: "10pearls" },
-  );
-  assert.deepEqual(
-    boardFromUrl("https://shepherdofthevalley.isolvedhire.com/jobs/1842942"),
-    { source: "isolved", token: "shepherdofthevalley" },
-  );
+  assert.deepEqual(boardFromUrl("https://10pearls.applytojob.com/apply/3jbnEGJNrN/Senior-Desktop-Support-Engineer"), {
+    source: "jazzhr",
+    token: "10pearls",
+  });
+  assert.deepEqual(boardFromUrl("https://shepherdofthevalley.isolvedhire.com/jobs/1842942"), {
+    source: "isolved",
+    token: "shepherdofthevalley",
+  });
 });
 
 // --- A refused board is not an empty one ------------------------------------
@@ -604,15 +746,12 @@ test("Workday tokens keep tenant and site together", () => {
 // field names — the feed also states pay and an explicit remote flag.
 
 test("JobScore board tokens come from the careers path", () => {
-  assert.deepEqual(
-    boardFromUrl("https://careers.jobscore.com/careers/accelmarketingsolutionsinc/feed"),
-    { source: "jobscore", token: "accelmarketingsolutionsinc" },
-  );
+  assert.deepEqual(boardFromUrl("https://careers.jobscore.com/careers/accelmarketingsolutionsinc/feed"), {
+    source: "jobscore",
+    token: "accelmarketingsolutionsinc",
+  });
   // Its apply links carry the job in a query string and name no company.
-  assert.equal(
-    boardFromUrl("https://careers.jobscore.com/apply_flow/applications/go?job_id=x")?.source,
-    undefined,
-  );
+  assert.equal(boardFromUrl("https://careers.jobscore.com/apply_flow/applications/go?job_id=x")?.source, undefined);
 });
 
 test("a BambooHR board token is read from its subdomain", () => {
@@ -625,7 +764,7 @@ test("BambooHR postings take their date and pay from the detail endpoint", async
   // the listing would date every BambooHR posting null and reject the platform,
   // which is exactly the mistake this integration exists to correct.
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     const body = url.endsWith("/list")
       ? {
           meta: { totalCount: 1 },
@@ -644,7 +783,12 @@ test("BambooHR postings take their date and pay from the detail endpoint", async
     return { ok: true, status: 200, text: async () => JSON.stringify(body) } as Response;
   }) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "bamboohr", token: "tctnetwork" }], roles: ["QA Engineer"], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "bamboohr", token: "tctnetwork" }],
+    roles: ["QA Engineer"],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "QA Engineer");
   assert.ok(job, "the posting should survive the board expansion");
   assert.equal(job!.posted_at, "2026-08-14T00:00:00.000Z");
@@ -661,57 +805,81 @@ test("BambooHR compensation that states no figure yields no salary", () => {
 });
 
 test("a BambooHR location is built from whichever shape the posting uses", () => {
-  assert.equal(bambooLocation({ location: { city: "Akron", state: "Ohio", addressCountry: "United States" } }), "Akron, Ohio, United States");
+  assert.equal(
+    bambooLocation({ location: { city: "Akron", state: "Ohio", addressCountry: "United States" } }),
+    "Akron, Ohio, United States",
+  );
   // Postings with no street address carry an atsLocation instead.
   assert.equal(bambooLocation({ location: { city: null }, atsLocation: { country: "Argentina" } }), "Argentina");
   assert.equal(bambooLocation({}), "");
 });
 
 test("an ApplicantPro board token is read from its subdomain", () => {
-  assert.deepEqual(boardFromUrl("https://harneydh.applicantpro.com/jobs/4162010"), { source: "applicantpro", token: "harneydh" });
+  assert.deepEqual(boardFromUrl("https://harneydh.applicantpro.com/jobs/4162010"), {
+    source: "applicantpro",
+    token: "harneydh",
+  });
   assert.equal(boardFromUrl("https://www.applicantpro.com/openings/harneydh"), null);
 });
 
 test("an ApplicantPro board is addressed by the numeric id in its page", () => {
-  assert.equal(applicantProDomainId('{ componentData: { organizationId : 9154, domainId : 11796, getParams :'), "11796");
+  assert.equal(
+    applicantProDomainId("{ componentData: { organizationId : 9154, domainId : 11796, getParams :"),
+    "11796",
+  );
   assert.equal(applicantProDomainId("<html>no bootstrap here</html>"), null);
 });
 
 test("ApplicantPro pay keeps one-sided ranges and marks currency only for US postings", () => {
-  assert.equal(applicantProPay({ minSalary: "40.47", maxSalary: "54.39", payTypeFrame: "per hour", iso3: "USA" }), "$40.47 - $54.39 per hour");
+  assert.equal(
+    applicantProPay({ minSalary: "40.47", maxSalary: "54.39", payTypeFrame: "per hour", iso3: "USA" }),
+    "$40.47 - $54.39 per hour",
+  );
   // Boards routinely state a floor and no ceiling.
-  assert.equal(applicantProPay({ minSalary: "26.90", maxSalary: "", payTypeFrame: "per hour", iso3: "USA" }), "from $26.90 per hour");
+  assert.equal(
+    applicantProPay({ minSalary: "26.90", maxSalary: "", payTypeFrame: "per hour", iso3: "USA" }),
+    "from $26.90 per hour",
+  );
   // No currency is stated anywhere in the payload, so a non-US posting gets no
   // dollar sign rather than a wrong one.
-  assert.equal(applicantProPay({ minSalary: "80,000", maxSalary: "95,000", payTypeFrame: "per year", iso3: "CAN" }), "80,000 - 95,000 per year");
+  assert.equal(
+    applicantProPay({ minSalary: "80,000", maxSalary: "95,000", payTypeFrame: "per year", iso3: "CAN" }),
+    "80,000 - 95,000 per year",
+  );
   assert.equal(applicantProPay({ minSalary: "", maxSalary: "" }), null);
 });
 
 test("ApplicantPro postings take date, workplace type and pay from the board feed", async () => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     const body = url.includes("/core/jobs/")
       ? JSON.stringify({
           data: {
-            jobs: [{
-              id: 4162010,
-              title: "QA Analyst",
-              jobUrl: "https://harneydh.applicantpro.com/jobs/4162010",
-              startDateRef: "Jul 29, 2026",
-              workplaceType: "Remote",
-              jobLocation: "557 West Washington Street, Burns, OR, USA",
-              iso3: "USA",
-              minSalary: "57,603.52",
-              maxSalary: "77,396.80",
-              payTypeFrame: "per year",
-            }],
+            jobs: [
+              {
+                id: 4162010,
+                title: "QA Analyst",
+                jobUrl: "https://harneydh.applicantpro.com/jobs/4162010",
+                startDateRef: "Jul 29, 2026",
+                workplaceType: "Remote",
+                jobLocation: "557 West Washington Street, Burns, OR, USA",
+                iso3: "USA",
+                minSalary: "57,603.52",
+                maxSalary: "77,396.80",
+                payTypeFrame: "per year",
+              },
+            ],
           },
         })
       : "{ componentData: { domainId : 11796, } }";
     return { ok: true, status: 200, text: async () => body } as Response;
   }) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "applicantpro", token: "harneydh" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "applicantpro", token: "harneydh" }],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "QA Analyst");
   assert.ok(job, "the posting should survive the board expansion");
   assert.equal(job!.posted_at, "2026-07-29T00:00:00.000Z");
@@ -722,9 +890,15 @@ test("ApplicantPro postings take date, workplace type and pay from the board fee
 });
 
 test("Trakstar board tokens are read from both its hosts", () => {
-  assert.deepEqual(boardFromUrl("https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4"), { source: "trakstar", token: "sunsetsignsoc" });
+  assert.deepEqual(boardFromUrl("https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4"), {
+    source: "trakstar",
+    token: "sunsetsignsoc",
+  });
   // Trakstar was Recruiterbox, and its own feeds still link the old domain.
-  assert.deepEqual(boardFromUrl("https://getharvest.recruiterbox.com/jobs/fk0csr/?apply=true"), { source: "trakstar", token: "getharvest" });
+  assert.deepEqual(boardFromUrl("https://getharvest.recruiterbox.com/jobs/fk0csr/?apply=true"), {
+    source: "trakstar",
+    token: "getharvest",
+  });
 });
 
 test("a Trakstar feed item yields a dated posting on the live host", async () => {
@@ -739,7 +913,11 @@ test("a Trakstar feed item yields a dated posting on the live host", async () =>
   </item></channel></rss>`;
   globalThis.fetch = (async () => ({ ok: true, status: 200, text: async () => xml }) as Response) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "trakstar", token: "sunsetsignsoc" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "trakstar", token: "sunsetsignsoc" }],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "Sign Designer");
   assert.ok(job, "the feed item should survive the board expansion");
   assert.equal(job!.location, "Anaheim, California, United States");
@@ -755,17 +933,28 @@ test("a Trakstar feed with no items is an empty board, not a broken one", () => 
 });
 
 test("a Pinpoint board token is read from its subdomain", () => {
-  assert.deepEqual(boardFromUrl("https://photonic.pinpointhq.com/en/postings/1995ce7d"), { source: "pinpoint", token: "photonic" });
+  assert.deepEqual(boardFromUrl("https://photonic.pinpointhq.com/en/postings/1995ce7d"), {
+    source: "pinpoint",
+    token: "photonic",
+  });
 });
 
 test("Pinpoint prefers its structured pay fields to its prose", () => {
   assert.equal(
-    pinpointPay({ compensation_minimum: "80000", compensation_maximum: "95000", compensation_currency: "GBP", compensation_frequency: "annual" }),
+    pinpointPay({
+      compensation_minimum: "80000",
+      compensation_maximum: "95000",
+      compensation_currency: "GBP",
+      compensation_frequency: "annual",
+    }),
     "80000 - 95000 GBP annual",
   );
   // The prose is the fallback, and it carries the currency the fields would have.
   assert.equal(
-    pinpointPay({ compensation: "The base annual salary range is $158,200 to $217,600 CAD.", compensation_visible: true }),
+    pinpointPay({
+      compensation: "The base annual salary range is $158,200 to $217,600 CAD.",
+      compensation_visible: true,
+    }),
     "$158,200 to $217,600 CAD",
   );
   // An employer who chose to hide pay should not have it scraped back out.
@@ -775,23 +964,36 @@ test("Pinpoint prefers its structured pay fields to its prose", () => {
 
 test("Pinpoint dates a posting from its page, since the board feed states none", async () => {
   const page = `<script type="application/ld+json">${JSON.stringify({
-    "@type": "JobPosting", title: "Test Engineer", datePosted: "2026-07-31T09:00:00+00:00",
+    "@type": "JobPosting",
+    title: "Test Engineer",
+    datePosted: "2026-07-31T09:00:00+00:00",
   })}</script>`;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     const body = url.endsWith("/postings.json")
-      ? JSON.stringify({ data: [{
-          id: "1", title: "Test Engineer",
-          url: "https://photonic.pinpointhq.com/en/postings/abc",
-          workplace_type: "remote", workplace_type_text: "Remote",
-          location: { city: "Coquitlam", name: "British Columbia, Canada" },
-          compensation_visible: true, compensation: "$130,000 to $150,000 CAD",
-        }] })
+      ? JSON.stringify({
+          data: [
+            {
+              id: "1",
+              title: "Test Engineer",
+              url: "https://photonic.pinpointhq.com/en/postings/abc",
+              workplace_type: "remote",
+              workplace_type_text: "Remote",
+              location: { city: "Coquitlam", name: "British Columbia, Canada" },
+              compensation_visible: true,
+              compensation: "$130,000 to $150,000 CAD",
+            },
+          ],
+        })
       : page;
     return { ok: true, status: 200, text: async () => body } as Response;
   }) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "pinpoint", token: "photonic" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "pinpoint", token: "photonic" }],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "Test Engineer");
   assert.ok(job, "the posting should survive the board expansion");
   assert.equal(job!.posted_at, "2026-07-31T09:00:00.000Z");
@@ -800,8 +1002,14 @@ test("Pinpoint dates a posting from its page, since the board feed states none",
 });
 
 test("Teamtailor and Recruitee board tokens are read from their subdomains", () => {
-  assert.deepEqual(boardFromUrl("https://footasylum.teamtailor.com/jobs/8265658-talent-acquisition-specialist"), { source: "teamtailor", token: "footasylum" });
-  assert.deepEqual(boardFromUrl("https://rebuy.recruitee.com/o/senior-data-scientist"), { source: "recruitee", token: "rebuy" });
+  assert.deepEqual(boardFromUrl("https://footasylum.teamtailor.com/jobs/8265658-talent-acquisition-specialist"), {
+    source: "teamtailor",
+    token: "footasylum",
+  });
+  assert.deepEqual(boardFromUrl("https://rebuy.recruitee.com/o/senior-data-scientist"), {
+    source: "recruitee",
+    token: "rebuy",
+  });
   // Recruitee's own support site is not a board.
   assert.equal(boardFromUrl("https://support.recruitee.com/en/articles/1066242"), null);
 });
@@ -824,7 +1032,10 @@ test("a Teamtailor feed states remoteness rather than leaving it to be guessed",
 });
 
 test("Recruitee pay keeps its stated currency and period, and one-sided ranges", () => {
-  assert.equal(recruiteePay({ min: "4850", max: "5350", currency: "PLN", period: "month" }), "4850 - 5350 PLN per month");
+  assert.equal(
+    recruiteePay({ min: "4850", max: "5350", currency: "PLN", period: "month" }),
+    "4850 - 5350 PLN per month",
+  );
   // A currency this tool would otherwise never guess right.
   assert.equal(recruiteePay({ min: null, max: "16", currency: "USD", period: "hour" }), "up to 16 USD per hour");
   assert.equal(recruiteePay({ min: "16", max: null, currency: "USD", period: "hour" }), "from 16 USD per hour");
@@ -833,20 +1044,31 @@ test("Recruitee pay keeps its stated currency and period, and one-sided ranges",
 });
 
 test("a Recruitee offer is dated by when it was published, not drafted", async () => {
-  globalThis.fetch = (async () => ({
-    ok: true, status: 200,
-    text: async () => JSON.stringify({ offers: [{
-      title: "Senior Data Scientist",
-      created_at: "2026-08-04 07:42:06 UTC",
-      published_at: "2026-08-12 08:21:42 UTC",
-      location: "Berlin, Berlin, Germany",
-      remote: false,
-      careers_url: "https://rebuy.recruitee.com/o/senior-data-scientist",
-      salary: { min: "120", max: "140", currency: "EUR", period: "hour" },
-    }] }),
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          offers: [
+            {
+              title: "Senior Data Scientist",
+              created_at: "2026-08-04 07:42:06 UTC",
+              published_at: "2026-08-12 08:21:42 UTC",
+              location: "Berlin, Berlin, Germany",
+              remote: false,
+              careers_url: "https://rebuy.recruitee.com/o/senior-data-scientist",
+              salary: { min: "120", max: "140", currency: "EUR", period: "hour" },
+            },
+          ],
+        }),
+    }) as Response) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "recruitee", token: "rebuy" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "recruitee", token: "rebuy" }],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "Senior Data Scientist");
   assert.ok(job, "the offer should survive the board expansion");
   // created_at is eight days earlier; the question being asked is when it went live.
@@ -856,7 +1078,10 @@ test("a Recruitee offer is dated by when it was published, not drafted", async (
 });
 
 test("Workable board tokens are read from both its hosts", () => {
-  assert.deepEqual(boardFromUrl("https://apply.workable.com/wantable-careers/"), { source: "workable", token: "wantable-careers" });
+  assert.deepEqual(boardFromUrl("https://apply.workable.com/wantable-careers/"), {
+    source: "workable",
+    token: "wantable-careers",
+  });
   assert.deepEqual(boardFromUrl("https://hotjar.workable.com/jobs/123"), { source: "workable", token: "hotjar" });
   // A bare posting link names no account, so it cannot say whose board it is.
   assert.equal(boardFromUrl("https://apply.workable.com/j/1E25CD145B"), null);
@@ -868,7 +1093,13 @@ test("a Workable job repeated per location collapses to the most specific row", 
   const collapsed = collapseWorkableJobs([
     { shortcode: "1E25CD145B", title: "Account Executive", city: "", state: "", country: "South Africa" },
     { shortcode: "1E25CD145B", title: "Account Executive", city: "", state: "Gauteng", country: "South Africa" },
-    { shortcode: "1E25CD145B", title: "Account Executive", city: "Cape Town", state: "Western Cape", country: "South Africa" },
+    {
+      shortcode: "1E25CD145B",
+      title: "Account Executive",
+      city: "Cape Town",
+      state: "Western Cape",
+      country: "South Africa",
+    },
     { shortcode: "OTHER", title: "Bookkeeper", city: "Durban", state: "", country: "South Africa" },
   ]);
   assert.equal(collapsed.length, 2);
@@ -877,19 +1108,35 @@ test("a Workable job repeated per location collapses to the most specific row", 
 });
 
 test("a Workable posting is dated when it went live and named by the feed", async () => {
-  globalThis.fetch = (async () => ({
-    ok: true, status: 200,
-    text: async () => JSON.stringify({ name: "Exec", jobs: [{
-      shortcode: "ABC123", title: "QA Engineer",
-      published_on: "2026-08-09", created_at: "2026-07-01",
-      city: "San Francisco", state: "California", country: "United States",
-      telecommuting: true,
-      url: "https://apply.workable.com/j/ABC123",
-      description: "<p>We pay $120,000 - $150,000 per year</p>",
-    }] }),
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          name: "Exec",
+          jobs: [
+            {
+              shortcode: "ABC123",
+              title: "QA Engineer",
+              published_on: "2026-08-09",
+              created_at: "2026-07-01",
+              city: "San Francisco",
+              state: "California",
+              country: "United States",
+              telecommuting: true,
+              url: "https://apply.workable.com/j/ABC123",
+              description: "<p>We pay $120,000 - $150,000 per year</p>",
+            },
+          ],
+        }),
+    }) as Response) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "workable", token: "exec" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "workable", token: "exec" }],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "QA Engineer");
   assert.ok(job, "the posting should survive the board expansion");
   // created_at is five weeks earlier; the question is when it went live.
@@ -901,21 +1148,86 @@ test("a Workable posting is dated when it went live and named by the feed", asyn
   assert.match(String(job!.salary), /120,000/);
 });
 
+test("a malformed row in a board feed does not discard the board's valid postings", async (t) => {
+  // Every feed is narrowed through records() at the boundary, so a null or a
+  // string where a posting should be is dropped rather than thrown on — which
+  // previously reported the whole board unreadable and lost every real job.
+  const valid = {
+    id: "90",
+    shortcode: "ABC123",
+    title: "QA Engineer",
+    jobOpeningName: "QA Engineer",
+    url: "https://example.test/j/ABC123",
+    careers_url: "https://example.test/o/qa-engineer",
+    jobUrl: "https://example.test/jobs/90",
+    published_on: "2026-08-09",
+    published_at: "2026-08-09T00:00:00Z",
+    startDateRef: "Aug 9, 2026",
+    location: { name: "Remote", city: "" },
+  };
+  const rows = [null, "not a posting", 42, valid];
+  const feeds: Array<{ source: BoardSource; token: string; body: (url: string) => unknown }> = [
+    { source: "workable", token: "exec", body: () => ({ name: "Exec", jobs: rows }) },
+    { source: "recruitee", token: "acme", body: () => ({ offers: rows }) },
+    {
+      source: "pinpoint",
+      token: "photonic",
+      body: (url) => (url.endsWith("/postings.json") ? { data: rows } : "<html></html>"),
+    },
+    {
+      source: "bamboohr",
+      token: "tct",
+      body: (url) => (url.endsWith("/list") ? { result: rows } : { result: { jobOpening: {} } }),
+    },
+    {
+      source: "applicantpro",
+      token: "harneydh",
+      body: (url) =>
+        url.includes("/core/jobs/") ? { data: { jobs: rows } } : "{ componentData: { domainId : 11796, } }",
+    },
+  ];
+  for (const feed of feeds) {
+    await t.test(feed.source, async () => {
+      resetBoardCache();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const body = feed.body(urlOf(input));
+        const textBody = typeof body === "string" ? body : JSON.stringify(body);
+        return { ok: true, status: 200, url: urlOf(input), text: async () => textBody } as Response;
+      }) as typeof fetch;
+      const result = await expandBoards({
+        boards: [{ source: feed.source, token: feed.token }],
+        freshness_hours: 24 * 365 * 20,
+        include_undated: true,
+        defer_salary: true,
+      });
+      assert.equal(result.meta.boards[0]?.reachable, true, `${feed.source}: the board is still readable`);
+      assert.deepEqual(
+        result.jobs.map((j) => j.title),
+        ["QA Engineer"],
+        `${feed.source}: the valid posting survives its malformed neighbours`,
+      );
+    });
+  }
+});
+
 test("a JobDiva board token carries both the portal host and its account", () => {
   assert.deepEqual(
     boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?a=abc123&from=COMP&id=32912683"),
     { source: "jobdiva", token: "www1:abc123" },
   );
-  assert.deepEqual(boardFromUrl("https://www2.jobdiva.com/portal/?a=xyz789"), { source: "jobdiva", token: "www2:xyz789" });
+  assert.deepEqual(boardFromUrl("https://www2.jobdiva.com/portal/?a=xyz789"), {
+    source: "jobdiva",
+    token: "www2:xyz789",
+  });
   // Without the account there is no board to read.
   assert.equal(boardFromUrl("https://www1.jobdiva.com/candidates/myjobs/openjob_outside.jsp?id=1"), null);
 });
 
 test("Zoho Recruit board tokens come from the subdomain", () => {
-  assert.deepEqual(
-    boardFromUrl("https://embracesoftwareinc.zohorecruit.com/jobs/Careers"),
-    { source: "zoho", token: "embracesoftwareinc" },
-  );
+  assert.deepEqual(boardFromUrl("https://embracesoftwareinc.zohorecruit.com/jobs/Careers"), {
+    source: "zoho",
+    token: "embracesoftwareinc",
+  });
   assert.deepEqual(
     boardFromUrl(
       "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
@@ -967,9 +1279,7 @@ test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", asy
 test("expand_boards returns the full Zoho Careers list when undated roles are kept", async () => {
   stubEmbraceZoho();
   const result = await expandBoards({
-    urls: [
-      "https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer",
-    ],
+    urls: ["https://embracesoftwareinc.zohorecruit.com/jobs/careers/720166000044120234/Senior-QA-Automation-Engineer"],
     // No role filter: every open posting. Dates are skipped cost for this assertion —
     // include_undated keeps list rows that have not been detail-fetched yet.
     include_undated: true,
@@ -986,7 +1296,7 @@ test("expand_boards returns the full Zoho Careers list when undated roles are ke
 test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    requested.push(input.toString());
+    requested.push(urlOf(input));
     return new Response("", { status: 404 });
   }) as typeof fetch;
   const result = await expandBoards({
@@ -1041,7 +1351,11 @@ test("a JobDiva posting is dated to the minute and named by its agency", async (
   </job></jobs></outertag>`;
   globalThis.fetch = (async () => ({ ok: true, status: 200, text: async () => xml }) as Response) as typeof fetch;
 
-  const result = await expandBoards({ boards: [{ source: "jobdiva", token: "www1:abc" }], freshness_hours: 24 * 365 * 20, include_undated: true });
+  const result = await expandBoards({
+    boards: [{ source: "jobdiva", token: "www1:abc" }],
+    freshness_hours: 24 * 365 * 20,
+    include_undated: true,
+  });
   const job = result.jobs.find((j) => j.title === "DevOps Engineer");
   assert.ok(job, "the posting should survive the board expansion");
   assert.equal(job!.posted_at, "2026-08-25T16:26:00.000Z");
@@ -1074,14 +1388,29 @@ test("a body that fails mid-read is retried, not reported as an unreadable board
     attempt++;
     if (attempt === 1) {
       return {
-        ok: true, status: 200,
-        text: async () => { throw new TypeError("terminated"); },
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new TypeError("terminated");
+        },
       } as unknown as Response;
     }
-    return { ok: true, status: 200, text: async () => JSON.stringify({ offers: [{
-      title: "Data Engineer", published_at: "2026-08-20 08:00:00 UTC",
-      location: "Remote", remote: true, careers_url: "https://x.recruitee.com/o/data-engineer",
-    }] }) } as Response;
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          offers: [
+            {
+              title: "Data Engineer",
+              published_at: "2026-08-20 08:00:00 UTC",
+              location: "Remote",
+              remote: true,
+              careers_url: "https://x.recruitee.com/o/data-engineer",
+            },
+          ],
+        }),
+    } as Response;
   }) as typeof fetch;
 
   const result = await expandBoards({ boards: [{ source: "recruitee", token: "x" }], freshness_hours: 24 * 365 * 20 });
@@ -1101,9 +1430,7 @@ test("a day-resolution Zoho date one day ahead of UTC is kept, not read as a bro
   const pinned = Date.parse("2026-08-25T12:00:00Z");
   Date.now = () => pinned;
   const tomorrow = "2026-08-26";
-  const jobs = [
-    { Client_Name: "Tech", Posting_Title: "QA Engineer", id: "77", Publish: true, Remote_Job: true },
-  ];
+  const jobs = [{ Client_Name: "Tech", Posting_Title: "QA Engineer", id: "77", Publish: true, Remote_Job: true }];
   const careers = `<input type="hidden" value="${JSON.stringify(jobs).replace(/"/g, "&#34;")}" id="jobs">`;
 
   globalThis.fetch = (async (url: string) =>
@@ -1111,10 +1438,7 @@ test("a day-resolution Zoho date one day ahead of UTC is kept, not read as a bro
       ok: true,
       status: 200,
       headers: new Headers({ "content-type": "text/html" }),
-      text: async () =>
-        String(url).includes("/jobs/careers/")
-          ? `Date_Opened\\x22:\\x22${tomorrow}\\x22`
-          : careers,
+      text: async () => (String(url).includes("/jobs/careers/") ? `Date_Opened\\x22:\\x22${tomorrow}\\x22` : careers),
     }) as unknown as Response) as unknown as typeof fetch;
 
   let result;
@@ -1233,7 +1557,6 @@ test("board roots and posting URLs read back as the same board", () => {
   }
 });
 
-
 test("Workable's own aggregate job board is not a company board", () => {
   // jobs.workable.com/view/<code>/... is Workable's cross-company listing. Read
   // as a subdomain token it becomes the board "jobs", which expands to nothing
@@ -1254,13 +1577,25 @@ test("a Zoho board on a regional data centre is a board", () => {
   // Zoho runs zohorecruit.in, .eu and .com.au alongside .com, and 1,605 of the
   // 4,250 catalogued Zoho boards live on one of them. Matching only .com made
   // 38% of them unreachable while their URLs sat in the catalog unused.
-  assert.deepEqual(boardFromUrl("https://facctum.zohorecruit.in/jobs/Careers"), { source: "zoho", token: "facctum:in" });
-  assert.deepEqual(boardFromUrl("https://iconic-heads.zohorecruit.eu/jobs/Careers"), { source: "zoho", token: "iconic-heads:eu" });
-  assert.deepEqual(boardFromUrl("https://acme.zohorecruit.com.au/jobs/Careers"), { source: "zoho", token: "acme:com.au" });
+  assert.deepEqual(boardFromUrl("https://facctum.zohorecruit.in/jobs/Careers"), {
+    source: "zoho",
+    token: "facctum:in",
+  });
+  assert.deepEqual(boardFromUrl("https://iconic-heads.zohorecruit.eu/jobs/Careers"), {
+    source: "zoho",
+    token: "iconic-heads:eu",
+  });
+  assert.deepEqual(boardFromUrl("https://acme.zohorecruit.com.au/jobs/Careers"), {
+    source: "zoho",
+    token: "acme:com.au",
+  });
 });
 
 test("a .com Zoho board keeps its bare token, so nothing already stored changes", () => {
-  assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/jobs/Careers"), { source: "zoho", token: "numentica" });
+  assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/jobs/Careers"), {
+    source: "zoho",
+    token: "numentica",
+  });
   assert.deepEqual(boardFromUrl("https://numentica.zohorecruit.com/"), { source: "zoho", token: "numentica" });
 });
 
@@ -1381,11 +1716,25 @@ test("a board the deadline cut off is retried later, not blacklisted for the ses
 
     let calls = 0;
     const board = {
-      jobs: [{ title: "QA Engineer", jobUrl: `https://jobs.ashbyhq.com/${token}/1`, publishedAt: "2026-08-26T00:00:00.000Z", location: "Remote", isRemote: true, isListed: true }],
+      jobs: [
+        {
+          title: "QA Engineer",
+          jobUrl: `https://jobs.ashbyhq.com/${token}/1`,
+          publishedAt: "2026-08-26T00:00:00.000Z",
+          location: "Remote",
+          isRemote: true,
+          isListed: true,
+        },
+      ],
     };
     globalThis.fetch = (async () => {
       calls++;
-      return { ok: true, status: 200, json: async () => board, text: async () => JSON.stringify(board) } as unknown as Response;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => board,
+        text: async () => JSON.stringify(board),
+      } as unknown as Response;
     }) as unknown as typeof fetch;
 
     const retried = await expandBoards({
@@ -1497,14 +1846,22 @@ test("limit 0 returns everything the boards matched", async () => {
   rememberPostings(`${board.source}:${board.token}`, postings);
 
   const capped = await expandBoards({
-    boards: [board], roles: ["QA Engineer"], freshness_hours: 744,
-    limit: 200, max_age_ms: 60_000, defer_salary: true,
+    boards: [board],
+    roles: ["QA Engineer"],
+    freshness_hours: 744,
+    limit: 200,
+    max_age_ms: 60_000,
+    defer_salary: true,
   });
   assert.equal(capped.jobs.length, 200, "an explicit limit is still honoured");
 
   const all = await expandBoards({
-    boards: [board], roles: ["QA Engineer"], freshness_hours: 744,
-    limit: 0, max_age_ms: 60_000, defer_salary: true,
+    boards: [board],
+    roles: ["QA Engineer"],
+    freshness_hours: 744,
+    limit: 0,
+    max_age_ms: 60_000,
+    defer_salary: true,
   });
   assert.equal(all.jobs.length, 250, "limit 0 must return every match, past the old 200 ceiling");
   assert.equal(
@@ -1528,7 +1885,7 @@ test("limit 0 returns everything the boards matched", async () => {
 test("a rate-limited board is reported as throttled, not as a bad token", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/limited")) return new Response("slow down", { status: 429 });
     if (url.includes("/gone")) return new Response("no", { status: 404 });
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
@@ -1611,23 +1968,14 @@ test("a careers URL that embeds a board yields the company behind it", () => {
 test("a careers subdomain names the company one label along", () => {
   // careers.roblox.com must give "roblox", never "careers" — which would be
   // probed as a token for every such employer and resolve to nothing.
-  assert.deepEqual(
-    embeddedBoardCompanies(["https://careers.roblox.com/jobs/8072244?gh_jid=8072244"]),
-    ["roblox"],
-  );
-  assert.deepEqual(
-    embeddedBoardCompanies(["https://jobs.example-co.com/x?ashby_jid=abc"]),
-    ["example-co"],
-  );
+  assert.deepEqual(embeddedBoardCompanies(["https://careers.roblox.com/jobs/8072244?gh_jid=8072244"]), ["roblox"]);
+  assert.deepEqual(embeddedBoardCompanies(["https://jobs.example-co.com/x?ashby_jid=abc"]), ["example-co"]);
 });
 
 test("a URL that already addresses a board is left to boardFromUrl", () => {
   // Otherwise a Greenhouse URL would be resolved twice, once correctly and once
   // as a guess at the hostname.
-  assert.deepEqual(
-    embeddedBoardCompanies(["https://job-boards.greenhouse.io/federato/jobs/5400069008?gh_jid=1"]),
-    [],
-  );
+  assert.deepEqual(embeddedBoardCompanies(["https://job-boards.greenhouse.io/federato/jobs/5400069008?gh_jid=1"]), []);
 });
 
 test("a URL with no embed parameter is not guessed at", () => {
@@ -1714,19 +2062,34 @@ test("no terms matches nothing, rather than everything", () => {
 test("roles and keywords are a union: either one is enough to keep a posting", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     // content=true is what the keyword path must ask for.
     assert.match(url, /content=true/, "description text is requested when keywords are given");
-    return new Response(JSON.stringify({
-      jobs: [
-        { title: "QA Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
-          first_published: new Date().toISOString(), content: "Manual testing only." },
-        { title: "Staff Frontend Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/2",
-          first_published: new Date().toISOString(), content: "&lt;p&gt;You will use Playwright.&lt;/p&gt;" },
-        { title: "Office Manager", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/3",
-          first_published: new Date().toISOString(), content: "No engineering here." },
-      ],
-    }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobs: [
+          {
+            title: "QA Engineer",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+            first_published: new Date().toISOString(),
+            content: "Manual testing only.",
+          },
+          {
+            title: "Staff Frontend Engineer",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/2",
+            first_published: new Date().toISOString(),
+            content: "&lt;p&gt;You will use Playwright.&lt;/p&gt;",
+          },
+          {
+            title: "Office Manager",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/3",
+            first_published: new Date().toISOString(),
+            content: "No engineering here.",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
 
   try {
@@ -1749,7 +2112,6 @@ test("roles and keywords are a union: either one is enough to keep a posting", a
   }
 });
 
-
 test("Lever and Ashby match on description text without a second request", async () => {
   // Both hand over the whole posting in the list call, so keyword search there
   // costs nothing extra — Lever's text was already being fetched and discarded
@@ -1758,41 +2120,75 @@ test("Lever and Ashby match on description text without a second request", async
   let calls = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     calls++;
-    const url = String(input);
+    const url = urlOf(input);
     const now = new Date().toISOString();
     if (url.includes("api.lever.co")) {
-      return new Response(JSON.stringify([
-        { text: "Staff Frontend Engineer", createdAt: Date.now(),
-          hostedUrl: "https://jobs.lever.co/acme/1", descriptionPlain: "Ship the web app.",
-          // The stack is named in `lists`, not in the prose, which is why it is folded in.
-          lists: [{ text: "Requirements", content: "Experience with Playwright" }] },
-        { text: "Office Manager", createdAt: Date.now(),
-          hostedUrl: "https://jobs.lever.co/acme/2", descriptionPlain: "Run the office." },
-      ]), { status: 200 });
+      return new Response(
+        JSON.stringify([
+          {
+            text: "Staff Frontend Engineer",
+            createdAt: Date.now(),
+            hostedUrl: "https://jobs.lever.co/acme/1",
+            descriptionPlain: "Ship the web app.",
+            // The stack is named in `lists`, not in the prose, which is why it is folded in.
+            lists: [{ text: "Requirements", content: "Experience with Playwright" }],
+          },
+          {
+            text: "Office Manager",
+            createdAt: Date.now(),
+            hostedUrl: "https://jobs.lever.co/acme/2",
+            descriptionPlain: "Run the office.",
+          },
+        ]),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({
-      jobs: [
-        { title: "Software Test Engineer", publishedAt: now, isListed: true,
-          jobUrl: "https://jobs.ashbyhq.com/acme/3", descriptionPlain: "You will use Playwright daily." },
-        { title: "Recruiter", publishedAt: now, isListed: true,
-          jobUrl: "https://jobs.ashbyhq.com/acme/4", descriptionPlain: "Hire great people." },
-      ],
-    }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobs: [
+          {
+            title: "Software Test Engineer",
+            publishedAt: now,
+            isListed: true,
+            jobUrl: "https://jobs.ashbyhq.com/acme/3",
+            descriptionPlain: "You will use Playwright daily.",
+          },
+          {
+            title: "Recruiter",
+            publishedAt: now,
+            isListed: true,
+            jobUrl: "https://jobs.ashbyhq.com/acme/4",
+            descriptionPlain: "Hire great people.",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
 
   try {
     const lever = await expandBoards({
-      boards: [{ source: "lever", token: "acme" }], keywords: ["Playwright"],
-      freshness_hours: 24, defer_salary: true,
+      boards: [{ source: "lever", token: "acme" }],
+      keywords: ["Playwright"],
+      freshness_hours: 24,
+      defer_salary: true,
     });
-    assert.deepEqual(lever.jobs.map((j) => j.title), ["Staff Frontend Engineer"],
-      "a skill named only in Lever's `lists` is still found");
+    assert.deepEqual(
+      lever.jobs.map((j) => j.title),
+      ["Staff Frontend Engineer"],
+      "a skill named only in Lever's `lists` is still found",
+    );
 
     const ashby = await expandBoards({
-      boards: [{ source: "ashby", token: "acme" }], keywords: ["Playwright"],
-      freshness_hours: 24, defer_salary: true,
+      boards: [{ source: "ashby", token: "acme" }],
+      keywords: ["Playwright"],
+      freshness_hours: 24,
+      defer_salary: true,
     });
-    assert.deepEqual(ashby.jobs.map((j) => j.title), ["Software Test Engineer"]);
+    assert.deepEqual(
+      ashby.jobs.map((j) => j.title),
+      ["Software Test Engineer"],
+    );
 
     assert.equal(calls, 2, "one request per board — the text came with the listing");
   } finally {
@@ -1804,20 +2200,14 @@ test("a Workable search URL names the employer in its slug", () => {
   // jobs.workable.com is Workable's own search, not a board, and its URLs carry
   // neither the account nor anything boardFromUrl can read. Search returns this
   // form constantly: a whole platform came back as zero identifiable boards.
-  assert.equal(
-    workableSearchCompany("https://jobs.workable.com/view/bkp6q/remote-qa-engineer-in-peru-at-sur"),
-    "sur",
-  );
+  assert.equal(workableSearchCompany("https://jobs.workable.com/view/bkp6q/remote-qa-engineer-in-peru-at-sur"), "sur");
   assert.equal(
     workableSearchCompany("https://jobs.workable.com/view/7PEj/remote-qa-engineer-(apm)-in-krak%C3%B3w-at-payabl."),
     "payabl",
     "a trailing stop is part of the branding, not the name",
   );
   // "-in-<place>-at-<company>": a place can contain "-at-", so the last one wins.
-  assert.equal(
-    workableSearchCompany("https://jobs.workable.com/view/x/qa-engineer-in-at-at-acme"),
-    "acme",
-  );
+  assert.equal(workableSearchCompany("https://jobs.workable.com/view/x/qa-engineer-in-at-at-acme"), "acme");
 });
 
 test("only Workable's search host is read that way", () => {
@@ -1835,24 +2225,46 @@ test("remote reads both ways: true keeps only remote, false keeps only on-site",
   // themselves — which the MCP schema did not say.
   const original = globalThis.fetch;
   const now = new Date().toISOString();
-  globalThis.fetch = (async () => new Response(JSON.stringify({
-    jobs: [
-      { title: "QA Engineer", publishedAt: now, isListed: true, isRemote: true,
-        location: "Remote - US", jobUrl: "https://jobs.ashbyhq.com/acme/1" },
-      { title: "QA Engineer", publishedAt: now, isListed: true, isRemote: false,
-        location: "Boston, MA", jobUrl: "https://jobs.ashbyhq.com/acme/2" },
-    ],
-  }), { status: 200 })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        jobs: [
+          {
+            title: "QA Engineer",
+            publishedAt: now,
+            isListed: true,
+            isRemote: true,
+            location: "Remote - US",
+            jobUrl: "https://jobs.ashbyhq.com/acme/1",
+          },
+          {
+            title: "QA Engineer",
+            publishedAt: now,
+            isListed: true,
+            isRemote: false,
+            location: "Boston, MA",
+            jobUrl: "https://jobs.ashbyhq.com/acme/2",
+          },
+        ],
+      }),
+      { status: 200 },
+    )) as typeof fetch;
 
   try {
     const board = { source: "ashby" as const, token: "acme" };
     const opts = { boards: [board], freshness_hours: 24, defer_salary: true };
 
     const remoteOnly = await expandBoards({ ...opts, remote: true });
-    assert.deepEqual(remoteOnly.jobs.map((j) => j.location), ["Remote - US"]);
+    assert.deepEqual(
+      remoteOnly.jobs.map((j) => j.location),
+      ["Remote - US"],
+    );
 
     const onsiteOnly = await expandBoards({ ...opts, remote: false });
-    assert.deepEqual(onsiteOnly.jobs.map((j) => j.location), ["Boston, MA"]);
+    assert.deepEqual(
+      onsiteOnly.jobs.map((j) => j.location),
+      ["Boston, MA"],
+    );
 
     const both = await expandBoards(opts);
     assert.equal(both.jobs.length, 2, "omitting it keeps both");
@@ -1873,10 +2285,7 @@ test("a role word does not match inside another word", () => {
   // "qa" inside "Qatar" made a sales job a QA job.
   assert.equal(titleMatches("Sales Engineer - Qatar", ["QA Engineer"]), false);
   // "in" inside "Integration" matched "Software Engineer in Test".
-  assert.equal(
-    titleMatches("Software Test & Integration Engineer", ["Software Engineer in Test"]),
-    false,
-  );
+  assert.equal(titleMatches("Software Test & Integration Engineer", ["Software Engineer in Test"]), false);
   assert.equal(titleMatches("Contest Coordinator", ["Test Engineer"]), false);
   assert.equal(titleMatches("Latest Engineer", ["Test Engineer"]), false);
 });
@@ -1898,28 +2307,46 @@ test("SmartRecruiters pay is read from the posting's own sections", async () => 
   // under "Additional Information" rather than in the description.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/postings/") && url.includes("api.smartrecruiters.com/v1/companies")) {
-      return new Response(JSON.stringify({
-        jobAd: { sections: {
-          jobDescription: { title: "Job Description", text: "<p>You will test things.</p>" },
-          additionalInformation: { title: "Additional Information", text: "<p>Compensation Range - $80,000 - $200,000</p>" },
-        } },
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          jobAd: {
+            sections: {
+              jobDescription: { title: "Job Description", text: "<p>You will test things.</p>" },
+              additionalInformation: {
+                title: "Additional Information",
+                text: "<p>Compensation Range - $80,000 - $200,000</p>",
+              },
+            },
+          },
+        }),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({ content: [{
-      // A realistic id: SmartRecruiters uses long ones, and the enricher will
-      // not treat a short path number as a posting id.
-      id: 744000146237776, name: "QA Engineer", releasedDate: new Date().toISOString(),
-      location: { city: "San Jose", country: "us" },
-      ref: "https://jobs.smartrecruiters.com/Acme/123456789",
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        content: [
+          {
+            // A realistic id: SmartRecruiters uses long ones, and the enricher will
+            // not treat a short path number as a posting id.
+            id: 744000146237776,
+            name: "QA Engineer",
+            releasedDate: new Date().toISOString(),
+            location: { city: "San Jose", country: "us" },
+            ref: "https://jobs.smartrecruiters.com/Acme/123456789",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
 
   try {
     const r = await expandBoards({
       boards: [{ source: "smartrecruiters", token: "Acme" }],
-      freshness_hours: 24, defer_salary: false,
+      freshness_hours: 24,
+      defer_salary: false,
     });
     assert.equal(r.jobs.length, 1);
     assert.equal(r.jobs[0]!.salary, "$80,000 - $200,000", "read from Additional Information");
@@ -1934,8 +2361,14 @@ test("SmartRecruiters previews use job-description prose rather than section hea
       name: "empty company description does not emit its heading",
       sections: {
         companyDescription: { title: "Company Description", text: "" },
-        jobDescription: { title: "Job Description", text: "<p>Build automated tests for New York City's digital services.</p>" },
-        additionalInformation: { title: "Additional Information", text: "<p>Salary range: $120,000 - $150,000 per year.</p>" },
+        jobDescription: {
+          title: "Job Description",
+          text: "<p>Build automated tests for New York City's digital services.</p>",
+        },
+        additionalInformation: {
+          title: "Additional Information",
+          text: "<p>Salary range: $120,000 - $150,000 per year.</p>",
+        },
       },
       expected: "Build automated tests for New York City's digital services.",
       salary: "$120,000 - $150,000 per year",
@@ -1943,9 +2376,15 @@ test("SmartRecruiters previews use job-description prose rather than section hea
     {
       name: "long company boilerplate does not hide the job description",
       sections: {
-        companyDescription: { title: "Company Description", text: `<p>${"We build software for cities. ".repeat(30)}</p>` },
+        companyDescription: {
+          title: "Company Description",
+          text: `<p>${"We build software for cities. ".repeat(30)}</p>`,
+        },
         jobDescription: { title: "Job Description", text: "<p>Own our Playwright test suite.</p>" },
-        additionalInformation: { title: "Additional Information", text: "<p>Salary range: $120,000 - $150,000 per year.</p>" },
+        additionalInformation: {
+          title: "Additional Information",
+          text: "<p>Salary range: $120,000 - $150,000 per year.</p>",
+        },
       },
       expected: "Own our Playwright test suite.",
       salary: "$120,000 - $150,000 per year",
@@ -1963,7 +2402,10 @@ test("SmartRecruiters previews use job-description prose rather than section hea
       name: "a missing job-description section falls back to other section bodies",
       sections: {
         qualifications: { title: "Qualifications", text: "<p>Experience with Playwright.</p>" },
-        additionalInformation: { title: "Additional Information", text: "<p>Salary range: $120,000 - $150,000 per year.</p>" },
+        additionalInformation: {
+          title: "Additional Information",
+          text: "<p>Salary range: $120,000 - $150,000 per year.</p>",
+        },
       },
       expected: "Experience with Playwright. Salary range: $120,000 - $150,000 per year.",
       salary: "$120,000 - $150,000 per year",
@@ -1983,15 +2425,22 @@ test("SmartRecruiters previews use job-description prose rather than section hea
       const original = globalThis.fetch;
       const token = `SnippetPreview${index}`;
       globalThis.fetch = (async (input: RequestInfo | URL) => {
-        if (String(input).includes("/postings/")) {
+        if (urlOf(input).includes("/postings/")) {
           return new Response(JSON.stringify({ jobAd: { sections: fixture.sections } }), { status: 200 });
         }
-        return new Response(JSON.stringify({ content: [{
-          id: 744000149000000 + index,
-          name: "QA Engineer",
-          releasedDate: new Date().toISOString(),
-          location: { city: "Brooklyn", country: "us" },
-        }] }), { status: 200 });
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                id: 744000149000000 + index,
+                name: "QA Engineer",
+                releasedDate: new Date().toISOString(),
+                location: { city: "Brooklyn", country: "us" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
       }) as typeof fetch;
       try {
         const result = await expandBoards({
@@ -2015,21 +2464,28 @@ test("Lever pay is found when only the HTML fields are populated", async () => {
   // whole posting including "Salary Range $54k-$74K". leverText read only the
   // plain variants, so it saw an empty string and reported no pay.
   const original = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(JSON.stringify([{
-    text: "QA / Test Automation Engineer",
-    createdAt: Date.now(),
-    hostedUrl: "https://jobs.lever.co/acme/abc",
-    descriptionPlain: "",
-    descriptionBodyPlain: "",
-    additionalPlain: "",
-    description: "<div><h3>Salary Range</h3><p>$54k-$74K</p></div>",
-    lists: [],
-  }]), { status: 200 })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify([
+        {
+          text: "QA / Test Automation Engineer",
+          createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/abc",
+          descriptionPlain: "",
+          descriptionBodyPlain: "",
+          additionalPlain: "",
+          description: "<div><h3>Salary Range</h3><p>$54k-$74K</p></div>",
+          lists: [],
+        },
+      ]),
+      { status: 200 },
+    )) as typeof fetch;
 
   try {
     const r = await expandBoards({
       boards: [{ source: "lever", token: "acme" }],
-      freshness_hours: 24, defer_salary: false,
+      freshness_hours: 24,
+      defer_salary: false,
     });
     assert.equal(r.jobs[0]?.salary, "$54k-$74K");
   } finally {
@@ -2041,19 +2497,26 @@ test("Lever's plain text still wins when it has content", async () => {
   // The HTML is a fallback, not a replacement: plain text is cleaner when the
   // board bothered to populate it.
   const original = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(JSON.stringify([{
-    text: "QA Engineer",
-    createdAt: Date.now(),
-    hostedUrl: "https://jobs.lever.co/acme/abc",
-    descriptionPlain: "We pay $100,000 - $120,000 for this role.",
-    description: "<p>ignored because the plain text is there</p>",
-    lists: [],
-  }]), { status: 200 })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify([
+        {
+          text: "QA Engineer",
+          createdAt: Date.now(),
+          hostedUrl: "https://jobs.lever.co/acme/abc",
+          descriptionPlain: "We pay $100,000 - $120,000 for this role.",
+          description: "<p>ignored because the plain text is there</p>",
+          lists: [],
+        },
+      ]),
+      { status: 200 },
+    )) as typeof fetch;
 
   try {
     const r = await expandBoards({
       boards: [{ source: "lever", token: "acme" }],
-      freshness_hours: 24, defer_salary: false,
+      freshness_hours: 24,
+      defer_salary: false,
     });
     assert.equal(r.jobs[0]?.salary, "$100,000 - $120,000");
   } finally {
@@ -2065,10 +2528,11 @@ test("Greenhouse's EU host is a Greenhouse board", () => {
   // Unlisted, so every posting on it resolved to no board — and a posting whose
   // board cannot be named also loses its pay, because the salary lookup asks
   // that board for it.
-  assert.deepEqual(boardFromUrl("https://job-boards.eu.greenhouse.io/acme/jobs/123"),
-    { source: "greenhouse", token: "acme" });
-  assert.deepEqual(boardFromUrl("https://boards.eu.greenhouse.io/acme"),
-    { source: "greenhouse", token: "acme" });
+  assert.deepEqual(boardFromUrl("https://job-boards.eu.greenhouse.io/acme/jobs/123"), {
+    source: "greenhouse",
+    token: "acme",
+  });
+  assert.deepEqual(boardFromUrl("https://boards.eu.greenhouse.io/acme"), { source: "greenhouse", token: "acme" });
 });
 
 test("plainText decodes the entities employers actually type", () => {
@@ -2087,24 +2551,36 @@ test("pay is found on a board fronted by the employer's own domain", async () =>
   // got neither, so all of them reported no pay.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("boards-api.greenhouse.io") && url.includes("/jobs/5214800007")) {
       return new Response(JSON.stringify({ content: "salary range is $79,664 &mdash; $133,120 USD" }), { status: 200 });
     }
-    return new Response(JSON.stringify({ jobs: [{
-      title: "QA Engineer II", company_name: "Esri",
-      absolute_url: "https://www.esri.com/careers/5214800007?gh_jid=5214800007",
-      first_published: new Date().toISOString(),
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobs: [
+          {
+            title: "QA Engineer II",
+            company_name: "Esri",
+            absolute_url: "https://www.esri.com/careers/5214800007?gh_jid=5214800007",
+            first_published: new Date().toISOString(),
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
 
   try {
     const r = await expandBoards({
       boards: [{ source: "greenhouse", token: "esri" }],
-      freshness_hours: 24, defer_salary: false,
+      freshness_hours: 24,
+      defer_salary: false,
     });
-    assert.equal(r.jobs[0]?.salary, "$79,664 — $133,120 USD",
-      "the board we just read is the board to ask, whatever the apply URL says");
+    assert.equal(
+      r.jobs[0]?.salary,
+      "$79,664 — $133,120 USD",
+      "the board we just read is the board to ask, whatever the apply URL says",
+    );
   } finally {
     globalThis.fetch = original;
   }
@@ -2116,15 +2592,25 @@ test("Ashby pay arrives with the board, not one request per posting", async () =
   // A single query parameter on the request already being made returns it.
   let asked = "";
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    asked = input.toString();
+    asked = urlOf(input);
     return {
-      status: 200, ok: true, url: asked,
-      json: async () => ({ jobs: [{
-        title: "QA Engineer", location: "Remote", publishedAt: new Date().toISOString(),
-        jobUrl: "https://jobs.ashbyhq.com/acme/1", isRemote: true, workplaceType: "Remote",
-        descriptionPlain: "We are hiring.",
-        compensation: { scrapeableCompensationSalarySummary: "$210K - $235K" },
-      }] }),
+      status: 200,
+      ok: true,
+      url: asked,
+      json: async () => ({
+        jobs: [
+          {
+            title: "QA Engineer",
+            location: "Remote",
+            publishedAt: new Date().toISOString(),
+            jobUrl: "https://jobs.ashbyhq.com/acme/1",
+            isRemote: true,
+            workplaceType: "Remote",
+            descriptionPlain: "We are hiring.",
+            compensation: { scrapeableCompensationSalarySummary: "$210K - $235K" },
+          },
+        ],
+      }),
       text: async () => "",
     } as Response;
   }) as typeof fetch;
@@ -2151,13 +2637,33 @@ test("explicit workplace classifications override conflicting remote flags befor
     { id: "unknown-local", isRemote: false, location: "Seattle", workplace: null, remote: false },
     { id: "text-hybrid", isRemote: true, location: "Hybrid Remote - New York", workplace: "hybrid", remote: false },
     { id: "optional", isRemote: true, location: "Chicago (optional onsite attendance)", workplace: null, remote: true },
-    { id: "onboarding", isRemote: true, location: "Remote with in-person onboarding", workplace: "remote", remote: true },
-    { id: "text-onsite", isRemote: true, location: "On-site - Remote equipment lab", workplace: "onsite", remote: false },
+    {
+      id: "onboarding",
+      isRemote: true,
+      location: "Remote with in-person onboarding",
+      workplace: "remote",
+      remote: true,
+    },
+    {
+      id: "text-onsite",
+      isRemote: true,
+      location: "On-site - Remote equipment lab",
+      workplace: "onsite",
+      remote: false,
+    },
   ];
-  globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: cases.map((fixture) => ({
-    ...fixture, title: `QA Engineer ${fixture.id}`, publishedAt: new Date().toISOString(),
-    jobUrl: `https://jobs.ashbyhq.com/workplace-conflicts/${fixture.id}`,
-  })) }), { status: 200 })) as typeof fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        jobs: cases.map((fixture) => ({
+          ...fixture,
+          title: `QA Engineer ${fixture.id}`,
+          publishedAt: new Date().toISOString(),
+          jobUrl: `https://jobs.ashbyhq.com/workplace-conflicts/${fixture.id}`,
+        })),
+      }),
+      { status: 200 },
+    )) as typeof fetch;
   try {
     const opts = { boards: [{ source: "ashby" as const, token: "workplace-conflicts" }], defer_salary: true };
     const all = await expandBoards(opts);
@@ -2168,9 +2674,21 @@ test("explicit workplace classifications override conflicting remote flags befor
       assert.equal(job.remote, fixture.remote, fixture.id);
     }
     const remoteOnly = await expandBoards({ ...opts, remote: true });
-    assert.deepEqual(remoteOnly.jobs.map((job) => job.title).sort(), cases.filter((c) => c.remote).map((c) => `QA Engineer ${c.id}`).sort());
+    assert.deepEqual(
+      remoteOnly.jobs.map((job) => job.title).sort(),
+      cases
+        .filter((c) => c.remote)
+        .map((c) => `QA Engineer ${c.id}`)
+        .sort(),
+    );
     const nonRemote = await expandBoards({ ...opts, remote: false });
-    assert.deepEqual(nonRemote.jobs.map((job) => job.title).sort(), cases.filter((c) => !c.remote).map((c) => `QA Engineer ${c.id}`).sort());
+    assert.deepEqual(
+      nonRemote.jobs.map((job) => job.title).sort(),
+      cases
+        .filter((c) => !c.remote)
+        .map((c) => `QA Engineer ${c.id}`)
+        .sort(),
+    );
   } finally {
     globalThis.fetch = original;
   }
@@ -2204,30 +2722,46 @@ test("SmartRecruiters states the arrangement as booleans, and both being false i
   assert.equal(smartRecruitersWorkplace({}), null, "nothing stated is not onsite");
 });
 
-
 test("Workday's detail answers the arrangement, the place and the pay at once", async () => {
   // The date lookup already fetches this response; it was reading only the
   // date and a remote boolean. "2 Locations" is a placeholder that names no
   // place, and Hybrid was flattened away.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/wday/cxs/") && url.includes("/job/")) {
-      return new Response(JSON.stringify({ jobPostingInfo: {
-        startDate: new Date().toISOString().slice(0, 10),
-        remoteType: "Hybrid",
-        location: "Allentown, Pennsylvania, US",
-        jobRequisitionLocation: { country: { alpha2Code: "US" } },
-        jobDescription: "<p>The salary range for this role is $120,000 - $150,000.</p>",
-      } }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          jobPostingInfo: {
+            startDate: new Date().toISOString().slice(0, 10),
+            remoteType: "Hybrid",
+            location: "Allentown, Pennsylvania, US",
+            jobRequisitionLocation: { country: { alpha2Code: "US" } },
+            jobDescription: "<p>The salary range for this role is $120,000 - $150,000.</p>",
+          },
+        }),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({ jobPostings: [{
-      title: "QA Engineer", externalPath: "/job/Allentown/QA-Engineer_R1",
-      locationsText: "2 Locations", postedOn: "Posted Today",
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobPostings: [
+          {
+            title: "QA Engineer",
+            externalPath: "/job/Allentown/QA-Engineer_R1",
+            locationsText: "2 Locations",
+            postedOn: "Posted Today",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
   try {
-    const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }], defer_salary: true });
+    const r = await expandBoards({
+      boards: [{ source: "workday", token: "acme.wd5/acme_careers" }],
+      defer_salary: true,
+    });
     const [job] = r.jobs;
     assert.equal(job!.workplace, "hybrid");
     assert.equal(job!.location, "Allentown, Pennsylvania, US", "the placeholder is replaced");
@@ -2240,15 +2774,30 @@ test("Workday's detail answers the arrangement, the place and the pay at once", 
 test("Workday hybrid-remote detail is non-remote and respects the requested filter", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    if (String(input).includes("/job/")) {
-      return new Response(JSON.stringify({ jobPostingInfo: {
-        remoteType: "Hybrid Remote", jobDescription: "<p>Test our platform.</p>",
-      } }), { status: 200 });
+    if (urlOf(input).includes("/job/")) {
+      return new Response(
+        JSON.stringify({
+          jobPostingInfo: {
+            remoteType: "Hybrid Remote",
+            jobDescription: "<p>Test our platform.</p>",
+          },
+        }),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({ jobPostings: [{
-      title: "QA Engineer", externalPath: "/job/Remote/QA-Engineer_R1",
-      locationsText: "Remote", postedOn: "Posted Today",
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobPostings: [
+          {
+            title: "QA Engineer",
+            externalPath: "/job/Remote/QA-Engineer_R1",
+            locationsText: "Remote",
+            postedOn: "Posted Today",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
   try {
     const opts = { boards: [{ source: "workday" as const, token: "conflicting.wd5/careers" }], defer_salary: true };
@@ -2269,27 +2818,52 @@ test("Workday hybrid-remote detail is non-remote and respects the requested filt
 test("Workday detail filtering refills a capped remote result with the next matching job", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/job/")) {
-      return new Response(JSON.stringify({ jobPostingInfo: {
-        remoteType: url.includes("hybrid") ? "Hybrid Remote" : "Remote",
-      } }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          jobPostingInfo: {
+            remoteType: url.includes("hybrid") ? "Hybrid Remote" : "Remote",
+          },
+        }),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({ jobPostings: [
-      { title: "QA Engineer hybrid", externalPath: "/job/Remote/hybrid", locationsText: "Remote", postedOn: "Posted Today" },
-      { title: "QA Engineer fully remote", externalPath: "/job/Remote/fully-remote", locationsText: "Remote", postedOn: "Posted 1 Day Ago" },
-    ] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobPostings: [
+          {
+            title: "QA Engineer hybrid",
+            externalPath: "/job/Remote/hybrid",
+            locationsText: "Remote",
+            postedOn: "Posted Today",
+          },
+          {
+            title: "QA Engineer fully remote",
+            externalPath: "/job/Remote/fully-remote",
+            locationsText: "Remote",
+            postedOn: "Posted 1 Day Ago",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
   try {
     const result = await expandBoards({
       boards: [{ source: "workday", token: "refill.wd5/careers" }],
-      remote: true, limit: 1, defer_salary: true,
+      remote: true,
+      limit: 1,
+      defer_salary: true,
     });
     assert.equal(result.jobs.length, 1);
     assert.equal(result.jobs[0]!.title, "QA Engineer fully remote");
     assert.equal(result.jobs[0]!.remote, true);
     assert.equal(result.jobs[0]!.workplace, "remote");
-    assert.equal(result.warnings.some((warning) => /Truncated:/.test(warning)), false);
+    assert.equal(
+      result.warnings.some((warning) => /Truncated:/.test(warning)),
+      false,
+    );
   } finally {
     globalThis.fetch = original;
   }
@@ -2301,7 +2875,7 @@ test("Greenhouse brings descriptions for salary, but not on deferred sweep pages
   // after cross-page ranking and must keep the lightweight board response.
   const asked: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    asked.push(String(input));
+    asked.push(urlOf(input));
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
   }) as typeof fetch;
 
@@ -2315,20 +2889,30 @@ test("Greenhouse brings descriptions for salary, but not on deferred sweep pages
 test("a deferred Greenhouse survivor keeps its board behind an employer-hosted URL", async () => {
   const asked: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     asked.push(url);
     if (/\/jobs\/123$/.test(url)) {
-      return new Response(JSON.stringify({
-        content: "<p>The salary range is $120,000 - $150,000.</p>",
-      }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          content: "<p>The salary range is $120,000 - $150,000.</p>",
+        }),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({ jobs: [{
-      title: "QA Engineer",
-      company_name: "Acme",
-      absolute_url: "https://careers.acme.example/opening?gh_jid=123",
-      location: { name: "Remote" },
-      first_published: new Date().toISOString(),
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobs: [
+          {
+            title: "QA Engineer",
+            company_name: "Acme",
+            absolute_url: "https://careers.acme.example/opening?gh_jid=123",
+            location: { name: "Remote" },
+            first_published: new Date().toISOString(),
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
 
   const result = await expandBoards({
@@ -2364,14 +2948,23 @@ test("a calendar date does not become an hours-old claim", async () => {
   const original = globalThis.fetch;
   const today = new Date().toISOString().slice(0, 10);
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/wday/cxs/") && url.includes("/job/")) {
       return new Response(JSON.stringify({ jobPostingInfo: { startDate: today } }), { status: 200 });
     }
-    return new Response(JSON.stringify({ jobPostings: [{
-      title: "QA Engineer", externalPath: "/job/x/QA-Engineer_R1",
-      locationsText: "Austin, TX", postedOn: "Posted Today",
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobPostings: [
+          {
+            title: "QA Engineer",
+            externalPath: "/job/x/QA-Engineer_R1",
+            locationsText: "Austin, TX",
+            postedOn: "Posted Today",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
   try {
     const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
@@ -2388,17 +2981,31 @@ test("a description already fetched for pay is kept as the snippet", async () =>
   // the description and dropped the rest.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/wday/cxs/") && url.includes("/job/")) {
-      return new Response(JSON.stringify({ jobPostingInfo: {
-        startDate: new Date().toISOString().slice(0, 10),
-        jobDescription: "<p>We are looking for a QA Engineer to own quality across the platform.</p>",
-      } }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          jobPostingInfo: {
+            startDate: new Date().toISOString().slice(0, 10),
+            jobDescription: "<p>We are looking for a QA Engineer to own quality across the platform.</p>",
+          },
+        }),
+        { status: 200 },
+      );
     }
-    return new Response(JSON.stringify({ jobPostings: [{
-      title: "QA Engineer", externalPath: "/job/x/QA-Engineer_R1",
-      locationsText: "Austin, TX", postedOn: "Posted Today",
-    }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        jobPostings: [
+          {
+            title: "QA Engineer",
+            externalPath: "/job/x/QA-Engineer_R1",
+            locationsText: "Austin, TX",
+            postedOn: "Posted Today",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
   try {
     const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
@@ -2418,7 +3025,9 @@ test("an employer that names itself in its description is named", async () => {
     "Applied Composites",
   );
   assert.equal(
-    employerFromDescription("Summary Core Molding Technologies is seeking a Quality Engineer. Core Molding Technologies runs plants."),
+    employerFromDescription(
+      "Summary Core Molding Technologies is seeking a Quality Engineer. Core Molding Technologies runs plants.",
+    ),
     "Core Molding Technologies",
     "a heading in front of the name is trimmed, not treated as part of it",
   );
@@ -2447,14 +3056,17 @@ test("a name said once, or no name at all, is not guessed at", async () => {
 // bottom of the page and were reported as stating no pay.
 
 const PAYLOCITY_BOARD = JSON.stringify({
-  Jobs: [{
-    JobId: 4468557,
-    JobTitle: "Quality Engineer (IC2)",
-    LocationName: "Remote",
-    IsRemote: true,
-    PublishedDate: new Date().toISOString(),
-    Description: "At ClassLink, we believe learning should be accessible, engaging, and empowering for every student, every educ",
-  }],
+  Jobs: [
+    {
+      JobId: 4468557,
+      JobTitle: "Quality Engineer (IC2)",
+      LocationName: "Remote",
+      IsRemote: true,
+      PublishedDate: new Date().toISOString(),
+      Description:
+        "At ClassLink, we believe learning should be accessible, engaging, and empowering for every student, every educ",
+    },
+  ],
 });
 
 const PAYLOCITY_DETAIL = `<html><head><title>Classlink Inc - Quality Engineer (IC2)</title></head>
@@ -2463,7 +3075,7 @@ const PAYLOCITY_DETAIL = `<html><head><title>Classlink Inc - Quality Engineer (I
 
 function stubPaylocity(detail: string) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/recruiting/jobs/Details/")) return new Response(detail, { status: 200 });
     return new Response(PAYLOCITY_BOARD, { status: 200 });
   }) as typeof fetch;
@@ -2473,7 +3085,8 @@ test("Paylocity pay is read from the posting's own page", async () => {
   stubPaylocity(PAYLOCITY_DETAIL);
   const r = await expandBoards({
     boards: [{ source: "paylocity", token: "13331849-87b2-4cc9-a4bf-5880f11fe8ab" }],
-    freshness_hours: 24, defer_salary: false,
+    freshness_hours: 24,
+    defer_salary: false,
   });
   assert.equal(r.jobs.length, 1);
   assert.equal(r.jobs[0]!.salary, "90,000.00-100,000.00");
@@ -2483,7 +3096,8 @@ test("Paylocity names the employer its UUID token cannot", async () => {
   stubPaylocity(PAYLOCITY_DETAIL);
   const r = await expandBoards({
     boards: [{ source: "paylocity", token: "13331849-87b2-4cc9-a4bf-5880f11fe8ab" }],
-    freshness_hours: 24, defer_salary: false,
+    freshness_hours: 24,
+    defer_salary: false,
   });
   assert.equal(r.jobs[0]!.company, "Classlink Inc");
 });
@@ -2495,7 +3109,8 @@ test("a Paylocity page that states no pay reports none", async () => {
     <body><p>5 years of experience. Founded in 1998. Team of 200.</p></body></html>`);
   const r = await expandBoards({
     boards: [{ source: "paylocity", token: "13331849-87b2-4cc9-a4bf-5880f11fe8ab" }],
-    freshness_hours: 24, defer_salary: false,
+    freshness_hours: 24,
+    defer_salary: false,
   });
   assert.equal(r.jobs[0]!.salary, null);
 });
@@ -2523,25 +3138,35 @@ test("paylocityEmployer strips the job title, not the first dash", () => {
  * GitLab's real board, all 33 "Kubernetes" matches disappeared.
  */
 test("a keyword search is not answered from a sweep's text-less cache entry", async (t) => {
-  t.after(() => { globalThis.fetch = realFetch; resetBoardCache(); });
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    resetBoardCache();
+  });
   resetBoardCache();
 
-  let withText = 0, withoutText = 0;
+  // A counter object: assert.equal narrows a plain number to its asserted literal.
+  const reads = { withText: 0, withoutText: 0 };
+  const totalReads = () => reads.withText + reads.withoutText;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     const wantsContent = url.includes("content=true");
-    if (wantsContent) withText++; else withoutText++;
+    if (wantsContent) reads.withText++;
+    else reads.withoutText++;
     return {
-      status: 200, ok: true, url,
+      status: 200,
+      ok: true,
+      url,
       json: async () => ({
-        jobs: [{
-          title: "Backend Engineer",
-          company_name: "Acme",
-          absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
-          location: { name: "Remote" },
-          first_published: hoursAgo(1),
-          ...(wantsContent ? { content: "We run everything on Kubernetes." } : {}),
-        }],
+        jobs: [
+          {
+            title: "Backend Engineer",
+            company_name: "Acme",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+            location: { name: "Remote" },
+            first_published: hoursAgo(1),
+            ...(wantsContent ? { content: "We run everything on Kubernetes." } : {}),
+          },
+        ],
       }),
       text: async () => "",
     } as Response;
@@ -2551,19 +3176,39 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
   const MAX_AGE = 30 * 60_000;
 
   // The sweep: no keywords, salary deferred, so no descriptions are fetched.
-  await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: MAX_AGE });
-  assert.equal(withText, 0, "a deferred-salary read asks for no descriptions");
+  await expandBoards({
+    boards: board,
+    roles: ["Engineer"],
+    freshness_hours: 24,
+    limit: 0,
+    defer_salary: true,
+    max_age_ms: MAX_AGE,
+  });
+  assert.equal(reads.withText, 0, "a deferred-salary read asks for no descriptions");
 
   // The keyword search: must go back for the text rather than reuse that entry.
-  const kw = await expandBoards({ boards: board, keywords: ["Kubernetes"], freshness_hours: 24, limit: 0, max_age_ms: MAX_AGE });
-  assert.equal(withText, 1, "the keyword search fetched descriptions rather than reusing the text-less entry");
+  const kw = await expandBoards({
+    boards: board,
+    keywords: ["Kubernetes"],
+    freshness_hours: 24,
+    limit: 0,
+    max_age_ms: MAX_AGE,
+  });
+  assert.equal(reads.withText, 1, "the keyword search fetched descriptions rather than reusing the text-less entry");
   assert.equal(kw.jobs.length, 1, "the keyword match survives the warm cache");
 
   // And the richer entry now serves a reader that does not need text, without
   // a third request.
-  const before = withText + withoutText;
-  const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: MAX_AGE });
-  assert.equal(withText + withoutText, before, "a text-free read reuses the richer entry");
+  const before = totalReads();
+  const plain = await expandBoards({
+    boards: board,
+    roles: ["Engineer"],
+    freshness_hours: 24,
+    limit: 0,
+    defer_salary: true,
+    max_age_ms: MAX_AGE,
+  });
+  assert.equal(totalReads(), before, "a text-free read reuses the richer entry");
   assert.equal(plain.jobs.length, 1);
 });
 
@@ -2575,14 +3220,25 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
  * just replied.
  */
 test("a successful text-bearing read clears the board's failure marker", async (t) => {
-  t.after(() => { globalThis.fetch = realFetch; resetBoardCache(); });
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    resetBoardCache();
+  });
   resetBoardCache();
   const MAX_AGE = 30 * 60_000;
   const board = [{ source: "greenhouse" as const, token: "acme" }];
 
   // First: the board is down. That is recorded against the bare token.
-  globalThis.fetch = (async () => ({ ok: false, status: 404, url: "", json: async () => ({}), text: async () => "" }) as Response) as typeof fetch;
-  const down = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: MAX_AGE });
+  globalThis.fetch = (async () =>
+    ({ ok: false, status: 404, url: "", json: async () => ({}), text: async () => "" }) as Response) as typeof fetch;
+  const down = await expandBoards({
+    boards: board,
+    roles: ["Engineer"],
+    freshness_hours: 24,
+    limit: 0,
+    defer_salary: true,
+    max_age_ms: MAX_AGE,
+  });
   assert.equal(down.jobs.length, 0);
 
   // Then it recovers, and a keyword search reads it — storing under :text.
@@ -2590,10 +3246,21 @@ test("a successful text-bearing read clears the board's failure marker", async (
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     served++;
     return {
-      status: 200, ok: true, url: input.toString(),
-      json: async () => ({ jobs: [{ title: "Backend Engineer", company_name: "Acme",
-        absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1", location: { name: "Remote" },
-        first_published: hoursAgo(1), content: "We run Kubernetes." }] }),
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({
+        jobs: [
+          {
+            title: "Backend Engineer",
+            company_name: "Acme",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+            location: { name: "Remote" },
+            first_published: hoursAgo(1),
+            content: "We run Kubernetes.",
+          },
+        ],
+      }),
       text: async () => "",
     } as Response;
   }) as typeof fetch;
@@ -2607,7 +3274,14 @@ test("a successful text-bearing read clears the board's failure marker", async (
   // superset fallback would otherwise mask the stale marker entirely, which is
   // why this needs an expiry rather than just a second call.
   await new Promise((r) => setTimeout(r, 5));
-  const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, defer_salary: true, max_age_ms: 1 });
+  const plain = await expandBoards({
+    boards: board,
+    roles: ["Engineer"],
+    freshness_hours: 24,
+    limit: 0,
+    defer_salary: true,
+    max_age_ms: 1,
+  });
   assert.equal(plain.jobs.length, 1, "the stale failure no longer suppresses the board");
   assert.ok(served >= 1);
 });
@@ -2623,7 +3297,10 @@ test("a successful text-bearing read clears the board's failure marker", async (
  * is, so a keyword search can never be handed the pruned copy.
  */
 test("descriptions are not cached when nothing asked for them", async (t) => {
-  t.after(() => { globalThis.fetch = realFetch; resetBoardCache(); });
+  t.after(() => {
+    globalThis.fetch = realFetch;
+    resetBoardCache();
+  });
   resetBoardCache();
   const MAX_AGE = 30 * 60_000;
   const board = [{ source: "greenhouse" as const, token: "acme" }];
@@ -2632,60 +3309,110 @@ test("descriptions are not cached when nothing asked for them", async (t) => {
   // chain is deterministic and has no structure to compress.
   let block = createHash("sha256").update("desc").digest("hex");
   let LONG = "";
-  while (LONG.length < 40_000) { LONG += block + " "; block = createHash("sha256").update(block).digest("hex"); }
+  while (LONG.length < 40_000) {
+    LONG += block + " ";
+    block = createHash("sha256").update(block).digest("hex");
+  }
   LONG += " Kubernetes ";
 
-  globalThis.fetch = (async (input: RequestInfo | URL) => ({
-    status: 200, ok: true, url: input.toString(),
-    json: async () => ({ jobs: [{
-      title: "Backend Engineer", company_name: "Acme",
-      absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
-      location: { name: "Remote" }, first_published: hoursAgo(1),
-      content: `<p>${LONG} The salary is $100,000 - $120,000.</p>`,
-    }] }),
-    text: async () => "",
-  }) as Response) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    ({
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      json: async () => ({
+        jobs: [
+          {
+            title: "Backend Engineer",
+            company_name: "Acme",
+            absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+            location: { name: "Remote" },
+            first_published: hoursAgo(1),
+            content: `<p>${LONG} The salary is $100,000 - $120,000.</p>`,
+          },
+        ],
+      }),
+      text: async () => "",
+    }) as Response) as typeof fetch;
 
   // Salary is read from the description, and the description is then dropped.
-  const plain = await expandBoards({ boards: board, roles: ["Engineer"], freshness_hours: 24, limit: 0, max_age_ms: MAX_AGE });
+  const plain = await expandBoards({
+    boards: board,
+    roles: ["Engineer"],
+    freshness_hours: 24,
+    limit: 0,
+    max_age_ms: MAX_AGE,
+  });
   assert.equal(plain.jobs.length, 1);
   assert.match(String(plain.jobs[0]!.salary), /100,000/, "pay was still read out of the description");
   const pruned = boardCacheStats().bytes;
 
   // A keyword search needs the text, so it is kept for that entry.
   resetBoardCache();
-  const kw = await expandBoards({ boards: board, keywords: ["Kubernetes"], freshness_hours: 24, limit: 0, max_age_ms: MAX_AGE });
+  const kw = await expandBoards({
+    boards: board,
+    keywords: ["Kubernetes"],
+    freshness_hours: 24,
+    limit: 0,
+    max_age_ms: MAX_AGE,
+  });
   assert.equal(kw.jobs.length, 1, "the keyword still matches against the text");
   const kept = boardCacheStats().bytes;
 
   assert.ok(pruned * 4 < kept, `the pruned entry is far smaller: ${pruned}B vs ${kept}B`);
 });
 
-
 test("Workday refill caps detail attempts across boards and still returns other sources", async (t) => {
-  for (const [limit, remote, expectedAttempts, failDetails] of [[1, true, 5, false], [5, true, 25, false], [20, false, 50, false], [0, true, 50, false], [5, true, 25, true]] as const) {
+  for (const [limit, remote, expectedAttempts, failDetails] of [
+    [1, true, 5, false],
+    [5, true, 25, false],
+    [20, false, 50, false],
+    [0, true, 50, false],
+    [5, true, 25, true],
+  ] as const) {
     await t.test(`limit ${limit}, remote ${remote}, failures ${failDetails}`, async () => {
       resetBoardCache();
       let detailAttempts = 0;
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
+        const url = urlOf(input);
         if (url.includes("ashbyhq")) {
-          return new Response(JSON.stringify({ jobs: [{
-            id: "already-classified", title: "QA Engineer other source", location: "Chicago",
-            publishedAt: hoursAgo(23), workplaceType: remote ? "Remote" : "Hybrid", isRemote: remote,
-            jobUrl: "https://jobs.ashbyhq.com/budget-survivor/already-classified",
-          }] }), { status: 200 });
+          return new Response(
+            JSON.stringify({
+              jobs: [
+                {
+                  id: "already-classified",
+                  title: "QA Engineer other source",
+                  location: "Chicago",
+                  publishedAt: hoursAgo(23),
+                  workplaceType: remote ? "Remote" : "Hybrid",
+                  isRemote: remote,
+                  jobUrl: "https://jobs.ashbyhq.com/budget-survivor/already-classified",
+                },
+              ],
+            }),
+            { status: 200 },
+          );
         }
         if (url.includes("/job/")) {
           detailAttempts++;
           if (failDetails) return new Response("Unavailable", { status: 500 });
-          return new Response(JSON.stringify({ jobPostingInfo: { remoteType: remote ? "Hybrid" : "Remote" } }), { status: 200 });
+          return new Response(JSON.stringify({ jobPostingInfo: { remoteType: remote ? "Hybrid" : "Remote" } }), {
+            status: 200,
+          });
         }
-        const offset = JSON.parse(String(init?.body)).offset as number;
-        return new Response(JSON.stringify({ total: 40, jobPostings: Array.from({ length: 20 }, (_, i) => ({
-          title: `QA Engineer specialty ${offset + i}`, externalPath: `/job/Remote/qa-${offset + i}`,
-          locationsText: failDetails ? "Chicago" : "Remote", postedOn: "Posted Today",
-        })) }), { status: 200 });
+        const offset = rec(JSON.parse(typeof init?.body === "string" ? init.body : "{}")).offset as number;
+        return new Response(
+          JSON.stringify({
+            total: 40,
+            jobPostings: Array.from({ length: 20 }, (_, i) => ({
+              title: `QA Engineer specialty ${offset + i}`,
+              externalPath: `/job/Remote/qa-${offset + i}`,
+              locationsText: failDetails ? "Chicago" : "Remote",
+              postedOn: "Posted Today",
+            })),
+          }),
+          { status: 200 },
+        );
       }) as typeof fetch;
       const result = await expandBoards({
         boards: [
@@ -2693,7 +3420,10 @@ test("Workday refill caps detail attempts across boards and still returns other 
           { source: "workday", token: "budget-second.wd5/careers" },
           { source: "ashby", token: "budget-survivor" },
         ],
-        remote, limit, defer_salary: true, freshness_hours: 48,
+        remote,
+        limit,
+        defer_salary: true,
+        freshness_hours: 48,
       });
       assert.equal(detailAttempts, expectedAttempts);
       assert.equal(result.jobs.length, 1);

@@ -84,10 +84,7 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: [
-      "software engineer", "developer", "swe", "programmer",
-      "mobile engineer", "ios", "android",
-    ],
+    triggers: ["software engineer", "developer", "swe", "programmer", "mobile engineer", "ios", "android"],
     titles: [
       "Software Engineer",
       "Software Developer",
@@ -100,7 +97,13 @@ const GROUPS: SynonymGroup[] = [
       "iOS Engineer",
       "Android Engineer",
     ],
-    excludes: ["curriculum developer", "instructional developer", "business developer", "land developer", "real estate developer"],
+    excludes: [
+      "curriculum developer",
+      "instructional developer",
+      "business developer",
+      "land developer",
+      "real estate developer",
+    ],
   },
   {
     triggers: ["devops", "sre", "reliability", "infrastructure", "platform"],
@@ -120,8 +123,18 @@ const GROUPS: SynonymGroup[] = [
     // matches and the single-word ones are whole-word, so "llm" cannot fire on
     // "html"; bare "ai" is deliberately absent for the same reason.
     triggers: [
-      "data scientist", "data engineer", "analytics", "data analyst", "machine learning", "ml",
-      "ai engineer", "ai/ml", "artificial intelligence", "generative ai", "genai", "llm",
+      "data scientist",
+      "data engineer",
+      "analytics",
+      "data analyst",
+      "machine learning",
+      "ml",
+      "ai engineer",
+      "ai/ml",
+      "artificial intelligence",
+      "generative ai",
+      "genai",
+      "llm",
     ],
     titles: [
       "Data Engineer",
@@ -136,14 +149,7 @@ const GROUPS: SynonymGroup[] = [
   {
     triggers: ["designer", "ux", "ui", "product design"],
     excludes: ["instructional designer", "curriculum designer", "learning experience designer"],
-    titles: [
-      "Product Designer",
-      "UX Designer",
-      "UI Designer",
-      "UX Researcher",
-      "Design Lead",
-      "Interaction Designer",
-    ],
+    titles: ["Product Designer", "UX Designer", "UI Designer", "UX Researcher", "Design Lead", "Interaction Designer"],
   },
   {
     triggers: ["support", "customer success", "solutions", "sales engineer"],
@@ -163,8 +169,16 @@ const GROUPS: SynonymGroup[] = [
   // miss "Software *Development* Engineer in Test".
   {
     triggers: [
-      "security", "cyber", "threat intelligence", "infosec", "appsec",
-      "soc analyst", "incident response", "penetration", "pentest", "grc",
+      "security",
+      "cyber",
+      "threat intelligence",
+      "infosec",
+      "appsec",
+      "soc analyst",
+      "incident response",
+      "penetration",
+      "pentest",
+      "grc",
     ],
     titles: [
       "Security Engineer",
@@ -192,8 +206,14 @@ const GROUPS: SynonymGroup[] = [
   // existing "pm" trigger reaches only the latter.
   {
     triggers: [
-      "program manager", "programme manager", "project manager", "delivery manager",
-      "scrum master", "tpm", "program management", "project management",
+      "program manager",
+      "programme manager",
+      "project manager",
+      "delivery manager",
+      "scrum master",
+      "tpm",
+      "program management",
+      "project management",
     ],
     titles: [
       "Program Manager",
@@ -276,7 +296,17 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: ["accountant", "accounting", "finance", "financial", "controller", "bookkeeper", "payroll", "auditor", "fp&a"],
+    triggers: [
+      "accountant",
+      "accounting",
+      "finance",
+      "financial",
+      "controller",
+      "bookkeeper",
+      "payroll",
+      "auditor",
+      "fp&a",
+    ],
     titles: [
       "Financial Analyst",
       "Senior Financial Analyst",
@@ -295,9 +325,18 @@ const GROUPS: SynonymGroup[] = [
   },
   {
     triggers: [
-      "system administrator", "sysadmin", "network engineer", "network administrator",
-      "help desk", "helpdesk", "desktop support", "it support", "database administrator",
-      "dba", "cloud architect", "solutions architect",
+      "system administrator",
+      "sysadmin",
+      "network engineer",
+      "network administrator",
+      "help desk",
+      "helpdesk",
+      "desktop support",
+      "it support",
+      "database administrator",
+      "dba",
+      "cloud architect",
+      "solutions architect",
     ],
     titles: [
       "Systems Administrator",
@@ -314,8 +353,17 @@ const GROUPS: SynonymGroup[] = [
   },
   {
     triggers: [
-      "nurse", "rn", "lpn", "clinical", "physician", "therapist", "medical assistant",
-      "pharmacy", "phlebotomist", "radiology", "caregiver",
+      "nurse",
+      "rn",
+      "lpn",
+      "clinical",
+      "physician",
+      "therapist",
+      "medical assistant",
+      "pharmacy",
+      "phlebotomist",
+      "radiology",
+      "caregiver",
     ],
     titles: [
       "Registered Nurse",
@@ -333,8 +381,14 @@ const GROUPS: SynonymGroup[] = [
   },
   {
     triggers: [
-      "mechanical engineer", "electrical engineer", "civil engineer", "manufacturing engineer",
-      "hardware", "controls engineer", "process engineer", "industrial engineer",
+      "mechanical engineer",
+      "electrical engineer",
+      "civil engineer",
+      "manufacturing engineer",
+      "hardware",
+      "controls engineer",
+      "process engineer",
+      "industrial engineer",
     ],
     titles: [
       "Mechanical Engineer",
@@ -391,7 +445,16 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: ["supply chain", "logistics", "procurement", "warehouse", "inventory", "buyer", "purchasing", "fulfillment"],
+    triggers: [
+      "supply chain",
+      "logistics",
+      "procurement",
+      "warehouse",
+      "inventory",
+      "buyer",
+      "purchasing",
+      "fulfillment",
+    ],
     titles: [
       "Supply Chain Manager",
       "Supply Chain Analyst",
@@ -407,8 +470,14 @@ const GROUPS: SynonymGroup[] = [
   },
   {
     triggers: [
-      "instructional designer", "curriculum", "instructional design", "learning and development",
-      "learning experience", "training", "elearning", "e-learning",
+      "instructional designer",
+      "curriculum",
+      "instructional design",
+      "learning and development",
+      "learning experience",
+      "training",
+      "elearning",
+      "e-learning",
     ],
     titles: [
       "Instructional Designer",
@@ -423,7 +492,13 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: ["executive assistant", "administrative assistant", "office manager", "receptionist", "office coordinator"],
+    triggers: [
+      "executive assistant",
+      "administrative assistant",
+      "office manager",
+      "receptionist",
+      "office coordinator",
+    ],
     titles: [
       "Executive Assistant",
       "Senior Executive Assistant",
@@ -450,8 +525,23 @@ const GROUPS: SynonymGroup[] = [
 
 /** Seniority words that sit in front of a title and carry no role meaning. */
 const SENIORITY = [
-  "junior", "jr", "mid", "senior", "sr", "staff", "principal", "lead",
-  "director", "head", "of", "vp", "intern", "associate", "i", "ii", "iii",
+  "junior",
+  "jr",
+  "mid",
+  "senior",
+  "sr",
+  "staff",
+  "principal",
+  "lead",
+  "director",
+  "head",
+  "of",
+  "vp",
+  "intern",
+  "associate",
+  "i",
+  "ii",
+  "iii",
 ];
 
 /** Strips seniority words, so "Senior QA Engineer II" reduces to "qa engineer". */

@@ -12,13 +12,17 @@ export function jsonByteSize(payload: unknown): number {
 
 function serializePayload(payload: unknown): string {
   const limit = maxToolResultBytes();
-  let text = JSON.stringify(payload, null, 2);
+  const text = JSON.stringify(payload, null, 2);
   if (jsonByteSize(payload) > limit) {
-    return JSON.stringify({
-      error: "tool result truncated",
-      max_bytes: limit,
-      hint: "Narrow filters, paginate, or pass a lower limit.",
-    }, null, 2);
+    return JSON.stringify(
+      {
+        error: "tool result truncated",
+        max_bytes: limit,
+        hint: "Narrow filters, paginate, or pass a lower limit.",
+      },
+      null,
+      2,
+    );
   }
   return text;
 }
@@ -30,9 +34,7 @@ export function textResult(payload: unknown) {
 /** JSON text plus structuredContent for tools that declare outputSchema. */
 export function structuredResult(payload: Record<string, unknown>) {
   if (jsonByteSize(payload) > maxToolResultBytes()) {
-    return errorResult(
-      "Tool result exceeded the size limit. Narrow filters, paginate, or pass a lower limit.",
-    );
+    return errorResult("Tool result exceeded the size limit. Narrow filters, paginate, or pass a lower limit.");
   }
   const text = JSON.stringify(payload, null, 2);
   return {

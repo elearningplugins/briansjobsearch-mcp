@@ -5,8 +5,8 @@ applicant tracking systems** — Greenhouse, Lever, Ashby, Workday, BambooHR,
 Teamtailor, Recruitee and fifty-odd more — using the
 [Brian's Job Search](https://briansjobsearch.com) methodology.
 
-Paste your resume into your AI assistant and say *"find jobs posted in the last
-24 hours that are relevant to me."* You get back a short ranked list of real
+Paste your resume into your AI assistant and say _"find jobs posted in the last
+24 hours that are relevant to me."_ You get back a short ranked list of real
 postings with copy-paste apply links that have been checked to still resolve.
 
 **No API keys. No browser. No search-engine scraping.** Your assistant does the
@@ -46,35 +46,35 @@ Which matters, because search cannot do freshness at all. `npm run bench`
 measures it. Four strategies, 29 results, ages taken from authoritative ATS
 timestamps:
 
-| Strategy | fresh <24h | dead | median age | oldest |
-| --- | --- | --- | --- | --- |
-| recency words in the query | **0 (0%)** | 38% | 12.1d | **1664d** |
-| narrow, low-competition title | **0 (0%)** | 50% | 41.0d | 319.9d |
-| plain BJS greenhouse query | **0 (0%)** | 50% | 21.4d | 30.3d |
-| plain BJS lever query | **0 (0%)** | 80% | 6.3d | 6.3d |
+| Strategy                      | fresh <24h | dead | median age | oldest    |
+| ----------------------------- | ---------- | ---- | ---------- | --------- |
+| recency words in the query    | **0 (0%)** | 38%  | 12.1d      | **1664d** |
+| narrow, low-competition title | **0 (0%)** | 50%  | 41.0d      | 319.9d    |
+| plain BJS greenhouse query    | **0 (0%)** | 50%  | 21.4d      | 30.3d     |
+| plain BJS lever query         | **0 (0%)** | 80%  | 6.3d       | 6.3d      |
 
 **Nothing under 24 hours, from any of them**, and a 4.5-year-old posting still
 ranking. Relevance ranking rewards the links and engagement that only time
-accumulates, so age is *anti-correlated* with rank — the opposite of what a job
+accumulates, so age is _anti-correlated_ with rank — the opposite of what a job
 seeker needs. No query rewriting fixes that, and no recency filter fully fixes
 it either, because a posting hours old has not been indexed yet at all. Reading
 the board directly is the only thing that does. (The `after:` text operator is
 not honoured either — it matches "2026" as a string in job titles.)
 
-Asking *explicitly* is worse than not asking. Holding role and site scope
+Asking _explicitly_ is worse than not asking. Holding role and site scope
 constant and varying only the wording:
 
-| Query | fresh <24h | median age | oldest |
-| --- | --- | --- | --- |
-| `… "posted in the past 24 hours"` | **0 (0%)** | **1143d** | 1664d |
-| `…` (same query, phrase removed) | **0 (0%)** | 23d | 219d |
+| Query                             | fresh <24h | median age | oldest |
+| --------------------------------- | ---------- | ---------- | ------ |
+| `… "posted in the past 24 hours"` | **0 (0%)** | **1143d**  | 1664d  |
+| `…` (same query, phrase removed)  | **0 (0%)** | 23d        | 219d   |
 
-The phrase made results *49x older*, because it is not a filter — it is an extra
+The phrase made results _49x older_, because it is not a filter — it is an extra
 relevance constraint, and only pages with enough accumulated text and authority
 match a rare literal string. Those are the oldest pages on the site. A posting
 page never contains that sentence anyway; it carries `datePosted` in JSON-LD.
 
-Tellingly, the snippets themselves said things like *"posted 3 days ago"* — the
+Tellingly, the snippets themselves said things like _"posted 3 days ago"_ — the
 index holds the freshness data, it just exposes no way to filter on it. That is
 why `verify_jobs` reads the ATS timestamp directly instead.
 
@@ -87,14 +87,14 @@ BJS's value is knowing **which searches to run**, not holding a job database.
 That leaves two ways to get from a role to a list of jobs, and this server
 supports both.
 
-| | `plan_search` + `expand_boards` + `verify_jobs` — delegated | `find_jobs` — direct |
-| --- | --- | --- |
-| Who searches | Your assistant, with its own web search | The server, itself |
-| Setup | Nothing — no key, no browser | Needs a [search backend](docs/search-backends.md) configured |
-| Reliability | High — no scraping, no CAPTCHAs | Depends entirely on that backend |
-| Cost | None | Depends on the backend |
-| Returns | The queries, then verified `Job` objects | Finished, verified `Job` objects |
-| Board expansion | you call `expand_boards` | done for you, unless `expand_boards: false` |
+|                 | `plan_search` + `expand_boards` + `verify_jobs` — delegated | `find_jobs` — direct                                         |
+| --------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
+| Who searches    | Your assistant, with its own web search                     | The server, itself                                           |
+| Setup           | Nothing — no key, no browser                                | Needs a [search backend](docs/search-backends.md) configured |
+| Reliability     | High — no scraping, no CAPTCHAs                             | Depends entirely on that backend                             |
+| Cost            | None                                                        | Depends on the backend                                       |
+| Returns         | The queries, then verified `Job` objects                    | Finished, verified `Job` objects                             |
+| Board expansion | you call `expand_boards`                                    | done for you, unless `expand_boards: false`                  |
 
 The delegated pair splits the work where each side is strong. Your assistant
 already has a web search that never meets a CAPTCHA, so it does the searching.
@@ -136,8 +136,8 @@ board and that is all `expand_boards` needs.
 
 This matters because an exact phrase can only ever find boards whose posting
 titles contain that phrase. `"Software Engineer in Test"` does not match Keeper
-Security's *Software **Development** Engineer in Test*, and no QA phrase matches
-Sauce Labs' *Playwright Specialist Sales Engineer*. Measured on one run, two
+Security's _Software **Development** Engineer in Test_, and no QA phrase matches
+Sauce Labs' _Playwright Specialist Sales Engineer_. Measured on one run, two
 bare sweeps surfaced **eight Greenhouse boards that five precise QA queries
 missed**, carrying jobs the precise queries never saw.
 
@@ -178,13 +178,13 @@ it deliberately does not.
 The catalog is one of five routes, and none of them involves ranking. In cost
 order:
 
-| Tool | What it costs | What it gives |
-| --- | --- | --- |
-| `vendor_search` | one request per title | every company on SmartRecruiters and Workable — the two platforms that publish a cross-company index — with their own timestamps, and their board tokens |
-| `catalog_boards` | none | 126,000 board tokens, filtered by platform, country and industry |
-| `scan_site` | one or two requests | a company domain → its ATS board, read from the company's own site |
-| `discover_bluesky` | ~20 requests | boards named in Bluesky's curated jobs feeds — 7 the catalog lacked, on one run |
-| `expand_career_page` | one request, or a dozen | employers with no ATS at all, from their own schema.org markup |
+| Tool                 | What it costs           | What it gives                                                                                                                                            |
+| -------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vendor_search`      | one request per title   | every company on SmartRecruiters and Workable — the two platforms that publish a cross-company index — with their own timestamps, and their board tokens |
+| `catalog_boards`     | none                    | 126,000 board tokens, filtered by platform, country and industry                                                                                         |
+| `scan_site`          | one or two requests     | a company domain → its ATS board, read from the company's own site                                                                                       |
+| `discover_bluesky`   | ~20 requests            | boards named in Bluesky's curated jobs feeds — 7 the catalog lacked, on one run                                                                          |
+| `expand_career_page` | one request, or a dozen | employers with no ATS at all, from their own schema.org markup                                                                                           |
 
 Whatever any of them reaches is remembered, so a board found once is one request
 away for ever after — see [learned boards](ATS-COVERAGE.md#learned-boards).
@@ -239,7 +239,7 @@ is effectively invisible to them — while the company that posted it ranks fine
 `expand_boards` turns that stale hit into the company's entire board, read from
 the ATS with authoritative timestamps.
 
-Skipping it fails *silently*: you still get jobs, the run still looks like it
+Skipping it fails _silently_: you still get jobs, the run still looks like it
 worked, and everything published in the last day or two is simply absent. In one
 real run a five-title QA search across Greenhouse, Lever and Ashby returned six
 live jobs and missed a posting that had gone up four hours earlier at Sauce Labs
@@ -263,7 +263,7 @@ result alone cannot tell you that.
 
 **Your assistant's search does not need a date filter.** It used to matter, and
 it no longer does: `expand_boards` gets freshness from the board rather than
-from the result. What search is for here is revealing *which companies* are
+from the result. What search is for here is revealing _which companies_ are
 hiring on which ATS — a stale hit does that as well as a fresh one.
 
 That is the whole reason this needs no key. The server hands over the exact
@@ -447,14 +447,14 @@ web searches yourself. One query per ATS platform, already scoped and ordered by
 priority, plus instructions for turning results into verified jobs. Takes the
 same parameters as `find_jobs`.
 
-| Parameter | Default on `plan_search` | Notes |
-| --- | --- | --- |
-| `full_sweep` | `true` | Starts the background sweep. Pass `false` for a plan only. |
-| `use_catalog` | `true` | Pass `false` for search-only — no sweep, same contract as `find_jobs`. |
-| `sources` | all non-aggregator | Also limits the sweep: SmartRecruiters/Workable indexes run only when those slugs are included. |
-| `freshness_hours` | `24` | Applied by the sweep and the search plan. |
-| `role_breadth` | `broad` | Controls catalog title matching in the sweep. Full-sweep **search** widening is always broad (QA includes Test Engineer, etc.). |
-| `keywords` / `location` / `seniority` | — | Used in web-search queries only; **not** applied by the background sweep. See `sweep_filter_contract`. |
+| Parameter                             | Default on `plan_search` | Notes                                                                                                                           |
+| ------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `full_sweep`                          | `true`                   | Starts the background sweep. Pass `false` for a plan only.                                                                      |
+| `use_catalog`                         | `true`                   | Pass `false` for search-only — no sweep, same contract as `find_jobs`.                                                          |
+| `sources`                             | all non-aggregator       | Also limits the sweep: SmartRecruiters/Workable indexes run only when those slugs are included.                                 |
+| `freshness_hours`                     | `24`                     | Applied by the sweep and the search plan.                                                                                       |
+| `role_breadth`                        | `broad`                  | Controls catalog title matching in the sweep. Full-sweep **search** widening is always broad (QA includes Test Engineer, etc.). |
+| `keywords` / `location` / `seniority` | —                        | Used in web-search queries only; **not** applied by the background sweep. See `sweep_filter_contract`.                          |
 
 The response includes `sweep_filter_contract`: what the background sweep honors
 (roles, freshness, sources, catalog filters) vs what you must refine through web
@@ -513,7 +513,7 @@ completeness.
 ### `expand_boards`
 
 **The only reliable way to find jobs posted today.** Takes the URLs your
-searches returned and pulls the *entire* board each one came from, keeping only
+searches returned and pulls the _entire_ board each one came from, keeping only
 what was genuinely published inside the window.
 
 Search ranks by relevance, which rewards links and engagement that a posting can
@@ -527,12 +527,12 @@ which exactly one was under 24 hours old — a role published **0.9 hours** befo
 the run, which no search returned. That ratio, roughly 1 in 800, is precisely why
 ranking never surfaces them.
 
-| Parameter | Default | Notes |
-| --- | --- | --- |
-| `urls` | required | Search results. Greenhouse/Lever/Ashby URLs identify boards; others are ignored. Stale URLs are fine. |
-| `freshness_hours` | `24` | Only return postings published inside this window. |
-| `roles` | — | Keep titles containing all the words of one term, e.g. `["Product Manager"]`. |
-| `exclude` / `remote` / `limit` | — | As elsewhere; `limit` defaults to 50. |
+| Parameter                      | Default  | Notes                                                                                                 |
+| ------------------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| `urls`                         | required | Search results. Greenhouse/Lever/Ashby URLs identify boards; others are ignored. Stale URLs are fine. |
+| `freshness_hours`              | `24`     | Only return postings published inside this window.                                                    |
+| `roles`                        | —        | Keep titles containing all the words of one term, e.g. `["Product Manager"]`.                         |
+| `exclude` / `remote` / `limit` | —        | As elsewhere; `limit` defaults to 50.                                                                 |
 
 **Pay is always looked for, and there is no switch to stop it.** A posting that
 states its salary and is reported as stating none is simply wrong, so this is
@@ -590,6 +590,7 @@ or two requests. The other eight state a date only per posting, and cost a
 request each — capped, so a large board cannot run away. Every row below was
 checked against a live board; none of it is inferred from a dataset.
 
+<!-- prettier-ignore-start -->
 <!-- platform-table:start -->
 
 _Generated by `npm run docs:platforms` from `src/core/platformFacts.ts`. **29 platforms** whose whole board can be read: 20 in one or two requests, 9 at one request per posting (capped, so a large board cannot run away). None need a key. Every row was checked against a live board._
@@ -681,6 +682,7 @@ _Generated by `npm run docs:platforms` from `src/core/platformFacts.ts`. **29 pl
 - **Zoho Recruit** — The Careers page embeds every open role in `input#jobs` but no dates; `Date_Opened` is only on the detail page. Dates are fetched only for role matches so a portal sweep stays cheap.
 
 <!-- platform-table:end -->
+<!-- prettier-ignore-end -->
 
 **Searched but not expandable.** A further hundred-odd platforms are searched
 by domain and read posting-by-posting through `verify_jobs`, which parses the
@@ -699,14 +701,14 @@ confidence instead of inheriting the search engine's crawl date.
 **Rejected on evidence, not assumption.** These publish no usable date, so they
 can be found but never ranked as new:
 
-| Platform | why |
-| --- | --- |
-| iCIMS | 283,884 postings carry no date, pay or remote field at all |
-| Paycom | 14% of postings share one date — a backfill artifact — and pages carry none |
-| Paycor | no date on the listing, none on any job page, no JSON-LD |
-| Betterteam | `salary` and `is_remote` on 53%, no date |
-| Cornerstone (csod) | API returns 401 |
-| Freshteam | discontinued — DNS resolves, connections refuse, freshteam.com 502s |
+| Platform           | why                                                                         |
+| ------------------ | --------------------------------------------------------------------------- |
+| iCIMS              | 283,884 postings carry no date, pay or remote field at all                  |
+| Paycom             | 14% of postings share one date — a backfill artifact — and pages carry none |
+| Paycor             | no date on the listing, none on any job page, no JSON-LD                    |
+| Betterteam         | `salary` and `is_remote` on 53%, no date                                    |
+| Cornerstone (csod) | API returns 401                                                             |
+| Freshteam          | discontinued — DNS resolves, connections refuse, freshteam.com 502s         |
 
 **Blocked on discovery rather than reading.** Bullhorn's public jobs API is
 genuinely unauthenticated and states `dateLastPublished`, `salary` and
@@ -736,13 +738,13 @@ used to open its own connection.
 **Reuse with a TTL (off by default).** `BJS_CACHE_TTL_MS` answers from a recent
 response. Measured over two searches in one session:
 
-| TTL | requests | vs no cache | worst-case blind spot |
-| --- | ---: | ---: | --- |
-| none (before) | 36 | — | none |
-| coalescing only *(default)* | 22 | **39% fewer** | **none** |
-| 30s | 15 | 58% fewer | 1.6% on the busiest board |
-| 5m | 15 | 58% fewer | 15% on the busiest board |
-| 30m | 15 | 58% fewer | 61% on the busiest board |
+| TTL                         | requests |   vs no cache | worst-case blind spot     |
+| --------------------------- | -------: | ------------: | ------------------------- |
+| none (before)               |       36 |             — | none                      |
+| coalescing only _(default)_ |       22 | **39% fewer** | **none**                  |
+| 30s                         |       15 |     58% fewer | 1.6% on the busiest board |
+| 5m                          |       15 |     58% fewer | 15% on the busiest board  |
+| 30m                         |       15 |     58% fewer | 61% on the busiest board  |
 
 **A longer TTL buys nothing.** 30s, 5m and 30m all reach 15 requests, because
 the duplication is all within seconds of itself. Past 30s the risk grows and the
@@ -760,15 +762,15 @@ never retained: caching a 429 would turn one bad moment into minutes of them.
 own results as ground truth, expands the same employers through their board APIs
 and measures both sides. Over 19 employer boards in a 168-hour window:
 
-| | site | mcp |
-| --- | ---: | ---: |
-| postings surfaced | 21 | 470 |
-| still live | 9 | 42 |
-| inside the window | 2 | 42 |
-| dead-link rate | **43%** | **0%** |
-| found only by this | 0 | **40** |
+|                    |    site |    mcp |
+| ------------------ | ------: | -----: |
+| postings surfaced  |      21 |    470 |
+| still live         |       9 |     42 |
+| inside the window  |       2 |     42 |
+| dead-link rate     | **43%** | **0%** |
+| found only by this |       0 | **40** |
 
-Read it carefully: the site *discovered those employers*, across platforms this
+Read it carefully: the site _discovered those employers_, across platforms this
 cannot reach. What board expansion adds is reading them exhaustively and
 returning nothing dead.
 
@@ -797,19 +799,19 @@ how paylocity, rippling, personio and jobvite were added.
 Turns candidate posting URLs into verified job records. The other half of
 `plan_search`: you searched, this establishes what is real.
 
-| Parameter | Default | Notes |
-| --- | --- | --- |
-| `urls` | required | Up to 100. Strings, or `{url, title, snippet}` to pass search hints through. |
-| `freshness_hours` | `24` | Drop postings published outside the window. `0` skips it. |
-| `drop_undated` | `false` | Drop postings whose date could not be established, rather than flagging them. |
-| `require_live` | `true` | Confirm each posting is still open. |
-| `exclude` | — | Terms or companies to filter out. |
-| `limit` | `25` | Maximum to return. |
+| Parameter         | Default  | Notes                                                                         |
+| ----------------- | -------- | ----------------------------------------------------------------------------- |
+| `urls`            | required | Up to 100. Strings, or `{url, title, snippet}` to pass search hints through.  |
+| `freshness_hours` | `24`     | Drop postings published outside the window. `0` skips it.                     |
+| `drop_undated`    | `false`  | Drop postings whose date could not be established, rather than flagging them. |
+| `require_live`    | `true`   | Confirm each posting is still open.                                           |
+| `exclude`         | —        | Terms or companies to filter out.                                             |
+| `limit`           | `25`     | Maximum to return.                                                            |
 
 Returns `{ jobs, rejected, warnings, meta }`. Everything discarded appears in
 `rejected` **with a reason** — "the posting is closed", "posted before the 24h
-window", "not live: redirected to …" — so the assistant can say *"3 of those are
-already filled"* rather than silently dropping them.
+window", "not live: redirected to …" — so the assistant can say _"3 of those are
+already filled"_ rather than silently dropping them.
 
 Its posted dates beat any search engine's recency filter. An engine's "past 24
 hours" is a guess about when it crawled the page; `first_published` is when the
@@ -817,14 +819,14 @@ job actually went up.
 
 #### The freshness gap in this path
 
-`plan_search` + `verify_jobs` handles *what is real* better than anything else
+`plan_search` + `verify_jobs` handles _what is real_ better than anything else
 here, but it inherits one weakness: most host web-search tools have **no recency
 filter**. They will happily return a posting from three weeks ago.
 
 `verify_jobs` then does the right thing — drops it as outside the window — but if
 the whole result set is old, almost nothing survives. In a measured run of 21
 URLs from a real host search: 5 already dead, 9 outside the 24-hour window, 1
-verified. The survivors skew toward *undated* postings, because a posting with a
+verified. The survivors skew toward _undated_ postings, because a posting with a
 real ATS timestamp can be proved stale while an undated one is kept and flagged.
 
 So if you see lots of stale rejections and few high-confidence results, the fix
@@ -855,19 +857,19 @@ sample" and "there are no jobs" are very different statements. Pass
 `full_sweep: true` to start the same hour-long background sweep that
 `plan_search` starts by default (and skip the 12s catalog sample).
 
-| Parameter | Default | Notes |
-| --- | --- | --- |
-| `roles` | required | Titles to search. Each is searched separately across every source. |
-| `full_sweep` | `false` | Pass `true` to start an exhaustive background sweep; poll `sweep_results`. |
-| `use_catalog` | `true` | Set `false` for search-only (no catalog or vendor indexes). On `plan_search`, also disables the default sweep. |
-| `keywords` | — | Skills or domain terms. Two or three at most; each one narrows results. |
-| `location` | — | Plain term, e.g. `"United States"`, `"London"`. |
-| `remote` | include | Set `false` to exclude remote-focused results. |
-| `freshness_hours` | `24` | The window this tool is built around. |
-| `seniority` | — | `intern`…`director`. |
-| `sources` | all non-aggregator | Subset of ATS slugs; see `list_sources`. |
-| `exclude` | — | Terms or companies to filter out. |
-| `limit` | `25` | Capped at 50. |
+| Parameter         | Default            | Notes                                                                                                          |
+| ----------------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `roles`           | required           | Titles to search. Each is searched separately across every source.                                             |
+| `full_sweep`      | `false`            | Pass `true` to start an exhaustive background sweep; poll `sweep_results`.                                     |
+| `use_catalog`     | `true`             | Set `false` for search-only (no catalog or vendor indexes). On `plan_search`, also disables the default sweep. |
+| `keywords`        | —                  | Skills or domain terms. Two or three at most; each one narrows results.                                        |
+| `location`        | —                  | Plain term, e.g. `"United States"`, `"London"`.                                                                |
+| `remote`          | include            | Set `false` to exclude remote-focused results.                                                                 |
+| `freshness_hours` | `24`               | The window this tool is built around.                                                                          |
+| `seniority`       | —                  | `intern`…`director`.                                                                                           |
+| `sources`         | all non-aggregator | Subset of ATS slugs; see `list_sources`.                                                                       |
+| `exclude`         | —                  | Terms or companies to filter out.                                                                              |
+| `limit`           | `25`               | Capped at 50.                                                                                                  |
 
 Returns `{ jobs, warnings, meta }`. Each job:
 
@@ -917,22 +919,22 @@ writes the file, and **opens it in the user's browser**.
 
 ```jsonc
 {
-  "jobs": [ /* straight from verify_jobs or expand_boards, unchanged */ ],
+  "jobs": [/* straight from verify_jobs or expand_boards, unchanged */],
   "title": "QA / SDET — Remote US",
   "window": "168",
-  "query": "QA roles, remote US, past 7 days"
+  "query": "QA roles, remote US, past 7 days",
 }
 ```
 
-| Parameter | Default | Notes |
-| --- | --- | --- |
-| `jobs` | — | Pass through what the other tools returned. This renders what it is given, so anything invented here reaches the reader looking authoritative. |
-| `title` | — | Heads the report. |
-| `window` | narrowest with jobs | **Set this to the window the search used.** The page filters client-side and defaults to 24h, so a 7-day search rendered without it opens empty. |
-| `query` | — | The search, echoed back for context. |
-| `path` | timestamped file in the temp dir | Timestamped so a second run never overwrites a report still open. |
-| `open` | `true` | Opens in the desktop's default browser. |
-| `allow_partial` | `false` | Render even though a catalog sweep is still running. Refused by default — see below. |
+| Parameter       | Default                          | Notes                                                                                                                                            |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `jobs`          | —                                | Pass through what the other tools returned. This renders what it is given, so anything invented here reaches the reader looking authoritative.   |
+| `title`         | —                                | Heads the report.                                                                                                                                |
+| `window`        | narrowest with jobs              | **Set this to the window the search used.** The page filters client-side and defaults to 24h, so a 7-day search rendered without it opens empty. |
+| `query`         | —                                | The search, echoed back for context.                                                                                                             |
+| `path`          | timestamped file in the temp dir | Timestamped so a second run never overwrites a report still open.                                                                                |
+| `open`          | `true`                           | Opens in the desktop's default browser.                                                                                                          |
+| `allow_partial` | `false`                          | Render even though a catalog sweep is still running. Refused by default — see below.                                                             |
 
 Opening is **best-effort by design**. An MCP server can run in a container, in
 CI, or over SSH, where there is no browser and nobody watching; on Linux without
@@ -1021,7 +1023,7 @@ it alongside a sweep crawls the same pages twice and earns a 429 for both.
 **Wellfound rate-limits hard.** A burst of about ninety requests earned a 429 on
 every subsequent call, including postings that had read perfectly a minute
 earlier. Discovery is paced and stops the moment it is refused. When `verify_jobs`
-reports the host blocked a request, those postings are *not* gone — wait and
+reports the host blocked a request, those postings are _not_ gone — wait and
 retry rather than recording them as dead.
 
 ### `bjs report` (CLI)
@@ -1031,15 +1033,15 @@ bjs find --roles "QA Engineer" --json > jobs.json
 bjs report --in jobs.json --out report.html --title "QA jobs, remote"
 ```
 
-| Flag | Notes |
-| --- | --- |
-| `--in` | A `find`/`verify`/`expand` JSON result. Reads stdin when omitted. |
-| `--out` | Output path. Default `report.html`. |
-| `--title` / `--query` | Heading and the search echoed back. |
-| `--sponsors` | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight. |
-| `--window` | Range to open on: `24`, `48`, `72`, `168`, `all`… Defaults to the narrowest with jobs. |
+| Flag                  | Notes                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `--in`                | A `find`/`verify`/`expand` JSON result. Reads stdin when omitted.                      |
+| `--out`               | Output path. Default `report.html`.                                                    |
+| `--title` / `--query` | Heading and the search echoed back.                                                    |
+| `--sponsors`          | JSON array of `{campaign, weight, copy, linktext, url}`, rotated by weight.            |
+| `--window`            | Range to open on: `24`, `48`, `72`, `168`, `all`… Defaults to the narrowest with jobs. |
 
-The window picker sits in the results heading — *QA - Past 72 Hours (3)* —
+The window picker sits in the results heading — _QA - Past 72 Hours (3)_ —
 offering the site's ten ranges in the site's order, each showing how many jobs
 fall in it, with empty ones disabled. The report opens on the narrowest range
 that actually contains something, since postings drop roughly twelvefold at
@@ -1084,20 +1086,20 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 
 ## Environment
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `BJS_BOARD_CACHE_MAX_BYTES` | `268435456` (256MB) | Bound on the postings kept from boards already read. Bytes, not entries: entries run from a hundred bytes to a megabyte, and a count bound let an exhaustive sweep exhaust the heap before the bound engaged. |
-| `BJS_CACHE_TTL_MS` | `0` | Reuse board responses within a run. `0` fetches fresh. |
-| `BJS_LOG_LEVEL` | `info` | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only. |
-| `BJS_USER_AGENT` | project UA | Override the outbound user agent. |
-| `BJS_HOST_MAX_CONCURRENT` | `16` | Most requests in flight to one host. Each host starts here, halves on an HTTP 429, and earns slots back on sustained success. |
-| `BJS_HOST_MIN_CONCURRENT` | `2` | The floor that halving stops at. |
-| `BJS_HOST_COOLOFF_MS` | `1500` | How long a host that answered 429 is left alone, doubling per consecutive refusal up to `BJS_HOST_COOLOFF_MAX_MS`. |
-| `BJS_HOST_COOLOFF_MAX_MS` | `60000` | Ceiling on that wait. |
-| `BJS_HOST_MAX_WAIT_MS` | `10000` | The longest a request waits out a cooloff before giving up on it. Past this it is reported as throttled and the sweep moves on, rather than holding a slot. |
-| `BJS_POOL_RECYCLE_ORIGINS` | `1000` | Distinct hosts held before connection pools are recycled. Node keeps a pool per origin and never evicts an idle one; a sweep reads tens of thousands of per-employer hostnames, which grew the heap ~15KB a board. |
-| `BJS_POOL_RECYCLE` | — | `off` disables pool recycling. It is already skipped when a dispatcher was installed before this server's first request, so an application's proxy or TLS configuration is never replaced. |
-| `BJS_MCP_STDIO` | unset | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report. |
+| Variable                    | Default             | Purpose                                                                                                                                                                                                            |
+| --------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BJS_BOARD_CACHE_MAX_BYTES` | `268435456` (256MB) | Bound on the postings kept from boards already read. Bytes, not entries: entries run from a hundred bytes to a megabyte, and a count bound let an exhaustive sweep exhaust the heap before the bound engaged.      |
+| `BJS_CACHE_TTL_MS`          | `0`                 | Reuse board responses within a run. `0` fetches fresh.                                                                                                                                                             |
+| `BJS_LOG_LEVEL`             | `info`              | `silent`, `error`, `warn`, `info`, `debug`. Logs go to stderr only.                                                                                                                                                |
+| `BJS_USER_AGENT`            | project UA          | Override the outbound user agent.                                                                                                                                                                                  |
+| `BJS_HOST_MAX_CONCURRENT`   | `16`                | Most requests in flight to one host. Each host starts here, halves on an HTTP 429, and earns slots back on sustained success.                                                                                      |
+| `BJS_HOST_MIN_CONCURRENT`   | `2`                 | The floor that halving stops at.                                                                                                                                                                                   |
+| `BJS_HOST_COOLOFF_MS`       | `1500`              | How long a host that answered 429 is left alone, doubling per consecutive refusal up to `BJS_HOST_COOLOFF_MAX_MS`.                                                                                                 |
+| `BJS_HOST_COOLOFF_MAX_MS`   | `60000`             | Ceiling on that wait.                                                                                                                                                                                              |
+| `BJS_HOST_MAX_WAIT_MS`      | `10000`             | The longest a request waits out a cooloff before giving up on it. Past this it is reported as throttled and the sweep moves on, rather than holding a slot.                                                        |
+| `BJS_POOL_RECYCLE_ORIGINS`  | `1000`              | Distinct hosts held before connection pools are recycled. Node keeps a pool per origin and never evicts an idle one; a sweep reads tens of thousands of per-employer hostnames, which grew the heap ~15KB a board. |
+| `BJS_POOL_RECYCLE`          | —                   | `off` disables pool recycling. It is already skipped when a dispatcher was installed before this server's first request, so an application's proxy or TLS configuration is never replaced.                         |
+| `BJS_MCP_STDIO`             | unset               | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report.               |
 
 `find_jobs` has its own backend settings, which nothing else needs — see
 [docs/search-backends.md](docs/search-backends.md).
@@ -1111,7 +1113,7 @@ thirty-two without a single refusal, while smaller vendors refused boards at a
 fraction of it. A platform that refuses us is backed off within a couple of
 responses; one that does not is left alone. Boards refused this way are reported
 in `sweep_results` under `meta.throttled`, per platform, because a sweep that
-tripped a limit has *sampled* that platform rather than read it.
+tripped a limit has _sampled_ that platform rather than read it.
 
 Backing off hard is right; blocking on it is not. Consecutive refusals double
 the wait toward a minute, and a sweep holds several slots per host — so one
@@ -1211,11 +1213,11 @@ or branding. See [TRADEMARKS.md](TRADEMARKS.md) for permitted trademark uses.
 `data/catalog/boards-v1.json.gz` is built from three sources, each MIT
 licensed, and each named in the file's own `source_dataset` field:
 
-| Source | What it contributes |
-| --- | --- |
+| Source                                                                                  | What it contributes                                 |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | [Invicto69 jobs dataset](https://huggingface.co/datasets/Invicto69/Job-dataset-samples) | company profiles, which supply industry and country |
-| [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers) | per-platform board lists, regenerated by their CI |
-| [colophon-group/jobseek](https://github.com/colophon-group/jobseek) | `boards.csv` |
+| [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers)                     | per-platform board lists, regenerated by their CI   |
+| [colophon-group/jobseek](https://github.com/colophon-group/jobseek)                     | `boards.csv`                                        |
 
 Boards learned by a run are merged in on top; `data/contributions/` records
 which, so an addition can be traced to the run that found it.
@@ -1224,6 +1226,6 @@ The catalog holds **boards, never postings** — a company and its ATS token, an
 nothing about any job. Every posting and every timestamp is read live from the
 ATS at request time, so nothing here redistributes job content.
 
-> The export script fetches the parquet from a Hugging Face *bucket* path,
+> The export script fetches the parquet from a Hugging Face _bucket_ path,
 > which serves the file but carries no dataset card. The card, and the MIT
 > licence, live at the dataset link above.

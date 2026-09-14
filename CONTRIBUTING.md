@@ -21,7 +21,67 @@ npm test
 2. Branch from `main` (or the active release branch named in the open PR).
 3. Keep diffs focused — match surrounding style and naming.
 4. Add or update tests when behavior changes.
-5. Run `npm test` before opening a PR.
+5. Run `npm run check` and `npm test` before opening a PR.
+
+## Static checks
+
+```bash
+npm run lint        # read-only; the same command CI runs
+npm run lint:fix    # apply ESLint's safe fixes
+npm run format      # Prettier over everything it does not ignore
+npm run format:check  # read-only; the same command CI runs
+npm run lint:workflows  # actionlint (+ ShellCheck if installed) over .github/workflows
+npm run docs:check  # the README platform table still matches src/core/platformFacts.ts
+npm run check:unused  # Knip: dependency hygiene fails, unused exports are listed for review
+npm run check       # every read-only check; the full test suite is `npm test`
+```
+
+`eslint.config.mjs` holds the configuration. It is type-aware, so it takes
+roughly 30 seconds over the whole tree; pass file paths to lint a few files.
+
+**Errors fail CI.** They cover the things `tsc` does not: promises that are
+never awaited or handled, promises used as conditions, unused imports and
+variables, unexplained `@ts-` suppressions, runtime import cycles, imports of
+tests or entry points from shared runtime code, Node built-ins without the
+`node:` prefix, and — because stdout _is_ the MCP transport — any
+`console.log`/`console.info`/`process.stdout.write` outside `src/cli/`. Log
+through `src/log.ts`, which writes to stderr. The check matches direct calls
+only; an alias like `const out = console` slips past it, and the pruned MCP
+smoke test in CI remains the runtime proof that stdout stays clean.
+
+**Warnings fail CI too** (`--max-warnings 0`). External JSON — an ATS
+payload, a search-engine response, a file someone wrote — is `unknown` at the
+boundary and is read through `src/core/json.ts`: `rec()`, `list()` and
+`records()` narrow to an object, an array, or an array's object entries, and
+`text()` spells out a string, number or boolean and turns anything else into
+`""`. A cast is not a migration; narrow at the boundary and let the types flow.
+In tests, parse a tool's reply with the output schema it declares in
+`src/mcp/outputSchemas.ts` rather than casting it.
+
+Conventions:
+
+- An intentionally unused parameter or binding starts with `_`.
+- `// eslint-disable-next-line <rule> -- <why>` on the one line that needs it,
+  never a file-wide disable. An unused directive is itself an error.
+- In tests, `test(...)`, `describe(...)` and the hooks are known-safe calls; any
+  other promise you forget to await is still reported.
+
+`npm run lint:workflows` uses an `actionlint` on your PATH if there is one,
+and otherwise downloads the release pinned in `scripts/actionlint.sh`, checks
+its SHA-256, and caches it under `~/.cache/briansjobsearch-mcp`. Install
+ShellCheck (`brew install shellcheck`) so the inline `run:` steps are checked
+too; CI's runner has it. Bump the version and every checksum together.
+
+The platform table between the `platform-table` markers in `README.md` is
+generated. Edit `src/core/platformFacts.ts`, run `npm run docs:platforms`,
+and commit both; `docs:check` fails when they disagree or a marker is missing.
+
+`knip.jsonc` names every entry point — both executables, the package's
+public entry, the tests and their helpers, and the maintenance scripts. An
+unlisted, unused or unresolved dependency and an unreferenced file fail the
+check. Unused exports and types are warnings: many are the library surface
+reached through `main`, and that surface has not been written down yet, so do
+not delete an export to quiet Knip without checking who might import it.
 
 ## Tests
 
@@ -31,7 +91,13 @@ npm run test:catalog        # catalog only
 npm run test:mutation:file  # Stryker on files you changed
 ```
 
-Mutation testing is local and slow; CI runs the unit suite only.
+Mutation testing is local and slow; CI runs the unit suite only. Stryker
+runs the tests you name in `STRYKER_TESTS` under the same environment and
+network guard as `npm test`, so any built test file can be pointed at:
+
+```bash
+STRYKER_MUTATE=src/core/json.ts STRYKER_TESTS="dist/test/json.test.js" npx stryker run
+```
 
 CI also prunes development dependencies after the unit suite and smoke-tests
 the already-built MCP server. This checks the production dependency boundary;
@@ -111,7 +177,6 @@ version, and has a GitHub release.
   `test` workflow on that PR; the `release` workflow runs the suite on `main`
   before tagging instead. Use a fine-grained PAT as `github-token` if you want
   PR checks on it too.
-
 
 ## Code of conduct
 

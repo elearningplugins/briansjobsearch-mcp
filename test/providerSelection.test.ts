@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createProviderAsync } from "../src/providers/index.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 /** An endpoint that is definitely not listening, so Chrome detection fails fast. */
 const NO_CHROME = { BJS_CDP_ENDPOINT: "http://127.0.0.1:9" } as NodeJS.ProcessEnv;
@@ -40,10 +41,7 @@ test("the forced browser provider honours the chosen engine", async () => {
 });
 
 test("forcing serper without a key is an error, not a silent downgrade", async () => {
-  await assert.rejects(
-    () => createProviderAsync({ ...NO_CHROME, BJS_SEARCH_PROVIDER: "serper" }),
-    /SERPER_API_KEY/,
-  );
+  await assert.rejects(() => createProviderAsync({ ...NO_CHROME, BJS_SEARCH_PROVIDER: "serper" }), /SERPER_API_KEY/);
 });
 
 test("the scraping chain is paced by its most fragile member", async () => {
@@ -74,10 +72,13 @@ test("MCP stdio rejects forced browser search backends", async () => {
 test("MCP stdio mode does not auto-select chrome when CDP is listening", async () => {
   const urls: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    urls.push(String(input));
+    urls.push(urlOf(input));
     return new Response("", { status: 404 });
   }) as typeof fetch;
   const provider = await createProviderAsync({ BJS_MCP_STDIO: "1" });
   assert.doesNotMatch(provider.name, /^chrome:/);
-  assert.equal(urls.some((url) => url.endsWith("/json/version")), false);
+  assert.equal(
+    urls.some((url) => url.endsWith("/json/version")),
+    false,
+  );
 });

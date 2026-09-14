@@ -64,7 +64,10 @@ test("locations are joined from the parts Apple leaves blank", () => {
 
 test("several locations for one role are all named", () => {
   assert.equal(
-    appleLocation([{ city: "Austin", countryName: "United States" }, { city: "Cork", countryName: "Ireland" }] as never),
+    appleLocation([
+      { city: "Austin", countryName: "United States" },
+      { city: "Cork", countryName: "Ireland" },
+    ] as never),
     "Austin, United States; Cork, Ireland",
   );
 });
@@ -139,7 +142,11 @@ test("with no roles the search is left open, and read newest first", async () =>
 });
 
 test("the same posting found by two role queries is returned once", async () => {
-  const job = { positionId: "1", postingTitle: "Software Engineer, Performance Lab and Tools", postDateInGMT: "2026-08-20T00:00:00Z" };
+  const job = {
+    positionId: "1",
+    postingTitle: "Software Engineer, Performance Lab and Tools",
+    postDateInGMT: "2026-08-20T00:00:00Z",
+  };
   const jobs = await fetchApple(1, ["Performance Lab", "Performance Tools"], {
     handshake: async () => ({ token: "t", cookie: "c" }),
     search: async () => ({ res: { searchResults: [job] } }),
@@ -148,6 +155,9 @@ test("the same posting found by two role queries is returned once", async () => 
 });
 
 test("a failed handshake is an unreadable board, not an empty one", async () => {
-  const jobs = await fetchApple(1, [], { handshake: async () => null, search: async () => ({ res: { searchResults: [] } }) });
+  const jobs = await fetchApple(1, [], {
+    handshake: async () => null,
+    search: async () => ({ res: { searchResults: [] } }),
+  });
   assert.equal(jobs, null, "null means could not read; [] would mean Apple is not hiring");
 });

@@ -115,7 +115,10 @@ async function parseZohoPortal(subdomain = "embracesoftwareinc") {
     company = JSON.parse(metaRaw)?.org_info?.company_name ?? company;
   }
   const slug = (t) =>
-    t.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+    t
+      .replace(/[^\w\s-]/g, "")
+      .trim()
+      .replace(/\s+/g, "-");
   const jobs = list
     .filter((j) => j.Publish !== false)
     .map((j) => ({
@@ -514,11 +517,7 @@ function buildSearchSequences() {
 }
 
 function printTable(rows) {
-  const hdr =
-    "Category".padEnd(18) +
-    "Found".padEnd(10) +
-    "Time".padStart(8) +
-    " SN Em  Jobs  Name";
+  const hdr = "Category".padEnd(18) + "Found".padEnd(10) + "Time".padStart(8) + " SN Em  Jobs  Name";
   console.log(hdr);
   console.log("-".repeat(Math.min(120, hdr.length + 40)));
   for (const r of rows) {
@@ -537,7 +536,6 @@ async function main() {
     freshness_hours: FRESHNESS,
     sources: ["ashby", "greenhouse", "lever", "zoho"],
   });
-  const allQueries = buildQueries({ roles: ROLES, freshness_hours: FRESHNESS, sources: ["ashby", "zoho"] });
 
   console.log("=== Comprehensive missed-jobs benchmark v2 ===");
   console.log(`Provider: ${process.env.BJS_SEARCH_PROVIDER}`);

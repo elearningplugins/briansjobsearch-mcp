@@ -2,6 +2,7 @@ import { httpFetch, BlockedError } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { cleanTitle } from "../core/normalize.js";
+import { rec, text } from "../core/json.js";
 import type { RawHit } from "../core/types.js";
 import { parseZohoDateOpened } from "../core/zoho.js";
 import { extractSalary } from "./salary.js";
@@ -88,9 +89,7 @@ export function parseJobPostingsJsonLd(html: string): JsonLdJobPosting[] {
 
 /** Pulls the schema.org JobPosting block Google requires of most ATS pages. */
 export function parseJobPostingJsonLd(html: string): JsonLdJobPosting | null {
-  const blocks = html.matchAll(
-    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
-  );
+  const blocks = html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
   const found: JsonLdJobPosting[] = [];
   for (const block of blocks) {
     try {
@@ -106,22 +105,23 @@ function locationText(value: unknown): string {
   if (!value) return "";
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(locationText).filter(Boolean).join("; ");
-  const node = value as Record<string, any>;
-  const address = node.address ?? node;
+  const node = rec(value);
+  const address = rec(node.address ?? node);
   return [address.addressLocality, address.addressRegion, address.addressCountry]
     .filter((part) => typeof part === "string")
     .join(", ");
 }
 
 function stripTags(html: string): string {
-  return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function metaContent(html: string, property: string): string | null {
-  const re = new RegExp(
-    `<meta[^>]+(?:property|name)=["']${property}["'][^>]+content=["']([^"']+)["']`,
-    "i",
-  );
+  const re = new RegExp(`<meta[^>]+(?:property|name)=["']${property}["'][^>]+content=["']([^"']+)["']`, "i");
   return html.match(re)?.[1] ?? null;
 }
 
@@ -159,16 +159,9 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   }
 
   const expired = ld?.validThrough ? new Date(ld.validThrough).getTime() < Date.now() : false;
-  const org =
-    typeof ld?.hiringOrganization === "string"
-      ? ld.hiringOrganization
-      : ld?.hiringOrganization?.name;
+  const org = typeof ld?.hiringOrganization === "string" ? ld.hiringOrganization : ld?.hiringOrganization?.name;
 
-  const posted = zohoOpened
-    ? new Date(zohoOpened)
-    : ld?.datePosted
-      ? new Date(ld.datePosted)
-      : null;
+  const posted = zohoOpened ? new Date(zohoOpened) : ld?.datePosted ? new Date(ld.datePosted) : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
   const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
@@ -259,7 +252,10 @@ export function companyFromAtsUrl(url: string): string | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-  const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+  const segments = parsed.pathname
+    .split("/")
+    .filter(Boolean)
+    .map((s) => decodeURIComponent(s));
 
   if (host.endsWith("paylocity.com")) {
     // /recruiting/jobs/Details/<id>/<COMPANY>/<Job-Title>
@@ -286,7 +282,10 @@ export function stripCompanyPrefix(title: string, company: string): string {
   const lowerCompany = company.trim().toLowerCase();
   if (!lowerTitle.startsWith(lowerCompany)) return trimmed;
 
-  const rest = trimmed.slice(company.length).replace(/^\s*[-|–—:]\s*/, "").trim();
+  const rest = trimmed
+    .slice(company.length)
+    .replace(/^\s*[-|–—:]\s*/, "")
+    .trim();
   // Only when something recognisable is left: a posting genuinely titled after
   // the company must not be emptied.
   return rest.length >= 3 ? rest : trimmed;
@@ -314,7 +313,7 @@ function prettify(slug: string): string {
 
 /** Whether a posting is remote, in the several vocabularies used to say so. */
 export function isRemote(jobLocationType: unknown, location: string, title: string): boolean {
-  const declared = String(jobLocationType ?? "").toUpperCase();
+  const declared = text(jobLocationType).toUpperCase();
   // The structured field is authoritative when present.
   if (declared.includes("TELECOMMUTE")) return true;
   return /\bremote\b|work from home|\bwfh\b|distributed|anywhere/i.test(`${location} ${title}`);
@@ -329,12 +328,12 @@ export function isRemote(jobLocationType: unknown, location: string, title: stri
  */
 export function salaryFromLd(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
-  const node = value as Record<string, any>;
-  const amount = node.value ?? node;
-  if (!amount || typeof amount !== "object") return null;
+  const node = rec(value);
+  if (node.value !== undefined && (!node.value || typeof node.value !== "object")) return null;
+  const amount = rec(node.value ?? node);
 
-  const currency = symbolFor(String(node.currency ?? amount.currency ?? "USD"));
-  const unit = unitSuffix(String(amount.unitText ?? ""));
+  const currency = symbolFor(text(node.currency) || text(amount.currency) || "USD");
+  const unit = unitSuffix(text(amount.unitText));
 
   const min = Number(amount.minValue);
   const max = Number(amount.maxValue);
@@ -384,7 +383,18 @@ export function companyFromHost(url: string): string {
   try {
     const parsed = new URL(url);
     const labels = parsed.hostname.replace(/^www\./, "").split(".");
-    const generic = new Set(["boards", "job-boards", "jobs", "careers", "apply", "hire", "my", "recruiting", "talent", "people"]);
+    const generic = new Set([
+      "boards",
+      "job-boards",
+      "jobs",
+      "careers",
+      "apply",
+      "hire",
+      "my",
+      "recruiting",
+      "talent",
+      "people",
+    ]);
     const candidate = labels.find((label) => !generic.has(label)) ?? labels[0];
     if (generic.has(labels[0]) && labels.length > 2) {
       const path = parsed.pathname.split("/").filter(Boolean)[0];

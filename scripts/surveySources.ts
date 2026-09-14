@@ -69,7 +69,15 @@ process.stdout.write(
 process.stdout.write("| platform | sampled | boards with a match | hit rate | 95% CI |\n");
 process.stdout.write("|---|---:|---:|---:|---|\n");
 
-interface Row { source: string; n: number; k: number; p: number; lo: number; hi: number; throttled: number }
+interface Row {
+  source: string;
+  n: number;
+  k: number;
+  p: number;
+  lo: number;
+  hi: number;
+  throttled: number;
+}
 const rows: Row[] = [];
 
 for (const source of SOURCES) {

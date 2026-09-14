@@ -179,7 +179,12 @@ export async function scanSite(input: string, deps: SiteScanDeps = {}): Promise<
   const site = normalizeSite(input);
   const warnings: string[] = [];
   if (!site) {
-    return { site: input, boards: [], warnings: [`"${input}" is not a domain.`], meta: { pages_read: 0, scripts_read: 0, elapsed_ms: 0 } };
+    return {
+      site: input,
+      boards: [],
+      warnings: [`"${input}" is not a domain.`],
+      meta: { pages_read: 0, scripts_read: 0, elapsed_ms: 0 },
+    };
   }
 
   if (!deps.fetch) {

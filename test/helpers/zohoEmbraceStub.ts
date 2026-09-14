@@ -1,4 +1,5 @@
 /** Fixture HTML for Embrace Software Inc. on Zoho Recruit — no live network. */
+import { urlOf } from "./urlOf.js";
 
 export const EMBRACE_SENIOR_QA_ID = "720166000044120234";
 /** Recent enough for tests that exercise a 14-day filter, independent of the calendar date. */
@@ -55,7 +56,7 @@ export function stubEmbraceZoho(opts: { jobCount?: number; dateOpened?: string }
   const detail = embraceDetailHtml(opts.dateOpened ?? EMBRACE_DATE_OPENED);
   const previous = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     if (url.includes("embracesoftwareinc.zohorecruit.com/jobs/Careers")) {
       return { ok: true, status: 200, url, text: async () => careers, json: async () => ({}) } as Response;
     }

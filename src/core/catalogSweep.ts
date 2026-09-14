@@ -1,5 +1,5 @@
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
-import { expandBoards, attachSalaries } from "./expandBoards.js";
+import { expandBoards, attachSalaries, boardFromUrl } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
 import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
@@ -7,7 +7,6 @@ import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
 import { currentDeadline, withAbortSignal, withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
-import { boardFromUrl } from "./expandBoards.js";
 import type { BoardRef } from "./expandBoards.js";
 import type { Job } from "./types.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
@@ -468,7 +467,14 @@ export async function catalogSweep(
   }
 
   const elapsed = now() - started;
-  log.info("catalog sweep", { pages: pagesRead, boards: boardsRead, total, found: jobs.length, elapsed_ms: elapsed, exhausted });
+  log.info("catalog sweep", {
+    pages: pagesRead,
+    boards: boardsRead,
+    total,
+    found: jobs.length,
+    elapsed_ms: elapsed,
+    exhausted,
+  });
   return {
     jobs,
     warnings,

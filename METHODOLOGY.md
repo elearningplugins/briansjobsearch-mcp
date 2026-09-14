@@ -10,10 +10,10 @@ than recalled:
 
 ## The core idea
 
-BJS is not a job database. In its own words, *"jobs are sourced directly from
+BJS is not a job database. In its own words, _"jobs are sourced directly from
 applicant tracking systems like Greenhouse, Lever, Ashby, and Workday. Results
 link straight to the posting on the company's own careers site, which is where
-candidates should apply anyway."*
+candidates should apply anyway."_
 
 The mechanism is a **fan-out of targeted search-engine queries**. One job title
 becomes one query per ATS platform, each scoped with a `site:` operator and a
@@ -28,13 +28,13 @@ scrapes — **a delay of roughly 6 to 72 hours**, a pattern documented across
 about 25 ATS platforms. A job marked "1 hour ago" on LinkedIn may have been live
 on the company's ATS for one to three days.
 
-So a 24-hour window against the ATS itself surfaces jobs *before* the aggregators
+So a 24-hour window against the ATS itself surfaces jobs _before_ the aggregators
 have them, when few people have applied. That is why `freshness_hours` defaults
 to 24 and why the tool exists at all.
 
 ## How a query is built
 
-Transcribed from the site's per-source builders. For a title *T* and source *S*:
+Transcribed from the site's per-source builders. For a title _T_ and source _S_:
 
 ```
 "T" <S's site: clause> [remote] [location term] [source-specific operators]
@@ -63,8 +63,8 @@ site:*/openings/* OR site:*/join-us/* OR site:*/work-with-us/*)`.
 
 ## What counts as a real, applyable posting
 
-BJS's stated standard is that results *"link straight to the posting on the
-company's own careers site, which is where candidates should apply anyway."*
+BJS's stated standard is that results _"link straight to the posting on the
+company's own careers site, which is where candidates should apply anyway."_
 This server holds itself to that:
 
 1. **First-party over repost.** When the same job is reachable through a
@@ -84,11 +84,11 @@ The search engine's recency filter is a coarse first pass. The timestamp we
 report is established afterwards, and its trustworthiness is stated rather than
 assumed:
 
-| Confidence | Where the timestamp came from |
-| --- | --- |
-| `high` | The ATS's own public API: Greenhouse `first_published`, Lever `createdAt`, Ashby `publishedAt`. |
-| `medium` | A `datePosted` in the page's schema.org `JobPosting` markup. Many ATS templates emit a crawl or update date here. |
-| `low` | No timestamp we were willing to trust. `posted_at` is `null`. |
+| Confidence | Where the timestamp came from                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| `high`     | The ATS's own public API: Greenhouse `first_published`, Lever `createdAt`, Ashby `publishedAt`.                   |
+| `medium`   | A `datePosted` in the page's schema.org `JobPosting` markup. Many ATS templates emit a crawl or update date here. |
+| `low`      | No timestamp we were willing to trust. `posted_at` is `null`.                                                     |
 
 A posting with no trustworthy timestamp is **neither silently dropped nor
 silently presented as fresh** — it comes back with `posted_at: null`,
@@ -97,7 +97,7 @@ A timestamp in the future is treated as a broken feed, not a fresh posting.
 
 ## Who runs the searches
 
-Because the methodology *is* the product, there are two honest ways to execute
+Because the methodology _is_ the product, there are two honest ways to execute
 it, and this server exposes both.
 
 **Delegated (`plan_search` then `verify_jobs`).** The server returns the
@@ -109,8 +109,8 @@ is the more reliable path, since a host's search tool is not fighting a rate
 limiter.
 
 The split is not merely a workaround. Search results cannot answer the two
-questions this methodology actually turns on: *when was this published* and *is
-it still open*. Both are settled by going to the ATS, which is what
+questions this methodology actually turns on: _when was this published_ and _is
+it still open_. Both are settled by going to the ATS, which is what
 `verify_jobs` does — and it is why an authoritative `first_published` is
 preferred over any engine's "past 24 hours" recency filter.
 
@@ -144,8 +144,8 @@ Nor are the engines' own dates reliable. Three postings that a date-filtered
 Google search labelled 9, 20 and 23 hours old were, by their ATS timestamps,
 264, 410 and 34 hours old. Those labels describe a crawl, not a publication.
 
-What survives is this: search reliably finds the *company*, even when it cannot
-surface the *posting*. Greenhouse, Lever and Ashby each publish an entire board
+What survives is this: search reliably finds the _company_, even when it cannot
+surface the _posting_. Greenhouse, Lever and Ashby each publish an entire board
 in one request, with an authoritative publish timestamp on every job. So one
 stale hit is enough to read everything that employer posted today — `expand_boards`
 turns a 320-day-old search result into a job published an hour ago, and stores
@@ -154,8 +154,8 @@ nothing to do it.
 ## Coverage, and how it is measured
 
 Because BJS generates searches rather than serving a result set, the ground
-truth for any query is *the union of results behind every link BJS would render
-for it*. `npm run validate` rebuilds those queries verbatim
+truth for any query is _the union of results behind every link BJS would render
+for it_. `npm run validate` rebuilds those queries verbatim
 (`src/validate/bjsOracle.ts`), runs this server's pipeline over the same query,
 and reports recall, extras, dead-link rate, and freshness accuracy. When recall
 is low the report names the missed jobs and the ATS each came from, which points

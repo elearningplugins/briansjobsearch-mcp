@@ -79,10 +79,7 @@ export interface WellfoundLegDeps {
 }
 
 /** Discover Wellfound postings for these roles and verify them into jobs. */
-export async function wellfoundLeg(
-  input: WellfoundLegInput,
-  deps: WellfoundLegDeps = {},
-): Promise<WellfoundLegResult> {
+export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegDeps = {}): Promise<WellfoundLegResult> {
   const started = Date.now();
   const discover = deps.discover ?? discoverWellfound;
   const verify = deps.verify ?? verifyJobs;
@@ -109,7 +106,9 @@ export async function wellfoundLeg(
       stopped: bounds.stopped ?? null,
       // Stated by the caller wherever it knows, because a leg that never got as far as a page, or that read pages and then could not verify any of them, has no status-0 page to infer a failure from.
       failed: bounds.failed ?? (pages.length > 0 && pages.every((page) => isUnreachable(page))),
-      failure_reason: bounds.failure_reason ?? (pages.length > 0 && pages.every((page) => isUnreachable(page)) ? "browse-pages" : null),
+      failure_reason:
+        bounds.failure_reason ??
+        (pages.length > 0 && pages.every((page) => isUnreachable(page)) ? "browse-pages" : null),
       rate_limited: rateLimited,
       refused: 0,
       requests: pages.length,
@@ -210,9 +209,7 @@ export async function wellfoundLeg(
     const unverifiedCount = kept.filter((job) => refused.has(job.apply_url)).length;
     const dropped = verified.jobs.length - kept.length;
     if (dropped > 0) {
-      warnings.push(
-        `Dropped ${dropped} Wellfound posting(s) that did not match remote: ${String(input.remote)}.`,
-      );
+      warnings.push(`Dropped ${dropped} Wellfound posting(s) that did not match remote: ${String(input.remote)}.`);
     }
     return {
       jobs: kept,

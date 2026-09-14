@@ -20,8 +20,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  decodeCatalog, encodeCatalog, CATALOG_FILE,
-  type CatalogRow, type EncodedCatalog,
+  decodeCatalog,
+  encodeCatalog,
+  CATALOG_FILE,
+  type CatalogRow,
+  type EncodedCatalog,
 } from "../src/core/catalog.js";
 
 export interface CatalogRename {
@@ -113,8 +116,14 @@ export function runCatalogRename(args = process.argv.slice(2)): number {
     console.error(`  ${change.key.padEnd(19)} ${JSON.stringify(change.before)} -> ${JSON.stringify(change.after)}`);
   }
 
-  if (dryRun) { console.error("dry run — nothing written"); return 0; }
-  if (!result.changed.length) { console.error("nothing to do"); return 0; }
+  if (dryRun) {
+    console.error("dry run — nothing written");
+    return 0;
+  }
+  if (!result.changed.length) {
+    console.error("nothing to do");
+    return 0;
+  }
 
   const encoded = encodeCatalog(result.rows, {
     version: decoded.version,

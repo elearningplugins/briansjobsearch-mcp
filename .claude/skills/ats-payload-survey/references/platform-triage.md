@@ -15,21 +15,21 @@ which is why they differ from any single one.
 
 Roughly 1,700 detections, none of which can yield a posting.
 
-| Platform | Count | What it actually is |
-| --- | ---: | --- |
-| Herefish | 846 | Bullhorn Automation — recruiting workflow and messaging automation. Its presence means the company runs **Bullhorn**, so the board to chase is Bullhorn's, not this |
-| Submittable | 390 | Submission management for grants, contests and applications. Not hiring |
-| Phenom People | 226 | A career-site experience layer in front of another ATS. The postings belong to whatever sits behind it |
-| Paradox | 223 | Conversational AI ("Olivia"). A chat widget over another ATS |
-| TextRecruit | 59 | SMS messaging |
+| Platform      | Count | What it actually is                                                                                                                                                 |
+| ------------- | ----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Herefish      |   846 | Bullhorn Automation — recruiting workflow and messaging automation. Its presence means the company runs **Bullhorn**, so the board to chase is Bullhorn's, not this |
+| Submittable   |   390 | Submission management for grants, contests and applications. Not hiring                                                                                             |
+| Phenom People |   226 | A career-site experience layer in front of another ATS. The postings belong to whatever sits behind it                                                              |
+| Paradox       |   223 | Conversational AI ("Olivia"). A chat widget over another ATS                                                                                                        |
+| TextRecruit   |    59 | SMS messaging                                                                                                                                                       |
 
 The lesson generalises: before writing a parser, confirm the platform is where a
-posting *lives* rather than something bolted onto the page where one is shown.
+posting _lives_ rather than something bolted onto the page where one is shown.
 
 ## Job-board software, not company boards
 
 `Smartjobboard`, `Jobboard.io`, `JobBoard.com`, `Recruiter Sites`, `Talos360`
-and similar sell software for *running a job board*. Each install is a separate
+and similar sell software for _running a job board_. Each install is a separate
 site with its own schema. There is no shared API to write against, and the
 postings are usually aggregated from elsewhere anyway.
 
@@ -47,14 +47,14 @@ being asked to find before spending effort there.
 
 ## Reachable but gated
 
-| Platform | Count | What blocks it |
-| --- | ---: | --- |
-| SuccessFactors | 1,712 | Career portals are session-driven and carry a per-tenant CSRF token (`_s.crb`). No RSS, no JSON feed, and each tenant's site differs |
+| Platform        | Count | What blocks it                                                                                                                          |
+| --------------- | ----: | --------------------------------------------------------------------------------------------------------------------------------------- |
+| SuccessFactors  | 1,712 | Career portals are session-driven and carry a per-tenant CSRF token (`_s.crb`). No RSS, no JSON feed, and each tenant's site differs    |
 | Haufe (umantis) | 2,523 | Tenants are opaque numbers (`recruitingapp-2814.umantis.com`), the listing is client-rendered, and there is no way to enumerate tenants |
-| Gupy | 323 | Official API needs a Bearer token; career pages are a JS shell |
-| Loxo | 345 | API requires a key |
-| Zoho Recruit | 135 | API needs auth; the public portal returns HTML |
-| Crelate | 264 | Public API v1 and v2 answer 410 Gone; v3 requires a key |
+| Gupy            |   323 | Official API needs a Bearer token; career pages are a JS shell                                                                          |
+| Loxo            |   345 | API requires a key                                                                                                                      |
+| Zoho Recruit    |   135 | API needs auth; the public portal returns HTML                                                                                          |
+| Crelate         |   264 | Public API v1 and v2 answer 410 Gone; v3 requires a key                                                                                 |
 
 These are not rejected on principle — they are expensive, and each would be a
 bespoke, fragile scraper serving mostly one language region. Weigh that against
@@ -62,19 +62,19 @@ what the tool is for before starting.
 
 ## Worth doing, and why they were missed
 
-Both of these were already being *searched* and could not be *expanded*, so a
+Both of these were already being _searched_ and could not be _expanded_, so a
 search hit returned one posting instead of a whole board. Neither appears in the
 HuggingFace dataset under any label.
 
-| Platform | Count | Feed |
-| --- | ---: | --- |
-| Teamtailor | 1,411 | `/jobs.rss` on every career site, keyless |
-| Recruitee | 631 | `/api/offers/` — public, and the most complete feed of any platform surveyed |
+| Platform   | Count | Feed                                                                         |
+| ---------- | ----: | ---------------------------------------------------------------------------- |
+| Teamtailor | 1,411 | `/jobs.rss` on every career site, keyless                                    |
+| Recruitee  |   631 | `/api/offers/` — public, and the most complete feed of any platform surveyed |
 
 ## Staffing portals are worth more than their count
 
 JobDiva sits mid-table on every list and was the best single addition made from
-them. Its portal feed is keyless XML with `issuedate` to the *minute* — the
+them. Its portal feed is keyless XML with `issuedate` to the _minute_ — the
 finest timestamp of any platform surveyed — plus a real rate range and a remote
 flag. One portal returned 19 QA and DevOps roles posted in the previous 72 hours.
 
@@ -100,7 +100,7 @@ states, and the middle one is easy to miss:
    hit reaches everything that company posted today.
 2. **Verifiable but not expandable** — no board feed, but each posting carries
    schema.org `JobPosting`, so `verify_jobs` reads it correctly. A search hit
-   yields *that* posting, dated and complete, and nothing else on the board.
+   yields _that_ posting, dated and complete, and nothing else on the board.
 3. **Neither** — the posting states no date anywhere, so it can be found but
    never ranked as new.
 

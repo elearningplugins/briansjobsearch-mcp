@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { DEFAULT_SOURCES, SOURCES, getSource, sourceForUrl,
+import {
+  DEFAULT_SOURCES,
+  SOURCES,
+  getSource,
+  sourceForUrl,
   isExcludedBoard,
   excludedBoardReason,
   EXCLUDED_BOARDS,
@@ -17,10 +21,7 @@ test("dover targets app.dover.com, not the dead dover.io", () => {
 });
 
 test("a captured Dover apply URL resolves to the dover source", () => {
-  assert.equal(
-    sourceForUrl("https://app.dover.com/apply/deed/de63bc6b-7bf4-4409-914b-f43da7c64445"),
-    "dover",
-  );
+  assert.equal(sourceForUrl("https://app.dover.com/apply/deed/de63bc6b-7bf4-4409-914b-f43da7c64445"), "dover");
 });
 
 // §9.2: careers.tellent.com serves Recruitee boards at Recruitee's /o/{slug}

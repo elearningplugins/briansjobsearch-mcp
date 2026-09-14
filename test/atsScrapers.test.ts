@@ -84,22 +84,14 @@ test("an Oracle row becomes the host-and-site token that can actually be fetched
 });
 
 test("a row whose URL names no board falls back to the slug", () => {
-  const rows = rowsFromAtsScrapers(
-    "greenhouse",
-    "name,slug,url\nAcme,acme,https://acme.com/careers\n",
-    boardFromUrl,
-  );
+  const rows = rowsFromAtsScrapers("greenhouse", "name,slug,url\nAcme,acme,https://acme.com/careers\n", boardFromUrl);
   assert.deepEqual(rows, [{ source: "greenhouse", token: "acme", name: "Acme", industry: "", country: "" }]);
 });
 
 test("a row whose URL names a different platform is dropped, not misfiled", () => {
   // A Greenhouse file listing a Lever URL is their mistake or ours; either way
   // importing it as a Greenhouse board would produce a token that 404s.
-  const rows = rowsFromAtsScrapers(
-    "greenhouse",
-    "name,slug,url\nAcme,acme,https://jobs.lever.co/acme\n",
-    boardFromUrl,
-  );
+  const rows = rowsFromAtsScrapers("greenhouse", "name,slug,url\nAcme,acme,https://jobs.lever.co/acme\n", boardFromUrl);
   assert.deepEqual(rows, []);
 });
 
@@ -120,11 +112,7 @@ test("a file for a platform we cannot expand imports nothing at all", () => {
 });
 
 test("a header in a different column order is read by name, not position", () => {
-  const rows = rowsFromAtsScrapers(
-    "ashby",
-    "url,name,slug\nhttps://jobs.ashbyhq.com/acme,Acme,acme\n",
-    boardFromUrl,
-  );
+  const rows = rowsFromAtsScrapers("ashby", "url,name,slug\nhttps://jobs.ashbyhq.com/acme,Acme,acme\n", boardFromUrl);
   assert.deepEqual(rows, [{ source: "ashby", token: "acme", name: "Acme", industry: "", country: "" }]);
 });
 
@@ -143,7 +131,11 @@ test("property: an imported row is always addressable or absent", () => {
     fc.property(fc.string({ minLength: 1, maxLength: 12 }), (slug) => {
       const clean = slug.replace(/[,"\n\r]/g, "");
       if (!clean.trim()) return;
-      const rows = rowsFromAtsScrapers("ashby", `name,slug,url\nAcme,${clean},https://jobs.ashbyhq.com/${encodeURIComponent(clean)}\n`, boardFromUrl);
+      const rows = rowsFromAtsScrapers(
+        "ashby",
+        `name,slug,url\nAcme,${clean},https://jobs.ashbyhq.com/${encodeURIComponent(clean)}\n`,
+        boardFromUrl,
+      );
       for (const row of rows) assert.ok(row.token.length > 0);
     }),
   );
@@ -170,7 +162,8 @@ test("boards are found in a CSV by their URLs, whatever the columns are called",
 
 test("a row whose URL is a career page rather than a board is skipped", () => {
   // Most of a registry like that is employer-hosted pages, which name no board.
-  const csv = "company_slug,board_url\nabbott,https://www.jobs.abbott/us/en/search-results\nacme,https://jobs.lever.co/acme\n";
+  const csv =
+    "company_slug,board_url\nabbott,https://www.jobs.abbott/us/en/search-results\nacme,https://jobs.lever.co/acme\n";
   assert.deepEqual(
     boardsFromCsvUrls(csv, boardFromUrl).map((r) => `${r.source}:${r.token}`),
     ["lever:acme"],

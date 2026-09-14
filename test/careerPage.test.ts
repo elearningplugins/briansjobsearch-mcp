@@ -31,7 +31,10 @@ test("a listing page yields every posting it carries", () => {
   // The existing reader returns the first node, because it was written for a
   // single job page. A careers page carries the whole board.
   const html = page([QA_POSTING, { ...QA_POSTING, title: "SDET" }, { ...QA_POSTING, title: "Data Engineer" }]);
-  assert.deepEqual(parseJobPostingsJsonLd(html).map((p) => p.title), ["QA Engineer", "SDET", "Data Engineer"]);
+  assert.deepEqual(
+    parseJobPostingsJsonLd(html).map((p) => p.title),
+    ["QA Engineer", "SDET", "Data Engineer"],
+  );
 });
 
 test("postings split across several script blocks are all found", () => {
@@ -44,12 +47,18 @@ test("postings split across several script blocks are all found", () => {
 
 test("a graph wrapper and a list wrapper are both unwrapped", () => {
   const graph = `<script type="application/ld+json">${JSON.stringify({ "@graph": [QA_POSTING, { "@type": "Organization", name: "Acme" }] })}</script>`;
-  assert.deepEqual(parseJobPostingsJsonLd(graph).map((p) => p.title), ["QA Engineer"]);
+  assert.deepEqual(
+    parseJobPostingsJsonLd(graph).map((p) => p.title),
+    ["QA Engineer"],
+  );
   const list = `<script type="application/ld+json">${JSON.stringify({
     "@type": "ItemList",
     itemListElement: [{ "@type": "ListItem", item: QA_POSTING }],
   })}</script>`;
-  assert.deepEqual(parseJobPostingsJsonLd(list).map((p) => p.title), ["QA Engineer"]);
+  assert.deepEqual(
+    parseJobPostingsJsonLd(list).map((p) => p.title),
+    ["QA Engineer"],
+  );
 });
 
 test("anything that is not a JobPosting is ignored", () => {
@@ -58,7 +67,10 @@ test("anything that is not a JobPosting is ignored", () => {
     { "@type": "BreadcrumbList" },
     QA_POSTING,
   ])}</script>`;
-  assert.deepEqual(parseJobPostingsJsonLd(html).map((p) => p.title), ["QA Engineer"]);
+  assert.deepEqual(
+    parseJobPostingsJsonLd(html).map((p) => p.title),
+    ["QA Engineer"],
+  );
 });
 
 test("one malformed block does not cost the postings in the others", () => {
@@ -106,11 +118,19 @@ test("a remote posting is marked remote from the field that says so", () => {
 });
 
 test("hybrid and onsite career postings do not retain a conflicting remote flag", () => {
-  for (const [location, workplace] of [["Chicago (Hybrid Remote)", "hybrid"], ["On-site - Remote lab", "onsite"]]) {
-    const [job] = jobsFromCareerPage(page([{
-      ...QA_POSTING,
-      jobLocation: { address: { addressLocality: location, addressCountry: "US" } },
-    }]), "https://acme.com/c");
+  for (const [location, workplace] of [
+    ["Chicago (Hybrid Remote)", "hybrid"],
+    ["On-site - Remote lab", "onsite"],
+  ]) {
+    const [job] = jobsFromCareerPage(
+      page([
+        {
+          ...QA_POSTING,
+          jobLocation: { address: { addressLocality: location, addressCountry: "US" } },
+        },
+      ]),
+      "https://acme.com/c",
+    );
     assert.equal(job!.workplace, workplace);
     assert.equal(job!.remote, false);
   }
@@ -118,7 +138,16 @@ test("hybrid and onsite career postings do not retain a conflicting remote flag"
 
 test("stated pay is carried; unstated pay is never invented", () => {
   const withPay = jobsFromCareerPage(
-    page([{ ...QA_POSTING, baseSalary: { "@type": "MonetaryAmount", currency: "USD", value: { "@type": "QuantitativeValue", minValue: 120000, maxValue: 150000, unitText: "YEAR" } } }]),
+    page([
+      {
+        ...QA_POSTING,
+        baseSalary: {
+          "@type": "MonetaryAmount",
+          currency: "USD",
+          value: { "@type": "QuantitativeValue", minValue: 120000, maxValue: 150000, unitText: "YEAR" },
+        },
+      },
+    ]),
     "https://acme.com/c",
   );
   assert.ok(withPay[0]!.salary, "stated pay should survive");
@@ -166,7 +195,10 @@ test("expanding a career page filters by role and freshness", async () => {
     now: Date.parse("2026-08-26T15:00:00Z"),
     fetch: async () => ({ ok: true, status: 200, text: html }),
   });
-  assert.deepEqual(result.jobs.map((j) => j.title), ["QA Engineer"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.title),
+    ["QA Engineer"],
+  );
   assert.equal(result.meta.postings_seen, 3);
 });
 
@@ -188,13 +220,20 @@ test("a page with no postings says so, rather than looking like a company that i
 
 test("property: a job from a career page never invents a date or a company", () => {
   fc.assert(
-    fc.property(fc.string({ maxLength: 30 }), fc.option(fc.constant("2026-08-26T09:00:00Z"), { nil: undefined }), (title, date) => {
-      const jobs = jobsFromCareerPage(page([{ "@type": "JobPosting", title, datePosted: date, url: "https://acme.com/x" }]), "https://acme.com/c");
-      for (const job of jobs) {
-        assert.equal(job.posted_at, date ? new Date(date).toISOString() : null);
-        assert.equal(job.salary, null);
-      }
-    }),
+    fc.property(
+      fc.string({ maxLength: 30 }),
+      fc.option(fc.constant("2026-08-26T09:00:00Z"), { nil: undefined }),
+      (title, date) => {
+        const jobs = jobsFromCareerPage(
+          page([{ "@type": "JobPosting", title, datePosted: date, url: "https://acme.com/x" }]),
+          "https://acme.com/c",
+        );
+        for (const job of jobs) {
+          assert.equal(job.posted_at, date ? new Date(date).toISOString() : null);
+          assert.equal(job.salary, null);
+        }
+      },
+    ),
   );
 });
 
@@ -223,8 +262,11 @@ test("a listing page is followed to its postings when it states none itself", as
   const listing = '<a href="/jobs/1/qa-engineer">QA Engineer</a><a href="/jobs/2/chef">Chef</a>';
   const detail = (title: string) =>
     `<script type="application/ld+json">${JSON.stringify({
-      "@type": "JobPosting", title, datePosted: "2026-08-26T09:00:00Z",
-      hiringOrganization: { name: "Acme" }, url: `https://acme.com/jobs/${title}`,
+      "@type": "JobPosting",
+      title,
+      datePosted: "2026-08-26T09:00:00Z",
+      hiringOrganization: { name: "Acme" },
+      url: `https://acme.com/jobs/${title}`,
     })}</script>`;
   const fetched: string[] = [];
   const result = await expandCareerPage("https://acme.com/careers", {
@@ -238,7 +280,10 @@ test("a listing page is followed to its postings when it states none itself", as
       return { ok: true, status: 200, text: detail(url.includes("chef") ? "Chef" : "QA Engineer") };
     },
   });
-  assert.deepEqual(result.jobs.map((j) => j.title), ["QA Engineer"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.title),
+    ["QA Engineer"],
+  );
   assert.equal(fetched.length, 3, "the listing, then both postings it linked");
   assert.equal(result.meta.pages_followed, 2);
 });
@@ -259,7 +304,10 @@ test("following is capped, so a big careers page cannot become a crawl", async (
 
 test("a page that states its own postings is never followed", async () => {
   const html = `<script type="application/ld+json">${JSON.stringify({
-    "@type": "JobPosting", title: "QA Engineer", datePosted: "2026-08-26T09:00:00Z", url: "https://acme.com/j/1",
+    "@type": "JobPosting",
+    title: "QA Engineer",
+    datePosted: "2026-08-26T09:00:00Z",
+    url: "https://acme.com/j/1",
   })}</script><a href="/jobs/2/other">Other</a>`;
   let fetches = 0;
   await expandCareerPage("https://acme.com/careers", {
@@ -276,7 +324,10 @@ test("a page that states its own postings is never followed", async () => {
 test("a followed page that cannot be read costs only itself", async () => {
   const listing = '<a href="/jobs/1/a">A</a><a href="/jobs/2/b">B</a>';
   const good = `<script type="application/ld+json">${JSON.stringify({
-    "@type": "JobPosting", title: "B", datePosted: "2026-08-26T09:00:00Z", url: "https://acme.com/jobs/2/b",
+    "@type": "JobPosting",
+    title: "B",
+    datePosted: "2026-08-26T09:00:00Z",
+    url: "https://acme.com/jobs/2/b",
   })}</script>`;
   const result = await expandCareerPage("https://acme.com/careers", {
     follow: true,
@@ -287,13 +338,18 @@ test("a followed page that cannot be read costs only itself", async () => {
       return { ok: true, status: 200, text: good };
     },
   });
-  assert.deepEqual(result.jobs.map((j) => j.title), ["B"]);
+  assert.deepEqual(
+    result.jobs.map((j) => j.title),
+    ["B"],
+  );
 });
-
 
 test("career pages preserve structured remote assertions over attendance wording", () => {
   for (const title of ["QA Engineer (in-person onboarding)", "QA Engineer (On-site)", "QA Engineer (Hybrid Remote)"]) {
-    const [job] = jobsFromCareerPage(page([{ ...QA_POSTING, title, jobLocationType: "TELECOMMUTE" }]), "https://acme.com/c");
+    const [job] = jobsFromCareerPage(
+      page([{ ...QA_POSTING, title, jobLocationType: "TELECOMMUTE" }]),
+      "https://acme.com/c",
+    );
     assert.equal(job!.workplace, "remote", title);
     assert.equal(job!.remote, true, title);
   }

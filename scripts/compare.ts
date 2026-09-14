@@ -24,7 +24,11 @@ function loadUrls(path: string): string[] {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
   const entries = Array.isArray(parsed) ? parsed : ((parsed as { jobs?: unknown[] }).jobs ?? []);
   return entries
-    .map((e) => (typeof e === "string" ? e : (e as { apply_url?: string; url?: string }).apply_url ?? (e as { url?: string }).url))
+    .map((e) =>
+      typeof e === "string"
+        ? e
+        : ((e as { apply_url?: string; url?: string }).apply_url ?? (e as { url?: string }).url),
+    )
     .filter((u): u is string => Boolean(u));
 }
 
@@ -39,14 +43,19 @@ async function main() {
   }
 
   const siteUrls = [...new Set(loadUrls(path))];
-  const boards = [...new Set(siteUrls.map(boardFromUrl).filter(Boolean).map((b) => `${b!.source}:${b!.token}`))];
+  const boards = [
+    ...new Set(
+      siteUrls
+        .map(boardFromUrl)
+        .filter(Boolean)
+        .map((b) => `${b!.source}:${b!.token}`),
+    ),
+  ];
 
   // --- what the site found -------------------------------------------------
   const siteVerified = await verifyJobs({ urls: siteUrls, freshness_hours: 0, limit: 500 });
   const siteLive = siteVerified.jobs;
-  const siteFresh = siteLive.filter(
-    (j) => j.posted_at && Date.now() - Date.parse(j.posted_at) <= hours * 3_600_000,
-  );
+  const siteFresh = siteLive.filter((j) => j.posted_at && Date.now() - Date.parse(j.posted_at) <= hours * 3_600_000);
 
   // --- what expanding the same employers finds ------------------------------
   const expanded = await expandBoards({
@@ -85,7 +94,9 @@ Comparison over ${boards.length} employer board(s), ${hours}h window
     process.stdout.write("\n  Fresh jobs at these employers that the site's search did not surface:\n");
     for (const job of onlyMcp.slice(0, 10)) {
       const age = job.posted_at ? `${((Date.now() - Date.parse(job.posted_at)) / 3_600_000).toFixed(0)}h` : "undated";
-      process.stdout.write(`    ${age.padStart(7)}  ${job.company.slice(0, 18).padEnd(18)} ${job.title.slice(0, 44)}\n`);
+      process.stdout.write(
+        `    ${age.padStart(7)}  ${job.company.slice(0, 18).padEnd(18)} ${job.title.slice(0, 44)}\n`,
+      );
     }
   }
   if (onlySite.length) {

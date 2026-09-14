@@ -41,9 +41,7 @@ test("widened titles match the posting a narrow QA search missed", () => {
   // Professional Services Consultant" is invisible to the five canonical QA
   // titles. Widening reaches it through the solutions/services group.
   const widened = widenRoles(["QA", "Sales Engineer"]);
-  assert.ok(
-    titleMatches("Playwright Specialist Sales Engineer / Professional Services Consultant", widened),
-  );
+  assert.ok(titleMatches("Playwright Specialist Sales Engineer / Professional Services Consultant", widened));
 });
 
 test("widening finds Software Engineer in Test where the literal QA terms do not", () => {
@@ -68,7 +66,10 @@ test("the plan opens with broad board-discovery sweeps", () => {
   const plan = buildSearchPlan({ roles: ["Senior QA Engineer"], freshness_hours: 168 });
   const sweeps = plan.board_discovery;
   assert.ok(sweeps.length > 0, "expected board-discovery sweeps");
-  assert.ok(sweeps.every((s) => s.priority === 0), "sweeps run before the precise searches");
+  assert.ok(
+    sweeps.every((s) => s.priority === 0),
+    "sweeps run before the precise searches",
+  );
   assert.ok(sweeps.length > 20, "sweeps should cover every platform, not only the boardable three");
 });
 
@@ -109,10 +110,17 @@ test("board-publishing platforms sweep first", () => {
   // One hit on Greenhouse is worth a whole board; one hit on Workday is worth
   // one posting.
   const plan = buildSearchPlan({ roles: ["QA"] });
-  const first = plan.board_discovery.slice(0, 3).map((s) => s.source).sort();
+  const first = plan.board_discovery
+    .slice(0, 3)
+    .map((s) => s.source)
+    .sort();
   assert.deepEqual(first, ["ashby", "greenhouse", "lever"]);
   const flags = plan.board_discovery.map((s) => Number(s.authoritative_timestamp));
-  assert.deepEqual(flags, [...flags].sort((a, b) => b - a), "timestamped platforms must come first");
+  assert.deepEqual(
+    flags,
+    [...flags].sort((a, b) => b - a),
+    "timestamped platforms must come first",
+  );
 });
 
 test("aggregators never get a sweep", () => {

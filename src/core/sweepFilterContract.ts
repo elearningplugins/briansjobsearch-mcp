@@ -44,21 +44,19 @@ export interface SweepFilterContract {
 
 /** Which filters each selected leg honors, taken from the route registry. */
 export function legFilterContracts(sources?: string[]): LegFilterContract[] {
-  return selectRoutes(sources).routes
-    // Discovery routes emit boards and URLs rather than jobs, so "which filters did it apply to its results" is not a question they answer.
-    .filter((route) => route.output === "jobs" || route.id === "wellfound-roles")
-    .map((route) => ({
-      leg: route.id,
-      label: route.label,
-      applies: [...route.filters],
-      not_applied: ALL_FILTERS.filter((filter) => !route.filters.includes(filter)),
-    }));
+  // Discovery routes emit boards and URLs rather than jobs, so "which filters did it apply to its results" is not a question they answer.
+  const jobRoutes = selectRoutes(sources).routes.filter(
+    (route) => route.output === "jobs" || route.id === "wellfound-roles",
+  );
+  return jobRoutes.map((route) => ({
+    leg: route.id,
+    label: route.label,
+    applies: [...route.filters],
+    not_applied: ALL_FILTERS.filter((filter) => !route.filters.includes(filter)),
+  }));
 }
 
-export function buildSweepFilterContract(
-  input: FindJobsInput,
-  sweep: CatalogSweepInput,
-): SweepFilterContract {
+export function buildSweepFilterContract(input: FindJobsInput, sweep: CatalogSweepInput): SweepFilterContract {
   const notApplied: string[] = [];
   if (input.keywords?.length) notApplied.push("keywords");
   if (input.location?.trim()) notApplied.push("location");

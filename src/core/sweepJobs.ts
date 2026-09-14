@@ -9,11 +9,8 @@ export type SweepStatus = "running" | "done" | "failed" | "rejected" | "cancelle
 
 export type { LegStatus, LegUpdate, LegState };
 
-/** Default 24h; sweeps expire from memory after this unless still running. */
-export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
-
-/** Warnings kept per sweep. A crawl of 126,000 boards can raise thousands. */
-export const MAX_SWEEP_VIEW_WARNINGS = 50;
+// The store owns these so it does not have to import this module at runtime.
+export { SWEEP_TTL_MS, MAX_SWEEP_VIEW_WARNINGS } from "./inMemorySweepStore.js";
 
 export interface SweepRunner {
   (hooks: {
@@ -65,10 +62,7 @@ export interface SweepView {
   };
 }
 
-export type SweepLookup =
-  | { kind: "found"; view: SweepView }
-  | { kind: "missing" }
-  | { kind: "expired" };
+export type SweepLookup = { kind: "found"; view: SweepView } | { kind: "missing" } | { kind: "expired" };
 
 /** @deprecated Import from inMemorySweepStore — re-exported for tests. */
 export { MAX_RUNNING_SWEEPS } from "./inMemorySweepStore.js";

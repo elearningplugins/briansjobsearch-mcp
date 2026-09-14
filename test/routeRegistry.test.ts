@@ -15,11 +15,14 @@ import {
 } from "../src/core/routeRegistry.js";
 import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
-
+import { urlOf } from "./helpers/urlOf.js";
 
 /** The routes a token *names*, ignoring the cross-cutting ones. */
 const named = (sources?: string[]) =>
-  selectRoutes(sources).routes.filter((r) => !r.cross_cutting).map((r) => r.id).sort();
+  selectRoutes(sources)
+    .routes.filter((r) => !r.cross_cutting)
+    .map((r) => r.id)
+    .sort();
 
 test("every route declares an id, a bound and a runner, and ids are unique", () => {
   const ids = new Set<string>();
@@ -73,7 +76,12 @@ test("naming an aggregator in sources opts it in", () => {
 test("sources: ['wellfound'] selects both Wellfound routes", () => {
   const ids = named(["wellfound"]);
   assert.deepEqual(ids, ["wellfound", "wellfound-roles"]);
-  assert.deepEqual(routesForSelector("wellfound").map((r) => r.id).sort(), ids);
+  assert.deepEqual(
+    routesForSelector("wellfound")
+      .map((r) => r.id)
+      .sort(),
+    ids,
+  );
 });
 
 test("an index platform's token selects its web route and its index route", () => {
@@ -135,16 +143,23 @@ test("every searchable route's selector is an accepted sources token", () => {
 // If the runtime ever selects different index platforms than the registry says, this fails rather than drifting.
 test("vendorPlatformsForSources agrees with the registry for every selector", () => {
   const indexIds = (sources?: string[]) =>
-    selectRoutes(sources).routes.filter((r) => r.kind === "index").map((r) => r.id).sort();
+    selectRoutes(sources)
+      .routes.filter((r) => r.kind === "index")
+      .map((r) => r.id)
+      .sort();
 
   assert.deepEqual(
     indexIds(undefined),
-    vendorPlatformsForSources(undefined).map((p) => `${p}-index`).sort(),
+    vendorPlatformsForSources(undefined)
+      .map((p) => `${p}-index`)
+      .sort(),
   );
   for (const token of ROUTE_SELECTORS) {
     assert.deepEqual(
       indexIds([token]),
-      vendorPlatformsForSources([token]).map((p) => `${p}-index`).sort(),
+      vendorPlatformsForSources([token])
+        .map((p) => `${p}-index`)
+        .sort(),
       `sources: ["${token}"] selects the same indexes in the registry and at runtime`,
     );
   }
@@ -176,11 +191,39 @@ test("find_jobs explains that an internal stage is not a platform", async () => 
   const { findJobs } = await import("../src/core/findJobs.js");
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "catalog"], full_sweep: false, use_catalog: false },
-    { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }) },
+    {
+      provider: { name: "stub", search: async () => [] } as never,
+      skipLiveness: true,
+      wellfound: async () => ({
+        jobs: [],
+        warnings: [],
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 0,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 0,
+        },
+      }),
+    },
   );
   assert.match(result.warnings.join(" "), /run as stages of a search/);
-  assert.equal(result.warnings.some((w) => /Ignored unknown sources/.test(w)), false, "a published token is never called unknown");
+  assert.equal(
+    result.warnings.some((w) => /Ignored unknown sources/.test(w)),
+    false,
+    "a published token is never called unknown",
+  );
 });
 
 test("the index routes still track the platform filter with cross-cutting routes present", () => {
@@ -211,8 +254,32 @@ test("find_jobs says a refresh token controls nothing rather than ignoring it", 
   const { findJobs } = await import("../src/core/findJobs.js");
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["greenhouse", "bluesky"], full_sweep: false, use_catalog: false },
-    { provider: { name: "stub", search: async () => [] } as never, skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }) },
+    {
+      provider: { name: "stub", search: async () => [] } as never,
+      skipLiveness: true,
+      wellfound: async () => ({
+        jobs: [],
+        warnings: [],
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 0,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 0,
+        },
+      }),
+    },
   );
   assert.match(result.warnings.join(" "), /cannot be selected per search/);
 });
@@ -232,7 +299,12 @@ test("routing and execution normalize a sources list the same way", async () => 
   const selected = selectRoutes(messy).routes.map((r) => r.id);
   assert.ok(selected.includes("smartrecruiters-index"), "routing selects the index");
   assert.deepEqual(vendorPlatformsForSources(messy), ["smartrecruiters"], "and execution runs it");
-  assert.deepEqual(resolveSources(messy).map((s) => s.slug).sort(), ["greenhouse", "smartrecruiters"]);
+  assert.deepEqual(
+    resolveSources(messy)
+      .map((s) => s.slug)
+      .sort(),
+    ["greenhouse", "smartrecruiters"],
+  );
 });
 
 test("find_jobs normalizes before routing, so no leg is selected and skipped", async () => {
@@ -243,11 +315,41 @@ test("find_jobs normalizes before routing, so no leg is selected and skipped", a
     {
       provider: { name: "stub", search: async () => [] } as never,
       skipLiveness: true,
-      wellfound: async () => ({ jobs: [], warnings: [], meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 } }),
-      sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never,
+      wellfound: async () => ({
+        jobs: [],
+        warnings: [],
+        meta: {
+          pages: [],
+          unreachable: 0,
+          planned: 0,
+          read: 0,
+          stopped: null,
+          failed: false,
+          failure_reason: null,
+          rate_limited: false,
+          refused: 0,
+          requests: 1,
+          urls_found: 0,
+          urls_verified: 0,
+          unverified_live: 0,
+          unverified_urls: [],
+          jobs: 0,
+          elapsed_ms: 0,
+        },
+      }),
+      sweep: (async () => ({
+        jobs: [],
+        warnings: [],
+        meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 },
+      })) as never,
       vendorSearch: (async (input: { sources?: string[] }) => {
         asked = input.sources;
-        return { jobs: [], boards: [], warnings: [], meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} } };
+        return {
+          jobs: [],
+          boards: [],
+          warnings: [],
+          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+        };
       }) as never,
     },
   );
@@ -289,7 +391,10 @@ test("a caller-directed source does not start an orphaned sweep", async () => {
   assert.equal(started, 0, "no sweep slot was spent on a search that cannot run");
   assert.equal(result.meta.sweep, undefined, "and none is advertised");
   assert.ok(result.warnings.some((w) => w.includes("No valid sources")));
-  assert.ok(result.warnings.some((w) => w.includes("expand_career_page")), "the usable tool is named");
+  assert.ok(
+    result.warnings.some((w) => w.includes("expand_career_page")),
+    "the usable tool is named",
+  );
 });
 
 // P1 from review: blocked liveness checks are deliberately kept as live, so without disclosure find_jobs returned an unchecked apply_url under a contract that promises every one was checked.
@@ -305,11 +410,21 @@ test("find_jobs discloses an apply link the host refused to check", async () => 
   const realFetch = globalThis.fetch;
   // 429 on the liveness fetch only: the posting is kept, but it was never confirmed.
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     if (url.includes("boards-api")) {
       return {
-        status: 200, ok: true, url, text: async () => "",
-        json: async () => ({ title: "QA Engineer", company_name: "Acme", absolute_url: hit.url, location: { name: "Remote" }, first_published: posted, content: "A job." }),
+        status: 200,
+        ok: true,
+        url,
+        text: async () => "",
+        json: async () => ({
+          title: "QA Engineer",
+          company_name: "Acme",
+          absolute_url: hit.url,
+          location: { name: "Remote" },
+          first_published: posted,
+          content: "A job.",
+        }),
       } as Response;
     }
     return { status: 429, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
@@ -358,15 +473,30 @@ test("find_jobs does not re-check a posting the Wellfound leg already verified",
   const { findJobs } = await import("../src/core/findJobs.js");
   const url = "https://wellfound.com/jobs/1-qa";
   const wellfoundJob = {
-    id: "wf1", title: "QA Engineer", company: "Acme", location: "Remote", remote: true,
-    workplace: "remote" as const, posted_at: new Date(Date.now() - 3600_000).toISOString(),
-    freshness_confidence: "high" as const, source: "wellfound", apply_url: url, snippet: "A job.", salary: null,
+    id: "wf1",
+    title: "QA Engineer",
+    company: "Acme",
+    location: "Remote",
+    remote: true,
+    workplace: "remote" as const,
+    posted_at: new Date(Date.now() - 3600_000).toISOString(),
+    freshness_confidence: "high" as const,
+    source: "wellfound",
+    apply_url: url,
+    snippet: "A job.",
+    salary: null,
   };
   const fetched: string[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    fetched.push(input.toString());
-    return { status: 200, ok: true, url: input.toString(), text: async () => "Apply now", json: async () => ({}) } as Response;
+    fetched.push(urlOf(input));
+    return {
+      status: 200,
+      ok: true,
+      url: urlOf(input),
+      text: async () => "Apply now",
+      json: async () => ({}),
+    } as Response;
   }) as typeof fetch;
 
   try {
@@ -377,7 +507,24 @@ test("find_jobs does not re-check a posting the Wellfound leg already verified",
         wellfound: async () => ({
           jobs: [wellfoundJob],
           warnings: [],
-          meta: { pages: [], unreachable: 0, planned: 1, read: 1, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 1, urls_verified: 1, unverified_live: 0, unverified_urls: [], jobs: 1, elapsed_ms: 0 },
+          meta: {
+            pages: [],
+            unreachable: 0,
+            planned: 1,
+            read: 1,
+            stopped: null,
+            failed: false,
+            failure_reason: null,
+            rate_limited: false,
+            refused: 0,
+            requests: 1,
+            urls_found: 1,
+            urls_verified: 1,
+            unverified_live: 0,
+            unverified_urls: [],
+            jobs: 1,
+            elapsed_ms: 0,
+          },
         }),
       },
     );
@@ -397,23 +544,41 @@ test("one refused candidate does not lose the rest of the run", async () => {
   const { findJobs } = await import("../src/core/findJobs.js");
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     return { status: 403, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
   }) as typeof fetch;
 
   try {
     const vendorJob = {
-      id: "v1", title: "QA Engineer", company: "Acme", location: "Remote", remote: true,
-      workplace: "remote" as const, posted_at: new Date(Date.now() - 3600_000).toISOString(),
-      freshness_confidence: "high" as const, source: "smartrecruiters",
-      apply_url: "https://jobs.smartrecruiters.com/acme/1", snippet: "A job.", salary: null,
+      id: "v1",
+      title: "QA Engineer",
+      company: "Acme",
+      location: "Remote",
+      remote: true,
+      workplace: "remote" as const,
+      posted_at: new Date(Date.now() - 3600_000).toISOString(),
+      freshness_confidence: "high" as const,
+      source: "smartrecruiters",
+      apply_url: "https://jobs.smartrecruiters.com/acme/1",
+      snippet: "A job.",
+      salary: null,
     };
     const result = await findJobs(
       { roles: ["QA Engineer"], sources: ["greenhouse", "smartrecruiters"], expand_boards: false },
       {
-        provider: { name: "stub", search: async () => [{ title: "QA Engineer", company: "Acme", url: "https://job-boards.greenhouse.io/acme/jobs/1", snippet: "" }] } as never,
+        provider: {
+          name: "stub",
+          search: async () => [
+            { title: "QA Engineer", company: "Acme", url: "https://job-boards.greenhouse.io/acme/jobs/1", snippet: "" },
+          ],
+        } as never,
         skipLiveness: true,
-        vendorSearch: (async () => ({ jobs: [vendorJob], boards: [], warnings: [], meta: { queries: 1, platforms: ["smartrecruiters"], elapsed_ms: 1, exhausted: true, per_platform: {} } })) as never,
+        vendorSearch: (async () => ({
+          jobs: [vendorJob],
+          boards: [],
+          warnings: [],
+          meta: { queries: 1, platforms: ["smartrecruiters"], elapsed_ms: 1, exhausted: true, per_platform: {} },
+        })) as never,
       },
     );
     assert.equal(result.jobs.length, 1, "the vendor result survived the refused candidate");

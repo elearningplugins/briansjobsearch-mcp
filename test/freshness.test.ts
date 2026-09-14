@@ -25,8 +25,14 @@ function job(posted_at: string | null, id = "x"): Job {
 
 test("keeps postings inside the window and drops the ones outside it", () => {
   const result = filterFreshness([job(hoursAgo(2), "a"), job(hoursAgo(40), "b")], 24, NOW);
-  assert.deepEqual(result.kept.map((j) => j.id), ["a"]);
-  assert.deepEqual(result.droppedStale.map((j) => j.id), ["b"]);
+  assert.deepEqual(
+    result.kept.map((j) => j.id),
+    ["a"],
+  );
+  assert.deepEqual(
+    result.droppedStale.map((j) => j.id),
+    ["b"],
+  );
 });
 
 test("a posting exactly at the window edge is still fresh", () => {

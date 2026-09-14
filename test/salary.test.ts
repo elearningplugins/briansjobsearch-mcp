@@ -79,16 +79,15 @@ test("reads an uncurrencied comma range and a 'to' range", () => {
 
 test("401k is a retirement plan, never four hundred thousand", () => {
   assert.equal(extractSalary("401k with Company match and immediate vesting"), "");
-  assert.equal(
-    extractSalary("full benefits including Medical, Dental, Vision, 401k with Company match"),
-    "",
-  );
+  assert.equal(extractSalary("full benefits including Medical, Dental, Vision, 401k with Company match"), "");
 });
 
 test("the word compensation alone does not make nearby numbers pay", () => {
   // Every EEO boilerplate on earth contains this sentence.
   assert.equal(
-    extractSalary("our employment practices, including promotion, transfer, and compensation, to all qualified applicants"),
+    extractSalary(
+      "our employment practices, including promotion, transfer, and compensation, to all qualified applicants",
+    ),
     "",
   );
   assert.equal(extractSalary("We require 5-10 years of experience. Compensation is competitive."), "");
@@ -139,7 +138,9 @@ test("a currency code after the figures is kept", () => {
   // "$158,200 to $217,600 CAD" otherwise reads as US pay, which is worse than
   // reporting no currency at all.
   assert.equal(
-    extractSalary("The base annual salary range for this full-time role is $158,200 to $217,600 CAD. This range reflects"),
+    extractSalary(
+      "The base annual salary range for this full-time role is $158,200 to $217,600 CAD. This range reflects",
+    ),
     "$158,200 to $217,600 CAD",
   );
   assert.equal(extractSalary("$80,000 to $95,000 AUD annually"), "$80,000 to $95,000 AUD");
@@ -169,14 +170,8 @@ test("a lone currency figure needs pay wording to be read as pay", () => {
 });
 
 test("an invalid large figure does not hide a later genuine salary", () => {
-  assert.equal(
-    extractSalary("Managed a $2,000,000 annual budget. Base salary: $185,000."),
-    "$185,000",
-  );
-  assert.equal(
-    extractSalary("Project value: $500,000. Compensation is 120,000 - 150,000."),
-    "120,000 - 150,000",
-  );
+  assert.equal(extractSalary("Managed a $2,000,000 annual budget. Base salary: $185,000."), "$185,000");
+  assert.equal(extractSalary("Project value: $500,000. Compensation is 120,000 - 150,000."), "120,000 - 150,000");
 });
 
 test("a currency stated beside the figures is kept, wherever it sits", () => {
@@ -193,7 +188,10 @@ test("a currency stated beside the figures is kept, wherever it sits", () => {
     extractSalary("The initial pay range for this position will be PLN 146,000 To 270,000."),
     "PLN 146,000 To 270,000",
   );
-  assert.equal(extractSalary("Compensation: INR 1,800,000 - 2,400,000 per annum"), "INR 1,800,000 - 2,400,000 per annum");
+  assert.equal(
+    extractSalary("Compensation: INR 1,800,000 - 2,400,000 per annum"),
+    "INR 1,800,000 - 2,400,000 per annum",
+  );
 });
 
 test("a wider currency list does not make non-pay figures into pay", () => {

@@ -146,9 +146,7 @@ function titleMatch(title, roles) {
 
 async function parseZohoPortal(careerUrl) {
   // career_url from parquet is already the Careers list page
-  const url = careerUrl.includes("/jobs/")
-    ? careerUrl
-    : careerUrl.replace(/\/$/, "") + "/jobs/Careers";
+  const url = careerUrl.includes("/jobs/") ? careerUrl : careerUrl.replace(/\/$/, "") + "/jobs/Careers";
   const host = new URL(url).hostname;
   const sub = host.replace(/\.zohorecruit\.com$/, "");
   const res = await httpText(url, { timeoutMs: 20_000 });
@@ -156,7 +154,11 @@ async function parseZohoPortal(careerUrl) {
   const m = res.text.match(/value="(\[\{&#34;Client_Name[^"]*)"\s+id="jobs"/);
   if (!m) return { jobs: [], warning: "no #jobs blob" };
   const list = JSON.parse(m[1].replace(/&#34;/g, '"').replace(/&amp;/g, "&").replace(/&#39;/g, "'"));
-  const slug = (t) => t.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+  const slug = (t) =>
+    t
+      .replace(/[^\w\s-]/g, "")
+      .trim()
+      .replace(/\s+/g, "-");
   return {
     jobs: list
       .filter((j) => j.Publish !== false)
@@ -251,66 +253,72 @@ async function main() {
       industry: "computer software",
       limit: 10_000, // full slice; MCP would page with hard cap
     });
-    console.log(`Ashby US computer-software slice: ${total} boards (SN present: ${boards.some((b) => b.token === "second-nature")})`);
+    console.log(
+      `Ashby US computer-software slice: ${total} boards (SN present: ${boards.some((b) => b.token === "second-nature")})`,
+    );
 
     // A1: single expand_boards call with hard cap 50 — may miss if SN not in first 50
     results.push(
-      await timed(`A1 expand_boards boards[0..${DEFAULT_BOARD_CAP}) ashby US software (cap ${DEFAULT_BOARD_CAP})`, async () => {
-        const page = boards.slice(0, DEFAULT_BOARD_CAP).map((r) => ({ source: r.source, token: r.token }));
-        return expandBoards({
-          boards: page,
-          roles: ROLES,
-          freshness_hours: FRESHNESS,
-          defer_salary: true,
-          limit: 100,
-        });
-      }),
+      await timed(
+        `A1 expand_boards boards[0..${DEFAULT_BOARD_CAP}) ashby US software (cap ${DEFAULT_BOARD_CAP})`,
+        async () => {
+          const page = boards.slice(0, DEFAULT_BOARD_CAP).map((r) => ({ source: r.source, token: r.token }));
+          return expandBoards({
+            boards: page,
+            roles: ROLES,
+            freshness_hours: FRESHNESS,
+            defer_salary: true,
+            limit: 100,
+          });
+        },
+      ),
     );
 
     // A2: page through full industry slice with cap=50 until SN found or exhausted
     // This is how MCP would actually sweep a catalog filter.
     results.push(
-      await timed(`A2 paged expand_boards full ashby US software (${total} boards, pages of ${DEFAULT_BOARD_CAP})`, async () => {
-        const allJobs = [];
-        const warnings = [];
-        let pages = 0;
-        let foundSn = false;
-        for (let offset = 0; offset < boards.length; offset += DEFAULT_BOARD_CAP) {
-          pages++;
-          const page = boards.slice(offset, offset + DEFAULT_BOARD_CAP).map((r) => ({
-            source: r.source,
-            token: r.token,
-          }));
-          const exp = await expandBoards({
-            boards: page,
-            roles: ROLES,
-            freshness_hours: FRESHNESS,
-            defer_salary: true,
-            limit: 200,
-          });
-          allJobs.push(...exp.jobs);
-          warnings.push(...exp.warnings);
-          if (allJobs.some(TARGETS.sn)) {
-            foundSn = true;
-            // Early stop once target found — realistic agent behavior
-            return {
-              jobs: allJobs,
-              warnings,
-              meta: {
-                pages,
-                boards_touched: Math.min(offset + DEFAULT_BOARD_CAP, boards.length),
-                early_stop: true,
-                sn_page: pages,
-              },
-            };
+      await timed(
+        `A2 paged expand_boards full ashby US software (${total} boards, pages of ${DEFAULT_BOARD_CAP})`,
+        async () => {
+          const allJobs = [];
+          const warnings = [];
+          let pages = 0;
+          for (let offset = 0; offset < boards.length; offset += DEFAULT_BOARD_CAP) {
+            pages++;
+            const page = boards.slice(offset, offset + DEFAULT_BOARD_CAP).map((r) => ({
+              source: r.source,
+              token: r.token,
+            }));
+            const exp = await expandBoards({
+              boards: page,
+              roles: ROLES,
+              freshness_hours: FRESHNESS,
+              defer_salary: true,
+              limit: 200,
+            });
+            allJobs.push(...exp.jobs);
+            warnings.push(...exp.warnings);
+            if (allJobs.some(TARGETS.sn)) {
+              // Early stop once target found — realistic agent behavior
+              return {
+                jobs: allJobs,
+                warnings,
+                meta: {
+                  pages,
+                  boards_touched: Math.min(offset + DEFAULT_BOARD_CAP, boards.length),
+                  early_stop: true,
+                  sn_page: pages,
+                },
+              };
+            }
           }
-        }
-        return {
-          jobs: allJobs,
-          warnings,
-          meta: { pages, boards_touched: boards.length, early_stop: foundSn },
-        };
-      }),
+          return {
+            jobs: allJobs,
+            warnings,
+            meta: { pages, boards_touched: boards.length, early_stop: false },
+          };
+        },
+      ),
     );
 
     // A3: cheat-upper-bound — parquet gives slug, one board expand (no resolveBoards probes)
@@ -335,40 +343,48 @@ async function main() {
       industry: "computer software",
       limit: 10_000,
     });
-    console.log(`Zoho US computer-software slice: ${total} portals (Em present: ${rows.some((r) => r.token === "embracesoftwareinc")})`);
-
-    results.push(
-      await timed(`B1 expand_zoho portals[0..${DEFAULT_BOARD_CAP}) zoho US software (cap ${DEFAULT_BOARD_CAP})`, async () => {
-        const page = rows.slice(0, DEFAULT_BOARD_CAP);
-        return expandZohoCatalog(page, ROLES);
-      }),
+    console.log(
+      `Zoho US computer-software slice: ${total} portals (Em present: ${rows.some((r) => r.token === "embracesoftwareinc")})`,
     );
 
     results.push(
-      await timed(`B2 paged expand_zoho full zoho US software (${total} portals, pages of ${DEFAULT_BOARD_CAP})`, async () => {
-        const allJobs = [];
-        const warnings = [];
-        let pages = 0;
-        for (let offset = 0; offset < rows.length; offset += DEFAULT_BOARD_CAP) {
-          pages++;
-          const page = rows.slice(offset, offset + DEFAULT_BOARD_CAP);
-          const exp = await expandZohoCatalog(page, ROLES);
-          allJobs.push(...exp.jobs);
-          warnings.push(...exp.warnings);
-          if (allJobs.some(TARGETS.embrace)) {
-            return {
-              jobs: allJobs,
-              warnings,
-              meta: {
-                pages,
-                portals_touched: Math.min(offset + DEFAULT_BOARD_CAP, rows.length),
-                early_stop: true,
-              },
-            };
+      await timed(
+        `B1 expand_zoho portals[0..${DEFAULT_BOARD_CAP}) zoho US software (cap ${DEFAULT_BOARD_CAP})`,
+        async () => {
+          const page = rows.slice(0, DEFAULT_BOARD_CAP);
+          return expandZohoCatalog(page, ROLES);
+        },
+      ),
+    );
+
+    results.push(
+      await timed(
+        `B2 paged expand_zoho full zoho US software (${total} portals, pages of ${DEFAULT_BOARD_CAP})`,
+        async () => {
+          const allJobs = [];
+          const warnings = [];
+          let pages = 0;
+          for (let offset = 0; offset < rows.length; offset += DEFAULT_BOARD_CAP) {
+            pages++;
+            const page = rows.slice(offset, offset + DEFAULT_BOARD_CAP);
+            const exp = await expandZohoCatalog(page, ROLES);
+            allJobs.push(...exp.jobs);
+            warnings.push(...exp.warnings);
+            if (allJobs.some(TARGETS.embrace)) {
+              return {
+                jobs: allJobs,
+                warnings,
+                meta: {
+                  pages,
+                  portals_touched: Math.min(offset + DEFAULT_BOARD_CAP, rows.length),
+                  early_stop: true,
+                },
+              };
+            }
           }
-        }
-        return { jobs: allJobs, warnings, meta: { pages, portals_touched: rows.length } };
-      }),
+          return { jobs: allJobs, warnings, meta: { pages, portals_touched: rows.length } };
+        },
+      ),
     );
 
     results.push(
@@ -471,11 +487,13 @@ async function main() {
   const d1 = results.find((r) => r.name.startsWith("D1"));
 
   console.log("\n=== Proof summary ===");
+  console.log(`Catalog filter (industry+ATS+country) alone — no titles, no company names in the filter:`);
   console.log(
-    `Catalog filter (industry+ATS+country) alone — no titles, no company names in the filter:`,
+    `  Ashby paged slice found SN: ${a2?.sn} in ${a2?.ms}ms (pages=${a2?.meta?.pages}, boards_touched=${a2?.meta?.boards_touched})`,
   );
-  console.log(`  Ashby paged slice found SN: ${a2?.sn} in ${a2?.ms}ms (pages=${a2?.meta?.pages}, boards_touched=${a2?.meta?.boards_touched})`);
-  console.log(`  Zoho paged slice found Em: ${b2?.embrace} in ${b2?.ms}ms (pages=${b2?.meta?.pages}, portals_touched=${b2?.meta?.portals_touched})`);
+  console.log(
+    `  Zoho paged slice found Em: ${b2?.embrace} in ${b2?.ms}ms (pages=${b2?.meta?.pages}, portals_touched=${b2?.meta?.portals_touched})`,
+  );
   console.log(`  Combined parallel pipeline both: sn=${c?.sn} em=${c?.embrace} in ${c?.ms}ms`);
   console.log(`Upper bound if catalog lookup returned the exact board (still no title knowledge):`);
   console.log(`  Ashby one-board expand: ${a3?.ms}ms sn=${a3?.sn}`);

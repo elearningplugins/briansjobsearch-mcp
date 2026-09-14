@@ -1,6 +1,6 @@
 # Improving briansjobsearch.com
 
-Scoped to what the site *is*: a generator of `site:`-targeted Google searches with
+Scoped to what the site _is_: a generator of `site:`-targeted Google searches with
 a recency filter. Everything below either adds a source to that boolean search or
 fixes one that is aimed at the wrong domain. Measured, not assumed.
 
@@ -12,18 +12,18 @@ Diffed the site's 43-source list against the 32 platforms in the public
 [companies dataset](https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket)
 (109,313 companies, ATS-labelled).
 
-| Companies | Platform | Suggested clause |
-| ---: | --- | --- |
-| **16,692** | join | `site:join.com` |
-| **5,461** | personio | `site:jobs.personio.de` (see §2 — the current clause misses these) |
-| **3,471** | betterteam | `site:betterteam.com` |
-| **3,160** | isolved | `site:isolvedhire.com` |
-| **1,998** | gohire | `site:jobs.gohire.io` |
-| 143 | recooty | `site:careerspage.io` |
-| **30,925** | | **28.3% of the dataset** |
+|  Companies | Platform   | Suggested clause                                                   |
+| ---------: | ---------- | ------------------------------------------------------------------ |
+| **16,692** | join       | `site:join.com`                                                    |
+|  **5,461** | personio   | `site:jobs.personio.de` (see §2 — the current clause misses these) |
+|  **3,471** | betterteam | `site:betterteam.com`                                              |
+|  **3,160** | isolved    | `site:isolvedhire.com`                                             |
+|  **1,998** | gohire     | `site:jobs.gohire.io`                                              |
+|        143 | recooty    | `site:careerspage.io`                                              |
+| **30,925** |            | **28.3% of the dataset**                                           |
 
 **join.com is the single biggest gap** — larger than Greenhouse (4,513), Lever
-(1,954) and Ashby (2,477) *combined* in that dataset. Verified indexed:
+(1,954) and Ashby (2,477) _combined_ in that dataset. Verified indexed:
 
 ```
 site:join.com "Product Manager"
@@ -91,11 +91,11 @@ it looks like it does, and that reposters are still reaching users.
 
 Tested, so they need not be tried:
 
-| Operator | Result |
-| --- | --- |
-| `after:2026-08-22` | Not honoured. Matches "2026" as a string in job titles, surfacing New Grad and internship postings. |
-| `inurl:jobs/87` | Ignored entirely. |
-| Current year in the query | Inert for job postings — the only postings containing a year are graduate and internship roles. |
+| Operator                        | Result                                                                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `after:2026-08-22`              | Not honoured. Matches "2026" as a string in job titles, surfacing New Grad and internship postings.                                                  |
+| `inurl:jobs/87`                 | Ignored entirely.                                                                                                                                    |
+| Current year in the query       | Inert for job postings — the only postings containing a year are graduate and internship roles.                                                      |
 | `"posted in the past 24 hours"` | **Actively harmful.** Median result age moved from 23 days to **1,143 days**: a rare literal phrase selects for the oldest, highest-authority pages. |
 
 `&tbs=qdr:` remains the only working recency control. The site already uses it.
@@ -107,18 +107,18 @@ Tested, so they need not be tried:
 Three postings a date-filtered Google search labelled as fresh, checked against
 the ATS's own timestamp:
 
-| Google said | ATS says | Error |
-| --- | --- | --- |
-| Wellhub — 23 hours | **34 hours** | 1.5× |
+| Google said              | ATS says                | Error   |
+| ------------------------ | ----------------------- | ------- |
+| Wellhub — 23 hours       | **34 hours**            | 1.5×    |
 | Power Digital — 20 hours | **410 hours** (17 days) | **20×** |
-| Harvey — 9 hours | **264 hours** (11 days) | **29×** |
+| Harvey — 9 hours         | **264 hours** (11 days) | **29×** |
 
-`qdr:d` restricts to pages *indexed* in the last day. A months-old posting
+`qdr:d` restricts to pages _indexed_ in the last day. A months-old posting
 re-enters that set whenever Google re-crawls it.
 
 This is not a reason to stop using it — it is still the best recency signal a
 search engine offers, and still beats LinkedIn's documented 6–72 hour feed lag.
-But *"postings from the last 24 hours"* is not literally what the filter returns,
+But _"postings from the last 24 hours"_ is not literally what the filter returns,
 and roughly a quarter of what it surfaces is already closed (measured: 5 of 21
 fetched; 50% in a second sample).
 
@@ -159,7 +159,7 @@ browser executes the search.
 
 ## What was not measured
 
-- Whether each new domain's *Google-indexed* posting count is proportional to its
+- Whether each new domain's _Google-indexed_ posting count is proportional to its
   company count in the dataset. Indexing was confirmed for join.com and
   jobs.personio.de; betterteam, isolvedhire, gohire and careerspage were
   identified from the dataset but their indexed volume was not sampled.
@@ -179,10 +179,10 @@ pages, and postings live at their own stable URL rather than behind a search box
 
 ### Recommended — verified on all three
 
-| Source | Per-posting URL shape | Evidence | Suggested clause |
-| --- | --- | --- | --- |
+| Source                          | Per-posting URL shape   | Evidence                                                                                                | Suggested clause                |
+| ------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------- |
 | **governmentjobs.com** (NEOGOV) | `/jobs/{id}-{n}/{slug}` | Server-rendered; `robots.txt` names Googlebot under `Allow: /` while `User-agent: *` gets `Disallow: /` | `site:governmentjobs.com/jobs/` |
-| **jobs.ac.uk** | `/job/{ID}/{slug}` | Sitemap `sitemap0.xml`, `lastmod: 2026-08-24`, **2,130 live job URLs** | `site:jobs.ac.uk/job/` |
+| **jobs.ac.uk**                  | `/job/{ID}/{slug}`      | Sitemap `sitemap0.xml`, `lastmod: 2026-08-24`, **2,130 live job URLs**                                  | `site:jobs.ac.uk/job/`          |
 
 `governmentjobs.com` is the largest single gap here — NEOGOV is how most US city,
 county and state government hiring is published, and none of it appears on any
@@ -190,7 +190,7 @@ of the 43 domains. `schooljobs.com` is the same platform for K-12 and rides the
 same clause pattern if wanted.
 
 That Googlebot is explicitly allow-listed while everything else is blocked is the
-point: this is a domain that is *only* reachable the way the site works — through
+point: this is a domain that is _only_ reachable the way the site works — through
 Google — which is why direct-fetch tooling has written it off.
 
 ### ai-jobs.net — aggregator, not a place you apply
@@ -239,22 +239,22 @@ on, so `site:news.ycombinator.com` buys mostly non-job noise. Two consequences:
   stored job list, so it stays within the project's stateless design.
 
 `hnhiring.com` (the parsed "Who is hiring?" mirror) does not help: its sitemap is
-one URL *per month*, not per job — `hnhiring.com/august-2026` — so a hit tells
+one URL _per month_, not per job — `hnhiring.com/august-2026` — so a hit tells
 you the month had a thread, not that a specific job is fresh.
 
 ### Rejected, with reasons
 
-| Source | Why not |
-| --- | --- |
-| **remotive.com** | `robots.txt` disallows `/jobs/*`, `/remote-job/detail/*` and `/job/detail/*` — the posting pages are explicitly uncrawlable. A `site:` clause cannot match what Google is told not to index. |
-| **weworkremotely.com** | Sitemap sits behind a Cloudflare interstitial; per-job indexing not confirmable. Re-check before adding. |
-| **startup.jobs** | Sitemap URL in `robots.txt` (`cdn.startup.jobs/.../sitemap.xml.gz`) returns empty. |
-| **himalayas.app** | `robots.txt` permits postings, but `/sitemap.xml` 404s and the site 403s non-browser clients; URL shape unconfirmed. |
-| **welcometothejungle.com**, **remoterocketship.com**, **cryptojobslist.com** | CloudFront/edge 403 to every non-browser request; indexability not verifiable without driving a real browser. |
+| Source                                                                       | Why not                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **remotive.com**                                                             | `robots.txt` disallows `/jobs/*`, `/remote-job/detail/*` and `/job/detail/*` — the posting pages are explicitly uncrawlable. A `site:` clause cannot match what Google is told not to index. |
+| **weworkremotely.com**                                                       | Sitemap sits behind a Cloudflare interstitial; per-job indexing not confirmable. Re-check before adding.                                                                                     |
+| **startup.jobs**                                                             | Sitemap URL in `robots.txt` (`cdn.startup.jobs/.../sitemap.xml.gz`) returns empty.                                                                                                           |
+| **himalayas.app**                                                            | `robots.txt` permits postings, but `/sitemap.xml` 404s and the site 403s non-browser clients; URL shape unconfirmed.                                                                         |
+| **welcometothejungle.com**, **remoterocketship.com**, **cryptojobslist.com** | CloudFront/edge 403 to every non-browser request; indexability not verifiable without driving a real browser.                                                                                |
 
 ### What was not measured here
 
-- Indexed *volume* per domain. Reachability and crawl permission were confirmed;
+- Indexed _volume_ per domain. Reachability and crawl permission were confirmed;
   how many postings Google actually holds for each was not sampled — that needs a
   real browser session against Google, not a fetch.
 - Overlap with the existing 43 sources. Government and UK-academic postings are
@@ -303,11 +303,11 @@ Suggested: add `site:careers.tellent.com` to the Recruitee source's domains.
 
 `join.com` and `imagine360.isolvedhire.com` both appear in the capture as pages
 the extension actually filled. Those were dataset inferences in §1; they are now
-observed applications. The §1 caveat that their *indexed volume* was never
+observed applications. The §1 caveat that their _indexed volume_ was never
 sampled still stands, but their existence and form-bearing posting pages do not
 need qualifying any more.
 
-### 9.4 Embedded ATS boards — checked, and *not* a gap
+### 9.4 Embedded ATS boards — checked, and _not_ a gap
 
 An earlier draft of this section claimed these postings were unreachable by the
 existing clauses because they are served from the employer's own domain. That was
@@ -316,12 +316,12 @@ the same id, and `site:` reaches it.
 
 Verified by resolving each captured company URL back to its ATS:
 
-| Captured company URL | Canonical ATS URL | Status |
-| --- | --- | --- |
+| Captured company URL                                         | Canonical ATS URL                                 | Status                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------- |
 | `vercel.com/careers/marketing-operations-manager-6144467004` | `job-boards.greenhouse.io/vercel/jobs/6144467004` | **200** — same id, title "Marketing Operations Manager at Vercel" |
-| `www.assured.com/careers` | `jobs.ashbyhq.com/assured` | **200** |
-| `www.aplaceformom.com/about/careers` | `jobs.ashbyhq.com/a-place-for-mom` | **200** |
-| `ontracsolutions.net/careers/apply` | `ontrac-solutions-llc.breezy.hr` | **200** |
+| `www.assured.com/careers`                                    | `jobs.ashbyhq.com/assured`                        | **200**                                                           |
+| `www.aplaceformom.com/about/careers`                         | `jobs.ashbyhq.com/a-place-for-mom`                | **200**                                                           |
+| `ontracsolutions.net/careers/apply`                          | `ontrac-solutions-llc.breezy.hr`                  | **200**                                                           |
 
 Vercel's own page even carries the Greenhouse URL inline
 (`greenhouse.io/vercel/jobs/6144467004`), which is what an embed looks like from
@@ -333,7 +333,7 @@ in a page body identifies the ATS, it does not prove where the posting is
 indexed.** Resolving the id back to the ATS domain is the check that settles it,
 and it is the check the earlier draft skipped.
 
-This also means the capture's company-domain hosts are mostly *not* evidence of
+This also means the capture's company-domain hosts are mostly _not_ evidence of
 missing sources — they are evidence of where this person happened to click. The
 findings that survive from the capture are §9.1 (dover), §9.2 (tellent) and §9.3
 (join / isolvedhire confirmed).
@@ -348,8 +348,8 @@ form, and identifying them would need a real browser session rather than a fetch
 They are unclassified, not first-party — and per §9.4, a fingerprint alone would
 not have told us anything about coverage anyway.
 
-The capture is also not a sample of the job market — it is a sample of *one
-person's applications over one period*, and 305 of its 500 records are non-job
+The capture is also not a sample of the job market — it is a sample of _one
+person's applications over one period_, and 305 of its 500 records are non-job
 pages (`login.app.carta.com`, `status.claude.com`) that the extension logged
 incidentally. It is strong evidence that a host exists and bears a real form, and
 no evidence at all about relative volume.
@@ -359,19 +359,19 @@ no evidence at all about relative volume.
 ## 10. Measured against Google, in a real browser
 
 Everything above this section was reasoned from `robots.txt`, sitemaps and page
-fetches. That is a weak proxy for the only question that matters — *what does
-Google actually hold?* — and §9.4 shows how it misleads. These are counts read
+fetches. That is a weak proxy for the only question that matters — _what does
+Google actually hold?_ — and §9.4 shows how it misleads. These are counts read
 from Google's own `#result-stats` in a real Chrome session, 2026-08-24.
 
-| Query | Indexed | Reading |
-| --- | ---: | --- |
-| `site:jobs.nvoids.com` | **95,600** | per-posting `job_details.jsp?id=…&uid=…` **are** indexed |
-| `site:jobs.nvoids.com qa` | **10,300** | |
-| `site:wellfound.com` | **453,000** | `/jobs` alone: 34,400 |
-| `site:workatastartup.com` | **9,690** | includes `/jobs/{id}` and `/companies/{slug}` |
-| `site:app.dover.com/apply/` | **9,300** | real per-company apply URLs — §9.1 confirmed |
-| `site:recruitee.com/o/` | **31,100** | |
-| `site:careers.tellent.com/o/` | **23** | §9.2 is real but marginal |
+| Query                         |     Indexed | Reading                                                  |
+| ----------------------------- | ----------: | -------------------------------------------------------- |
+| `site:jobs.nvoids.com`        |  **95,600** | per-posting `job_details.jsp?id=…&uid=…` **are** indexed |
+| `site:jobs.nvoids.com qa`     |  **10,300** |                                                          |
+| `site:wellfound.com`          | **453,000** | `/jobs` alone: 34,400                                    |
+| `site:workatastartup.com`     |   **9,690** | includes `/jobs/{id}` and `/companies/{slug}`            |
+| `site:app.dover.com/apply/`   |   **9,300** | real per-company apply URLs — §9.1 confirmed             |
+| `site:recruitee.com/o/`       |  **31,100** |                                                          |
+| `site:careers.tellent.com/o/` |      **23** | §9.2 is real but marginal                                |
 
 ### 10.1 Two claims in this document were wrong
 
@@ -394,12 +394,12 @@ would not be indexed. It is: 95,600 pages, 10,300 for QA. So the clause works.
 What does not change is what the postings are. Across 27 QA detail pages fetched
 in full:
 
-| | |
-| --- | ---: |
-| Name an end client | **0 (0%)** |
-| State an hourly rate | 4 (14%) |
-| Mention C2C / W2 / 1099 | 3 (11%) |
-| Distinct staffing agencies | 15 |
+|                            |            |
+| -------------------------- | ---------: |
+| Name an end client         | **0 (0%)** |
+| State an hourly rate       |    4 (14%) |
+| Mention C2C / W2 / 1099    |    3 (11%) |
+| Distinct staffing agencies |         15 |
 
 A search for `qa` returned 100 rows: 32 QA-relevant (≈21 genuine single-role
 reqs), 68 not, and only 74 unique titles — 26 rows were duplicates.
@@ -409,7 +409,7 @@ Two consequences:
 - It is registered `aggregator: true`, so it always loses to a first-party ATS.
 - **Cross-referencing a listing back to the employer's ATS is not possible from
   these pages.** Not one names the end client; the agency withholds it by design.
-  Title + location + rate could support a *fuzzy* match, but that would attribute
+  Title + location + rate could support a _fuzzy_ match, but that would attribute
   a job to a company by inference, which is the kind of guess this project
   refuses elsewhere.
 

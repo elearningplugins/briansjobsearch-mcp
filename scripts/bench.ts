@@ -115,9 +115,9 @@ function render(scores: Scored[]): string {
       freshShare > 0
         ? `Best on freshness: **${best.label}** (${pct(best.ages.filter((a) => a <= 1).length, best.live)} under 24h).`
         : "**No strategy surfaced anything under 24 hours.** That is the signature of a " +
-          "relevance-ranked search: an old posting has had longer to accumulate the links " +
-          "and engagement that ranking rewards, so age is anti-correlated with rank. No " +
-          "amount of query rewriting fixes that — only a real recency filter does.",
+            "relevance-ranked search: an old posting has had longer to accumulate the links " +
+            "and engagement that ranking rewards, so age is anti-correlated with rank. No " +
+            "amount of query rewriting fixes that — only a real recency filter does.",
     );
   }
   return lines.join("\n");

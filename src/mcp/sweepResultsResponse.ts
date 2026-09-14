@@ -3,7 +3,6 @@ import type { SweepView } from "../core/sweepJobs.js";
 import { errorResult, jsonByteSize, structuredResult } from "./toolResult.js";
 
 export interface SweepResultsStructuredOptions {
-  since?: number;
   next_step: string;
   /** Test seam — default reads BJS_MAX_TOOL_RESULT_BYTES. */
   max_bytes?: number;
@@ -13,7 +12,6 @@ function buildPayload(
   view: SweepView,
   jobs: Job[],
   next_step: string,
-  baseSince: number,
 ): Omit<SweepView, "cursors"> & { next_step: string; search_id: string } {
   const paginated = jobs.length < view.jobs.length;
   // Resumed from the slot the last shown job occupies, not from a count of the jobs shown.
@@ -25,24 +23,17 @@ function buildPayload(
 }
 
 /** Build a schema-valid sweep_results payload that fits under the byte cap. */
-export function sweepResultsStructured(
-  view: SweepView,
-  opts: SweepResultsStructuredOptions,
-) {
+export function sweepResultsStructured(view: SweepView, opts: SweepResultsStructuredOptions) {
   const limit = opts.max_bytes ?? Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
-  const baseSince = opts.since ?? 0;
   let jobs = view.jobs;
   let next_step = opts.next_step;
 
   while (jobs.length > 0) {
-    const payload = buildPayload(view, jobs, next_step, baseSince);
+    const payload = buildPayload(view, jobs, next_step);
     if (jsonByteSize(payload) <= limit) {
       return structuredResult(payload as unknown as Record<string, unknown>);
     }
-    if (jobs.length === 1) {
-      jobs = [];
-      break;
-    }
+    if (jobs.length === 1) break;
     jobs = jobs.slice(0, Math.floor(jobs.length / 2));
     // The same cursor buildPayload computes, not a count of jobs shown: a retired slot makes the two differ, and the instruction quoting the second sends the caller back to a job the payload already handed over.
     const resumeAt = view.cursors[jobs.length - 1];
@@ -51,7 +42,7 @@ export function sweepResultsStructured(
       `call again with since: ${resumeAt !== undefined ? resumeAt + 1 : view.next_cursor} for the rest.`;
   }
 
-  const minimal = buildPayload(view, [], opts.next_step, baseSince);
+  const minimal = buildPayload(view, [], opts.next_step);
   if (jsonByteSize(minimal) <= limit) {
     return structuredResult({
       ...minimal,

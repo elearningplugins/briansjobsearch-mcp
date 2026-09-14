@@ -10,7 +10,12 @@ const config = {
   // STRYKER_TESTS to the built test files that cover your `mutate` scope.
   testRunner: "command",
   commandRunner: {
-    command: `npm run build && node --test ${process.env.STRYKER_TESTS ?? "dist/test/zoho.test.js"}`,
+    // The same environment and network guard `npm test` gives the suite, so a test that passes there passes here too.
+    command:
+      "npm run build && " +
+      "BJS_HOST_COOLOFF_MS=0 BJS_FAMILY_MEMORY=off BJS_BOARD_REFRESH=off " +
+      'BJS_LEARNED_BOARDS="${TMPDIR:-/tmp}/bjs-stryker-learned-$$.jsonl" ' +
+      `node --import ./dist/test/helpers/noNetwork.js --test ${process.env.STRYKER_TESTS ?? "dist/test/zoho.test.js"}`,
   },
   checkers: ["typescript"],
   tsconfigFile: "tsconfig.json",

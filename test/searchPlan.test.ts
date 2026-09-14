@@ -54,7 +54,10 @@ test("platforms with an authoritative timestamp are run first", () => {
   assert.equal(plan.searches[0].priority, 1);
   assert.equal(plan.searches[0].authoritative_timestamp, true);
   const priorities = plan.searches.map((s) => s.priority);
-  assert.deepEqual(priorities, [...priorities].sort((a, b) => a - b));
+  assert.deepEqual(
+    priorities,
+    [...priorities].sort((a, b) => a - b),
+  );
 });
 
 test("generic career-page sweeps are run last", () => {
@@ -65,7 +68,10 @@ test("generic career-page sweeps are run last", () => {
 
 test("aggregators stay out of the default plan", () => {
   const plan = buildSearchPlan({ roles: ["Product Manager"] });
-  assert.equal(plan.searches.some((s) => s.source === "builtin"), false);
+  assert.equal(
+    plan.searches.some((s) => s.source === "builtin"),
+    false,
+  );
 });
 
 test("each role fans out across every source", () => {

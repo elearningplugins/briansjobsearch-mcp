@@ -31,13 +31,7 @@ function providerWithScriptedPage(script: unknown[], challengeWaitMs: number) {
     },
   };
 
-  const provider = new ChromeProvider(
-    "http://127.0.0.1:9",
-    "google",
-    0,
-    challengeWaitMs,
-    (async () => page) as never,
-  );
+  const provider = new ChromeProvider("http://127.0.0.1:9", "google", 0, challengeWaitMs, (async () => page) as never);
   // The browser connection is the only other thing stubbed; the decision logic is real.
   (provider as unknown as { connect: () => Promise<unknown> }).connect = async () => ({});
   return { provider, calls };

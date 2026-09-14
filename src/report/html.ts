@@ -5,6 +5,7 @@ import { locationLabel, parseLocation } from "../core/location.js";
 
 /** Escapes text for HTML. Every value in the report goes through this. */
 export function esc(value: unknown): string {
+  // eslint-disable-next-line @typescript-eslint/no-base-to-string -- esc takes whatever a template hands it; an object renders as [object Object] rather than throwing
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -60,8 +61,19 @@ export function windowLabel(w: ReportWindow): string {
  * All first, then narrowest to widest.
  */
 export const WINDOW_ORDER: ReportWindow[] = [
-  "all", "1", "4", "8", "12", "24", "48", "72", "168", "720",
-  "older1month", "older3months", "older6months",
+  "all",
+  "1",
+  "4",
+  "8",
+  "12",
+  "24",
+  "48",
+  "72",
+  "168",
+  "720",
+  "older1month",
+  "older3months",
+  "older6months",
 ];
 
 /**
@@ -83,7 +95,9 @@ export function snapWindow(requested: string | undefined): ReportWindow | undefi
   const hours = Number(requested);
   if (!Number.isFinite(hours) || hours <= 0) return undefined;
 
-  const numeric = WINDOW_ORDER.filter((w) => /^\d+$/.test(w)).map(Number).sort((a, b) => a - b);
+  const numeric = WINDOW_ORDER.filter((w) => /^\d+$/.test(w))
+    .map(Number)
+    .sort((a, b) => a - b);
   const wider = numeric.find((n) => n >= hours);
   // Wider than every range the page offers: "all" is the only honest answer.
   return (wider === undefined ? "all" : String(wider)) as ReportWindow;
@@ -225,7 +239,6 @@ a.title:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
-
 /** Roughly two lines of the posting: enough to tell two similar cards apart. */
 const SNIPPET_MAX = 220;
 
@@ -296,9 +309,7 @@ function jobRow(job: Job, now: number): string {
   // Playwright/TypeScript role both called "Senior SDET". Without a line of the
   // posting itself the card cannot tell them apart, and the reader reads them
   // as a duplicate.
-  const snippet = job.snippet && job.snippet.trim()
-    ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>`
-    : "";
+  const snippet = job.snippet && job.snippet.trim() ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>` : "";
 
   return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? String(ageHours) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
@@ -332,8 +343,6 @@ export function renderReport(input: ReportInput): string {
   const undated = input.jobs.filter((job) => !job.posted_at);
   const jobs = dated;
   const sponsor = pickSponsor(input.sponsors ?? []);
-  const total = input.jobs.length;
-  const withSalary = input.jobs.filter((j) => j.salary).length;
 
   const sponsorHtml = sponsor
     ? `  <p class="notice" id="resumeAd" data-campaign="${esc(sponsor.campaign)}">${esc(sponsor.copy)} <a href="${esc(sponsor.url)}" target="_blank" rel="noopener noreferrer sponsored">${esc(sponsor.linktext)}</a></p>
@@ -349,9 +358,9 @@ export function renderReport(input: ReportInput): string {
   const sections = `  <h3><span id="section-theme">${esc(input.title ?? "Jobs")}</span> -
     <select id="timeFilter" aria-label="Time range">
 ${WINDOW_ORDER.map((w) => {
-      const n = countInWindow(jobs, w, now);
-      return `      <option value="${w}"${w === selected ? " selected" : ""}${n === 0 ? " disabled" : ""}>${esc(windowLabel(w))} (${n})</option>`;
-    }).join("\n")}
+  const n = countInWindow(jobs, w, now);
+  return `      <option value="${w}"${w === selected ? " selected" : ""}${n === 0 ? " disabled" : ""}>${esc(windowLabel(w))} (${n})</option>`;
+}).join("\n")}
     </select></h3>
     <ul class="jobs">
 ${jobs.map((job) => jobRow(job, now)).join("\n")}

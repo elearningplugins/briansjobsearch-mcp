@@ -16,6 +16,7 @@ import { titleMatches } from "../src/core/expandBoards.js";
 import { widenRoles } from "../src/core/roleSynonyms.js";
 import { filterFreshness } from "../src/core/freshness.js";
 import type { Job } from "../src/core/types.js";
+import type { JsonRecord } from "../src/core/json.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -73,16 +74,16 @@ test("parseZohoJobsList ignores a non-jobs input that also holds a JSON array", 
 test("Zoho entity decoding does not decode &amp; twice", () => {
   // `&amp;lt;` is a literal "&lt;" in the source text, not a "<".
   assert.deepEqual(decodeZohoEmbeddedJson(`[{&#34;t&#34;:&#34;a&amp;lt;b&#34;}]`), [{ t: "a&lt;b" }]);
-  assert.equal(
-    parseZohoCompanyName(`&#34;company_name&#34;:&#34;A&amp;amp;B&#34;`, "x"),
-    "A&amp;B",
-  );
+  assert.equal(parseZohoCompanyName(`&#34;company_name&#34;:&#34;A&amp;amp;B&#34;`, "x"), "A&amp;B");
 });
 
 test("zohoPublishedJobs does not throw when a row is nullish", () => {
   // Kills OptionalChaining survivors on job?.Publish / job?.id.
-  assert.doesNotThrow(() => zohoPublishedJobs([null as any, undefined as any]));
-  assert.deepEqual(zohoPublishedJobs([null as any, { id: "1", Publish: true }]).map((j) => j.id), ["1"]);
+  assert.doesNotThrow(() => zohoPublishedJobs([null, undefined] as unknown as JsonRecord[]));
+  assert.deepEqual(
+    zohoPublishedJobs([null, { id: "1", Publish: true }] as unknown as JsonRecord[]).map((j) => j.id),
+    ["1"],
+  );
 });
 
 test("parseZohoCompanyName decodes HTML entities in company_name", () => {
@@ -94,10 +95,7 @@ test("parseZohoCompanyName decodes HTML entities in company_name", () => {
 });
 
 test("parseZohoCompanyName reads og:site_name with irregular spacing", () => {
-  assert.equal(
-    parseZohoCompanyName(`property="og:site_name"   content="Acme Labs"`, "token"),
-    "Acme Labs",
-  );
+  assert.equal(parseZohoCompanyName(`property="og:site_name"   content="Acme Labs"`, "token"), "Acme Labs");
 });
 
 test("parseZohoCompanyName trims and collapses token separators", () => {
@@ -153,20 +151,17 @@ test("zohoPublishedJobs drops unpublished and id-less rows", () => {
     out.map((j) => j.id),
     ["1", "3"],
   );
-  assert.equal(out.some((j) => j.id === "2"), false);
+  assert.equal(
+    out.some((j) => j.id === "2"),
+    false,
+  );
 });
 
 test("parseZohoDateOpened prefers the escaped JS embedding, then plain JSON", () => {
-  assert.equal(
-    parseZohoDateOpened(`Date_Opened\\x22:\\x222026\\-08\\-25\\x22`),
-    "2026-08-25T00:00:00.000Z",
-  );
+  assert.equal(parseZohoDateOpened(`Date_Opened\\x22:\\x222026\\-08\\-25\\x22`), "2026-08-25T00:00:00.000Z");
   assert.equal(parseZohoDateOpened(`"Date_Opened":"2026-01-02"`), "2026-01-02T00:00:00.000Z");
   // Same \x22 embedding, hyphens not individually escaped.
-  assert.equal(
-    parseZohoDateOpened(`Date_Opened\\x22:\\x222026-08-25\\x22`),
-    "2026-08-25T00:00:00.000Z",
-  );
+  assert.equal(parseZohoDateOpened(`Date_Opened\\x22:\\x222026-08-25\\x22`), "2026-08-25T00:00:00.000Z");
   assert.equal(parseZohoDateOpened("no date here"), null);
 });
 
@@ -182,10 +177,7 @@ test("parseZohoCompanyName prefers embedded company_name, then og:site_name, the
     parseZohoCompanyName(`&#34;company_name&#34;:&#34;Embrace Software Inc.&#34;`, "embracesoftwareinc"),
     "Embrace Software Inc.",
   );
-  assert.equal(
-    parseZohoCompanyName(`property="og:site_name" content="Acme Recruiting"`, "acme"),
-    "Acme Recruiting",
-  );
+  assert.equal(parseZohoCompanyName(`property="og:site_name" content="Acme Recruiting"`, "acme"), "Acme Recruiting");
   assert.equal(parseZohoCompanyName("", "embrace-software"), "Embrace Software");
 });
 
@@ -351,10 +343,7 @@ test("property: round-trip Date_Opened for generated calendar days (escaped form
         const dd = String(d).padStart(2, "0");
         const embedded = `Date_Opened\\x22:\\x22${y}\\-${mm}\\-${dd}\\x22`;
         assert.equal(parseZohoDateOpened(embedded), `${y}-${mm}-${dd}T00:00:00.000Z`);
-        assert.equal(
-          parseZohoDateOpened(`"Date_Opened":"${y}-${mm}-${dd}"`),
-          `${y}-${mm}-${dd}T00:00:00.000Z`,
-        );
+        assert.equal(parseZohoDateOpened(`"Date_Opened":"${y}-${mm}-${dd}"`), `${y}-${mm}-${dd}T00:00:00.000Z`);
       },
     ),
   );
@@ -383,10 +372,7 @@ test("property: careers HTML with a generated job list round-trips ids", () => {
         jobs.map((j) => j.id),
       );
       const published = zohoPublishedJobs(parsed);
-      assert.equal(
-        published.length,
-        jobs.filter((j) => j.Publish !== false).length,
-      );
+      assert.equal(published.length, jobs.filter((j) => j.Publish !== false).length);
     }),
   );
 });
@@ -417,10 +403,13 @@ test("the company name survives being detached from its page", () => {
   const page = (name: string) => `${"<!-- padding -->".repeat(500)}&#34;company_name&#34;:&#34;${name}&#34;`;
   const cases: Array<[string, string]> = [
     ["Acme Corporation Limited", "Acme Corporation Limited"],
-    ["Sh\uD800rt Name Holdings", "Sh\uD800rt Name Holdings"],      // lone surrogate, as scraped markup carries
+    ["Sh\uD800rt Name Holdings", "Sh\uD800rt Name Holdings"], // lone surrogate, as scraped markup carries
     ["Ampersand &amp; Sons Holdings", "Ampersand & Sons Holdings"], // entity-decoded on the way out
     ["Cafe\u0301 Group International", "Cafe\u0301 Group International"],
-    ["\u54C1\u8CEA\u4FDD\u8A3C\u682A\u5F0F\u4F1A\u793E\u30B0\u30EB\u30FC\u30D7", "\u54C1\u8CEA\u4FDD\u8A3C\u682A\u5F0F\u4F1A\u793E\u30B0\u30EB\u30FC\u30D7"],
+    [
+      "\u54C1\u8CEA\u4FDD\u8A3C\u682A\u5F0F\u4F1A\u793E\u30B0\u30EB\u30FC\u30D7",
+      "\u54C1\u8CEA\u4FDD\u8A3C\u682A\u5F0F\u4F1A\u793E\u30B0\u30EB\u30FC\u30D7",
+    ],
   ];
   for (const [raw, want] of cases) {
     assert.equal(parseZohoCompanyName(page(raw), "fallback-token"), want, `round-trips ${JSON.stringify(raw)}`);

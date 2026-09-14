@@ -44,7 +44,12 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     }
     if (response.status === 403 || response.status === 429) {
       // Blocked from checking, not evidence the posting is gone.
-      return { live: true, blocked: true, rateLimited: response.status === 429, reason: `unverified (http ${response.status})` };
+      return {
+        live: true,
+        blocked: true,
+        rateLimited: response.status === 429,
+        reason: `unverified (http ${response.status})`,
+      };
     }
     if (!response.ok) return { live: false, reason: `http ${response.status}` };
 

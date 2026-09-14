@@ -22,10 +22,7 @@ test("QA reaches the titles that actually cost matches", () => {
 
 test("every seniority phrasing of one role reaches the same group", () => {
   for (const role of ["QA", "Senior QA Engineer", "Staff SDET", "QA Automation Engineer"]) {
-    assert.ok(
-      adjacentRoles([role]).includes("Test Engineer"),
-      `${role} should reach Test Engineer`,
-    );
+    assert.ok(adjacentRoles([role]).includes("Test Engineer"), `${role} should reach Test Engineer`);
   }
 });
 
@@ -60,13 +57,31 @@ test("every title a group can emit widens when asked back", () => {
   // filters postings by the widened set, an orphan quietly discards a board
   // full of neighbours.
   const seeds = [
-    "QA Engineer", "Product Manager", "Software Engineer", "DevOps Engineer",
-    "Data Engineer", "UX Designer", "Sales Engineer", "Security Engineer",
-    "Program Manager", "Business Analyst", "Technical Writer", "Recruiter",
-    "Account Executive", "Marketing Manager", "Staff Accountant", "Network Engineer",
-    "Registered Nurse", "Mechanical Engineer", "Field Service Technician", "Paralegal",
-    "HR Generalist", "Supply Chain Manager", "Instructional Designer",
-    "Executive Assistant", "Engineering Manager",
+    "QA Engineer",
+    "Product Manager",
+    "Software Engineer",
+    "DevOps Engineer",
+    "Data Engineer",
+    "UX Designer",
+    "Sales Engineer",
+    "Security Engineer",
+    "Program Manager",
+    "Business Analyst",
+    "Technical Writer",
+    "Recruiter",
+    "Account Executive",
+    "Marketing Manager",
+    "Staff Accountant",
+    "Network Engineer",
+    "Registered Nurse",
+    "Mechanical Engineer",
+    "Field Service Technician",
+    "Paralegal",
+    "HR Generalist",
+    "Supply Chain Manager",
+    "Instructional Designer",
+    "Executive Assistant",
+    "Engineering Manager",
   ];
   const emitted = new Set<string>();
   for (const seed of seeds) for (const title of widenRoles([seed])) emitted.add(title);

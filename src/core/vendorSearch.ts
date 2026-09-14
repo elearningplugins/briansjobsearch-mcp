@@ -1,5 +1,6 @@
 import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
+import { rec, records, text } from "./json.js";
 import { classifyWorkplace } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
@@ -61,30 +62,32 @@ export function canonicalSmartRecruitersUrl(url: string): string {
 }
 
 export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPage {
-  const content = Array.isArray(payload?.content) ? (payload.content as Array<Record<string, any>>) : [];
+  const content = records(payload.content);
   const jobs: Job[] = [];
   const boards: BoardRef[] = [];
   const seenBoards = new Set<string>();
 
   for (const raw of content) {
-    const applyUrl = canonicalSmartRecruitersUrl(typeof raw?.applyUrl === "string" ? raw.applyUrl : "");
-    if (!applyUrl || !raw?.name) continue;
+    const applyUrl = canonicalSmartRecruitersUrl(text(raw.applyUrl));
+    if (!applyUrl || !raw.name) continue;
 
-    const token = typeof raw?.company?.identifier === "string" ? raw.company.identifier : "";
+    const company = rec(raw.company);
+    const token = text(company.identifier);
     if (token && !seenBoards.has(token)) {
       seenBoards.add(token);
       boards.push({ source: "smartrecruiters", token });
     }
 
-    const posted = typeof raw?.releasedDate === "string" ? raw.releasedDate : null;
+    const posted = typeof raw.releasedDate === "string" ? raw.releasedDate : null;
+    const location = rec(raw.location);
     jobs.push({
       id: jobId(applyUrl),
-      title: String(raw.name),
-      company: String(raw?.company?.name ?? token ?? ""),
-      location: srLocation(raw?.location),
+      title: text(raw.name),
+      company: text(company.name) || token,
+      location: srLocation(location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
-      remote: smartRecruitersWorkplace(raw?.location) === "remote",
-      workplace: smartRecruitersWorkplace(raw?.location),
+      remote: smartRecruitersWorkplace(location) === "remote",
+      workplace: smartRecruitersWorkplace(location),
       posted_at: posted,
       // Straight from the platform, not a crawler's guess about when it looked.
       freshness_confidence: posted ? "high" : "low",
@@ -101,7 +104,12 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
 /** The whole description as words, for the salary reader. */
 function fullText(html: unknown): string {
   if (typeof html !== "string") return "";
-  return html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function snippetFrom(html: unknown): string {
@@ -116,28 +124,28 @@ function snippetFrom(html: unknown): string {
 }
 
 export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
-  const list = Array.isArray(payload?.jobs) ? (payload.jobs as Array<Record<string, any>>) : [];
   const jobs: Job[] = [];
 
-  for (const raw of list) {
-    const url = typeof raw?.url === "string" ? raw.url : "";
+  for (const raw of records(payload.jobs)) {
+    const url = text(raw.url);
     // Drafts are visible in the index and are not open jobs.
-    if (!url || !raw?.title || (raw.state && raw.state !== "published")) continue;
+    if (!url || !raw.title || (raw.state && raw.state !== "published")) continue;
 
-    const posted = typeof raw?.created === "string" ? raw.created : null;
+    const posted = typeof raw.created === "string" ? raw.created : null;
     // Workable's fields are `subregion` and `countryName`.
-    const location = [raw?.location?.city, raw?.location?.subregion, raw?.location?.countryName]
+    const where = rec(raw.location);
+    const location = [where.city, where.subregion, where.countryName]
       .filter((p) => typeof p === "string" && p)
       .join(", ");
 
     jobs.push({
       id: jobId(url),
-      title: String(raw.title),
-      company: String(raw?.company?.title ?? ""),
+      title: text(raw.title),
+      company: text(rec(raw.company).title),
       location,
-      remote: raw?.workplace === "remote",
+      remote: raw.workplace === "remote",
       // Workable publishes this three ways — "remote", "hybrid", "on_site" — and only the first survived the boolean.
-      workplace: classifyWorkplace(raw?.workplace, location),
+      workplace: classifyWorkplace(text(raw.workplace), location),
       posted_at: posted,
       freshness_confidence: posted ? "high" : "low",
       source: "workable",
@@ -205,10 +213,7 @@ export interface VendorSearchResult {
 }
 
 /** Searches every platform that publishes a cross-company index. */
-export async function vendorSearch(
-  input: VendorSearchInput,
-  deps: VendorSearchDeps = {},
-): Promise<VendorSearchResult> {
+export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchDeps = {}): Promise<VendorSearchResult> {
   const started = Date.now();
   const now = deps.now ?? Date.now;
   const record = deps.record ?? ((boards) => recordLearnedBoards(boards));
@@ -254,7 +259,10 @@ export async function vendorSearch(
     const meta = perPlatform[platform];
     if (meta?.exhausted) {
       meta.exhausted = false;
-      note(platform, `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`);
+      note(
+        platform,
+        `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`,
+      );
     }
     return true;
   };
@@ -334,7 +342,10 @@ export async function vendorSearch(
           // Only a page the platform actually filled means another exists; a short final page is the end of the results, cap or no cap.
           if (page === MAX_VENDOR_PAGES - 1 && returned >= SMARTRECRUITERS_PAGE) {
             perPlatform.smartrecruiters!.exhausted = false;
-            note("smartrecruiters", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`);
+            note(
+              "smartrecruiters",
+              `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`,
+            );
           }
         } catch (error) {
           // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
@@ -357,7 +368,9 @@ export async function vendorSearch(
         try {
           queries++;
           perPlatform.workable!.queries++;
-          const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+          const payload = await timed(
+            `${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`,
+          );
           const parsed = parseWorkable(payload);
           keep(parsed, "workable");
           token = typeof parsed.next === "string" ? parsed.next : null;
@@ -365,7 +378,10 @@ export async function vendorSearch(
           // Workable hands back a page token, so an unspent one at the cap is not an inference: there are demonstrably more results.
           if (page === MAX_VENDOR_PAGES - 1) {
             perPlatform.workable!.exhausted = false;
-            note("workable", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`);
+            note(
+              "workable",
+              `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`,
+            );
           }
         } catch (error) {
           if (isAbortError(error)) {
@@ -401,7 +417,7 @@ export async function vendorSearch(
     );
   }
 
-  deadlineTimer && clearTimeout(deadlineTimer);
+  if (deadlineTimer) clearTimeout(deadlineTimer);
 
   // A board named by a search is a board this tool can read directly for ever after, which is worth more than the postings that revealed it.
   const uniqueBoards = [...new Map(boards.map((b) => [`${b.source}:${b.token}`, b])).values()];
@@ -412,9 +428,7 @@ export async function vendorSearch(
   // Pay, for the postings actually returned.
   const returned = unique.slice(0, limit);
   if (returned.length) {
-    const remaining = input.budget_ms === undefined
-      ? undefined
-      : Math.max(0, clockStart + input.budget_ms - now());
+    const remaining = input.budget_ms === undefined ? undefined : Math.max(0, clockStart + input.budget_ms - now());
     if (remaining === 0) {
       warnings.push(
         "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
@@ -434,7 +448,13 @@ export async function vendorSearch(
 
   const elapsed = Date.now() - started;
   const exhausted = globalExhausted && Object.values(perPlatform).every((meta) => meta.exhausted);
-  log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
+  log.info("vendor search", {
+    queries,
+    jobs: unique.length,
+    boards: uniqueBoards.length,
+    elapsed_ms: elapsed,
+    exhausted,
+  });
 
   return {
     jobs: returned,

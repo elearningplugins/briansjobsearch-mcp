@@ -2,13 +2,7 @@ import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { Job } from "./types.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import { InMemorySweepStore } from "./inMemorySweepStore.js";
-import type {
-  SweepHandle,
-  SweepLookup,
-  SweepRunner,
-  SweepStatus,
-  SweepView,
-} from "./sweepJobs.js";
+import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
 
 /**
  * Persistence boundary for long-running catalog sweeps.

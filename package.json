@@ -35,6 +35,14 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && chmod +x dist/src/cli/index.js dist/src/mcp/index.js",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "lint:workflows": "bash scripts/actionlint.sh",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:unused": "knip --no-progress",
+    "docs:check": "npm run build && node dist/scripts/platformTable.js --check",
+    "check": "npm run lint && npm run format:check && npm run lint:workflows && npm run docs:check && npm run check:unused",
     "prepare": "npm run build",
     "start": "node dist/src/mcp/index.js",
     "cli": "node dist/src/cli/index.js",
@@ -65,10 +73,30 @@
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.2",
+    "@emnapi/core": "^1.11.3",
+    "@emnapi/runtime": "^1.11.3",
+    "@eslint/js": "^10.0.1",
+    "@stryker-mutator/api": "^9.2.0",
     "@stryker-mutator/core": "^9.2.0",
     "@stryker-mutator/typescript-checker": "^9.2.0",
     "@types/node": "^22.0.0",
+    "eslint": "^10.10.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-import-x": "^4.17.1",
     "fast-check": "^4.9.0",
-    "typescript": "^5.6.0"
+    "globals": "^16.5.0",
+    "knip": "^5.88.1",
+    "prettier": "^3.9.6",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.70.0"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "^6.16.0"
+    }
+  },
+  "allowScripts": {
+    "unrs-resolver": true
   }
 }

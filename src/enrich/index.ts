@@ -20,10 +20,13 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
   const slug = sourceForUrl(hit.url);
   try {
     const structured =
-      slug === "greenhouse" ? await enrichGreenhouse(hit.url)
-      : slug === "lever" ? await enrichLever(hit.url)
-      : slug === "ashby" ? await enrichAshby(hit.url)
-      : null;
+      slug === "greenhouse"
+        ? await enrichGreenhouse(hit.url)
+        : slug === "lever"
+          ? await enrichLever(hit.url)
+          : slug === "ashby"
+            ? await enrichAshby(hit.url)
+            : null;
     if (structured) return merge(hit, structured);
 
     const page = await enrichPage(hit);
@@ -33,7 +36,8 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
     // indistinguishable downstream, so a rate-limited run reported "no job
     // posting could be read" for pages that read perfectly a minute earlier —
     // telling the caller to give up when the right answer was to wait.
-    if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError) throw error;
+    if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError)
+      throw error;
     log.debug("enrich failed", { url: hit.url, error: String(error) });
   }
   return fallback(hit);

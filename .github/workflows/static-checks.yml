@@ -1,0 +1,41 @@
+name: static-checks
+
+# Read-only checks on every pull request and push to main. They run once, on
+# Node 24, rather than across the test matrix: the findings do not depend on
+# the runtime, and the test workflow already proves Node 20 can install, build
+# and run the suite. `npm ci` runs `prepare`, which builds; the build is not
+# needed for lint but is the same install a contributor gets.
+#
+# Nothing here is wrapped in `continue-on-error`, and ESLint runs with
+# --max-warnings 0, so a warning fails the job the same as an error.
+#
+# actionlint is pinned by version and checksum in scripts/actionlint.sh, so
+# the same binary runs here and locally (`npm run lint:workflows`). The
+# ubuntu runner ships ShellCheck, which actionlint uses for inline `run:`
+# steps; the workflows are linted, not executed, so nothing releases or
+# publishes from this job.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: shellcheck --version
+      - run: npm run lint:workflows
+      # `npm ci` already built dist through `prepare`; the checker only reads README.md and the shipped facts, no network.
+      - run: node dist/scripts/platformTable.js --check
+      # Fails on unlisted, unused or unresolved dependencies and unused files; unused exports are printed for review only.
+      - run: npm run check:unused

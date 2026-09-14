@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
-import type { Job } from "./types.js";
 import { JobStream } from "./jobStream.js";
 import { LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
-import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
-import { MAX_SWEEP_VIEW_WARNINGS, SWEEP_TTL_MS } from "./sweepJobs.js";
+
+/** Default 24h; sweeps expire from memory after this unless still running. */
+export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
+
+/** Warnings kept per sweep. A crawl of 126,000 boards can raise thousands. */
+export const MAX_SWEEP_VIEW_WARNINGS = 50;
 
 interface SweepRecord {
   id: string;
@@ -202,7 +205,12 @@ export class InMemorySweepStore {
           record.throttled = meta.throttled;
         }
         record.finished_at = Date.now();
-        log.info("sweep finished", { id: record.id, jobs: record.stream.jobs.length, boards: meta.boards_read, status: record.status });
+        log.info("sweep finished", {
+          id: record.id,
+          jobs: record.stream.jobs.length,
+          boards: meta.boards_read,
+          status: record.status,
+        });
       })
       .catch((error) => {
         record.status = abort.signal.aborted ? "cancelled" : "failed";
@@ -227,9 +235,7 @@ export class InMemorySweepStore {
 
   list(): SweepView[] {
     purgeExpired(this.sweeps);
-    return [...this.sweeps.values()]
-      .sort((a, b) => b.started_at - a.started_at)
-      .map((r) => toView(r));
+    return [...this.sweeps.values()].sort((a, b) => b.started_at - a.started_at).map((r) => toView(r));
   }
 
   reset(): void {

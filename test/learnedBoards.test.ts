@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { rec } from "../src/core/json.js";
 import fc from "fast-check";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +38,13 @@ const T2 = Date.parse("2026-08-26T00:00:00Z");
  * is a time bomb, so the tokens here are deliberately unclaimable.
  */
 function board(token: string, seen = T1, source = "zoho"): LearnedBoard {
-  return { source, token, name: token, first_seen: new Date(seen).toISOString(), last_seen: new Date(seen).toISOString() };
+  return {
+    source,
+    token,
+    name: token,
+    first_seen: new Date(seen).toISOString(),
+    last_seen: new Date(seen).toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -45,8 +52,10 @@ function board(token: string, seen = T1, source = "zoho"): LearnedBoard {
 // ---------------------------------------------------------------------------
 
 test("a learned record holds board identity and nothing about a posting", () => {
-  const [line] = serializeLearned([board("bjs-fixture-alpha")]).trim().split("\n");
-  const parsed = JSON.parse(line!);
+  const [line] = serializeLearned([board("bjs-fixture-alpha")])
+    .trim()
+    .split("\n");
+  const parsed = rec(JSON.parse(line!));
   assert.deepEqual(Object.keys(parsed).sort(), ["first_seen", "last_seen", "name", "source", "token"]);
   // The line that keeps this a hint index rather than a job database.
   const text = line!.toLowerCase();
@@ -88,7 +97,11 @@ test("seeing a board again keeps its first sighting and moves its last", () => {
 });
 
 test("the same token on two platforms is two boards", () => {
-  const merged = mergeLearned([board("bjs-fixture-beta", T1, "zoho")], [board("bjs-fixture-beta", T1, "greenhouse")], T2);
+  const merged = mergeLearned(
+    [board("bjs-fixture-beta", T1, "zoho")],
+    [board("bjs-fixture-beta", T1, "greenhouse")],
+    T2,
+  );
   assert.equal(merged.length, 2);
 });
 
@@ -107,8 +120,16 @@ test("the newest sightings survive the cap, and the stalest are dropped", () => 
   const many = Array.from({ length: LEARNED_BOARDS_MAX + 10 }, (_, i) => board(`t${i}`, T1 + i * 1000));
   const pruned = pruneLearned(many);
   assert.equal(pruned.length, LEARNED_BOARDS_MAX);
-  assert.equal(pruned.some((b) => b.token === "t0"), false, "the stalest goes first");
-  assert.equal(pruned.some((b) => b.token === `t${LEARNED_BOARDS_MAX + 9}`), true, "the freshest stays");
+  assert.equal(
+    pruned.some((b) => b.token === "t0"),
+    false,
+    "the stalest goes first",
+  );
+  assert.equal(
+    pruned.some((b) => b.token === `t${LEARNED_BOARDS_MAX + 9}`),
+    true,
+    "the freshest stays",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -119,7 +140,9 @@ test("learned boards become catalog rows with no industry or country claimed", (
   // The dataset knows a company's industry; a board we merely reached does not,
   // and inventing one would make it match filters it has no business matching.
   const rows = learnedFromCatalogRows([board("bjs-fixture-alpha")]);
-  assert.deepEqual(rows, [{ source: "zoho", token: "bjs-fixture-alpha", name: "bjs-fixture-alpha", industry: "", country: "" }]);
+  assert.deepEqual(rows, [
+    { source: "zoho", token: "bjs-fixture-alpha", name: "bjs-fixture-alpha", industry: "", country: "" },
+  ]);
 });
 
 test("a learned board is filtered out by an industry filter, never falsely into one", () => {
@@ -201,7 +224,10 @@ test("an unwritable path is not an error a run should ever see", () => {
   const blocker = join(mkdtempSync(join(tmpdir(), "bjs-learned-blocked-")), "file");
   writeFileSync(blocker, "not a directory");
   assert.doesNotThrow(() =>
-    recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path: join(blocker, "learned.jsonl"), now: T2 }),
+    recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], {
+      path: join(blocker, "learned.jsonl"),
+      now: T2,
+    }),
   );
 });
 
@@ -210,7 +236,10 @@ test("a corrupt file on disk does not stop new boards being learned", () => {
   const path = join(dir, "learned-boards.jsonl");
   writeFileSync(path, "{garbage\n");
   recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T2 });
-  assert.deepEqual(readLearned(path).map((b) => b.token), ["bjs-fixture-alpha"]);
+  assert.deepEqual(
+    readLearned(path).map((b) => b.token),
+    ["bjs-fixture-alpha"],
+  );
 });
 
 test("recording nothing does not create a file", () => {
@@ -242,7 +271,11 @@ const learnedArb = fc.record({
 test("property: merging is idempotent — a run that learns nothing new changes nothing", () => {
   fc.assert(
     fc.property(fc.array(learnedArb, { maxLength: 30 }), (incoming) => {
-      const once = mergeLearned([], incoming.map((b) => ({ ...b, first_seen: new Date(T1).toISOString(), last_seen: new Date(T1).toISOString() })), T1);
+      const once = mergeLearned(
+        [],
+        incoming.map((b) => ({ ...b, first_seen: new Date(T1).toISOString(), last_seen: new Date(T1).toISOString() })),
+        T1,
+      );
       const twice = mergeLearned(once, once, T1);
       assert.deepEqual(twice, once);
     }),
@@ -251,16 +284,28 @@ test("property: merging is idempotent — a run that learns nothing new changes 
 
 test("property: a merge never loses a board it already knew", () => {
   fc.assert(
-    fc.property(fc.array(learnedArb, { maxLength: 20 }), fc.array(learnedArb, { maxLength: 20 }), (existing, incoming) => {
-      const before = mergeLearned([], existing.map((b) => ({ ...b, first_seen: "", last_seen: "" })), T1);
-      const after = mergeLearned(before, incoming.map((b) => ({ ...b, first_seen: "", last_seen: "" })), T2);
-      for (const board of before) {
-        assert.ok(
-          after.some((b) => b.source === board.source && b.token === board.token),
-          "a board learned once must stay learned",
+    fc.property(
+      fc.array(learnedArb, { maxLength: 20 }),
+      fc.array(learnedArb, { maxLength: 20 }),
+      (existing, incoming) => {
+        const before = mergeLearned(
+          [],
+          existing.map((b) => ({ ...b, first_seen: "", last_seen: "" })),
+          T1,
         );
-      }
-    }),
+        const after = mergeLearned(
+          before,
+          incoming.map((b) => ({ ...b, first_seen: "", last_seen: "" })),
+          T2,
+        );
+        for (const board of before) {
+          assert.ok(
+            after.some((b) => b.source === board.source && b.token === board.token),
+            "a board learned once must stay learned",
+          );
+        }
+      },
+    ),
   );
 });
 
@@ -270,7 +315,13 @@ test("property: a merge never loses a board it already knew", () => {
 
 test("a contribution offers only boards the shipped catalog does not already have", () => {
   const shipped: CatalogRow[] = [
-    { source: "ashby", token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+    {
+      source: "ashby",
+      token: "second-nature",
+      name: "Second Nature",
+      industry: "computer software",
+      country: "united states",
+    },
   ];
   const learned = [board("bjs-fixture-alpha"), { ...board("second-nature", T2, "ashby") }];
   const contribution = learnedContribution(learned, shipped);
@@ -298,7 +349,13 @@ test("contributions are ordered so two people's files diff cleanly", () => {
 
 test("contributed boards merge into an export without claiming an industry", () => {
   const dataset = [
-    { source: "ashby" as const, token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+    {
+      source: "ashby" as const,
+      token: "second-nature",
+      name: "Second Nature",
+      industry: "computer software",
+      country: "united states",
+    },
   ];
   const merged = mergeContributions(dataset, [{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }]);
   assert.equal(merged.length, 2);
@@ -309,7 +366,13 @@ test("contributed boards merge into an export without claiming an industry", () 
 
 test("a contribution never overwrites what the dataset already knows", () => {
   const dataset = [
-    { source: "ashby" as const, token: "second-nature", name: "Second Nature", industry: "computer software", country: "united states" },
+    {
+      source: "ashby" as const,
+      token: "second-nature",
+      name: "Second Nature",
+      industry: "computer software",
+      country: "united states",
+    },
   ];
   const merged = mergeContributions(dataset, [{ source: "ashby", token: "second-nature", name: "SECOND NATURE LLC" }]);
   assert.deepEqual(merged, dataset, "the dataset row wins: it carries an industry and a country");
@@ -462,7 +525,7 @@ test("BJS_LEARNED_BOARDS=off disables recording and is not treated as a path", (
   try {
     process.env.BJS_LEARNED_BOARDS = "off";
     assert.equal(learnedEnabled(), false, "off means off");
-    assert.equal(learnedPath().endsWith("/off"), false, "\"off\" is a switch, never a path");
+    assert.equal(learnedPath().endsWith("/off"), false, '"off" is a switch, never a path');
     assert.match(learnedPath(), /learned-boards\.jsonl$/);
 
     process.env.BJS_LEARNED_BOARDS = join(tmpdir(), "somewhere.jsonl");
@@ -546,11 +609,11 @@ test("a blank token already in the store is dropped on merge, not carried forwar
 
 test("a contribution never includes a board with a blank token", () => {
   // Kills the `b.token.trim()` method call in learnedContribution's filter.
-  const contribution = learnedContribution(
-    [{ ...board("   ") }, board("bjs-fixture-alpha")],
-    [] as CatalogRow[],
+  const contribution = learnedContribution([{ ...board("   ") }, board("bjs-fixture-alpha")], [] as CatalogRow[]);
+  assert.deepEqual(
+    contribution.map((c) => c.token),
+    ["bjs-fixture-alpha"],
   );
-  assert.deepEqual(contribution.map((c) => c.token), ["bjs-fixture-alpha"]);
 });
 
 test("mergeContributions rejects a whitespace token rather than shipping it", () => {
@@ -560,10 +623,7 @@ test("mergeContributions rejects a whitespace token rather than shipping it", ()
     /no token/,
     "a blank token is refused by name",
   );
-  assert.throws(
-    () => mergeContributions([], [{ token: "orphan" } as never]),
-    /no source/,
-  );
+  assert.throws(() => mergeContributions([], [{ token: "orphan" } as never]), /no source/);
 });
 
 test("an excluded board cannot be contributed back into the catalog", () => {

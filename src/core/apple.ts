@@ -41,7 +41,9 @@ export function appleLocation(locations: AppleSearchResult["locations"]): string
   if (!Array.isArray(locations)) return "";
   return locations
     .map((place) =>
-      [place?.city, place?.stateProvince, place?.countryName].filter((part) => typeof part === "string" && part.trim()).join(", "),
+      [place?.city, place?.stateProvince, place?.countryName]
+        .filter((part) => typeof part === "string" && part.trim())
+        .join(", "),
     )
     .filter(Boolean)
     .join("; ");
@@ -134,7 +136,7 @@ export async function fetchApple(
 
   const search =
     deps.search ??
-    (async (body: unknown, ctx: { token: string; cookie: string }) => {
+    (async (body: unknown, ctx: { token: string; cookie: string }): Promise<unknown> => {
       const response = await httpFetch(`${BASE}/api/v1/search`, {
         method: "POST",
         headers: {
@@ -147,7 +149,7 @@ export async function fetchApple(
         retries: 1,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
+      return response.json();
     });
 
   const queries = roles.filter((r) => r.trim()).slice(0, MAX_APPLE_QUERIES);
@@ -161,7 +163,7 @@ export async function fetchApple(
           { query, filters: {}, page, locale: "en-us", sort: "newest", format: { longDate: "MMMM D, YYYY" } },
           session,
         );
-        const parsed = parseAppleJobs(payload as never);
+        const parsed = parseAppleJobs(payload as Parameters<typeof parseAppleJobs>[0]);
         readAnything = true;
         for (const posting of parsed) byUrl.set(posting.apply_url, posting);
         if (parsed.length < PAGE_SIZE) break;

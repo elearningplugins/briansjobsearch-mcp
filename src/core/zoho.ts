@@ -2,6 +2,7 @@
  * Zoho Recruit Careers-page helpers shared by expand_boards and resolveBoard.
  * Kept out of expandBoards.ts so name-resolve can import them without a cycle.
  */
+import { type JsonRecord, records } from "./json.js";
 
 /**
  * Decode the HTML-entity JSON Zoho embeds in hidden Careers inputs.
@@ -35,20 +36,17 @@ function decodeZohoEntities(text: string): string {
  * `Remote_Job`, so a payload-first anchor silently returns zero roles for a
  * portal that has openings.
  */
-export function parseZohoJobsList(html: string): Array<Record<string, any>> {
-  const match =
-    html.match(/value="(\[[^"]*)"\s+id=["']jobs["']/) ||
-    html.match(/id=["']jobs["']\s+value="(\[[^"]*)"/);
+export function parseZohoJobsList(html: string): JsonRecord[] {
+  const match = html.match(/value="(\[[^"]*)"\s+id=["']jobs["']/) || html.match(/id=["']jobs["']\s+value="(\[[^"]*)"/);
   if (!match) return [];
-  const list = decodeZohoEmbeddedJson<Array<Record<string, any>>>(match[1]);
-  return Array.isArray(list) ? list : [];
+  return records(decodeZohoEmbeddedJson<unknown>(match[1]));
 }
 
 /**
  * Careers list rows that are open on the public site.
  * `Publish: false` is unpublished; a missing `id` cannot build an apply URL.
  */
-export function zohoPublishedJobs(list: Array<Record<string, any>>): Array<Record<string, any>> {
+export function zohoPublishedJobs(list: JsonRecord[]): JsonRecord[] {
   return list.filter((job) => job?.Publish !== false && Boolean(job?.id));
 }
 
@@ -83,14 +81,15 @@ export function parseZohoCompanyName(html: string, fallbackToken: string): strin
     .replace(/[-_]+/g, " ")
     .trim()
     .split(/\s+/)
-    .map((word) =>
-      word.length > 3 && word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word,
-    )
+    .map((word) => (word.length > 3 && word === word.toLowerCase() ? word[0].toUpperCase() + word.slice(1) : word))
     .join(" ");
 }
 
 export function zohoTitleSlug(title: string): string {
-  return title.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+  return title
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
 }
 
 /** True when the HTML looks like a Zoho public Careers portal. */

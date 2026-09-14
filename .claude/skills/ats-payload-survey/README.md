@@ -10,13 +10,13 @@ sends it.
 
 ## Contents
 
-| Path | What it is |
-| --- | --- |
-| `SKILL.md` | The procedure, and the traps that produced wrong answers |
-| `references/findings.md` | Measured results per platform: date, pay and remote fields with fill rates |
-| `references/verified-endpoints.md` | Endpoints called live and what they returned |
-| `scripts/survey-part.sh` | Downloads one `data/full` part, inventories every platform's fields, deletes the file |
-| `scripts/board-tokens.sh` | Extracts board tokens per platform from `companies.parquet` |
+| Path                               | What it is                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `SKILL.md`                         | The procedure, and the traps that produced wrong answers                              |
+| `references/findings.md`           | Measured results per platform: date, pay and remote fields with fill rates            |
+| `references/verified-endpoints.md` | Endpoints called live and what they returned                                          |
+| `scripts/survey-part.sh`           | Downloads one `data/full` part, inventories every platform's fields, deletes the file |
+| `scripts/board-tokens.sh`          | Extracts board tokens per platform from `companies.parquet`                           |
 
 ## Quick start
 

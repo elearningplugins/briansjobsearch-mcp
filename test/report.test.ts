@@ -1,7 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { renderReport, windowLabel, relativeAge, pickSponsor, esc, snapWindow, engagementLabel, countInWindow } from "../src/report/html.js";
+import {
+  renderReport,
+  windowLabel,
+  relativeAge,
+  pickSponsor,
+  esc,
+  snapWindow,
+  engagementLabel,
+  countInWindow,
+} from "../src/report/html.js";
 import type { Job } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-08-24T12:00:00Z");
@@ -9,10 +18,18 @@ const hoursAgo = (h: number) => new Date(NOW - h * 3600_000).toISOString();
 
 function job(overrides: Partial<Job> = {}): Job {
   return {
-    id: "abc123", title: "QA Engineer", company: "Acme", location: "Remote",
-    remote: true, posted_at: hoursAgo(3), freshness_confidence: "high",
-    source: "greenhouse", apply_url: "https://job-boards.greenhouse.io/acme/jobs/1",
-    snippet: "", salary: "$135,000-$170,000", ...overrides,
+    id: "abc123",
+    title: "QA Engineer",
+    company: "Acme",
+    location: "Remote",
+    remote: true,
+    posted_at: hoursAgo(3),
+    freshness_confidence: "high",
+    source: "greenhouse",
+    apply_url: "https://job-boards.greenhouse.io/acme/jobs/1",
+    snippet: "",
+    salary: "$135,000-$170,000",
+    ...overrides,
   };
 }
 
@@ -65,7 +82,10 @@ test("reviewing a job ticks it without fading the row", () => {
 test("jobs are listed newest first, in one list", () => {
   // Titles chosen not to collide with the "Older than …" option labels.
   const html = renderReport({
-    jobs: [job({ title: "Staler role", posted_at: hoursAgo(50) }), job({ title: "Fresher role", posted_at: hoursAgo(2) })],
+    jobs: [
+      job({ title: "Staler role", posted_at: hoursAgo(50) }),
+      job({ title: "Fresher role", posted_at: hoursAgo(2) }),
+    ],
     now: NOW,
   });
   assert.ok(html.indexOf("Fresher role") < html.indexOf("Staler role"));
@@ -79,9 +99,15 @@ test("the sponsor rotation honours weights", () => {
   ];
   assert.equal(pickSponsor(sponsors, () => 0.1)?.campaign, "a");
   assert.equal(pickSponsor(sponsors, () => 0.99)?.campaign, "b");
-  assert.equal(pickSponsor([], () => 0.5), null);
+  assert.equal(
+    pickSponsor([], () => 0.5),
+    null,
+  );
   // A zero weight takes a sponsor out of rotation without removing it.
-  assert.equal(pickSponsor([{ campaign: "z", weight: 0, copy: "", linktext: "", url: "" }], () => 0.5), null);
+  assert.equal(
+    pickSponsor([{ campaign: "z", weight: 0, copy: "", linktext: "", url: "" }], () => 0.5),
+    null,
+  );
 });
 
 test("the report is self-contained and shows the essentials", () => {
@@ -118,14 +144,18 @@ test("a posting with no date at all says the date is unknown", () => {
   assert.match(html, /date unknown/);
 });
 
-
-
-
-
 test("the sponsor slot renders with its campaign and link", () => {
   const html = renderReport({
-    jobs: [job()], now: NOW,
-    sponsors: [{ campaign: "remote-rocketship", copy: "Find more remote jobs at", linktext: "Remote Rocketship", url: "https://remoterocketship.com" }],
+    jobs: [job()],
+    now: NOW,
+    sponsors: [
+      {
+        campaign: "remote-rocketship",
+        copy: "Find more remote jobs at",
+        linktext: "Remote Rocketship",
+        url: "https://remoterocketship.com",
+      },
+    ],
   });
   assert.match(html, /data-campaign="remote-rocketship"/);
   assert.match(html, /rel="noopener noreferrer sponsored"/);
@@ -135,7 +165,7 @@ test("the sponsor slot renders with its campaign and link", () => {
 
 test("job text is escaped, so a posting cannot inject markup", () => {
   const html = renderReport({
-    jobs: [job({ title: '<img src=x onerror=alert(1)>', company: '"</li><script>bad()</script>' })],
+    jobs: [job({ title: "<img src=x onerror=alert(1)>", company: '"</li><script>bad()</script>' })],
     now: NOW,
   });
   assert.doesNotMatch(html, /<img src=x/);
@@ -258,7 +288,8 @@ test("dark mode comes from the site's own scheme", () => {
 
 test("a divider separates the sponsor from the window buttons", () => {
   const html = renderReport({
-    jobs: [job()], now: NOW,
+    jobs: [job()],
+    now: NOW,
     sponsors: [{ campaign: "x", copy: "c", linktext: "L", url: "https://x.test" }],
   });
   const ad = html.indexOf("resumeAd");
@@ -279,19 +310,26 @@ test("a newly generated report starts with nothing ticked", () => {
   const b = renderReport({ jobs: [job()], now: NOW + 60_000 });
   assert.match(a, new RegExp(`bjs-reviewed:${NOW}`));
   assert.match(b, new RegExp(`bjs-reviewed:${NOW + 60_000}`));
-  assert.notEqual(
-    a.match(/bjs-reviewed:\d+/)?.[0],
-    b.match(/bjs-reviewed:\d+/)?.[0],
-  );
+  assert.notEqual(a.match(/bjs-reviewed:\d+/)?.[0], b.match(/bjs-reviewed:\d+/)?.[0]);
 });
 
 test("the options are the site's, in the site's order", () => {
   const html = renderReport({ jobs: [job()], now: NOW });
   const labels = [...html.matchAll(/<option value="[^"]+"[^>]*>([^(]+) \(/g)].map((m) => m[1].trim());
   assert.deepEqual(labels, [
-    "All", "Past Hour", "Past 4 Hours", "Past 8 Hours", "Past 12 Hours",
-    "Past 24 Hours", "Past 48 Hours", "Past 72 Hours", "Past Week", "Past Month",
-    "Older than 1 month", "Older than 3 months", "Older than 6 months",
+    "All",
+    "Past Hour",
+    "Past 4 Hours",
+    "Past 8 Hours",
+    "Past 12 Hours",
+    "Past 24 Hours",
+    "Past 48 Hours",
+    "Past 72 Hours",
+    "Past Week",
+    "Past Month",
+    "Older than 1 month",
+    "Older than 3 months",
+    "Older than 6 months",
   ]);
 });
 
@@ -308,8 +346,8 @@ test("?mode forces the theme, as the site allows", () => {
 test("the older-than ranges select stale postings, not fresh ones", async () => {
   const { countInWindow } = await import("../src/report/html.js");
   const jobs = [
-    job({ posted_at: hoursAgo(2) }),        // today
-    job({ posted_at: hoursAgo(24 * 45) }),  // ~6 weeks
+    job({ posted_at: hoursAgo(2) }), // today
+    job({ posted_at: hoursAgo(24 * 45) }), // ~6 weeks
     job({ posted_at: hoursAgo(24 * 200) }), // ~7 months
   ];
   assert.equal(countInWindow(jobs, "24", NOW), 1);
@@ -420,12 +458,21 @@ test("nonsense and absent windows fall back to the automatic choice", () => {
 });
 
 test("a rendered report always has exactly one selected window", () => {
-  const jobs = [{
-    id: "x", title: "QA Engineer", company: "Co", location: "Remote", remote: true,
-    posted_at: new Date(Date.now() - 200 * 3600_000).toISOString(),
-    freshness_confidence: "high" as const, source: "greenhouse",
-    apply_url: "https://job-boards.greenhouse.io/co/jobs/1", snippet: "", salary: null,
-  }];
+  const jobs = [
+    {
+      id: "x",
+      title: "QA Engineer",
+      company: "Co",
+      location: "Remote",
+      remote: true,
+      posted_at: new Date(Date.now() - 200 * 3600_000).toISOString(),
+      freshness_confidence: "high" as const,
+      source: "greenhouse",
+      apply_url: "https://job-boards.greenhouse.io/co/jobs/1",
+      snippet: "",
+      salary: null,
+    },
+  ];
   for (const w of ["336", "24", "all", "nonsense", undefined]) {
     const html = renderReport({ jobs, window: w as never });
     const selected = (html.match(/<option[^>]*\sselected[^>]*>/g) ?? []).length;
@@ -448,8 +495,8 @@ test("a permanent role gets no badge, and neither does a false positive", () => 
   assert.equal(engagementLabel("Senior QA Engineer"), null);
   // Read from the title only: bodies discuss contractors in passing constantly,
   // and a wrong badge is worse than a missing one.
-  assert.equal(engagementLabel("Contracts Manager, Legal"), null, "\"contracts\" is not \"contract\"");
-  assert.equal(engagementLabel("Internal Tools Engineer"), null, "\"internal\" is not \"intern\"");
+  assert.equal(engagementLabel("Contracts Manager, Legal"), null, '"contracts" is not "contract"');
+  assert.equal(engagementLabel("Internal Tools Engineer"), null, '"internal" is not "intern"');
 });
 
 test("a hybrid posting is badged like a remote one", () => {

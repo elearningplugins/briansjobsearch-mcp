@@ -20,8 +20,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  decodeCatalog, encodeCatalog, gateCatalog, countCatalog, CATALOG_FILE,
-  type CatalogRow, type EncodedCatalog,
+  decodeCatalog,
+  encodeCatalog,
+  gateCatalog,
+  countCatalog,
+  CATALOG_FILE,
+  type CatalogRow,
+  type EncodedCatalog,
 } from "../src/core/catalog.js";
 import { mergeContributions, type BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
@@ -46,8 +51,9 @@ const added = merged.length - before.length;
 // ship, and a contribution is exactly where a bad token comes from — the run
 // that produced this list recovered tokens from truncated search results.
 const gated = gateCatalog(merged, boardFromUrl);
-const rejected = gated.rejected.filter((r) =>
-  !before.some((b) => b.source === r.row.source && b.token === r.row.token));
+const rejected = gated.rejected.filter(
+  (r) => !before.some((b) => b.source === r.row.source && b.token === r.row.token),
+);
 
 console.error(`shipped     ${before.length} board(s)`);
 console.error(`contributed ${contributions.length} offered, ${added} new`);
@@ -57,15 +63,17 @@ if (rejected.length) {
 }
 console.error(`result      ${gated.kept.length} board(s)`);
 
-if (dryRun) { console.error("dry run — nothing written"); process.exit(0); }
+if (dryRun) {
+  console.error("dry run — nothing written");
+  process.exit(0);
+}
 
 const encoded = encodeCatalog(gated.kept, {
   version: decoded.version,
   generated_at: new Date().toISOString(),
   // Keep the original provenance and name this step, so the next full export
   // can see that promoted boards are not in the upstream dataset.
-  source_dataset: [decoded.source_dataset, `promoted contributions (${added})`]
-    .filter(Boolean).join("; "),
+  source_dataset: [decoded.source_dataset, `promoted contributions (${added})`].filter(Boolean).join("; "),
 });
 writeFileSync(catalogPath, gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 }));
 console.error(`wrote ${catalogPath}`);

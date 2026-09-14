@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { SearxngProvider, timeRangeFor } from "../src/providers/searxng.js";
 import { createProviderAsync } from "../src/providers/index.js";
 import type { DiscoveryQuery } from "../src/core/queries.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 const QUERY: DiscoveryQuery = {
   query: '"Product Manager" site:greenhouse.io remote',
@@ -20,11 +21,11 @@ afterEach(() => {
 function stub(status: number, body: unknown) {
   const seen: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    seen.push(input.toString());
+    seen.push(urlOf(input));
     return {
       status,
       ok: status >= 200 && status < 300,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => body,
       text: async () => JSON.stringify(body),
     } as Response;

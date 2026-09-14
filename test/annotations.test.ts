@@ -23,11 +23,7 @@ const ALL_TOOLS = [
 ] as const;
 
 /** Read-only and genuinely reaching an outside service. */
-const READ_ONLY_OPEN_WORLD = [
-  "verify_jobs",
-  "discover_wellfound",
-  "expand_career_page",
-] as const;
+const READ_ONLY_OPEN_WORLD = ["verify_jobs", "discover_wellfound", "expand_career_page"] as const;
 
 /** Read-only and reaching nothing outside this process. */
 const READ_ONLY_LOCAL = ["list_sources", "catalog_boards", "sweep_results", "refine_search"] as const;

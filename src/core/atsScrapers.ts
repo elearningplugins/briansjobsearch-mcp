@@ -57,7 +57,10 @@ const FILE_TO_SOURCE: Record<string, BoardSource> = {
  * end that looks like coverage.
  */
 export function atsScrapersSource(file: string): BoardSource | null {
-  const key = file.replace(/\.csv$/i, "").trim().toLowerCase();
+  const key = file
+    .replace(/\.csv$/i, "")
+    .trim()
+    .toLowerCase();
   return Object.prototype.hasOwnProperty.call(FILE_TO_SOURCE, key) ? FILE_TO_SOURCE[key]! : null;
 }
 
@@ -144,7 +147,6 @@ export function rowsFromAtsScrapers(file: string, csv: string, resolve: BoardRes
   return out;
 }
 
-
 /**
  * Boards found in any CSV that carries board URLs, whatever its columns are
  * called.
@@ -165,7 +167,8 @@ export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogR
   if (!table.length) return [];
   const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
   // Any column literally called a name, preferring the plainest.
-  const nameAt = ["name", "company_name", "company", "company_slug"].map((h) => header.indexOf(h)).find((i) => i >= 0) ?? -1;
+  const nameAt =
+    ["name", "company_name", "company", "company_slug"].map((h) => header.indexOf(h)).find((i) => i >= 0) ?? -1;
 
   const out: CatalogRow[] = [];
   const seen = new Set<string>();

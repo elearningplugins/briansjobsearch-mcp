@@ -38,9 +38,16 @@ import { roleFamily } from "../src/core/roleSynonyms.js";
 import type { Job } from "../src/core/types.js";
 
 const ROLES = [
-  "QA Engineer", "Software Engineer", "Product Manager", "Data Engineer",
-  "Site Reliability Engineer", "Technical Writer", "Security Engineer",
-  "Machine Learning Engineer", "Solutions Architect", "Engineering Manager",
+  "QA Engineer",
+  "Software Engineer",
+  "Product Manager",
+  "Data Engineer",
+  "Site Reliability Engineer",
+  "Technical Writer",
+  "Security Engineer",
+  "Machine Learning Engineer",
+  "Solutions Architect",
+  "Engineering Manager",
 ];
 const SOURCES = ["ashby", "greenhouse", "lever", "smartrecruiters", "workable", "recruitee", "teamtailor", "breezy"];
 const INDUSTRIES = [undefined, "computer software", "information technology and services", "internet"];
@@ -105,12 +112,7 @@ function knownFor(family: string | null): Set<string> {
  * "with memory" and a "without memory" strategy would otherwise be the same
  * code and the comparison would be between two identical things.
  */
-const sweep = (
-  trial: Trial,
-  note: (job: Job) => void,
-  extra: Record<string, unknown> = {},
-  remember = true,
-) =>
+const sweep = (trial: Trial, note: (job: Job) => void, extra: Record<string, unknown> = {}, remember = true) =>
   catalogSweep(
     {
       roles: [trial.role],
@@ -142,7 +144,12 @@ const STRATEGIES: Strategy[] = [
     // What deep_sweep does: the cross-company indexes first.
     name: "vendor index, then catalog",
     run: async (trial, note) => {
-      const vendor = await vendorSearch({ roles: [trial.role], freshness_hours: 24 * 30, widen_roles: false, limit: 100 });
+      const vendor = await vendorSearch({
+        roles: [trial.role],
+        freshness_hours: 24 * 30,
+        widen_roles: false,
+        limit: 100,
+      });
       for (const job of vendor.jobs) note(job);
       return sweep(trial, note, {}, false);
     },
@@ -151,7 +158,12 @@ const STRATEGIES: Strategy[] = [
     // Everything at once: the index, then the catalog with memory.
     name: "vendor index, then known-first catalog",
     run: async (trial, note) => {
-      const vendor = await vendorSearch({ roles: [trial.role], freshness_hours: 24 * 30, widen_roles: false, limit: 100 });
+      const vendor = await vendorSearch({
+        roles: [trial.role],
+        freshness_hours: 24 * 30,
+        widen_roles: false,
+        limit: 100,
+      });
       for (const job of vendor.jobs) note(job);
       return sweep(trial, note, {}, true);
     },
@@ -159,7 +171,12 @@ const STRATEGIES: Strategy[] = [
   {
     name: "vendor index only",
     run: async (trial, note) => {
-      const vendor = await vendorSearch({ roles: [trial.role], freshness_hours: 24 * 30, widen_roles: false, limit: 100 });
+      const vendor = await vendorSearch({
+        roles: [trial.role],
+        freshness_hours: 24 * 30,
+        widen_roles: false,
+        limit: 100,
+      });
       for (const job of vendor.jobs) note(job);
       return { boardsRead: 0 };
     },
@@ -234,15 +251,21 @@ function median(values: number[]): number {
 
 const width = Math.max(...STRATEGIES.map((s) => s.name.length));
 console.log(`\n${TRIALS} trials, ${(BUDGET / 1000).toFixed(0)}s budget each\n`);
-console.log(`${"strategy".padEnd(width)}  ${"found".padStart(6)}  ${"median 1st".padStart(11)}  ${"any".padStart(5)}  ${"boards".padStart(7)}`);
+console.log(
+  `${"strategy".padEnd(width)}  ${"found".padStart(6)}  ${"median 1st".padStart(11)}  ${"any".padStart(5)}  ${"boards".padStart(7)}`,
+);
 for (const strategy of STRATEGIES) {
   const outcomes = results.get(strategy.name)!;
   const firsts = outcomes.map((o) => o.firstMs).filter((v): v is number => v !== null);
   const anyRate = outcomes.filter((o) => o.found > 0).length / Math.max(1, outcomes.length);
   console.log(
-    `${strategy.name.padEnd(width)}  ${median(outcomes.map((o) => o.found)).toFixed(0).padStart(6)}  ` +
+    `${strategy.name.padEnd(width)}  ${median(outcomes.map((o) => o.found))
+      .toFixed(0)
+      .padStart(6)}  ` +
       `${(firsts.length ? `${(median(firsts) / 1000).toFixed(1)}s` : "—").padStart(11)}  ` +
-      `${`${Math.round(anyRate * 100)}%`.padStart(5)}  ${median(outcomes.map((o) => o.boardsRead)).toFixed(0).padStart(7)}`,
+      `${`${Math.round(anyRate * 100)}%`.padStart(5)}  ${median(outcomes.map((o) => o.boardsRead))
+        .toFixed(0)
+        .padStart(7)}`,
   );
 }
 console.log("\nfound and boards are medians across trials; 'any' is the share of trials that found at least one job.");

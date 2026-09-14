@@ -60,9 +60,17 @@ test("property: dedupe conserves — output is a subset, with no duplicate ids",
   fc.assert(
     fc.property(fc.array(jobArb, { maxLength: 30 }), (raw) => {
       const jobs: Job[] = raw.map((r, i) => ({
-        id: String(i), title: r.title, company: r.company, location: "", remote: false,
-        posted_at: null, freshness_confidence: "low", source: "greenhouse",
-        apply_url: `https://job-boards.greenhouse.io/acme/jobs/${r.n}`, snippet: "", salary: null,
+        id: String(i),
+        title: r.title,
+        company: r.company,
+        location: "",
+        remote: false,
+        posted_at: null,
+        freshness_confidence: "low",
+        source: "greenhouse",
+        apply_url: `https://job-boards.greenhouse.io/acme/jobs/${r.n}`,
+        snippet: "",
+        salary: null,
       }));
       const out = dedupe(jobs);
 
@@ -81,10 +89,17 @@ test("property: freshness partitions the input — nothing lost, nothing duplica
       fc.integer({ min: 1, max: 8760 }),
       (ages, windowHours) => {
         const jobs: Job[] = ages.map((h, i) => ({
-          id: String(i), title: "T", company: "C", location: "", remote: false,
+          id: String(i),
+          title: "T",
+          company: "C",
+          location: "",
+          remote: false,
           posted_at: h === null ? null : new Date(NOW - h * 3600_000).toISOString(),
-          freshness_confidence: "high", source: "greenhouse",
-          apply_url: `https://x.test/${i}`, snippet: "", salary: null,
+          freshness_confidence: "high",
+          source: "greenhouse",
+          apply_url: `https://x.test/${i}`,
+          snippet: "",
+          salary: null,
         }));
         const { kept, droppedStale } = filterFreshness(jobs, windowHours, NOW);
         assert.equal(kept.length + droppedStale.length, jobs.length);
@@ -101,10 +116,17 @@ test("property: window counts are monotonic as the window widens", () => {
   fc.assert(
     fc.property(fc.array(fc.integer({ min: 0, max: 10_000 }), { maxLength: 40 }), (ages) => {
       const jobs: Job[] = ages.map((h, i) => ({
-        id: String(i), title: "T", company: "C", location: "", remote: false,
+        id: String(i),
+        title: "T",
+        company: "C",
+        location: "",
+        remote: false,
         posted_at: new Date(NOW - h * 3600_000).toISOString(),
-        freshness_confidence: "high", source: "greenhouse",
-        apply_url: `https://x.test/${i}`, snippet: "", salary: null,
+        freshness_confidence: "high",
+        source: "greenhouse",
+        apply_url: `https://x.test/${i}`,
+        snippet: "",
+        salary: null,
       }));
       const widening = ["1", "4", "8", "12", "24", "48", "72", "168", "720"] as const;
       let previous = 0;
@@ -123,10 +145,17 @@ test("property: the chosen window always contains something, when anything is da
   fc.assert(
     fc.property(fc.array(fc.integer({ min: 0, max: 100_000 }), { minLength: 1, maxLength: 20 }), (ages) => {
       const jobs: Job[] = ages.map((h, i) => ({
-        id: String(i), title: "T", company: "C", location: "", remote: false,
+        id: String(i),
+        title: "T",
+        company: "C",
+        location: "",
+        remote: false,
         posted_at: new Date(NOW - h * 3600_000).toISOString(),
-        freshness_confidence: "high", source: "greenhouse",
-        apply_url: `https://x.test/${i}`, snippet: "", salary: null,
+        freshness_confidence: "high",
+        source: "greenhouse",
+        apply_url: `https://x.test/${i}`,
+        snippet: "",
+        salary: null,
       }));
       const chosen = pickWindow(jobs, NOW);
       assert.ok(countInWindow(jobs, chosen, NOW) > 0, `picked empty window ${chosen}`);
@@ -140,8 +169,19 @@ test("property: every offered window has a label", () => {
 
 test("property: boardFromUrl never throws and only claims supported sources", () => {
   const supported = new Set([
-    "greenhouse", "lever", "ashby", "smartrecruiters", "breezy",
-    "workday", "rippling", "paylocity", "join", "ultipro", "personio", "jobvite", "adp",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "smartrecruiters",
+    "breezy",
+    "workday",
+    "rippling",
+    "paylocity",
+    "join",
+    "ultipro",
+    "personio",
+    "jobvite",
+    "adp",
   ]);
   fc.assert(
     fc.property(fc.oneof(fc.webUrl(), anyText), (url) => {

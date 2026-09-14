@@ -8,8 +8,7 @@ function better(candidate: Job, incumbent: Job): boolean {
   const byAuthority = authority(candidate) - authority(incumbent);
   if (byAuthority !== 0) return byAuthority > 0;
   const confidence = { high: 2, medium: 1, low: 0 } as const;
-  const byConfidence =
-    confidence[candidate.freshness_confidence] - confidence[incumbent.freshness_confidence];
+  const byConfidence = confidence[candidate.freshness_confidence] - confidence[incumbent.freshness_confidence];
   if (byConfidence !== 0) return byConfidence > 0;
   return candidate.snippet.length > incumbent.snippet.length;
 }
@@ -81,8 +80,9 @@ export class JobStream {
   add(job: Job): AddResult {
     const keys = jobKeys(job);
     // Every matching slot, not the first: a record carrying URL A and identity B proves the slot holding A and the slot holding B were always one posting, and stopping at the first match left both of them published.
-    const matched = [...new Set(keys.map((key) => this.index.get(key)).filter((at): at is number => at !== undefined))]
-      .sort((a, b) => a - b);
+    const matched = [
+      ...new Set(keys.map((key) => this.index.get(key)).filter((at): at is number => at !== undefined)),
+    ].sort((a, b) => a - b);
 
     if (!matched.length) {
       const at = this.slots.length;

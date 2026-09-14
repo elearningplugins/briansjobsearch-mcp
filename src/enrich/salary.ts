@@ -17,11 +17,57 @@
  * EUR/Month", and both were reported as bare numbers that read as dollars.
  */
 const CURRENCY_CODES = [
-  "USD", "CAD", "AUD", "NZD", "EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "ISK",
-  "PLN", "CZK", "HUF", "RON", "BGN", "UAH", "RSD", "TRY", "ILS", "AED", "SAR",
-  "INR", "PKR", "LKR", "SGD", "MYR", "THB", "IDR", "PHP", "VND", "HKD", "TWD",
-  "JPY", "KRW", "CNY", "ZAR", "NGN", "KES", "EGP", "MAD", "BRL", "MXN", "ARS",
-  "CLP", "COP", "PEN", "UYU", "DOP", "CRC", "GTQ",
+  "USD",
+  "CAD",
+  "AUD",
+  "NZD",
+  "EUR",
+  "GBP",
+  "CHF",
+  "SEK",
+  "NOK",
+  "DKK",
+  "ISK",
+  "PLN",
+  "CZK",
+  "HUF",
+  "RON",
+  "BGN",
+  "UAH",
+  "RSD",
+  "TRY",
+  "ILS",
+  "AED",
+  "SAR",
+  "INR",
+  "PKR",
+  "LKR",
+  "SGD",
+  "MYR",
+  "THB",
+  "IDR",
+  "PHP",
+  "VND",
+  "HKD",
+  "TWD",
+  "JPY",
+  "KRW",
+  "CNY",
+  "ZAR",
+  "NGN",
+  "KES",
+  "EGP",
+  "MAD",
+  "BRL",
+  "MXN",
+  "ARS",
+  "CLP",
+  "COP",
+  "PEN",
+  "UYU",
+  "DOP",
+  "CRC",
+  "GTQ",
 ];
 const CURRENCY_CODES_ALT = CURRENCY_CODES.join("|");
 
@@ -33,14 +79,14 @@ const CURRENCY_CODES_ALT = CURRENCY_CODES.join("|");
 const CURRENCY = `\\$|US\\$|C\\$|A\\$|€|£|¥|₹|\\b(?:${CURRENCY_CODES_ALT})\\b`;
 
 /** 120,000 · 120000 · 120k · 120.5 — the shapes pay is written in. */
-const NUMBER = "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{2,3}(?:\\.\\d+)?\\s?[kK]|\\d{4,7}(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d+)?";
+const NUMBER =
+  "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{2,3}(?:\\.\\d+)?\\s?[kK]|\\d{4,7}(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d+)?";
 
 /** An optional trailing period: /yr, per hour, /month … */
 const PER = "(?:\\s*(?:\\/|per\\s+)\\s*(?:yr|year|annum|hr|hour|month|mo|week|wk))?";
 
 const SALARY_RE = new RegExp(
-  `(?:${CURRENCY})\\s?(${NUMBER})` +
-    `(?:\\s?(?:-|–|—|to)\\s?(?:${CURRENCY})?\\s?(${NUMBER}))?${PER}`,
+  `(?:${CURRENCY})\\s?(${NUMBER})` + `(?:\\s?(?:-|–|—|to)\\s?(?:${CURRENCY})?\\s?(${NUMBER}))?${PER}`,
   "i",
 );
 
@@ -67,10 +113,7 @@ const CONTEXT_WINDOW = 120;
 const NOT_PAY = /\b(?:401\s?k|403\s?b|457\s?b|409\s?a|125)\b/gi;
 
 /** A range with no currency mark: "100k-110k", "100,000 - 110,000". */
-const UNCURRENCIED_RANGE = new RegExp(
-  `(${NUMBER})\\s?(?:-|–|—|to)\\s?(${NUMBER})${PER}`,
-  "i",
-);
+const UNCURRENCIED_RANGE = new RegExp(`(${NUMBER})\\s?(?:-|–|—|to)\\s?(${NUMBER})${PER}`, "i");
 
 /** A lone small number is a fee or a count, not a salary — unless it says k or per-hour. */
 function bigEnough(value: string | undefined): boolean {

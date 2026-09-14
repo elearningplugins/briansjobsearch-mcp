@@ -2,8 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { httpFetch, httpText, isAbortError, mapLimit, TransientError, RateLimitedError,
-  recycleConnectionPools, resetPoolRecycling,
+import {
+  httpFetch,
+  httpText,
+  isAbortError,
+  mapLimit,
+  TransientError,
+  RateLimitedError,
+  recycleConnectionPools,
+  resetPoolRecycling,
   resetHostCooloff,
   hostCooloffState,
   resetHostGates,
@@ -13,6 +20,7 @@ import { httpFetch, httpText, isAbortError, mapLimit, TransientError, RateLimite
   noteHostOk,
 } from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 /**
  * A caller's deadline has to reach the request itself, not only the decision to
@@ -157,7 +165,10 @@ test("httpText carries the deadline into the body read and its own retry loop", 
           failRead(new TypeError("terminated"));
         },
       },
-      text: () => hangingRead<string>((fail) => { failRead = fail; }),
+      text: () =>
+        hangingRead<string>((fail) => {
+          failRead = fail;
+        }),
     } as unknown as Response;
   }) as unknown as typeof fetch;
   const controller = new AbortController();
@@ -272,20 +283,34 @@ test("a body read by an httpFetch caller is under the deadline too", async (t) =
     return {
       ok: true,
       status: 200,
-      body: { cancel: async () => { cancelled = true; failRead(new TypeError("terminated")); } },
-      json: () => hangingRead((fail) => { failRead = fail; }),
-      text: () => hangingRead<string>((fail) => { failRead = fail; }),
+      body: {
+        cancel: async () => {
+          cancelled = true;
+          failRead(new TypeError("terminated"));
+        },
+      },
+      json: () =>
+        hangingRead((fail) => {
+          failRead = fail;
+        }),
+      text: () =>
+        hangingRead<string>((fail) => {
+          failRead = fail;
+        }),
     } as unknown as Response;
   }) as unknown as typeof fetch;
 
   const started = Date.now();
-  await whileLoopAlive(() => assert.rejects(
-    () => withDeadline(60, async () => {
-      const response = await httpFetch("https://example.test/board", { timeoutMs: 20_000 });
-      return response.json();
-    }),
-    isAbortError,
-  ));
+  await whileLoopAlive(() =>
+    assert.rejects(
+      () =>
+        withDeadline(60, async () => {
+          const response = await httpFetch("https://example.test/board", { timeoutMs: 20_000 });
+          return response.json() as Promise<unknown>;
+        }),
+      isAbortError,
+    ),
+  );
   assert.ok(Date.now() - started < 1_000, `took ${Date.now() - started}ms`);
   assert.equal(cancelled, true);
 });
@@ -321,7 +346,10 @@ test("a cancelled stream still reports the deadline, not a broken endpoint", asy
       ok: true,
       status: 200,
       body: { cancel: async () => failRead(new TypeError("terminated")) },
-      text: () => hangingRead<string>((fail) => { failRead = fail; }),
+      text: () =>
+        hangingRead<string>((fail) => {
+          failRead = fail;
+        }),
     } as unknown as Response;
   }) as unknown as typeof fetch;
 
@@ -334,11 +362,12 @@ test("a cancelled stream still reports the deadline, not a broken endpoint", asy
 
 test("a read that fails on its own account past the deadline is still a deadline", async (t) => {
   t.after(restore);
-  globalThis.fetch = (async () => ({
-    ok: true,
-    status: 200,
-    text: () => new Promise<string>((_resolve, reject) => setTimeout(() => reject(new TypeError("terminated")), 30)),
-  } as unknown as Response)) as unknown as typeof fetch;
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      text: () => new Promise<string>((_resolve, reject) => setTimeout(() => reject(new TypeError("terminated")), 30)),
+    }) as unknown as Response) as unknown as typeof fetch;
 
   const controller = new AbortController();
   const response = await httpFetch("https://example.test/a", { signal: controller.signal });
@@ -372,7 +401,8 @@ test("a host that says 429 is given time before the next request to it", async (
     assert.ok(Date.now() - started >= 60, `the next request to that host waited (${Date.now() - started}ms)`);
   } finally {
     globalThis.fetch = original;
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
   }
 });
@@ -385,7 +415,7 @@ test("being throttled by one host does not slow down another", async () => {
   process.env.BJS_HOST_COOLOFF_MS = "5000";
   resetHostCooloff();
   globalThis.fetch = (async (input: RequestInfo | URL) =>
-    String(input).includes("busy.example")
+    urlOf(input).includes("busy.example")
       ? new Response("slow down", { status: 429 })
       : new Response("ok", { status: 200 })) as typeof fetch;
   try {
@@ -396,7 +426,8 @@ test("being throttled by one host does not slow down another", async () => {
     assert.ok(Date.now() - started < 500, "the unrelated host was not made to wait");
   } finally {
     globalThis.fetch = original;
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
   }
 });
@@ -410,18 +441,25 @@ test("a successful response clears the host's cool-off", async () => {
   resetHostCooloff();
   let first = true;
   globalThis.fetch = (async () => {
-    if (first) { first = false; return new Response("slow", { status: 429 }); }
+    if (first) {
+      first = false;
+      return new Response("slow", { status: 429 });
+    }
     return new Response("ok", { status: 200 });
   }) as typeof fetch;
   try {
     await httpFetch("https://recovers.example/a", { retries: 0 }).catch(() => {});
     assert.ok(hostCooloffState("recovers.example"), "throttled once");
     await httpFetch("https://recovers.example/a", { retries: 0 });
-    assert.equal(hostCooloffState("recovers.example"), undefined,
-      "a host that answered is no longer being stood back from");
+    assert.equal(
+      hostCooloffState("recovers.example"),
+      undefined,
+      "a host that answered is no longer being stood back from",
+    );
   } finally {
     globalThis.fetch = original;
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
   }
 });
@@ -435,7 +473,7 @@ function concurrencyRecorder(delayMs = 20) {
   const inFlight = new Map<string, number>();
   const peak = new Map<string, number>();
   const stub = (async (input: RequestInfo | URL) => {
-    const host = new URL(String(input)).hostname;
+    const host = new URL(urlOf(input)).hostname;
     const now = (inFlight.get(host) ?? 0) + 1;
     inFlight.set(host, now);
     peak.set(host, Math.max(peak.get(host) ?? 0, now));
@@ -467,14 +505,14 @@ test("no more than the configured number of requests reach one host at a time", 
   // A page of boards is read four at a time and eight pages run at once, so a
   // slice dominated by one platform could aim thirty-two concurrent reads at it.
   const original = globalThis.fetch;
-  t.after(() => { globalThis.fetch = original; });
+  t.after(() => {
+    globalThis.fetch = original;
+  });
   const { stub, peak } = concurrencyRecorder();
   globalThis.fetch = stub;
 
   await withHostLimit("3", async () => {
-    await Promise.all(
-      Array.from({ length: 24 }, () => httpFetch("https://busy.example/board", { retries: 0 })),
-    );
+    await Promise.all(Array.from({ length: 24 }, () => httpFetch("https://busy.example/board", { retries: 0 })));
   });
   assert.ok(peak.get("busy.example")! <= 3, `peaked at ${peak.get("busy.example")} concurrent`);
   assert.ok(peak.get("busy.example")! >= 2, "and still used the slots it was given");
@@ -483,7 +521,9 @@ test("no more than the configured number of requests reach one host at a time", 
 test("a slow host does not hold up a different one", async (t) => {
   // Per host, or one sluggish platform serialises a sweep that touches twenty.
   const original = globalThis.fetch;
-  t.after(() => { globalThis.fetch = original; });
+  t.after(() => {
+    globalThis.fetch = original;
+  });
   const { stub, peak } = concurrencyRecorder(30);
   globalThis.fetch = stub;
 
@@ -506,7 +546,9 @@ test("a request that throws still gives its slot back", async (t) => {
   // A leaked slot is worse than no limit at all: the host runs out of slots and
   // every later request to it waits forever, which looks exactly like a hang.
   const original = globalThis.fetch;
-  t.after(() => { globalThis.fetch = original; });
+  t.after(() => {
+    globalThis.fetch = original;
+  });
   let calls = 0;
   globalThis.fetch = (async () => {
     calls++;
@@ -532,7 +574,8 @@ test("after a 429 the waiting requests are spaced, not released in a herd", asyn
   const prev = process.env.BJS_HOST_COOLOFF_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
     resetHostGates();
   });
@@ -571,9 +614,12 @@ test("a host that refuses us has its concurrency halved, down to a floor", async
   const prevCool = process.env.BJS_HOST_COOLOFF_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prevMax === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT; else process.env.BJS_HOST_MAX_CONCURRENT = prevMax;
-    if (prevMin === undefined) delete process.env.BJS_HOST_MIN_CONCURRENT; else process.env.BJS_HOST_MIN_CONCURRENT = prevMin;
-    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevMax === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT;
+    else process.env.BJS_HOST_MAX_CONCURRENT = prevMax;
+    if (prevMin === undefined) delete process.env.BJS_HOST_MIN_CONCURRENT;
+    else process.env.BJS_HOST_MIN_CONCURRENT = prevMin;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prevCool;
     resetHostGates();
     resetHostCooloff();
   });
@@ -594,7 +640,9 @@ test("a host that refuses us has its concurrency halved, down to a floor", async
 
 test("a tolerant host is left at the ceiling", async (t) => {
   const original = globalThis.fetch;
-  t.after(() => { globalThis.fetch = original; });
+  t.after(() => {
+    globalThis.fetch = original;
+  });
   globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch;
   await withHostLimit("16", async () => {
     for (let i = 0; i < 5; i++) await httpFetch("https://easy.example/a", { retries: 0 });
@@ -609,7 +657,8 @@ test("a host that recovers earns its slots back, one at a time", async (t) => {
   const prevCool = process.env.BJS_HOST_COOLOFF_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prevCool;
     resetHostCooloff();
     resetHostGates();
   });
@@ -638,7 +687,8 @@ test("a nonsense limit falls back to the default instead of removing the limit",
   const prev = process.env.BJS_HOST_MAX_CONCURRENT;
   t.after(() => {
     globalThis.fetch = original;
-    if (prev === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT; else process.env.BJS_HOST_MAX_CONCURRENT = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_MAX_CONCURRENT;
+    else process.env.BJS_HOST_MAX_CONCURRENT = prev;
     resetHostGates();
   });
   const { stub, peak } = concurrencyRecorder(10);
@@ -647,9 +697,7 @@ test("a nonsense limit falls back to the default instead of removing the limit",
   for (const nonsense of ["/usr/local/bin/node", "", "-4", "NaN"]) {
     process.env.BJS_HOST_MAX_CONCURRENT = nonsense;
     resetHostGates();
-    await Promise.all(
-      Array.from({ length: 40 }, () => httpFetch("https://guarded.example/a", { retries: 0 })),
-    );
+    await Promise.all(Array.from({ length: 40 }, () => httpFetch("https://guarded.example/a", { retries: 0 })));
     assert.ok(
       peak.get("guarded.example")! <= 16,
       `"${nonsense}" fell back to the default ceiling, not to no limit (peaked at ${peak.get("guarded.example")})`,
@@ -672,8 +720,10 @@ test("a request gives up on a long cooloff instead of holding a slot through it"
   const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
-    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS;
+    else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
     resetHostCooloff();
     resetHostGates();
   });
@@ -700,8 +750,10 @@ test("a short cooloff is still waited out, because that one is worth waiting for
   const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
-    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS;
+    else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
     resetHostCooloff();
     resetHostGates();
   });
@@ -728,8 +780,10 @@ test("a refusal long after the last one starts the backoff again, not where it l
   const prevCool = process.env.BJS_HOST_COOLOFF_MS;
   const prevMax = process.env.BJS_HOST_COOLOFF_MAX_MS;
   t.after(() => {
-    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
-    if (prevMax === undefined) delete process.env.BJS_HOST_COOLOFF_MAX_MS; else process.env.BJS_HOST_COOLOFF_MAX_MS = prevMax;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevMax === undefined) delete process.env.BJS_HOST_COOLOFF_MAX_MS;
+    else process.env.BJS_HOST_COOLOFF_MAX_MS = prevMax;
     resetHostCooloff();
   });
   process.env.BJS_HOST_COOLOFF_MS = "1000";
@@ -759,7 +813,8 @@ test("a success that started before a refusal does not clear that refusal", asyn
   // and the queue behind it resumed at full speed into a host asking us to stop.
   const prev = process.env.BJS_HOST_COOLOFF_MS;
   t.after(() => {
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
   });
   process.env.BJS_HOST_COOLOFF_MS = "5000";
@@ -780,7 +835,8 @@ test("a success that started after the refusal does clear it", async (t) => {
   // The other half: this is how a host is allowed to recover.
   const prev = process.env.BJS_HOST_COOLOFF_MS;
   t.after(() => {
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
   });
   process.env.BJS_HOST_COOLOFF_MS = "5000";
@@ -798,7 +854,8 @@ test("an overlapping 200 does not release the queue a 429 just paused", async (t
   const prev = process.env.BJS_HOST_COOLOFF_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prev;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
     resetHostCooloff();
     resetHostGates();
   });
@@ -808,7 +865,7 @@ test("an overlapping 200 does not release the queue a 429 just paused", async (t
 
   // The slow request starts first and returns 200 last; the quick one is refused.
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    if (String(input).includes("/slow")) {
+    if (urlOf(input).includes("/slow")) {
       await new Promise((r) => setTimeout(r, 80));
       return new Response("ok", { status: 200 });
     }
@@ -841,8 +898,10 @@ test("aborted paced requests do not delay a later unrelated one", async (t) => {
   const prevCap = process.env.BJS_HOST_MAX_WAIT_MS;
   t.after(() => {
     globalThis.fetch = original;
-    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS; else process.env.BJS_HOST_COOLOFF_MS = prevCool;
-    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS; else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
+    if (prevCool === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prevCool;
+    if (prevCap === undefined) delete process.env.BJS_HOST_MAX_WAIT_MS;
+    else process.env.BJS_HOST_MAX_WAIT_MS = prevCap;
     resetHostCooloff();
     resetHostGates();
   });
@@ -984,10 +1043,18 @@ type Slot = Record<symbol, unknown>;
  */
 const dispatcherSym = () =>
   Object.getOwnPropertySymbols(globalThis).find((sym) => String(sym).includes("undici.globalDispatcher"));
-const readDispatcher = () => { const s = dispatcherSym(); return s ? (globalThis as unknown as Slot)[s] : undefined; };
-const writeDispatcher = (v: unknown) => { const s = dispatcherSym(); if (s) (globalThis as unknown as Slot)[s] = v; };
+const readDispatcher = () => {
+  const s = dispatcherSym();
+  return s ? (globalThis as unknown as Slot)[s] : undefined;
+};
+const writeDispatcher = (v: unknown) => {
+  const s = dispatcherSym();
+  if (s) (globalThis as unknown as Slot)[s] = v;
+};
 /** Makes the slot exist so a test can then empty it. */
-const ensureSlot = () => { if (!dispatcherSym()) (globalThis as unknown as Slot)[Symbol.for("undici.globalDispatcher.1")] = undefined; };
+const ensureSlot = () => {
+  if (!dispatcherSym()) (globalThis as unknown as Slot)[Symbol.for("undici.globalDispatcher.1")] = undefined;
+};
 /**
  * Reproduces the one state in which adoption is allowed: the slot was empty
  * when this module first made a request, so whatever is there now is the stock
@@ -1011,8 +1078,16 @@ async function asFirstRequestOnEmptySlot(install: unknown) {
  */
 test("recycling replaces the dispatcher and reports that it did", async (t) => {
   const before = readDispatcher();
-  t.after(() => { writeDispatcher(before); restore(); });
-  class Agent { closed = false; async close() { this.closed = true; } }
+  t.after(() => {
+    writeDispatcher(before);
+    restore();
+  });
+  class Agent {
+    closed = false;
+    async close() {
+      this.closed = true;
+    }
+  }
   const stock = new Agent();
   await asFirstRequestOnEmptySlot(stock);
 
@@ -1025,12 +1100,21 @@ test("recycling replaces the dispatcher and reports that it did", async (t) => {
 
 test("a configured dispatcher is never replaced", async (t) => {
   const before = readDispatcher();
-  t.after(() => { writeDispatcher(before); restore(); });
+  t.after(() => {
+    writeDispatcher(before);
+    restore();
+  });
   resetPoolRecycling();
   ensureSlot();
   // A ProxyAgent carries a URI it cannot be rebuilt without; rebuilding it
   // would drop the proxy silently, or throw. Either way it is not ours.
-  class ProxyAgent { constructor(public uri = "http://proxy.internal:8080") {} closed = false; async close() { this.closed = true; } }
+  class ProxyAgent {
+    constructor(public uri = "http://proxy.internal:8080") {}
+    closed = false;
+    async close() {
+      this.closed = true;
+    }
+  }
   const proxied = new ProxyAgent();
   await asFirstRequestOnEmptySlot(proxied);
 
@@ -1041,13 +1125,23 @@ test("a configured dispatcher is never replaced", async (t) => {
 
 test("recycling stops once something else takes the dispatcher slot", async (t) => {
   const before = readDispatcher();
-  t.after(() => { writeDispatcher(before); restore(); });
-  class Agent { async close() {} }
+  t.after(() => {
+    writeDispatcher(before);
+    restore();
+  });
+  class Agent {
+    async close() {}
+  }
   await asFirstRequestOnEmptySlot(new Agent());
   assert.equal(recycleConnectionPools(), true, "adopts the stock dispatcher");
 
   // The application installs its own afterwards. Ours is no longer in the slot.
-  class Agent2 { closed = false; async close() { this.closed = true; } }
+  class Agent2 {
+    closed = false;
+    async close() {
+      this.closed = true;
+    }
+  }
   const theirs = new Agent2();
   writeDispatcher(theirs);
   assert.equal(recycleConnectionPools(), false, "declines an unfamiliar dispatcher");
@@ -1058,8 +1152,14 @@ test("recycling stops once something else takes the dispatcher slot", async (t) 
 test("recycling can be turned off outright", async (t) => {
   const before = readDispatcher();
   const flag = process.env.BJS_POOL_RECYCLE;
-  t.after(() => { writeDispatcher(before); if (flag === undefined) delete process.env.BJS_POOL_RECYCLE; else process.env.BJS_POOL_RECYCLE = flag; });
-  class Agent { async close() {} }
+  t.after(() => {
+    writeDispatcher(before);
+    if (flag === undefined) delete process.env.BJS_POOL_RECYCLE;
+    else process.env.BJS_POOL_RECYCLE = flag;
+  });
+  class Agent {
+    async close() {}
+  }
   const stock = new Agent();
   await asFirstRequestOnEmptySlot(stock);
   process.env.BJS_POOL_RECYCLE = "off";
@@ -1071,7 +1171,7 @@ test("recycling is safe when the dispatcher cannot be found", () => {
   const before = readDispatcher();
   try {
     resetPoolRecycling();
-  ensureSlot();
+    ensureSlot();
     writeDispatcher(undefined);
     assert.equal(recycleConnectionPools(), false, "an empty slot is declined, not thrown on");
   } finally {
@@ -1083,7 +1183,9 @@ test("a recycle does not disturb an in-flight request", async (t) => {
   t.after(restore);
   let release!: (r: Response) => void;
   globalThis.fetch = (async () =>
-    new Promise<Response>((resolve) => { release = resolve; })) as unknown as typeof fetch;
+    new Promise<Response>((resolve) => {
+      release = resolve;
+    })) as unknown as typeof fetch;
   const pending = httpFetch("https://example.test/slow", { timeoutMs: 5_000 });
   while (!release) await new Promise((r) => setImmediate(r));
   recycleConnectionPools();
@@ -1099,12 +1201,22 @@ test("a recycle does not disturb an in-flight request", async (t) => {
  */
 test("an Agent installed before our first request is left alone", async (t) => {
   const before = readDispatcher();
-  t.after(() => { writeDispatcher(before); restore(); resetPoolRecycling(); });
+  t.after(() => {
+    writeDispatcher(before);
+    restore();
+    resetPoolRecycling();
+  });
   resetPoolRecycling();
   ensureSlot();
 
   // Configured by the application: same class name, real options inside.
-  class Agent { constructor(public opts: unknown = { connect: { ca: "corp-root" } }) {} closed = false; async close() { this.closed = true; } }
+  class Agent {
+    constructor(public opts: unknown = { connect: { ca: "corp-root" } }) {}
+    closed = false;
+    async close() {
+      this.closed = true;
+    }
+  }
   const configured = new Agent();
   writeDispatcher(configured);
 
@@ -1119,8 +1231,15 @@ test("an Agent installed before our first request is left alone", async (t) => {
 test("withRequestCount counts every request its scope issues, nested scopes included", async () => {
   const { withRequestCount } = await import("../src/core/http.js");
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
-    return { status: 200, ok: true, url, headers: new Headers(), text: async () => "", json: async () => ({}) } as unknown as Response;
+    const url = urlOf(input);
+    return {
+      status: 200,
+      ok: true,
+      url,
+      headers: new Headers(),
+      text: async () => "",
+      json: async () => ({}),
+    } as unknown as Response;
   }) as typeof fetch;
 
   const outer = await withRequestCount(async () => {

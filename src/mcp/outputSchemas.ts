@@ -38,41 +38,54 @@ const findJobsMetaShape = {
   /** Exactly which returned postings those were, so a client can mark those links unconfirmed. */
   unverified_urls: z.array(z.string()),
   elapsed_ms: z.number(),
-  vendor: z.object({
-    queries: z.number(),
-    platforms: z.array(z.string()),
-    elapsed_ms: z.number(),
-    exhausted: z.boolean(),
-    jobs_found: z.number(),
-    per_platform: z.record(z.string(), z.object({
+  vendor: z
+    .object({
       queries: z.number(),
-      jobs: z.number(),
+      platforms: z.array(z.string()),
+      elapsed_ms: z.number(),
       exhausted: z.boolean(),
-      failed: z.boolean(),
-      warnings: z.array(z.string()),
-    })).optional(),
-  }).optional(),
-  catalog: z.object({
-    boards_read: z.number(),
-    slice_total: z.number(),
-    pages: z.number(),
-    exhausted: z.boolean(),
-    jobs_found: z.number(),
-    elapsed_ms: z.number(),
-  }).optional(),
-  wellfound: z.object({
-    pages_read: z.number(),
-    urls_found: z.number(),
-    jobs_found: z.number(),
-    rate_limited: z.boolean(),
-    unverified_live: z.number(),
-    requests: z.number(),
-    elapsed_ms: z.number(),
-  }).optional(),
-  sweep: z.object({
-    id: z.string(),
-    status: z.string(),
-  }).optional(),
+      jobs_found: z.number(),
+      per_platform: z
+        .record(
+          z.string(),
+          z.object({
+            queries: z.number(),
+            jobs: z.number(),
+            exhausted: z.boolean(),
+            failed: z.boolean(),
+            warnings: z.array(z.string()),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+  catalog: z
+    .object({
+      boards_read: z.number(),
+      slice_total: z.number(),
+      pages: z.number(),
+      exhausted: z.boolean(),
+      jobs_found: z.number(),
+      elapsed_ms: z.number(),
+    })
+    .optional(),
+  wellfound: z
+    .object({
+      pages_read: z.number(),
+      urls_found: z.number(),
+      jobs_found: z.number(),
+      rate_limited: z.boolean(),
+      unverified_live: z.number(),
+      requests: z.number(),
+      elapsed_ms: z.number(),
+    })
+    .optional(),
+  sweep: z
+    .object({
+      id: z.string(),
+      status: z.string(),
+    })
+    .optional(),
 };
 
 const plannedSearchShape = {
@@ -151,13 +164,15 @@ export const expandBoardsOutputSchema = {
   jobs: z.array(z.object(jobOutputShape).passthrough()),
   warnings: z.array(z.string()),
   meta: z.object({
-    boards: z.array(z.object({
-      source: z.string(),
-      token: z.string(),
-      postings: z.number(),
-      fresh: z.number(),
-      reachable: z.boolean(),
-    })),
+    boards: z.array(
+      z.object({
+        source: z.string(),
+        token: z.string(),
+        postings: z.number(),
+        fresh: z.number(),
+        reachable: z.boolean(),
+      }),
+    ),
     roles_matched: z.array(z.string()).optional(),
     boards_cached: z.number().optional(),
     boards_expanded: z.number(),
@@ -201,44 +216,50 @@ export const renderReportOutputSchema = {
 export const discoverWellfoundOutputSchema = {
   urls: z.array(z.string()),
   count: z.number(),
-  pages: z.array(z.object({
-    url: z.string(),
-    status: z.number(),
-    postings: z.number(),
-    kept: z.number(),
-  })),
+  pages: z.array(
+    z.object({
+      url: z.string(),
+      status: z.number(),
+      postings: z.number(),
+      kept: z.number(),
+    }),
+  ),
   next_step: z.string(),
 };
 
 export const listSourcesOutputSchema = {
-  sources: z.array(z.object({
-    slug: z.string(),
-    label: z.string(),
-    searched_by_default: z.boolean(),
-    authoritative_timestamp: z.boolean(),
-    aggregator: z.boolean(),
-  })),
+  sources: z.array(
+    z.object({
+      slug: z.string(),
+      label: z.string(),
+      searched_by_default: z.boolean(),
+      authoritative_timestamp: z.boolean(),
+      aggregator: z.boolean(),
+    }),
+  ),
   default_sources: z.array(z.string()),
   /** Every route in the registry, not only the web-search domains. */
-  routes: z.array(z.object({
-    id: z.string(),
-    label: z.string(),
-    kind: z.string(),
-    output: z.string(),
-    selector: z.string(),
-    searched_by_default: z.boolean(),
-    /** True when the route runs on a refresh cadence and `sources` cannot select it. */
-    cadence_only: z.boolean(),
-    /** True when only the route's own tool can start it, because `sources` cannot carry its argument. */
-    caller_directed: z.boolean(),
-    selectable: z.boolean(),
-    call_instead: z.string().optional(),
-    excluded_reason: z.string().optional(),
-    filters: z.array(z.string()),
-    bounds: z.string(),
-    authoritative_timestamp: z.boolean(),
-    aggregator: z.boolean(),
-  })),
+  routes: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      kind: z.string(),
+      output: z.string(),
+      selector: z.string(),
+      searched_by_default: z.boolean(),
+      /** True when the route runs on a refresh cadence and `sources` cannot select it. */
+      cadence_only: z.boolean(),
+      /** True when only the route's own tool can start it, because `sources` cannot carry its argument. */
+      caller_directed: z.boolean(),
+      selectable: z.boolean(),
+      call_instead: z.string().optional(),
+      excluded_reason: z.string().optional(),
+      filters: z.array(z.string()),
+      bounds: z.string(),
+      authoritative_timestamp: z.boolean(),
+      aggregator: z.boolean(),
+    }),
+  ),
   default_routes: z.array(z.string()),
   source_tokens: z.array(z.string()),
   everything_means: z.string(),
@@ -247,31 +268,37 @@ export const listSourcesOutputSchema = {
     enabled: z.boolean(),
     ttl_ms: z.number(),
     stale: z.array(z.string()),
-    sources: z.array(z.object({
-      source: z.string(),
-      current: z.boolean(),
-      last_run_at: z.string().nullable(),
-      age_ms: z.number().nullable(),
-      ttl_ms: z.number(),
-      ok: z.boolean().nullable(),
-      boards: z.number().nullable(),
-      requests: z.number().nullable(),
-      succeeded: z.number().nullable(),
-      warnings: z.array(z.string()),
-    })),
+    sources: z.array(
+      z.object({
+        source: z.string(),
+        current: z.boolean(),
+        last_run_at: z.string().nullable(),
+        age_ms: z.number().nullable(),
+        ttl_ms: z.number(),
+        ok: z.boolean().nullable(),
+        boards: z.number().nullable(),
+        requests: z.number().nullable(),
+        succeeded: z.number().nullable(),
+        warnings: z.array(z.string()),
+      }),
+    ),
     note: z.string(),
   }),
   note: z.string(),
 };
 
 export const scanSiteOutputSchema = {
-  sites: z.array(z.object({
-    site: z.string(),
-    boards: z.array(z.object(boardRefShape)),
-    pages_read: z.number().optional(),
-    scripts_read: z.number().optional(),
-    elapsed_ms: z.number().optional(),
-  }).passthrough()),
+  sites: z.array(
+    z
+      .object({
+        site: z.string(),
+        boards: z.array(z.object(boardRefShape)),
+        pages_read: z.number().optional(),
+        scripts_read: z.number().optional(),
+        elapsed_ms: z.number().optional(),
+      })
+      .passthrough(),
+  ),
   boards: z.array(z.object(boardRefShape)),
   warnings: z.array(z.string()),
   next_step: z.string(),
@@ -280,13 +307,15 @@ export const scanSiteOutputSchema = {
 export const expandCareerPageOutputSchema = {
   jobs: z.array(jobSchema),
   warnings: z.array(z.string()),
-  meta: z.array(z.object({
-    url: z.string(),
-    postings_seen: z.number(),
-    returned: z.number(),
-    pages_followed: z.number(),
-    elapsed_ms: z.number(),
-  })),
+  meta: z.array(
+    z.object({
+      url: z.string(),
+      postings_seen: z.number(),
+      returned: z.number(),
+      pages_followed: z.number(),
+      elapsed_ms: z.number(),
+    }),
+  ),
   next_step: z.string(),
 };
 
@@ -299,13 +328,18 @@ export const vendorSearchOutputSchema = {
     platforms: z.array(z.string()),
     elapsed_ms: z.number(),
     exhausted: z.boolean(),
-    per_platform: z.record(z.string(), z.object({
-      queries: z.number(),
-      jobs: z.number(),
-      exhausted: z.boolean(),
-      failed: z.boolean(),
-      warnings: z.array(z.string()),
-    })).optional(),
+    per_platform: z
+      .record(
+        z.string(),
+        z.object({
+          queries: z.number(),
+          jobs: z.number(),
+          exhausted: z.boolean(),
+          failed: z.boolean(),
+          warnings: z.array(z.string()),
+        }),
+      )
+      .optional(),
   }),
   next_step: z.string(),
 };
@@ -330,20 +364,22 @@ const sweepViewMetaShape = {
   superseded: z.number(),
   duplicates: z.number(),
   merged: z.number(),
-  legs: z.array(z.object({
-    leg: z.string(),
-    label: z.string(),
-    state: z.enum(["pending", "running", "complete", "capped", "failed", "skipped"]),
-    detail: z.string().optional(),
-    requests: z.number().optional(),
-    candidates: z.number().optional(),
-    unit: z.string().optional(),
-    jobs: z.number().optional(),
-    rate_limited: z.boolean().optional(),
-    started_at: z.number().optional(),
-    finished_at: z.number().optional(),
-    elapsed_ms: z.number().optional(),
-  })),
+  legs: z.array(
+    z.object({
+      leg: z.string(),
+      label: z.string(),
+      state: z.enum(["pending", "running", "complete", "capped", "failed", "skipped"]),
+      detail: z.string().optional(),
+      requests: z.number().optional(),
+      candidates: z.number().optional(),
+      unit: z.string().optional(),
+      jobs: z.number().optional(),
+      rate_limited: z.boolean().optional(),
+      started_at: z.number().optional(),
+      finished_at: z.number().optional(),
+      elapsed_ms: z.number().optional(),
+    }),
+  ),
   throttled: z.record(z.number()).optional(),
   filter_contract: z.record(z.unknown()).optional(),
 };

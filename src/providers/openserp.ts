@@ -23,9 +23,10 @@ interface OpenSerpResult {
 export function dateRange(hours: number, now = new Date()): string {
   const days = Math.max(1, Math.ceil(hours / 24));
   const stamp = (date: Date) =>
-    `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, "0")}${String(
-      date.getUTCDate(),
-    ).padStart(2, "0")}`;
+    `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, "0")}${String(date.getUTCDate()).padStart(
+      2,
+      "0",
+    )}`;
   const from = new Date(now.getTime() - days * 86_400_000);
   return `${stamp(from)}..${stamp(now)}`;
 }

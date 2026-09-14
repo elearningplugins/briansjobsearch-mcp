@@ -92,27 +92,6 @@ const sample = boards.slice(0, sampleSize);
 console.log(`sample: ${sample.length} real boards from the shipped catalog`);
 console.log(`heap limit: ${(HEAP_LIMIT_BYTES / 1e9).toFixed(2)} GB\n`);
 
-/**
- * Memory actually retained, with collection forced either side.
- *
- * `heapUsed` alone is not enough now that entries are Buffers: their bytes live
- * in ArrayBuffers, outside the JS heap. Measuring only the heap is what let a
- * version of this cache retain 16KB an entry while reporting tens of bytes —
- * the payload was tiny and the allocation under it was not, and nothing here
- * could see the difference.
- */
-async function retained(fn) {
-  global.gc();
-  const m0 = process.memoryUsage();
-  const value = await fn();
-  global.gc();
-  const m1 = process.memoryUsage();
-  return {
-    bytes: m1.heapUsed - m0.heapUsed + (m1.arrayBuffers - m0.arrayBuffers),
-    value,
-  };
-}
-
 const results = [];
 for (const name of running) {
   const strategy = STRATEGIES[name];
@@ -147,13 +126,15 @@ for (const name of running) {
    * entries are the only thing that goes away.
    */
   const first = await (async () => {
-    global.gc(); global.gc();
+    global.gc();
+    global.gc();
     const m0 = process.memoryUsage();
     cache.resetBoardCache();
-    global.gc(); global.gc();
+    global.gc();
+    global.gc();
     const m1 = process.memoryUsage();
-    const bytes =
-      m0.heapUsed - m1.heapUsed + (m0.arrayBuffers - m1.arrayBuffers);
+    // `heapUsed` alone is not enough now that entries are Buffers: their bytes live in ArrayBuffers, outside the JS heap, and measuring only the heap once let this cache retain 16KB an entry while reporting tens of bytes.
+    const bytes = m0.heapUsed - m1.heapUsed + (m0.arrayBuffers - m1.arrayBuffers);
     // Put it back: the second-search leg below is the point of the cache.
     await expandBoards({
       boards: sample,
@@ -194,21 +175,25 @@ for (const name of running) {
 
 const pad = (s, n) => String(s).padEnd(n);
 console.log(
-  pad("strategy", 10) + pad("per board", 12) + pad("full sweep", 13) +
-  pad("fits heap", 11) + pad("2nd-search hits", 16) + "jobs found",
+  pad("strategy", 10) +
+    pad("per board", 12) +
+    pad("full sweep", 13) +
+    pad("fits heap", 11) +
+    pad("2nd-search hits", 16) +
+    "jobs found",
 );
 console.log("-".repeat(74));
 for (const r of results) {
   console.log(
     pad(r.name, 10) +
-    pad(`${(r.perBoard / 1024).toFixed(1)} KB`, 12) +
-    pad(`${(r.projected / 1e9).toFixed(2)} GB`, 13) +
-    pad(r.projected < HEAP_LIMIT_BYTES * 0.5 ? "yes" : "NO", 11) +
-    pad(`${(r.hitRate * 100).toFixed(0)}%`, 16) +
-    r.jobs,
+      pad(`${(r.perBoard / 1024).toFixed(1)} KB`, 12) +
+      pad(`${(r.projected / 1e9).toFixed(2)} GB`, 13) +
+      pad(r.projected < HEAP_LIMIT_BYTES * 0.5 ? "yes" : "NO", 11) +
+      pad(`${(r.hitRate * 100).toFixed(0)}%`, 16) +
+      r.jobs,
   );
 }
 console.log(
   "\n'fits heap' allows half the limit for the sweep's own working set." +
-  "\n'2nd-search hits' is the fraction of boards a different-role search answered from memory.",
+    "\n'2nd-search hits' is the fraction of boards a different-role search answered from memory.",
 );

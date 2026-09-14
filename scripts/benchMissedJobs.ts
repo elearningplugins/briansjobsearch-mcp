@@ -47,7 +47,10 @@ interface Result {
 
 const results: Result[] = [];
 
-async function route(name: string, run: () => Promise<{ jobs: Array<{ company: string; title: string; apply_url: string }>; detail: string }>) {
+async function route(
+  name: string,
+  run: () => Promise<{ jobs: Array<{ company: string; title: string; apply_url: string }>; detail: string }>,
+) {
   const started = Date.now();
   try {
     const { jobs, detail } = await run();
@@ -68,7 +71,12 @@ await route("catalog slice, ashby x US x software, paged to the target", async (
     const page = catalogBoards({ ...filter, offset });
     if (!page.boards.length) break;
     const result = await expandBoards({
-      boards: page.boards, roles: ROLES, freshness_hours: WINDOW_HOURS, defer_salary: true, limit: 200, max_age_ms: 30 * 60_000,
+      boards: page.boards,
+      roles: ROLES,
+      freshness_hours: WINDOW_HOURS,
+      defer_salary: true,
+      limit: 200,
+      max_age_ms: 30 * 60_000,
     });
     jobs.push(...result.jobs);
     if (jobs.some((job) => TARGETS["second nature"](job))) break;
@@ -80,15 +88,28 @@ await route("catalog slice, ashby x US x software, paged to the target", async (
 await route("catalog slice, zoho x US x software", async () => {
   const page = catalogBoards({ sources: ["zoho"], country: "united states", industry: "computer software" });
   const result = await expandBoards({
-    boards: page.boards, roles: ROLES, freshness_hours: WINDOW_HOURS, defer_salary: true, limit: 200, max_age_ms: 30 * 60_000,
+    boards: page.boards,
+    roles: ROLES,
+    freshness_hours: WINDOW_HOURS,
+    defer_salary: true,
+    limit: 200,
+    max_age_ms: 30 * 60_000,
   });
   return { jobs: result.jobs, detail: `${page.boards.length} boards` };
 });
 
 // 3. The catalog as a directory: name to board, no probing.
 await route("catalog lookup by name, then expand", async () => {
-  const boards = [...lookupByName("Second Nature"), ...lookupByName("Embrace Software Inc.")].map(({ source, token }) => ({ source, token }));
-  const result = await expandBoards({ boards, roles: ROLES, freshness_hours: WINDOW_HOURS, defer_salary: true, max_age_ms: 30 * 60_000 });
+  const boards = [...lookupByName("Second Nature"), ...lookupByName("Embrace Software Inc.")].map(
+    ({ source, token }) => ({ source, token }),
+  );
+  const result = await expandBoards({
+    boards,
+    roles: ROLES,
+    freshness_hours: WINDOW_HOURS,
+    defer_salary: true,
+    max_age_ms: 30 * 60_000,
+  });
   return { jobs: result.jobs, detail: `${boards.length} boards` };
 });
 

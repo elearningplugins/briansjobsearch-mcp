@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rec } from "../src/core/json.js";
 
 import {
   FAMILY_MEMORY_MAX,
@@ -33,7 +34,7 @@ test("a record is a board and a family, and nothing about the posting", () => {
   const path = fresh();
   recordFamilyMatches([{ source: "ashby", token: "acme" }], "qa", { path, now: T1 });
   const line = readFileSync(path, "utf8").trim();
-  assert.deepEqual(Object.keys(JSON.parse(line)).sort(), ["family", "last_matched", "source", "token"]);
+  assert.deepEqual(Object.keys(rec(JSON.parse(line))).sort(), ["family", "last_matched", "source", "token"]);
   for (const forbidden of ["title", "posted", "salary", "apply", "url", "company"]) {
     assert.equal(line.toLowerCase().includes(forbidden), false, `a family record must not carry ${forbidden}`);
   }
@@ -76,7 +77,10 @@ test("boards known for the family are read first, and nothing is dropped", () =>
   assert.deepEqual(ordered[0], { source: "ashby", token: "known" });
   assert.equal(ordered.length, slice.length, "ordering must never be filtering");
   for (const board of slice) {
-    assert.ok(ordered.some((o) => o.token === board.token), "every board is still read");
+    assert.ok(
+      ordered.some((o) => o.token === board.token),
+      "every board is still read",
+    );
   }
 });
 
@@ -112,7 +116,10 @@ test("a board is remembered again rather than duplicated", () => {
 test("the memory is bounded, dropping what matched longest ago", () => {
   const path = fresh();
   const stale = Array.from({ length: 20 }, (_, i) => ({ source: "ashby" as const, token: `t${i}` }));
-  const recent = Array.from({ length: FAMILY_MEMORY_MAX }, (_, i) => ({ source: "ashby" as const, token: `t${i + 20}` }));
+  const recent = Array.from({ length: FAMILY_MEMORY_MAX }, (_, i) => ({
+    source: "ashby" as const,
+    token: `t${i + 20}`,
+  }));
   recordFamilyMatches(stale, "qa", { path, now: T1 });
   recordFamilyMatches(recent, "qa", { path, now: T2 });
   const known = boardsForFamily("qa", { path });
@@ -132,7 +139,14 @@ test("an unwritable path costs a caller nothing", () => {
 
 test("property: ordering is a permutation, never a filter", () => {
   const path = fresh();
-  recordFamilyMatches([{ source: "ashby", token: "k1" }, { source: "ashby", token: "k2" }], "qa", { path, now: T1 });
+  recordFamilyMatches(
+    [
+      { source: "ashby", token: "k1" },
+      { source: "ashby", token: "k2" },
+    ],
+    "qa",
+    { path, now: T1 },
+  );
   fc.assert(
     fc.property(fc.array(fc.string({ minLength: 1, maxLength: 6 }), { maxLength: 30 }), (tokens) => {
       const slice: BoardRef[] = [...new Set(tokens)].map((token) => ({ source: "ashby" as const, token }));

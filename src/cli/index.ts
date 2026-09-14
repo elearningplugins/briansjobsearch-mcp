@@ -10,8 +10,19 @@ import { expandCareerPage } from "../core/careerPage.js";
 import { catalogSweep } from "../core/catalogSweep.js";
 import { readLearned, learnedContribution, contributionReport } from "../core/learnedBoards.js";
 import { spawnSync } from "node:child_process";
-import { catalogBoards, catalogIndustries, catalogMeta, countCatalog, loadCatalog, shippedCatalog, lookupByName, careerUrl, CATALOG_LIMIT_MAX } from "../core/catalog.js";
+import {
+  catalogBoards,
+  catalogIndustries,
+  catalogMeta,
+  countCatalog,
+  loadCatalog,
+  shippedCatalog,
+  lookupByName,
+  careerUrl,
+  CATALOG_LIMIT_MAX,
+} from "../core/catalog.js";
 import { renderReport, snapWindow } from "../report/html.js";
+import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
 
@@ -102,7 +113,12 @@ function parseArgs(argv: string[]): Record<string, string | boolean> {
 }
 
 const list = (value: unknown): string[] | undefined =>
-  typeof value === "string" ? value.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+  typeof value === "string"
+    ? value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
 
 function inputFromFlags(flags: Record<string, string | boolean>): FindJobsInput {
   const roles = list(flags.roles);
@@ -131,7 +147,7 @@ function readStdin(): Promise<string> {
   return new Promise((resolve) => {
     let data = "";
     process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => (data += chunk));
+    process.stdin.on("data", (chunk: string) => (data += chunk));
     process.stdin.on("end", () => resolve(data));
   });
 }
@@ -141,10 +157,9 @@ function renderJobs(jobs: Awaited<ReturnType<typeof findJobs>>["jobs"]): string 
   if (!jobs.length) lines.push("No live postings found.");
 
   jobs.forEach((job, index) => {
-    const when =
-      job.posted_at
-        ? `${new Date(job.posted_at).toISOString()} (${job.freshness_confidence} confidence)`
-        : "posted date unknown";
+    const when = job.posted_at
+      ? `${new Date(job.posted_at).toISOString()} (${job.freshness_confidence} confidence)`
+      : "posted date unknown";
     lines.push(`${index + 1}. ${job.title} — ${job.company}`);
     lines.push(`   ${job.location || "location not stated"}${job.remote ? " · remote" : ""} · ${job.source} · ${when}`);
     lines.push(`   ${job.apply_url}`);
@@ -205,11 +220,9 @@ async function main() {
   }
 
   if (command === "report") {
-    const raw = typeof flags.in === "string"
-      ? readFileSync(flags.in, "utf8")
-      : await readStdin();
+    const raw = typeof flags.in === "string" ? readFileSync(flags.in, "utf8") : await readStdin();
     const parsed = JSON.parse(raw) as { jobs?: unknown };
-    const jobs = (Array.isArray(parsed) ? parsed : parsed.jobs ?? []) as Parameters<typeof renderReport>[0]["jobs"];
+    const jobs = (Array.isArray(parsed) ? parsed : (parsed.jobs ?? [])) as Parameters<typeof renderReport>[0]["jobs"];
 
     const html = renderReport({
       jobs,
@@ -218,9 +231,11 @@ async function main() {
       // Snapped rather than trusted: an off-list value used to select nothing.
       window: typeof flags.window === "string" ? snapWindow(flags.window) : undefined,
       query: typeof flags.query === "string" ? flags.query : undefined,
-      sponsors: typeof flags.sponsors === "string"
-        ? JSON.parse(readFileSync(flags.sponsors, "utf8"))
-        : undefined,
+      // A local file the operator wrote; it is trusted as far as its shape goes.
+      sponsors:
+        typeof flags.sponsors === "string"
+          ? (JSON.parse(readFileSync(flags.sponsors, "utf8")) as Sponsor[])
+          : undefined,
     });
 
     const out = typeof flags.out === "string" ? flags.out : "report.html";
@@ -260,7 +275,9 @@ async function main() {
         onProgress: ({ boards_read, slice_total, jobs }) => {
           if (boards_read % 2000 !== 0) return;
           const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
-          process.stderr.write(`  … ${boards_read}/${slice_total} boards, ${jobs} found, ${secs}s, ${Math.round(boards_read / secs)}/s\n`);
+          process.stderr.write(
+            `  … ${boards_read}/${slice_total} boards, ${jobs} found, ${secs}s, ${Math.round(boards_read / secs)}/s\n`,
+          );
         },
         // Live, for the same reason the jobs are. A warning that explains a
         // quiet hour is worth having during the hour.
@@ -296,7 +313,9 @@ async function main() {
       process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);
     } else {
       for (const r of results) {
-        process.stdout.write(`${r.meta.url}  seen=${r.meta.postings_seen} followed=${r.meta.pages_followed} in ${r.meta.elapsed_ms}ms\n`);
+        process.stdout.write(
+          `${r.meta.url}  seen=${r.meta.postings_seen} followed=${r.meta.pages_followed} in ${r.meta.elapsed_ms}ms\n`,
+        );
         process.stdout.write(`${renderJobs(r.jobs)}\n`);
         for (const w of r.warnings) process.stdout.write(`  ! ${w}\n`);
       }
@@ -316,7 +335,9 @@ async function main() {
     } else {
       for (const r of results) {
         const found = r.boards.map((b) => `${b.source}:${b.token}`).join(", ") || "—";
-        process.stdout.write(`${r.site.padEnd(34)} ${found}   (${r.meta.pages_read} page(s), ${r.meta.scripts_read} script(s), ${r.meta.elapsed_ms}ms)\n`);
+        process.stdout.write(
+          `${r.site.padEnd(34)} ${found}   (${r.meta.pages_read} page(s), ${r.meta.scripts_read} script(s), ${r.meta.elapsed_ms}ms)\n`,
+        );
         for (const w of r.warnings) process.stdout.write(`  ! ${w}\n`);
       }
     }
@@ -356,7 +377,9 @@ async function main() {
       const result = spawnSync("gh", ["issue", "create", "--repo", repo, "--title", title, "--body", body], {
         encoding: "utf8",
       });
-      process.stderr.write(result.status === 0 ? `filed: ${result.stdout.trim()}\n` : `could not file: ${result.stderr}\n`);
+      process.stderr.write(
+        result.status === 0 ? `filed: ${result.stdout.trim()}\n` : `could not file: ${result.stderr}\n`,
+      );
       if (result.status !== 0) process.exitCode = 1;
       return;
     }
@@ -379,13 +402,25 @@ async function main() {
     if (typeof flags.company === "string") {
       const rows = lookupByName(flags.company);
       if (flags.json) {
-        process.stdout.write(`${JSON.stringify(rows.map((r) => ({ ...r, career_url: careerUrl(r) })), null, 2)}\n`);
+        process.stdout.write(
+          `${JSON.stringify(
+            rows.map((r) => ({ ...r, career_url: careerUrl(r) })),
+            null,
+            2,
+          )}\n`,
+        );
       } else if (!rows.length) {
         // A miss is not a dead end: the catalog is partial by construction.
-        process.stdout.write(`no catalogued board for "${flags.company}" — try \`bjs expand --companies\` or a search\n`);
+        process.stdout.write(
+          `no catalogued board for "${flags.company}" — try \`bjs expand --companies\` or a search\n`,
+        );
       } else {
-        for (const row of rows) process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name} — ${careerUrl(row)}\n`);
-        if (rows.length > 1) process.stdout.write(`! ${rows.length} boards share this name; they are different companies unless you know otherwise\n`);
+        for (const row of rows)
+          process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name} — ${careerUrl(row)}\n`);
+        if (rows.length > 1)
+          process.stdout.write(
+            `! ${rows.length} boards share this name; they are different companies unless you know otherwise\n`,
+          );
       }
       return;
     }
@@ -408,10 +443,14 @@ async function main() {
     if (flags.json) {
       process.stdout.write(`${JSON.stringify(page, null, 2)}\n`);
     } else {
-      if (!page.total) for (const { source, boards } of countCatalog()) process.stdout.write(`${source.padEnd(16)} ${boards}\n`);
-      for (const row of page.rows) process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name}\n`);
+      if (!page.total)
+        for (const { source, boards } of countCatalog()) process.stdout.write(`${source.padEnd(16)} ${boards}\n`);
+      for (const row of page.rows)
+        process.stdout.write(`${row.source.padEnd(16)} ${row.token.padEnd(28)} ${row.name}\n`);
       const meta = catalogMeta();
-      process.stdout.write(`boards=${page.boards.length} of ${page.total} offset=${page.offset} next=${page.next_offset ?? "-"} catalog=${page.catalog_version} exported=${meta.generated_at?.slice(0, 10) ?? "-"}\n`);
+      process.stdout.write(
+        `boards=${page.boards.length} of ${page.total} offset=${page.offset} next=${page.next_offset ?? "-"} catalog=${page.catalog_version} exported=${meta.generated_at?.slice(0, 10) ?? "-"}\n`,
+      );
       for (const w of page.warnings) process.stdout.write(`  ! ${w}\n`);
     }
     return;
@@ -440,7 +479,9 @@ async function main() {
     } else {
       process.stdout.write(`${renderJobs(result.jobs)}\n`);
       const m = result.meta;
-      process.stdout.write(`boards=${m.boards_expanded} postings=${m.postings_seen} fresh=${m.fresh} returned=${m.returned} in ${m.elapsed_ms}ms\n`);
+      process.stdout.write(
+        `boards=${m.boards_expanded} postings=${m.postings_seen} fresh=${m.fresh} returned=${m.returned} in ${m.elapsed_ms}ms\n`,
+      );
       for (const w of result.warnings) process.stdout.write(`  ! ${w}\n`);
     }
     return;

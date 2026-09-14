@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseLocation, locationLabel, flagFor, classifyWorkplace, countryFromAlpha2, remoteForWorkplace } from "../src/core/location.js";
+import {
+  parseLocation,
+  locationLabel,
+  flagFor,
+  classifyWorkplace,
+  countryFromAlpha2,
+  remoteForWorkplace,
+} from "../src/core/location.js";
 
 /**
  * A sweep of 391 QA postings produced 253 distinct location strings. Every case
@@ -9,12 +16,7 @@ import { parseLocation, locationLabel, flagFor, classifyWorkplace, countryFromAl
  */
 
 test("one office spelled five ways reads as one place", () => {
-  const forms = [
-    "Bengaluru, Karnataka, India",
-    "Bengaluru, KA, in",
-    "Bangalore, India",
-    "IN - Bangalore, India",
-  ];
+  const forms = ["Bengaluru, Karnataka, India", "Bengaluru, KA, in", "Bangalore, India", "IN - Bangalore, India"];
   const labels = new Set(forms.map((f) => locationLabel(f)));
   assert.deepEqual([...labels], ["🇮🇳 Bengaluru, India"], "all four collapse");
 });
@@ -123,8 +125,14 @@ test("a city with its state still reads as one place", () => {
 });
 
 test("countries named alone carry their flag", () => {
-  for (const [country, flag] of [["Ukraine", "🇺🇦"], ["Poland", "🇵🇱"], ["Ireland", "🇮🇪"],
-                                  ["Brazil", "🇧🇷"], ["Canada", "🇨🇦"], ["Japan", "🇯🇵"]] as const) {
+  for (const [country, flag] of [
+    ["Ukraine", "🇺🇦"],
+    ["Poland", "🇵🇱"],
+    ["Ireland", "🇮🇪"],
+    ["Brazil", "🇧🇷"],
+    ["Canada", "🇨🇦"],
+    ["Japan", "🇯🇵"],
+  ] as const) {
     assert.equal(locationLabel(country), `${flag} ${country}`);
   }
 });
@@ -142,10 +150,7 @@ test("several US offices in one string share one flag", () => {
     locationLabel("New York, NY; Pittsburgh, PA; Seattle, WA"),
     "🇺🇸 New York, NY · Pittsburgh, PA · Seattle, WA, United States",
   );
-  assert.equal(
-    locationLabel("Chicago, IL or New York City, NY"),
-    "🇺🇸 Chicago, IL · New York City, NY, United States",
-  );
+  assert.equal(locationLabel("Chicago, IL or New York City, NY"), "🇺🇸 Chicago, IL · New York City, NY, United States");
 });
 
 test("a multi-office string gets no flag when one segment has no country", () => {
@@ -157,10 +162,7 @@ test("a multi-office string gets no flag when one segment has no country", () =>
 });
 
 test("a remote alternative does not print Remote twice", () => {
-  assert.equal(
-    locationLabel("Remote or New York, NY"),
-    "Remote · 🇺🇸 New York, NY, United States",
-  );
+  assert.equal(locationLabel("Remote or New York, NY"), "Remote · 🇺🇸 New York, NY, United States");
   assert.equal(
     locationLabel("Remote or New York, NY or EMEA"),
     "Remote · New York, NY, United States · EMEA",
@@ -284,7 +286,6 @@ test("remoteness is said once, not twice", () => {
   assert.equal(locationLabel("Remote"), "Remote");
 });
 
-
 test("optional office visits and onboarding preserve remote wording", () => {
   for (const text of [
     "Remote (optional onsite attendance)",
@@ -292,7 +293,8 @@ test("optional office visits and onboarding preserve remote wording", () => {
     "Remote / optional in-office days",
     "Remote (onsite attendance is optional)",
     "Remote with onboarding in person",
-  ]) assert.equal(classifyWorkplace(null, text), "remote", text);
+  ])
+    assert.equal(classifyWorkplace(null, text), "remote", text);
   assert.equal(classifyWorkplace(null, "Chicago (optional onsite attendance)"), null);
   assert.equal(classifyWorkplace(null, "Remote equipment lab - On-site"), "onsite");
   assert.equal(classifyWorkplace(null, "Remote with required in-office days"), "onsite");

@@ -103,7 +103,11 @@ export function writeRefreshState(state: RefreshState, path = refreshStatePath()
     writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
     renameSync(temp, path);
   } catch (error) {
-    try { unlinkSync(temp); } catch { /* the temp file may never have been created */ }
+    try {
+      unlinkSync(temp);
+    } catch {
+      /* the temp file may never have been created */
+    }
     // Losing the schedule costs an extra refresh, not a search.
     log.info("could not write the board refresh schedule", { path, error: String(error) });
   }
@@ -124,7 +128,10 @@ export interface SourceStatus {
 }
 
 /** What each board source's schedule looks like right now. */
-export function boardRefreshStatus(now = Date.now(), path = refreshStatePath()): {
+export function boardRefreshStatus(
+  now = Date.now(),
+  path = refreshStatePath(),
+): {
   enabled: boolean;
   ttl_ms: number;
   sources: SourceStatus[];
@@ -176,10 +183,7 @@ export function refreshInFlight(): boolean {
   return inFlight !== null;
 }
 
-async function runSource(
-  source: BoardSourceId,
-  deps: RefreshDeps,
-): Promise<RefreshRecord> {
+async function runSource(source: BoardSourceId, deps: RefreshDeps): Promise<RefreshRecord> {
   const now = deps.now ?? Date.now;
   try {
     if (source === "hacker-news") {

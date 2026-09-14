@@ -10,12 +10,18 @@ const bad = (status: number) => ({ status, ok: false, text: "" });
 /** A fetcher that counts calls and resolves only when released. */
 function deferred(body = "x") {
   let release: () => void = () => {};
-  const gate = new Promise<void>((r) => { release = r; });
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
   let calls = 0;
   return {
     calls: () => calls,
     release,
-    fetcher: async () => { calls++; await gate; return ok(body); },
+    fetcher: async () => {
+      calls++;
+      await gate;
+      return ok(body);
+    },
   };
 }
 
@@ -36,7 +42,10 @@ test("in-flight requests are coalesced even with reuse disabled", async () => {
 test("with reuse disabled, a later request refetches", async () => {
   const cache = new RequestCache(0);
   let calls = 0;
-  const fetcher = async () => { calls++; return ok("v"); };
+  const fetcher = async () => {
+    calls++;
+    return ok("v");
+  };
 
   await cache.run("k", fetcher, 1_000);
   await cache.run("k", fetcher, 1_001);
@@ -49,7 +58,7 @@ test("TTL boundaries: reused inside the window, refetched outside it", async () 
   const cases: Array<[number, number, boolean]> = [
     [60_000, 0, false],
     [60_000, 59_999, false],
-    [60_000, 60_000, true],   // exactly at the boundary is stale
+    [60_000, 60_000, true], // exactly at the boundary is stale
     [60_000, 60_001, true],
     [600_000, 300_000, false],
     [600_000, 900_000, true],
@@ -59,7 +68,10 @@ test("TTL boundaries: reused inside the window, refetched outside it", async () 
   for (const [ttl, elapsed, shouldFetch] of cases) {
     const cache = new RequestCache(ttl);
     let calls = 0;
-    const fetcher = async () => { calls++; return ok("v"); };
+    const fetcher = async () => {
+      calls++;
+      return ok("v");
+    };
 
     await cache.run("k", fetcher, 0);
     await cache.run("k", fetcher, elapsed);
@@ -75,7 +87,10 @@ test("a failed response is never retained", async () => {
   for (const status of [404, 429, 500]) {
     const cache = new RequestCache(600_000);
     let calls = 0;
-    const fetcher = async () => { calls++; return bad(status); };
+    const fetcher = async () => {
+      calls++;
+      return bad(status);
+    };
 
     await cache.run("k", fetcher, 0);
     await cache.run("k", fetcher, 1_000);
@@ -111,7 +126,14 @@ test("the store is bounded, evicting oldest first", async () => {
 
   // The oldest key must have been evicted, so it refetches.
   let refetched = false;
-  await cache.run("k0", async () => { refetched = true; return ok("0"); }, 26);
+  await cache.run(
+    "k0",
+    async () => {
+      refetched = true;
+      return ok("0");
+    },
+    26,
+  );
   assert.equal(refetched, true);
 });
 

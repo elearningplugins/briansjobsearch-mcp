@@ -258,7 +258,11 @@ async function pageUntil({
     pages++;
     const page = boards.slice(offset, offset + pageSize);
     boardsTouched += page.length;
-    const { jobs, httpish: h, aborted } = await expandPage(page, roles, {
+    const {
+      jobs,
+      httpish: h,
+      aborted,
+    } = await expandPage(page, roles, {
       deadlineMs,
       t0,
       concurrency: 8,
@@ -398,17 +402,13 @@ async function testBudget(catalog, flags) {
         boardsTotal: ordered.length,
         jobCount,
         stopReason,
-        hit: hit
-          ? { title: hit.title, company: hit.company, url: hit.apply_url }
-          : null,
+        hit: hit ? { title: hit.title, company: hit.company, url: hit.apply_url } : null,
       });
 
       console.log(
         `  order=${order.padEnd(8)} idx=${String(orderedIdx).padStart(4)} ttfh=${String(ttfh).padStart(6)}ms pages=${pages} stop=${stopReason}`,
       );
-      console.log(
-        `    budgets: ${budgetSecs.map((s) => `${s}s=${milestones[s].found ? "HIT" : "miss"}`).join(" ")}`,
-      );
+      console.log(`    budgets: ${budgetSecs.map((s) => `${s}s=${milestones[s].found ? "HIT" : "miss"}`).join(" ")}`);
     }
   }
 
@@ -426,9 +426,7 @@ async function testGold(catalog) {
 
     if (g.trap) {
       // Expanding the trap board should NOT count as Embrace Software success
-      const embraceMatcher = compileMatcher(
-        gold.find((x) => x.id === "embrace-senior-qa-automation"),
-      );
+      const embraceMatcher = compileMatcher(gold.find((x) => x.id === "embrace-senior-qa-automation"));
       const t0 = Date.now();
       const exp = await expandBoards({
         boards: [{ source: "greenhouse", token: "embrace" }],
@@ -482,9 +480,7 @@ async function testGold(catalog) {
       pass: run.found && direct.found,
     };
     results.push(row);
-    console.log(
-      `${g.id}: blind_found=${run.found} ttfh=${run.ttfh}ms direct_found=${direct.found} pass=${row.pass}`,
-    );
+    console.log(`${g.id}: blind_found=${run.found} ttfh=${run.ttfh}ms direct_found=${direct.found} pass=${row.pass}`);
   }
 
   const positives = results.filter((r) => !r.trap);
@@ -540,18 +536,12 @@ async function testDeadline(catalog, flags) {
       partial,
     };
     results.push(row);
-    console.log(
-      `deadline ${sec}s: ms=${ms} found=${JSON.stringify(found)} both=${both} empty=${!any}`,
-    );
+    console.log(`deadline ${sec}s: ms=${ms} found=${JSON.stringify(found)} both=${both} empty=${!any}`);
   }
 
   // Contrast: find_jobs-style timeout with no partial (simulated) — we only report the catalog path
-  console.log(
-    "\nNote: under scrape, find_jobs often returns empty after timeout (#7).",
-  );
-  console.log(
-    "Catalog path should return partial hits when deadline fires mid-page.",
-  );
+  console.log("\nNote: under scrape, find_jobs often returns empty after timeout (#7).");
+  console.log("Catalog path should return partial hits when deadline fires mid-page.");
   return results;
 }
 
@@ -624,17 +614,13 @@ async function testZohoConcurrency(catalog, flags) {
 async function main() {
   const flags = parseArgs(process.argv.slice(2));
   if (flags.help) {
-    console.log(
-      `Usage: node scripts/bench-efficiency-suite.mjs --test all|budget|gold|deadline|zoho [--quick]`,
-    );
+    console.log(`Usage: node scripts/bench-efficiency-suite.mjs --test all|budget|gold|deadline|zoho [--quick]`);
     process.exit(0);
   }
 
   process.env.BJS_LOG_LEVEL = "error";
   console.log("=== Efficiency & effectiveness suite ===");
-  console.log(
-    `test=${flags.test} budgets=${flags.budgets} deadlines=${flags.deadlines} quick=${flags.quick}`,
-  );
+  console.log(`test=${flags.test} budgets=${flags.budgets} deadlines=${flags.deadlines} quick=${flags.quick}`);
   console.log(`gold=${GOLD_PATH}`);
 
   const catalog = exportCatalog();
