@@ -11,8 +11,8 @@
     "test/helpers/*.ts",
   ],
   "project": ["src/**/*.ts", "scripts/**/*.{ts,mjs}", "test/**/*.ts"],
-  // Stryker's command runner ships inside @stryker-mutator/core; it is not a package to list.
-  "ignoreDependencies": ["@stryker-mutator/command-runner"],
+  // Stryker's command runner ships inside @stryker-mutator/core; it is not a package to list. The two @emnapi packages are peers of the resolver's optional WASM fallback that npm ci on Linux demands in the lockfile but a macOS install never records.
+  "ignoreDependencies": ["@stryker-mutator/command-runner", "@emnapi/core", "@emnapi/runtime"],
   // Dependency and file hygiene fails the check; unused exports are reported for review until the public surface is documented (issue #109, phase 5).
   "rules": {
     "exports": "warn",
