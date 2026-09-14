@@ -1,16 +1,28 @@
 name: release
 
-# Runs the full test suite when a version tag is pushed. npm publish and MCP
-# registry upload stay manual — see CONTRIBUTING.md (Releases).
+# Every push to main runs the suite, then Changesets either refreshes the
+# "Release vX.Y.Z" pull request (pending changesets on main) or, when that PR
+# has just been merged and nothing is pending, tags the commit and creates the
+# GitHub release from the CHANGELOG section it wrote.
+#
+# Public distribution is a separate, opt-in job: it runs only when the repo
+# variable BJS_PUBLISH_NPM is "true" and the `release` environment approves,
+# so creating a GitHub release never publishes to npm or the MCP Registry on
+# its own. See CONTRIBUTING.md (Releases).
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
 
 jobs:
-  verify:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -19,3 +31,58 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Open the release PR, or tag and release a merged one
+        id: changesets
+        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          version-script: npm run release:version
+          publish-script: npm run release:tag
+          commit-message: "Release the pending changesets"
+          pr-title: "Release the pending changesets"
+          create-github-releases: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: release
+    if: needs.release.outputs.published == 'true' && vars.BJS_PUBLISH_NPM == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      # OIDC trusted publishing needs npm 11.5.1 or later; Node 20 bundles an older npm.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: npm publish --provenance --access public
+      - name: Publish to the MCP Registry
+        run: |
+          curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
+          ./mcp-publisher validate server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
