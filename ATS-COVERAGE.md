@@ -329,6 +329,12 @@ credentials, no Hugging Face dependency for anyone installing this.
 Refreshing the catalog is a release, which is the honest cadence for a list
 that ages by the week rather than by the hour.
 
+The weekly `refresh catalog` workflow imports the maintained ats-scrapers and
+jobseek registries into the shipped catalog and opens a pull request when the
+catalog changes. When the parquet snapshot is unavailable, `catalog:export`
+uses the existing shipped catalog as its baseline, so scheduled refreshes add
+newly published boards without discarding the snapshot's metadata.
+
 
 ---
 

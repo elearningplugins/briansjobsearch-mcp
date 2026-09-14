@@ -15,10 +15,11 @@
  * maintainer script once a quarter is a bad trade.
  */
 import { spawnSync } from "node:child_process";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { encodeCatalog, rowFromDataset, countCatalog, gateCatalog, CATALOG_FILE } from "../src/core/catalog.js";
+import { decodeCatalog, encodeCatalog, rowFromDataset, countCatalog, gateCatalog, CATALOG_FILE } from "../src/core/catalog.js";
+import type { EncodedCatalog } from "../src/core/catalog.js";
 import { mergeContributions } from "../src/core/learnedBoards.js";
 import { atsScrapersSource, boardsFromCsvUrls, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
 import type { BoardContribution } from "../src/core/learnedBoards.js";
@@ -40,7 +41,7 @@ const ATS_SCRAPERS_FILES = [
 ];
 
 /** Fetches their CSVs, or reads them from a directory already downloaded. */
-async function readAtsScrapers(dir: string | null): Promise<CatalogRow[]> {
+async function readAtsScrapers(dir: string | null, strict: boolean): Promise<CatalogRow[]> {
   const rows: CatalogRow[] = [];
   for (const file of ATS_SCRAPERS_FILES) {
     if (!atsScrapersSource(file)) continue;
@@ -50,6 +51,7 @@ async function readAtsScrapers(dir: string | null): Promise<CatalogRow[]> {
         ? readFileSync(resolve(dir, `${file}.csv`), "utf8")
         : await fetch(`${ATS_SCRAPERS}/${file}.csv`).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))));
     } catch (error) {
+      if (strict) throw error;
       console.error(`  ${file}: could not be read (${String(error)})`);
       continue;
     }
@@ -79,21 +81,31 @@ json.dump(rows, sys.stdout)
 }
 
 async function main(): Promise<void> {
-  // argv[2] is only a parquet path when it is not one of the flags below.
+  const out = resolve("data", "catalog", CATALOG_FILE);
+  const currentEncoded = existsSync(out)
+    ? JSON.parse(gunzipSync(readFileSync(out)).toString("utf8")) as EncodedCatalog
+    : null;
+  const strictImports = process.argv.includes("--strict-imports");
   const positional = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : undefined;
   const parquet = resolve(positional ?? process.env.BJS_PARQUET ?? "companies.parquet");
-  if (!existsSync(parquet)) {
-    console.error(`No parquet at ${parquet}. Pass a path, or set BJS_PARQUET.`);
-    process.exit(1);
-  }
-  const raw = readParquet(parquet);
-
   const rows: CatalogRow[] = [];
+  let rawCount = 0;
   let dropped = 0;
-  for (const entry of raw) {
-    const row = rowFromDataset(entry, boardFromUrl);
-    if (row) rows.push(row);
-    else dropped++;
+  if (existsSync(parquet)) {
+    const raw = readParquet(parquet);
+    rawCount = raw.length;
+    for (const entry of raw) {
+      const row = rowFromDataset(entry, boardFromUrl);
+      if (row) rows.push(row);
+      else dropped++;
+    }
+  } else if (currentEncoded) {
+    const current = decodeCatalog(currentEncoded);
+    for (const row of current.rows) rows.push(row);
+    rawCount = current.rows.length;
+    console.error(`No parquet at ${parquet}; using the shipped catalog as the refresh baseline.`);
+  } else {
+    throw new Error(`No parquet at ${parquet} and no shipped catalog at ${out}.`);
   }
 
   // Boards contributed by people running this tool. The dataset is a snapshot
@@ -108,7 +120,7 @@ async function main(): Promise<void> {
     const next = process.argv[scrapersFlag + 1];
     const dir = next && !next.startsWith("--") ? next : null;
     console.error(`reading ats-scrapers board lists${dir ? ` from ${dir}` : " from GitHub"}:`);
-    imported = await readAtsScrapers(dir);
+    imported = await readAtsScrapers(dir, strictImports);
   }
 
   // Any other registry that names boards by URL. Repeatable, and a path or a
@@ -126,6 +138,7 @@ async function main(): Promise<void> {
       console.error(`  ${location.slice(0, 70)}: ${found.length} board(s)`);
       imported.push(...found);
     } catch (error) {
+      if (strictImports) throw error;
       console.error(`  ${location}: could not be read (${String(error)})`);
     }
   }
@@ -176,13 +189,16 @@ async function main(): Promise<void> {
   // Written relative to the working directory: this runs as `npm run
   // catalog:export` from the repo root, and the compiled script lives under
   // dist/, where a path relative to the module would land in the build output.
-  const out = resolve("data", "catalog", CATALOG_FILE);
   mkdirSync(dirname(out), { recursive: true });
+  if (currentEncoded && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows)) {
+    console.log(`unchanged ${encoded.rows.length} boards → ${out}`);
+    return;
+  }
   const gz = gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
   writeFileSync(out, gz);
 
   const kept = encoded.rows.length;
-  console.log(`read      ${raw.length} dataset rows`);
+  console.log(`read      ${rawCount} baseline rows`);
   console.log(`dropped   ${dropped} (no slug, or an ATS with no board fetcher)`);
   console.log(`deduped   ${gated.kept.length - kept} repeat source:token`);
   console.log(`gated     ${gated.rejected.length} row(s) that could not address their own board`);
