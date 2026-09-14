@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   const positional = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : undefined;
   const parquet = resolve(positional ?? process.env.BJS_PARQUET ?? "companies.parquet");
   const rows: CatalogRow[] = [];
-  let rawCount = 0;
+  let rawCount: number;
   let dropped = 0;
   if (existsSync(parquet)) {
     const raw = readParquet(parquet);

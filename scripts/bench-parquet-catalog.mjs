@@ -283,7 +283,6 @@ async function main() {
           const allJobs = [];
           const warnings = [];
           let pages = 0;
-          let foundSn = false;
           for (let offset = 0; offset < boards.length; offset += DEFAULT_BOARD_CAP) {
             pages++;
             const page = boards.slice(offset, offset + DEFAULT_BOARD_CAP).map((r) => ({
@@ -300,7 +299,6 @@ async function main() {
             allJobs.push(...exp.jobs);
             warnings.push(...exp.warnings);
             if (allJobs.some(TARGETS.sn)) {
-              foundSn = true;
               // Early stop once target found — realistic agent behavior
               return {
                 jobs: allJobs,
@@ -317,7 +315,7 @@ async function main() {
           return {
             jobs: allJobs,
             warnings,
-            meta: { pages, boards_touched: boards.length, early_stop: foundSn },
+            meta: { pages, boards_touched: boards.length, early_stop: false },
           };
         },
       ),

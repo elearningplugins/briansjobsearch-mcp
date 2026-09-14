@@ -33,10 +33,7 @@ export function sweepResultsStructured(view: SweepView, opts: SweepResultsStruct
     if (jsonByteSize(payload) <= limit) {
       return structuredResult(payload as unknown as Record<string, unknown>);
     }
-    if (jobs.length === 1) {
-      jobs = [];
-      break;
-    }
+    if (jobs.length === 1) break;
     jobs = jobs.slice(0, Math.floor(jobs.length / 2));
     // The same cursor buildPayload computes, not a count of jobs shown: a retired slot makes the two differ, and the instruction quoting the second sends the caller back to a job the payload already handed over.
     const resumeAt = view.cursors[jobs.length - 1];

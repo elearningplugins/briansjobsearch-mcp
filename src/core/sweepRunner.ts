@@ -220,7 +220,6 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       return reached;
     }
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
-    reached = { boards_read: result.meta.boards_read, slice_total: result.meta.slice_total };
     leg("catalog", {
       state: result.meta.exhausted ? "complete" : "capped",
       candidates: result.meta.boards_read,
