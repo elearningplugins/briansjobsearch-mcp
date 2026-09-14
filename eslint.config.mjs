@@ -34,7 +34,6 @@ const typeBoundaryRules = [
   "@typescript-eslint/restrict-plus-operands",
 ];
 const legacyTypeBoundaries = [
-  "src/core/expandBoards.ts",
   "src/core/resolveBoard.ts",
   "src/core/vendorSearch.ts",
   "src/core/zoho.ts",
@@ -42,7 +41,6 @@ const legacyTypeBoundaries = [
   "test/braveApi.test.ts",
   "test/catalogSweep.test.ts",
   "test/distribution.test.ts",
-  "test/expandBoards.test.ts",
   "test/familyMemory.test.ts",
   "test/guard.test.ts",
   "test/helpers/noNetwork.ts",

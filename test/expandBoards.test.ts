@@ -1,6 +1,10 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { list, rec } from "../src/core/json.js";
+
+/** The URL a fetch stub was asked for, whatever form the caller used. */
+const urlOf = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
 import { withDeadline } from "../src/core/deadline.js";
 
 import {
@@ -45,7 +49,7 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString(
 function stubGreenhouse(jobs: Array<{ title: string; hours: number }>) {
   const seen: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     seen.push(url);
     return {
       status: 200,
@@ -100,7 +104,7 @@ test("Dayforce expands its anonymous feed with dates, pay and virtual location",
   const seen: string[] = [];
   const postedDay = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10);
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     seen.push(url);
     return new Response(
       JSON.stringify([
@@ -234,7 +238,7 @@ test("an undated posting is never presented as fresh", async () => {
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
       text: async () => "",
     }) as Response) as typeof fetch;
@@ -252,7 +256,7 @@ test("a strictly dated set is still available on request", async () => {
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({ jobs: [{ title: "Mystery", company_name: "Acme", absolute_url: "https://x.test/a/b" }] }),
       text: async () => "",
     }) as Response) as typeof fetch;
@@ -276,7 +280,7 @@ test("the same role posted once per location is collapsed", async () => {
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({
         jobs: [0, 1, 2].map((i) => ({
           title: "Senior Strategist, Programmatic",
@@ -322,7 +326,7 @@ test("a day-resolution source is reported as medium confidence, not high", async
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({
         jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Remote", postedOn: "Posted Today" }],
       }),
@@ -342,7 +346,7 @@ test("a Workday board names its company the way every other source does", async 
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({
         jobPostings: [
           { title: "Engineer", externalPath: "/job/x", locationsText: "Riverside MO", postedOn: "Posted Today" },
@@ -372,7 +376,8 @@ test("join.com jobs are read out of the embedded Next.js payload", async () => {
     },
   })}</script>`;
   const data = parseNextData(html);
-  assert.equal(data?.props.pageProps.initialState.jobs.items[0].title, "Engineer");
+  const items = rec(rec(rec(rec(data?.props).pageProps).initialState).jobs).items;
+  assert.equal(rec(list(items)[0]).title, "Engineer");
   assert.equal(parseNextData("<html>no payload</html>"), null);
 });
 
@@ -418,7 +423,7 @@ test("board URLs resolve for the newly supported platforms", () => {
 test("pay is fetched for the survivors, since board listings omit it", async () => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     requested.push(url);
     // The board listing carries no pay at all.
     if (url.includes("/boards/acme/jobs") && !/jobs\/\d+$/.test(url)) {
@@ -463,11 +468,11 @@ test("pay is fetched for the survivors, since board listings omit it", async () 
 test("defer_salary: true skips the extra request", async () => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    requested.push(input.toString());
+    requested.push(urlOf(input));
     return {
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       text: async () => "",
       json: async () => ({
         jobs: [
@@ -503,7 +508,7 @@ test("ADP requisitions are read with their post dates", async () => {
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       text: async () => "",
       json: async () => ({
         jobRequisitions: [
@@ -570,7 +575,7 @@ test("a small clock skew is tolerated rather than treated as future-dated", asyn
 test("an unreachable board is reported separately from an empty one", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     // Ashby: one token 404s, the other returns a real but empty board.
     if (url.includes("/gone")) return new Response("no", { status: 404 });
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
@@ -649,8 +654,8 @@ test("find_jobs expands the boards behind its search hits", async () => {
 
   const expandedUrls: string[] = [];
   const original = globalThis.fetch;
-  globalThis.fetch = (async (input: any) => {
-    const url = String(input?.url ?? input);
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
     // The board request is the thing under test: it proves the stale hit was
     // treated as a pointer to a board rather than as a job.
     if (url.includes("boards-api.greenhouse.io")) {
@@ -759,7 +764,7 @@ test("BambooHR postings take their date and pay from the detail endpoint", async
   // the listing would date every BambooHR posting null and reject the platform,
   // which is exactly the mistake this integration exists to correct.
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     const body = url.endsWith("/list")
       ? {
           meta: { totalCount: 1 },
@@ -846,7 +851,7 @@ test("ApplicantPro pay keeps one-sided ranges and marks currency only for US pos
 
 test("ApplicantPro postings take date, workplace type and pay from the board feed", async () => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     const body = url.includes("/core/jobs/")
       ? JSON.stringify({
           data: {
@@ -964,7 +969,7 @@ test("Pinpoint dates a posting from its page, since the board feed states none",
     datePosted: "2026-07-31T09:00:00+00:00",
   })}</script>`;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     const body = url.endsWith("/postings.json")
       ? JSON.stringify({
           data: [
@@ -1229,7 +1234,7 @@ test("expand_boards returns the full Zoho Careers list when undated roles are ke
 test("an unknown Zoho subdomain is unreachable, not a throw", async () => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    requested.push(input.toString());
+    requested.push(urlOf(input));
     return new Response("", { status: 404 });
   }) as typeof fetch;
   const result = await expandBoards({
@@ -1818,7 +1823,7 @@ test("limit 0 returns everything the boards matched", async () => {
 test("a rate-limited board is reported as throttled, not as a bad token", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/limited")) return new Response("slow down", { status: 429 });
     if (url.includes("/gone")) return new Response("no", { status: 404 });
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
@@ -1995,7 +2000,7 @@ test("no terms matches nothing, rather than everything", () => {
 test("roles and keywords are a union: either one is enough to keep a posting", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     // content=true is what the keyword path must ask for.
     assert.match(url, /content=true/, "description text is requested when keywords are given");
     return new Response(
@@ -2053,7 +2058,7 @@ test("Lever and Ashby match on description text without a second request", async
   let calls = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     calls++;
-    const url = String(input);
+    const url = urlOf(input);
     const now = new Date().toISOString();
     if (url.includes("api.lever.co")) {
       return new Response(
@@ -2240,7 +2245,7 @@ test("SmartRecruiters pay is read from the posting's own sections", async () => 
   // under "Additional Information" rather than in the description.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/postings/") && url.includes("api.smartrecruiters.com/v1/companies")) {
       return new Response(
         JSON.stringify({
@@ -2358,7 +2363,7 @@ test("SmartRecruiters previews use job-description prose rather than section hea
       const original = globalThis.fetch;
       const token = `SnippetPreview${index}`;
       globalThis.fetch = (async (input: RequestInfo | URL) => {
-        if (String(input).includes("/postings/")) {
+        if (urlOf(input).includes("/postings/")) {
           return new Response(JSON.stringify({ jobAd: { sections: fixture.sections } }), { status: 200 });
         }
         return new Response(
@@ -2484,7 +2489,7 @@ test("pay is found on a board fronted by the employer's own domain", async () =>
   // got neither, so all of them reported no pay.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("boards-api.greenhouse.io") && url.includes("/jobs/5214800007")) {
       return new Response(JSON.stringify({ content: "salary range is $79,664 &mdash; $133,120 USD" }), { status: 200 });
     }
@@ -2525,7 +2530,7 @@ test("Ashby pay arrives with the board, not one request per posting", async () =
   // A single query parameter on the request already being made returns it.
   let asked = "";
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    asked = input.toString();
+    asked = urlOf(input);
     return {
       status: 200,
       ok: true,
@@ -2661,7 +2666,7 @@ test("Workday's detail answers the arrangement, the place and the pay at once", 
   // place, and Hybrid was flattened away.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/wday/cxs/") && url.includes("/job/")) {
       return new Response(
         JSON.stringify({
@@ -2707,7 +2712,7 @@ test("Workday's detail answers the arrangement, the place and the pay at once", 
 test("Workday hybrid-remote detail is non-remote and respects the requested filter", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    if (String(input).includes("/job/")) {
+    if (urlOf(input).includes("/job/")) {
       return new Response(
         JSON.stringify({
           jobPostingInfo: {
@@ -2751,7 +2756,7 @@ test("Workday hybrid-remote detail is non-remote and respects the requested filt
 test("Workday detail filtering refills a capped remote result with the next matching job", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/job/")) {
       return new Response(
         JSON.stringify({
@@ -2808,7 +2813,7 @@ test("Greenhouse brings descriptions for salary, but not on deferred sweep pages
   // after cross-page ranking and must keep the lightweight board response.
   const asked: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    asked.push(String(input));
+    asked.push(urlOf(input));
     return new Response(JSON.stringify({ jobs: [] }), { status: 200 });
   }) as typeof fetch;
 
@@ -2822,7 +2827,7 @@ test("Greenhouse brings descriptions for salary, but not on deferred sweep pages
 test("a deferred Greenhouse survivor keeps its board behind an employer-hosted URL", async () => {
   const asked: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     asked.push(url);
     if (/\/jobs\/123$/.test(url)) {
       return new Response(
@@ -2881,7 +2886,7 @@ test("a calendar date does not become an hours-old claim", async () => {
   const original = globalThis.fetch;
   const today = new Date().toISOString().slice(0, 10);
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/wday/cxs/") && url.includes("/job/")) {
       return new Response(JSON.stringify({ jobPostingInfo: { startDate: today } }), { status: 200 });
     }
@@ -2914,7 +2919,7 @@ test("a description already fetched for pay is kept as the snippet", async () =>
   // the description and dropped the rest.
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/wday/cxs/") && url.includes("/job/")) {
       return new Response(
         JSON.stringify({
@@ -3008,7 +3013,7 @@ const PAYLOCITY_DETAIL = `<html><head><title>Classlink Inc - Quality Engineer (I
 
 function stubPaylocity(detail: string) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("/recruiting/jobs/Details/")) return new Response(detail, { status: 200 });
     return new Response(PAYLOCITY_BOARD, { status: 200 });
   }) as typeof fetch;
@@ -3077,13 +3082,13 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
   });
   resetBoardCache();
 
-  let withText = 0,
-    withoutText = 0;
+  // A counter object: assert.equal narrows a plain number to its asserted literal.
+  const reads = { withText: 0, withoutText: 0 };
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     const wantsContent = url.includes("content=true");
-    if (wantsContent) withText++;
-    else withoutText++;
+    if (wantsContent) reads.withText++;
+    else reads.withoutText++;
     return {
       status: 200,
       ok: true,
@@ -3116,7 +3121,7 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
     defer_salary: true,
     max_age_ms: MAX_AGE,
   });
-  assert.equal(withText, 0, "a deferred-salary read asks for no descriptions");
+  assert.equal(reads.withText, 0, "a deferred-salary read asks for no descriptions");
 
   // The keyword search: must go back for the text rather than reuse that entry.
   const kw = await expandBoards({
@@ -3126,12 +3131,12 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
     limit: 0,
     max_age_ms: MAX_AGE,
   });
-  assert.equal(withText, 1, "the keyword search fetched descriptions rather than reusing the text-less entry");
+  assert.equal(reads.withText, 1, "the keyword search fetched descriptions rather than reusing the text-less entry");
   assert.equal(kw.jobs.length, 1, "the keyword match survives the warm cache");
 
   // And the richer entry now serves a reader that does not need text, without
   // a third request.
-  const before = withText + withoutText;
+  const before = reads.withText + reads.withoutText;
   const plain = await expandBoards({
     boards: board,
     roles: ["Engineer"],
@@ -3140,7 +3145,7 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
     defer_salary: true,
     max_age_ms: MAX_AGE,
   });
-  assert.equal(withText + withoutText, before, "a text-free read reuses the richer entry");
+  assert.equal(reads.withText + reads.withoutText, before, "a text-free read reuses the richer entry");
   assert.equal(plain.jobs.length, 1);
 });
 
@@ -3180,7 +3185,7 @@ test("a successful text-bearing read clears the board's failure marker", async (
     return {
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({
         jobs: [
           {
@@ -3251,7 +3256,7 @@ test("descriptions are not cached when nothing asked for them", async (t) => {
     ({
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       json: async () => ({
         jobs: [
           {
@@ -3306,7 +3311,7 @@ test("Workday refill caps detail attempts across boards and still returns other 
       resetBoardCache();
       let detailAttempts = 0;
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
+        const url = urlOf(input);
         if (url.includes("ashbyhq")) {
           return new Response(
             JSON.stringify({
@@ -3332,7 +3337,7 @@ test("Workday refill caps detail attempts across boards and still returns other 
             status: 200,
           });
         }
-        const offset = JSON.parse(String(init?.body)).offset as number;
+        const offset = rec(JSON.parse(typeof init?.body === "string" ? init.body : "{}")).offset as number;
         return new Response(
           JSON.stringify({
             total: 40,
