@@ -91,7 +91,13 @@ npm run test:catalog        # catalog only
 npm run test:mutation:file  # Stryker on files you changed
 ```
 
-Mutation testing is local and slow; CI runs the unit suite only.
+Mutation testing is local and slow; CI runs the unit suite only. Stryker
+runs the tests you name in `STRYKER_TESTS` under the same environment and
+network guard as `npm test`, so any built test file can be pointed at:
+
+```bash
+STRYKER_MUTATE=src/core/json.ts STRYKER_TESTS="dist/test/json.test.js" npx stryker run
+```
 
 CI also prunes development dependencies after the unit suite and smoke-tests
 the already-built MCP server. This checks the production dependency boundary;
