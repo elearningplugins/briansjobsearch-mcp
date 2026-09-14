@@ -372,13 +372,19 @@ A published-npm example lives in
 [docs/mcp-stdio-config.npm.example.json](docs/mcp-stdio-config.npm.example.json)
 for after release.
 
-Restart the client, then ask it to list its tools. All 16 should appear:
-`catalog_boards`, `deep_sweep`, `discover_bluesky`, `discover_hacker_news`,
-`discover_wellfound`, `expand_boards`, `expand_career_page`, `find_jobs`,
-`list_sources`, `plan_search`, `refine_search`, `render_report`, `scan_site`,
-`sweep_results`, `vendor_search`, and `verify_jobs`. `plan_search` and
-`list_sources` need no network, so they are the quickest check that the server
-is wired up correctly.
+Restart the client, then ask it to list its tools. Ten should appear:
+`catalog_boards`, `expand_boards`, `expand_career_page`, `find_jobs`,
+`list_sources`, `plan_search`, `render_report`, `scan_site`, `sweep_results`,
+and `verify_jobs`. `plan_search` and `list_sources` need no network, so they
+are the quickest check that the server is wired up correctly.
+
+Six more are registered but not listed: `deep_sweep`, `discover_bluesky`,
+`discover_hacker_news`, `discover_wellfound`, `refine_search`, and
+`vendor_search`. Each is an internal leg a search now runs on its own, and
+offering them spent about eighteen thousand tokens of a client's context on
+this server's own call graph before a single search ran. **They remain callable
+by name** — hiding is not removing, and nothing that already calls one of them
+breaks. Set `BJS_ADVANCED_TOOLS=1` to list them again.
 
 ### Once the repo is public
 
@@ -990,7 +996,7 @@ different queries for a real, live Senior QA Engineer role returned nothing.
 Its `/role/` browse pages do serve. `robots.txt` disallows `/search`, `/u/`,
 `/re/`, `/_jobs/` and the query-parameter job forms, and permits `/role/` and
 `/jobs/`; the sitemap it declares holds only marketing pages. So the browse
-pages are the one sanctioned way in, and `discover_wellfound` reads them:
+pages are the one sanctioned way in, and the Wellfound leg reads them:
 
 ```
 /role/r/<role>              the remote list
@@ -1003,9 +1009,14 @@ slug **does not 404**: `/role/r/nonsense-role-xyz` returns 200 with 51 unrelated
 jobs, so every result is filtered against the requested titles before being
 returned. Without that a typo yields a page of noise that looks like results.
 
-It returns URLs rather than jobs, because the browse page carries no trustworthy
-timestamp; `verify_jobs` then reads each posting, where Wellfound emits a proper
-schema.org `JobPosting` with `datePosted` and `baseSalary`.
+The browse page carries no trustworthy timestamp, so the leg reads each posting
+before returning it, where Wellfound emits a proper schema.org `JobPosting` with
+`datePosted` and `baseSalary`.
+
+This runs by itself. `find_jobs` and every sweep include the Wellfound leg, so
+there is no separate step to call; `discover_wellfound` remains callable for a
+Wellfound-only run, but it is hidden from the default tool list because running
+it alongside a sweep crawls the same pages twice and earns a 429 for both.
 
 **Wellfound rate-limits hard.** A burst of about ninety requests earned a 429 on
 every subsequent call, including postings that had read perfectly a minute

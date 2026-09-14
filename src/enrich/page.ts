@@ -1,4 +1,4 @@
-import { httpFetch } from "../core/http.js";
+import { httpFetch, BlockedError } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { cleanTitle } from "../core/normalize.js";
@@ -138,6 +138,10 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   });
   if (response.status === 404 || response.status === 410) {
     return { ...fallback(hit), closed: "gone", closedDetail: `HTTP ${response.status}` };
+  }
+  // A refusal is not an unreadable page, and returning null for it made a blocked posting indistinguishable from one with no job on it.
+  if (response.status === 401 || response.status === 403) {
+    throw new BlockedError(hit.url, response.status);
   }
   if (!response.ok) return null;
 

@@ -68,6 +68,15 @@ export interface CatalogSweepInput {
    */
   max_age_ms?: number;
   sources?: string[];
+  /**
+   * Plain location term for the Wellfound browse leg.
+   *
+   * The catalog itself slices by country and ignores this, but it has to live
+   * on the stored input rather than in a runner closure: two sweeps that differ
+   * only by location are different sweeps, and an identity key that cannot see
+   * it hands the second caller the first one's results.
+   */
+  location?: string;
   country?: string;
   industry?: string;
   freshness_hours?: number;

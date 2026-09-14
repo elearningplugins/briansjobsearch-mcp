@@ -1,27 +1,11 @@
-import { boardFromUrl, expandBoards } from "./expandBoards.js";
+import { boardFromUrl } from "./expandBoards.js";
+import { probeBoards } from "./boardProbe.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { SOURCES } from "./sources.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
 
-/**
- * Job boards named in Hacker News comments.
- *
- * The monthly "Who is hiring?" threads are twenty years of people posting where
- * to apply, and the Algolia index over them is public, keyless and dated. It is
- * the richest board source found so far by a wide margin: fifteen requests
- * returned 1,228 comments carrying 525 distinct boards, 230 of which this
- * catalog did not have.
- *
- * The search is for the *link*, not the words. Searching "hiring" finds
- * opinions about hiring; searching "ashbyhq.com" finds boards.
- *
- * What makes it different from the other sources is that people type these by
- * hand, so a quarter of them do not resolve — `jobs.ashbyhq.com/blog` is Ashby
- * writing about itself, and plenty of companies have since closed their board.
- * Nothing is written down until it has answered: a board that answers nothing
- * looks like coverage and costs a request on every sweep for ever.
- */
+/** Job boards named in Hacker News comments. */
 
 const ALGOLIA = "https://hn.algolia.com/api/v1/search_by_date";
 
@@ -55,8 +39,7 @@ export function boardsInComments(comments: Comment[] | null | undefined): BoardR
   for (const comment of Array.isArray(comments) ? comments : []) {
     const text = unescapeComment(comment?.comment_text);
     for (const match of text.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)) {
-      // The same reader a search hit goes through, so a platform's own pages
-      // name no board here either.
+      // The same reader a search hit goes through, so a platform's own pages name no board here either.
       const ref = boardFromUrl(match[0].replace(/[.,;:]+$/, ""));
       if (!ref) continue;
       const key = `${ref.source}:${ref.token}`;
@@ -73,10 +56,7 @@ export interface HackerNewsInput {
   /** Comments fetched per query. Algolia allows a thousand. */
   perQuery?: number;
   fetch?: (query: string) => Promise<Comment[]>;
-  /**
-   * Which candidates actually answer. Null skips the check, and then nothing
-   * is written down — an unverified board may be returned but is never learned.
-   */
+  /** Which candidates actually answer. */
   validate?: ((boards: BoardRef[]) => Promise<BoardRef[]>) | null;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
@@ -84,24 +64,17 @@ export interface HackerNewsInput {
 export interface HackerNewsResult {
   boards: BoardRef[];
   warnings: string[];
-  meta: { queries: number; comments: number; candidates: number; rejected: number; elapsed_ms: number };
+  meta: {
+    queries: number;
+    /** Queries that actually answered; zero means the source was not read at all. */
+    succeeded: number;
+    comments: number;
+    candidates: number;
+    rejected: number;
+    elapsed_ms: number;
+  };
 }
 
-/** Reads one board per candidate to see whether it is a board at all. */
-async function probeBoards(boards: BoardRef[]): Promise<BoardRef[]> {
-  if (!boards.length) return [];
-  const result = await expandBoards({
-    boards,
-    // Everything, because the question is whether the board answers rather
-    // than whether it is hiring today.
-    freshness_hours: 24 * 365 * 5,
-    include_undated: true,
-    defer_salary: true,
-    limit: 1,
-  });
-  const live = new Set(result.meta.boards.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`));
-  return boards.filter((b) => live.has(`${b.source}:${b.token}`));
-}
 
 export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Promise<HackerNewsResult> {
   const started = Date.now();
@@ -122,10 +95,12 @@ export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Pro
   const candidates = new Map<string, BoardRef>();
   const warnings: string[] = [];
   let comments = 0;
+  let succeeded = 0;
 
   for (const query of queries) {
     try {
       const hits = await fetchComments(query);
+      succeeded++;
       comments += hits.length;
       for (const ref of boardsInComments(hits)) candidates.set(`${ref.source}:${ref.token}`, ref);
     } catch (error) {
@@ -148,5 +123,5 @@ export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Pro
 
   const elapsed = Date.now() - started;
   log.info("hacker news discovery", { queries: queries.length, comments, candidates: found.length, kept: boards.length });
-  return { boards, warnings, meta: { queries: queries.length, comments, candidates: found.length, rejected, elapsed_ms: elapsed } };
+  return { boards, warnings, meta: { queries: queries.length, succeeded, comments, candidates: found.length, rejected, elapsed_ms: elapsed } };
 }

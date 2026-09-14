@@ -3,7 +3,7 @@ import type { ClosedReason } from "../enrich/types.js";
 import { log } from "../log.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { mapLimit, RateLimitedError } from "./http.js";
+import { mapLimit, withRequestCount, RateLimitedError, BlockedError, TransientError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
@@ -21,18 +21,12 @@ export interface VerifyJobsInput {
   freshness_hours?: number;
   /** Drop postings whose posted date could not be established. Default false. */
   drop_undated?: boolean;
-  /**
-   * Make an extra request per posting to confirm the link still resolves.
-   * Default true.
-   *
-   * Postings the page itself declares closed — a 404, a "position filled"
-   * notice, or an elapsed `validThrough` — are dropped either way. That costs
-   * no request and is the employer's own statement, so this flag does not and
-   * should not suppress it.
-   */
+  /** Make an extra request per posting to confirm the link still resolves. */
   require_live?: boolean;
   exclude?: string[];
   limit?: number;
+  /** Postings read at once. */
+  concurrency?: number;
 }
 
 export interface RejectedJob {
@@ -50,6 +44,18 @@ export interface VerifyJobsResult {
     after_freshness: number;
     after_liveness: number;
     returned: number;
+    /** Postings the host refused rather than answered. */
+    blocked: number;
+    /** How many of those were a 429 specifically, so a caller does not report a 403 as rate limiting. */
+    blocked_rate_limited: number;
+    /** Network requests this call actually issued, counted where they are sent — retries and redirect hops included. */
+    requests: number;
+    /** Returned but not liveness-checked, because the host refused the check. */
+    unverified_live: number;
+    /** How many of the refused liveness checks were a 429, so a caller can report rate limiting rather than a plain refusal. */
+    unverified_rate_limited: number;
+    /** Which of the returned postings those were, so a caller that filters further can recount them. */
+    unverified_urls: string[];
     elapsed_ms: number;
   };
 }
@@ -76,26 +82,8 @@ function excluded(job: Job, terms: string[]): boolean {
   return terms.some((term) => term.trim() && haystack.includes(term.toLowerCase().trim()));
 }
 
-/**
- * Turns a list of candidate posting URLs into verified job records — the second
- * half of the pipeline, without the search.
- *
- * This exists because the discovery half is better done by whoever already has
- * a working web search: a host AI running the plan_search queries never meets a
- * CAPTCHA. What it cannot do is read Greenhouse's `first_published` or confirm a
- * posting is still open. That is what this does, and the timestamps it reads
- * from the ATS are more trustworthy than any search engine's recency filter.
- */
-/**
- * Says why a posting was dropped, rather than only that it was.
- *
- * These four verdicts deserve different amounts of trust. A 404 is conclusive.
- * An elapsed `validThrough` is the weakest of them: employers set an expiry
- * once and rarely revisit it, so a live posting can carry a date months past
- * while still accepting applications. Reporting all four as "the posting is
- * closed" left no way to tell a filled role from a stale field, which is
- * exactly the judgement a caller asking "why is this job missing?" needs.
- */
+/** Turns a list of candidate posting URLs into verified job records — the second half of the pipeline, without the search. */
+/** Says why a posting was dropped, rather than only that it was. */
 export function closedReason(reason: ClosedReason, detail?: string): string {
   const because = detail ? ` (${detail})` : "";
   switch (reason) {
@@ -106,9 +94,7 @@ export function closedReason(reason: ClosedReason, detail?: string): string {
     case "stated-filled":
       return `the posting says it is closed${because}`;
     case "expired":
-      // Named as the employer's claim rather than as fact, because that is what
-      // it is, and because an unmaintained expiry date is a common false
-      // positive worth double-checking by hand.
+      // Named as the employer's claim rather than as fact, because that is what it is, and because an unmaintained expiry date is a common false positive worth double-checking by hand.
       return `the employer's stated expiry has passed${because}`;
   }
 }
@@ -152,7 +138,12 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
 
   // --- enrichment ---------------------------------------------------------
   let blocked = 0;
-  const enriched = await mapLimit(examined, 6, async (candidate) => {
+  let blockedRateLimited = 0;
+  let requests = 0;
+  let blockedLive = new Set<string>();
+  let livenessRateLimited = 0;
+  const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
+  const enrichment = await withRequestCount(() => mapLimit(examined, concurrency, async (candidate) => {
     let fields;
     try {
       fields = await enrich({
@@ -162,8 +153,13 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         source: sourceForUrl(candidate.url),
       });
     } catch (error) {
-      if (error instanceof RateLimitedError) {
+      if (
+        error instanceof RateLimitedError ||
+        error instanceof BlockedError ||
+        error instanceof TransientError
+      ) {
         blocked++;
+        if (error instanceof RateLimitedError) blockedRateLimited++;
         return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true };
       }
       throw error;
@@ -181,27 +177,28 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
-      // The enricher reads the whole page; the snippet is 400 characters and
-      // almost never reaches the pay, which is usually stated at the foot.
+      // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
-  });
+  }));
+  const enriched = enrichment.result;
+  requests += enrichment.requests;
 
   const open: Job[] = [];
   for (const entry of enriched) {
     if (entry.blocked || !entry.job) {
-      rejected.push({ url: entry.url, reason: "the host rate-limited or blocked the request; try again later" });
+      rejected.push({ url: entry.url, reason: "the host refused or failed the request; try again later" });
     } else if (entry.closed) rejected.push({ url: entry.url, reason: closedReason(entry.closed, entry.detail) });
     else if (!entry.job.title) rejected.push({ url: entry.url, reason: "no job posting could be read from the page" });
     else open.push(entry.job);
   }
 
   if (blocked) {
-    // Worth saying loudly: these postings are not gone, and a caller who reads
-    // the rejections as "dead" will wrongly drop live jobs.
+    // Worth saying loudly: these postings are not gone, and a caller who reads the rejections as "dead" will wrongly drop live jobs.
     warnings.push(
-      `${blocked} posting(s) could not be read because the host rate-limited the request. ` +
+      `${blocked} posting(s) could not be read because the host refused or failed the request` +
+        `${blockedRateLimited ? `, ${blockedRateLimited} of them rate-limited` : ""}. ` +
         "They are not closed — slow down and retry rather than treating them as gone.",
     );
   }
@@ -240,7 +237,12 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   // --- liveness -----------------------------------------------------------
   let live = fresh;
   if (requireLive) {
-    const outcome = await filterLive(fresh);
+    // The same concurrency enrichment used, because this refetches every posting against the same host and a burst here is the burst the caller asked us not to make.
+    const checked = await withRequestCount(() => filterLive(fresh, concurrency));
+    const outcome = checked.result;
+    requests += checked.requests;
+    blockedLive = new Set(outcome.blockedUrls);
+    livenessRateLimited = outcome.rateLimited;
     for (const dead of outcome.dead) {
       rejected.push({ url: dead.job.apply_url, reason: `not live: ${dead.reason}` });
     }
@@ -250,6 +252,15 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   const jobs = live.slice(0, limit);
+  // Counted against what is actually returned, because the limit can cut away the very postings the host refused to confirm.
+  const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
+  const unverifiedLive = unverifiedUrls.length;
+  if (unverifiedLive) {
+    warnings.push(
+      `${unverifiedLive} of the returned posting(s) were not liveness-checked because the host refused the check: ` +
+        `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their links are unconfirmed; retry later if you need certainty.`,
+    );
+  }
   log.info("verified postings", { submitted: examined.length, returned: jobs.length });
 
   return {
@@ -262,6 +273,12 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       after_freshness: fresh.length,
       after_liveness: live.length,
       returned: jobs.length,
+      blocked,
+      blocked_rate_limited: blockedRateLimited,
+      requests,
+      unverified_live: unverifiedLive,
+      unverified_rate_limited: livenessRateLimited,
+      unverified_urls: unverifiedUrls,
       elapsed_ms: Date.now() - started,
     },
   };
@@ -283,6 +300,12 @@ function empty(
       after_freshness: 0,
       after_liveness: 0,
       returned: 0,
+      blocked: 0,
+      blocked_rate_limited: 0,
+      requests: 0,
+      unverified_live: 0,
+      unverified_rate_limited: 0,
+      unverified_urls: [],
       elapsed_ms: Date.now() - started,
     },
   };

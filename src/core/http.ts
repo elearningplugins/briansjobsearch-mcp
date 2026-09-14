@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
 import { assertPublicRedirectUrl } from "./safeUrl.js";
@@ -28,6 +29,17 @@ export interface FetchOptions {
    * between bounding what we ask for and bounding what we spend.
    */
   signal?: AbortSignal;
+}
+
+/** The host refused to serve the page at all, which says nothing about whether the posting is open. */
+export class BlockedError extends Error {
+  constructor(
+    public readonly url: string,
+    public readonly status: number,
+  ) {
+    super(`blocked ${status}: ${url}`);
+    this.name = "BlockedError";
+  }
 }
 
 export class RateLimitedError extends Error {
@@ -629,6 +641,31 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
   return release;
 }
 
+/** One frame per counting scope, chained so a nested scope also credits its parent. */
+interface RequestTally {
+  n: number;
+  parent?: RequestTally;
+}
+
+const requestTally = new AsyncLocalStorage<RequestTally>();
+
+/**
+ * Counts the network requests `fn` issues, at the point they are actually sent
+ * — retries and redirect hops included, because those are requests the host
+ * saw. A caller that counts candidates instead reported two for the three
+ * fetches a Greenhouse posting takes when its structured API misses and the
+ * page is read as a fallback.
+ */
+export async function withRequestCount<T>(fn: () => Promise<T>): Promise<{ result: T; requests: number }> {
+  const tally: RequestTally = { n: 0, parent: requestTally.getStore() };
+  const result = await requestTally.run(tally, fn);
+  return { result, requests: tally.n };
+}
+
+function noteRequest(): void {
+  for (let tally = requestTally.getStore(); tally; tally = tally.parent) tally.n++;
+}
+
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
   // An explicit signal wins; otherwise a request inherits whatever deadline the
   // work around it is running under. See deadline.ts for why the sweep's
@@ -655,6 +692,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         // host opens a pool for that host too, and this is the only point every
         // origin actually contacted passes through.
         noteOrigin(nextUrl);
+        noteRequest();
         try {
           const response = await fetch(nextUrl, {
             ...rest,

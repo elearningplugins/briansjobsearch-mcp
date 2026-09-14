@@ -22,15 +22,15 @@ const ALL_TOOLS = [
   "refine_search",
 ] as const;
 
-const READ_ONLY = [
+/** Read-only and genuinely reaching an outside service. */
+const READ_ONLY_OPEN_WORLD = [
   "verify_jobs",
   "discover_wellfound",
-  "list_sources",
-  "catalog_boards",
   "expand_career_page",
-  "sweep_results",
-  "refine_search",
 ] as const;
+
+/** Read-only and reaching nothing outside this process. */
+const READ_ONLY_LOCAL = ["list_sources", "catalog_boards", "sweep_results", "refine_search"] as const;
 
 const OPEN_WORLD_SIDE_EFFECT = [
   "find_jobs",
@@ -50,10 +50,16 @@ test("every documented tool has annotations with the expected hints", () => {
     assert.equal(typeof a.readOnlyHint, "boolean");
   }
 
-  for (const name of READ_ONLY) {
+  for (const name of READ_ONLY_OPEN_WORLD) {
     const a = TOOL_ANNOTATIONS[name]!;
     assert.equal(a.readOnlyHint, true, `${name} should be read-only`);
     assert.equal(a.openWorldHint, true, `${name} should be open-world`);
+  }
+
+  for (const name of READ_ONLY_LOCAL) {
+    const a = TOOL_ANNOTATIONS[name]!;
+    assert.equal(a.readOnlyHint, true, `${name} should be read-only`);
+    assert.equal(a.openWorldHint, false, `${name} reaches nothing outside this process`);
   }
 
   for (const name of OPEN_WORLD_SIDE_EFFECT) {

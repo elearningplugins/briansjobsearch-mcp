@@ -9,15 +9,7 @@ export interface Job {
   company: string;
   location: string;
   remote: boolean;
-  /**
-   * How the job is worked, where the platform states it outright.
-   *
-   * `remote` was a boolean, so "hybrid" — which most ATSs publish as its own
-   * value — had nowhere to go and collapsed into the same `false` as a
-   * five-days-in-the-office job. Null when the posting does not say; never
-   * inferred from anything but the platform's own field or an explicit word in
-   * the location text.
-   */
+  /** How the job is worked, where the platform states it outright. */
   workplace?: Workplace | null;
   posted_at: string | null;
   freshness_confidence: FreshnessConfidence;
@@ -25,11 +17,7 @@ export interface Job {
   source: string;
   apply_url: string;
   snippet: string;
-  /**
-   * Pay as the posting states it, verbatim — "$135,000-$170,000", "€70K - €95K",
-   * "$35 - $42 per hour". Null when the posting does not say. Never inferred or
-   * estimated: a wrong salary is worse than no salary.
-   */
+  /** Pay as the posting states it, verbatim — "$135,000-$170,000", "€70K - €95K", "$35 - $42 per hour". */
   salary: string | null;
 }
 
@@ -38,47 +26,26 @@ export interface FindJobsInput {
   keywords?: string[];
   location?: string;
   remote?: boolean;
-  /**
-   * How far role widening reaches on the catalog leg: "near" or "broad".
-   * Defaults to broad, which is what widening has always done.
-   */
+  /** How far role widening reaches on the catalog leg: "near" or "broad". */
   role_breadth?: "near" | "broad";
   freshness_hours?: number;
   seniority?: string;
   sources?: string[];
   exclude?: string[];
   limit?: number;
-  /**
-   * Read the whole board behind every Greenhouse, Lever and Ashby hit. Default
-   * true, and it is what lets a run see postings published today — search
-   * ranking cannot. Set false only to reproduce a search-only result.
-   */
+  /** Read the whole board behind every Greenhouse, Lever and Ashby hit. */
   expand_boards?: boolean;
-  /**
-   * Read the shipped catalog and the cross-company platform indexes as well as
-   * the boards search hits reveal. Default true. On plan_search, false also
-   * skips the default full_sweep background crawl (search-only).
-   */
+  /** Read the shipped catalog and the cross-company platform indexes as well as the boards search hits reveal. */
   use_catalog?: boolean;
   /** How long the catalog sweep may spend, in milliseconds. Default 12000. */
   catalog_budget_ms?: number;
-  /**
-   * How long the cross-company index leg may spend, in milliseconds. Default
-   * 8000 (VENDOR_BUDGET_MS).
-   *
-   * The request cap bounds how many requests it makes, not how long they take,
-   * and this leg runs inside the caller's deadline like the sweep does.
-   */
+  /** How long the cross-company index leg may spend, in milliseconds. */
   vendor_budget_ms?: number;
   /** Dataset country to narrow the catalog slice to, e.g. "united states". */
   catalog_country?: string;
   /** Dataset industry to narrow the catalog slice to, e.g. "computer software". */
   catalog_industry?: string;
-  /**
-   * Start an exhaustive catalog sweep automatically and include adjacent titles
-   * in the search plan. Default true for plan_search; the budgeted 12s catalog
-   * sample in find_jobs is skipped when this is on — poll sweep_results instead.
-   */
+  /** Start an exhaustive catalog sweep automatically and include adjacent titles in the search plan. */
   full_sweep?: boolean;
 }
 
@@ -91,12 +58,12 @@ export interface FindJobsMeta {
     after_freshness: number;
     after_liveness: number;
     returned: number;
+    /** Returned but not liveness-checked, because the host refused the check. */
+    unverified_live: number;
   };
-  /**
-   * What the catalog sweep read, when one ran. Reported so a caller can say
-   * "50 of 2,477 catalogued boards" rather than implying the platform was
-   * searched.
-   */
+  /** Exactly which returned postings those were, so a caller can mark those links unconfirmed. */
+  unverified_urls: string[];
+  /** What the catalog sweep read, when one ran. */
   /** The cross-company platform indexes leg, when it ran. */
   vendor?: {
     queries: number;
@@ -112,6 +79,18 @@ export interface FindJobsMeta {
     pages: number;
     exhausted: boolean;
     jobs_found: number;
+    elapsed_ms: number;
+  };
+  /** The Wellfound role-page leg, when it ran. */
+  wellfound?: {
+    pages_read: number;
+    urls_found: number;
+    jobs_found: number;
+    rate_limited: boolean;
+    /** Returned but not liveness-checked, because Wellfound refused the check. */
+    unverified_live: number;
+    /** Network requests the leg actually issued, counted where they are sent — retries and redirect hops included. */
+    requests: number;
     elapsed_ms: number;
   };
   /** When full_sweep started a background catalog read. Poll sweep_results. */

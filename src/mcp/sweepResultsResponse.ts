@@ -14,10 +14,14 @@ function buildPayload(
   jobs: Job[],
   next_step: string,
   baseSince: number,
-): SweepView & { next_step: string } {
+): Omit<SweepView, "cursors"> & { next_step: string; search_id: string } {
   const paginated = jobs.length < view.jobs.length;
-  const next_cursor = paginated ? baseSince + jobs.length : view.next_cursor;
-  return { ...view, jobs, next_cursor, next_step };
+  // Resumed from the slot the last shown job occupies, not from a count of the jobs shown.
+  const lastShown = view.cursors[jobs.length - 1];
+  const next_cursor = paginated && lastShown !== undefined ? lastShown + 1 : view.next_cursor;
+  const { cursors, ...rest } = view;
+  // `search_id` is the same value under the name a comprehensive run uses.
+  return { ...rest, jobs, next_cursor, next_step, search_id: view.id };
 }
 
 /** Build a schema-valid sweep_results payload that fits under the byte cap. */
@@ -40,9 +44,11 @@ export function sweepResultsStructured(
       break;
     }
     jobs = jobs.slice(0, Math.floor(jobs.length / 2));
+    // The same cursor buildPayload computes, not a count of jobs shown: a retired slot makes the two differ, and the instruction quoting the second sends the caller back to a job the payload already handed over.
+    const resumeAt = view.cursors[jobs.length - 1];
     next_step =
       `${opts.next_step} Showing ${jobs.length} of ${view.jobs.length} new job(s) in this page; ` +
-      `call again with since: ${baseSince + jobs.length} for the rest.`;
+      `call again with since: ${resumeAt !== undefined ? resumeAt + 1 : view.next_cursor} for the rest.`;
   }
 
   const minimal = buildPayload(view, [], opts.next_step, baseSince);

@@ -3,7 +3,7 @@ import { log } from "../log.js";
 import { createProviderAsync, type SearchProvider } from "../providers/index.js";
 import { dedupe } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
-import { RateLimitedError, mapLimit } from "./http.js";
+import { RateLimitedError, BlockedError, TransientError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
 import { filterLive } from "./liveness.js";
 import { jobId, normalizeRoles } from "./normalize.js";
@@ -15,26 +15,17 @@ import { searchRolesForFullSweep } from "./planSearchRun.js";
 import { startFullSweep } from "./sweepRunner.js";
 import type { SweepHandle } from "./sweepJobs.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
+import { wellfoundLeg, WELLFOUND_DIRECT } from "./wellfoundLeg.js";
+import { selectRoutes, normalizeSources } from "./routeRegistry.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
 export const MAX_LIMIT = 50;
-/**
- * Challenges tolerated before a search that has produced nothing is abandoned.
- *
- * Measured in #7: a scraped provider blocked every one of fifteen queries, and
- * the pacer's five cool-offs turned that into a twenty-eight minute run that
- * returned five irrelevant jobs. Two is enough to tell a blocked provider from
- * one bad query.
- */
+/** Challenges tolerated before a search that has produced nothing is abandoned. */
 const FAIL_FAST_CHALLENGES = 2;
 const DEFAULT_LIMIT = 25;
-/**
- * Enrichment and liveness both fetch pages, so the candidate pool is capped.
- * Raise it (BJS_MAX_CANDIDATES) when measuring coverage, where truncating the
- * pool silently caps recall.
- */
+/** Enrichment and liveness both fetch pages, so the candidate pool is capped. */
 const MAX_CANDIDATES = (() => {
   const configured = Number(process.env.BJS_MAX_CANDIDATES);
   return Number.isFinite(configured) && configured > 0 ? configured : 120;
@@ -49,6 +40,8 @@ export interface FindJobsDeps {
   sweep?: typeof catalogSweep;
   /** Stand in for the cross-company vendor index. Only for tests. */
   vendorSearch?: typeof vendorSearch;
+  /** Stand in for the Wellfound role-page leg. Only for tests. */
+  wellfound?: typeof wellfoundLeg;
   /** Stand in for full-sweep kickoff. Only for tests. */
   startFullSweep?: (input: FindJobsInput) => SweepHandle;
 }
@@ -67,16 +60,7 @@ export function looksLikeJobPosting(url: string): boolean {
   }
 }
 
-/**
- * A hit must actually live on the platform its query targeted.
- *
- * Some engines quietly ignore a `site:` operator and answer with whatever they
- * feel like — a Bing query for `site:greenhouse.io` came back with Spanish
- * health news. Without this guard those become `source: "web"` postings and
- * pollute the results. Mirrors the `expectedDomain` check in the Brian's Job
- * Search extension's search-parser. Sources with no fixed domains (the generic
- * careers-page sweeps) have nothing to check against, so they pass.
- */
+/** A hit must actually live on the platform its query targeted. */
 export function matchesTargetSource(url: string, sourceSlug: string): boolean {
   const source = getSource(sourceSlug);
   if (!source || source.domains.length === 0) return true;
@@ -106,10 +90,7 @@ function rank(a: Job, b: Job): number {
   return bt - at;
 }
 
-/**
- * The whole pipeline: discovery -> enrichment -> dedupe -> freshness -> liveness.
- * Degrades rather than throwing; every loss of coverage lands in `warnings`.
- */
+/** The whole pipeline: discovery -> enrichment -> dedupe -> freshness -> liveness. */
 export async function findJobs(
   input: FindJobsInput,
   deps: FindJobsDeps = {},
@@ -142,11 +123,52 @@ async function runPipeline(
     return emptyResult(provider.name, [], warnings.concat("No roles were provided."), started);
   }
 
+  // Normalized once here, so routing and execution can never read different lists.
+  const requestedSources = normalizeSources(input.sources);
+  input = { ...input, sources: requestedSources };
+  const sources = resolveSources(requestedSources);
+  const selection = selectRoutes(requestedSources);
+  if (input.sources?.length && sources.length !== input.sources.length) {
+    const known = new Set(sources.map((s) => s.slug));
+    // A token the registry recognises is never "unknown", even when it names a stage or a cadence rather than a platform; those are explained below.
+    const recognised = new Set([...selection.cadence_only, ...selection.caller_directed, ...selection.internal]);
+    const unknown = input.sources.filter((s) => !known.has(s) && !recognised.has(s.trim().toLowerCase()));
+    if (unknown.length) {
+      warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
+    }
+  }
+  // Naming a refresh route looked like it enabled something; it never could, so say so rather than silently ignoring it.
+  if (selection.cadence_only.length) {
+    warnings.push(
+      `${selection.cadence_only.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
+        "a search neither starts nor suppresses them. See board_refresh in list_sources.",
+    );
+  }
+  // Naming one of these looked selectable and then failed as "unknown", because the URL or domain it needs cannot travel in a `sources` array.
+  if (selection.caller_directed.length) {
+    const tools = selection.caller_directed.map((t) => (t === "career-page" ? "expand_career_page" : "scan_site"));
+    warnings.push(
+      `${selection.caller_directed.join(" and ")} cannot be selected through \`sources\`: each needs a URL or domain to point at. ` +
+        `Call ${tools.join(" and ")} instead.`,
+    );
+  }
+  if (selection.internal.length) {
+    warnings.push(
+      `${selection.internal.join(" and ")} run as stages of a search rather than as platforms you name; ` +
+        "`sources` selects platforms, and every selected platform goes through them.",
+    );
+  }
+  if (!sources.length) {
+    return emptyResult(provider.name, [], warnings.concat("No valid sources to search."), started);
+  }
+
+  // Started only once the sources are known to be runnable, because a sweep begun before the "no valid sources" return held one of two slots for a search that never happened.
   let sweepMeta: FindJobsResult["meta"]["sweep"];
   let backgroundSweepRunning = false;
   if (fullSweepRequested) {
     const start = deps.startFullSweep ?? startFullSweep;
-    const handle = start({ ...input, roles });
+    // The runnable slugs, not what the caller typed: two requests that execute the same routes must reach the same sweep rather than starting one each.
+    const handle = start({ ...input, roles, sources: sources.map((source) => source.slug) });
     if (handle.status === "rejected") {
       warnings.push(handle.rejection_reason ?? "Could not start a catalog sweep.");
     } else {
@@ -160,15 +182,6 @@ async function runPipeline(
 
   const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
 
-  const sources = resolveSources(input.sources);
-  if (input.sources?.length && sources.length !== input.sources.length) {
-    const known = new Set(sources.map((s) => s.slug));
-    const unknown = input.sources.filter((s) => !known.has(s));
-    warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
-  }
-  if (!sources.length) {
-    return emptyResult(provider.name, [], warnings.concat("No valid sources to search."), started);
-  }
 
   // --- discovery -----------------------------------------------------------
   const queries = buildQueries({ ...input, roles: searchRoles, sources: sources.map((s) => s.slug) });
@@ -192,10 +205,7 @@ async function runPipeline(
     } catch (error) {
       if (error instanceof RateLimitedError) {
         rateLimited++;
-        // A provider that has blocked the first few queries and produced
-        // nothing has made up its mind. Waiting out five cool-offs to prove it
-        // costs twenty-five minutes and returns the same nothing, long after
-        // the host that asked has given up. Stop now and say why.
+        // A provider that has blocked the first few queries and produced nothing has made up its mind.
         if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
           abandoned = true;
           return [] as RawHit[];
@@ -237,20 +247,8 @@ async function runPipeline(
     warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
   }
   // --- cross-company indexes ------------------------------------------------
-  // SmartRecruiters and Workable are the only two platforms that run a public
-  // index across every company on them, so one request each answers for all of
-  // them, with the platform's own timestamps. Measured in #12 (npm run
-  // bench:order, ten trials): running this before the catalog took a run from
-  // 126 jobs to 178 and the first job from 4.0s to 2.2s, and every trial found
-  // something instead of nine in ten. deep_sweep has done this from the start;
-  // find_jobs is the route for hosts with no search of their own, so it is the
-  // one that least deserves to be missing it.
-  //
-  // Skipped only when the caller has narrowed to platforms these two are not
-  // among; an index that cannot answer for the platforms asked about is two
-  // wasted requests and, worse, results from a platform nobody asked for.
-  // Skipped too under use_catalog: false, which is documented as reproducing a
-  // search-only run — an index read is not search, however cheap it is.
+
+  // SmartRecruiters and Workable are the only two platforms that run a public index across every company on them, so one request each answers for all of them, with the platform's own timestamps.
   const vendorPlatforms = ["smartrecruiters", "workable"];
   const vendorAsked =
     !backgroundSweepRunning &&
@@ -265,21 +263,15 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         exclude: input.exclude,
         remote: input.remote,
-        // Widened, as vendor_search's own default is. Measured against a live
-        // index while writing this: roles: ["QA Engineer"] unwidened returned
-        // 0 jobs in 2.3s, because the index keyword-searches descriptions and
-        // the titles it comes back with say "Quality Assurance Engineer". The
-        // same call widened returned 45 in 6.3s. Bounded by MAX_VENDOR_QUERIES
-        // either way, so the cost of widening is seconds, not unboundedness.
+        // The selected platforms, not every platform then filtered afterwards: filtering cannot undo the requests made or the boards learned from a platform the caller did not ask for.
+        sources: input.sources,
+        // Widened, as vendor_search's own default is.
         widen_roles: true,
-        // On a clock, for the same reason the sweep is: the request cap bounds
-        // how many requests this makes, not how long they take, and a leg that
-        // overruns the host's deadline returns nothing at all.
+        // On a clock, for the same reason the sweep is: the request cap bounds how many requests this makes, not how long they take, and a leg that overruns the host's deadline returns nothing at all.
         budget_ms: input.vendor_budget_ms ?? VENDOR_BUDGET_MS,
         limit: Math.max(limit * 2, 50),
       });
-      // The index answers for both platforms at once, so a caller who named
-      // only one of them still has to be given only that one.
+      // The index answers for both platforms at once, so a caller who named only one of them still has to be given only that one.
       vendorJobs = input.sources?.length
         ? vendor.jobs.filter((job) => sources.some((s) => s.slug === job.source))
         : vendor.jobs;
@@ -287,22 +279,52 @@ async function runPipeline(
       vendorMetaOut = { ...vendor.meta, jobs_found: vendorJobs.length };
       log.info("vendor index complete", { queries: vendor.meta.queries, found: vendorJobs.length });
     } catch (error) {
-      // Two of the platforms going quiet should cost this run those two
-      // platforms, not the run.
+      // Two of the platforms going quiet should cost this run those two platforms, not the run.
       warnings.push(
         `The cross-company platform indexes (SmartRecruiters, Workable) failed, so this run did not see them: ${String(error)}`,
       );
     }
   }
 
+  // --- Wellfound role pages -------------------------------------------------
+  let wellfoundJobs: Job[] = [];
+  // The leg already read and liveness-checked every posting it returns, so checking them again here was a third request to the one host documented to rate-limit hard.
+  const wellfoundVerified = new Set<string>();
+  let wellfoundUnverified = new Set<string>();
+  let wellfoundMetaOut: FindJobsResult["meta"]["wellfound"];
+  const wellfoundAsked =
+    !backgroundSweepRunning &&
+    roles.length > 0 &&
+    selectRoutes(input.sources).routes.some((route) => route.id === "wellfound-roles");
+  if (wellfoundAsked) {
+    // wellfoundLeg never throws: a leg that fails comes back as a warning.
+    const found = await (deps.wellfound ?? wellfoundLeg)({
+      roles,
+      location: input.location,
+      freshness_hours: freshnessHours,
+      exclude: input.exclude,
+      remote: input.remote,
+      // Bounded, because this runs inside a host's request deadline.
+      ...WELLFOUND_DIRECT,
+    });
+    wellfoundJobs = found.jobs;
+    for (const job of found.jobs) wellfoundVerified.add(job.apply_url);
+    wellfoundUnverified = new Set(found.meta.unverified_urls);
+    warnings.push(...found.warnings);
+    wellfoundMetaOut = {
+      pages_read: found.meta.pages.length,
+      urls_found: found.meta.urls_found,
+      jobs_found: found.meta.jobs,
+      rate_limited: found.meta.rate_limited,
+      unverified_live: found.meta.unverified_live,
+      requests: found.meta.requests,
+      elapsed_ms: found.meta.elapsed_ms,
+    };
+  }
+
   // --- catalog sweep --------------------------------------------------------
-  // The half of the run that does not depend on ranking at all. Search reveals
-  // a board only when that board has an indexed posting matching the query,
-  // which a posting published today never has — so a board nobody has linked to
-  // is invisible, and so is everything on it. The catalog names tokens outright.
-  //
-  // Bounded by a clock, because this runs inside a host's request deadline and
-  // an overrun returns nothing at all.
+
+  // The half of the run that does not depend on ranking at all.
   let catalogJobs: Job[] = [];
   let catalogMetaOut: FindJobsResult["meta"]["catalog"];
   if (!backgroundSweepRunning && input.use_catalog !== false && input.expand_boards !== false) {
@@ -328,19 +350,31 @@ async function runPipeline(
     }
   }
 
-  if (!rawHits.length && !catalogJobs.length && !vendorJobs.length) {
+  if (!rawHits.length && !catalogJobs.length && !vendorJobs.length && !wellfoundJobs.length) {
     return emptyResult(provider.name, sources.map((s) => s.slug), warnings.concat("No postings matched this search."), started);
   }
 
   // --- enrichment ----------------------------------------------------------
+
   // Dedupe on URL before enriching so we do not fetch the same posting twice.
   const uniqueHits = [...new Map(rawHits.map((hit) => [hit.url, hit])).values()].slice(0, MAX_CANDIDATES);
   if (rawHits.length > MAX_CANDIDATES) {
     warnings.push(`Examined the first ${MAX_CANDIDATES} of ${rawHits.length} candidates.`);
   }
 
+  let refusedEnrichment = 0;
   const enriched = await mapLimit(uniqueHits, 6, async (hit) => {
-    const fields = await enrich(hit);
+    let fields;
+    try {
+      fields = await enrich(hit);
+    } catch (error) {
+      // One host refusing must not lose the search, catalog, vendor and Wellfound results this run already has.
+      if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError) {
+        refusedEnrichment++;
+        return null;
+      }
+      throw error;
+    }
     const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
     const job: Job = {
       id: jobId(fields.apply_url),
@@ -354,26 +388,23 @@ async function runPipeline(
       source: fields.source || sourceForUrl(fields.apply_url),
       apply_url: fields.apply_url,
       snippet: fields.snippet,
-      // The enricher reads the whole page; the snippet is 400 characters and
-      // almost never reaches the pay, which is usually stated at the foot.
+      // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: Boolean(fields.closed) };
   });
 
-  const openJobs = enriched.filter((entry) => !entry.closed && entry.job.title).map((entry) => entry.job);
+  if (refusedEnrichment) {
+    warnings.push(
+      `${refusedEnrichment} candidate posting(s) could not be read because the host refused or failed the request. ` +
+        "They are not closed — they are simply unread, and retrying later may return them.",
+    );
+  }
+  const openJobs = enriched.filter((entry) => entry !== null && !entry.closed && entry.job.title).map((entry) => entry!.job);
 
   // --- board expansion ------------------------------------------------------
-  // Without this step nothing published today can ever be returned, however many
-  // queries ran. Search engines rank on accumulated links, so a posting hours
-  // old is invisible to them — but the company that published it ranks fine, and
-  // Greenhouse, Lever and Ashby each serve a whole board, with authoritative
-  // timestamps, in one request. So every hit is worth reading as a pointer to a
-  // board, including the stale ones that are useless as jobs.
-  //
-  // This belongs here rather than in the caller's hands: a run that skips it
-  // still returns jobs and still looks successful, which is exactly what makes
-  // the omission so easy to miss.
+
+  // Without this step nothing published today can ever be returned, however many queries ran.
   let boardJobs: Job[] = [];
   const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])];
   if (input.expand_boards !== false && expandableUrls.length) {
@@ -381,10 +412,7 @@ async function runPipeline(
       const expanded = await expandBoards({
         urls: expandableUrls,
         freshness_hours: freshnessHours,
-        // Raw, not widened: expand_boards widens for itself, and widening an
-        // already-widened list is not idempotent. A second pass carries "QA
-        // Engineer" all the way to "Software Engineer", and the run fills with
-        // postings nobody asked for.
+        // Raw, not widened: expand_boards widens for itself, and widening an already-widened list is not idempotent.
         roles,
         exclude: input.exclude,
         remote: input.remote,
@@ -397,9 +425,7 @@ async function runPipeline(
         found: boardJobs.length,
       });
     } catch (error) {
-      // Discovery already produced results; losing the expansion should degrade
-      // the run, not fail it — but say so, because the run is now blind to
-      // anything posted today.
+      // Discovery already produced results; losing the expansion should degrade the run, not fail it — but say so, because the run is now blind to anything posted today.
       warnings.push(
         "Board expansion failed, so this run cannot include postings published in the last day or so: " +
           String(error),
@@ -410,7 +436,7 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs]).filter((job) =>
+  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter((job) =>
     !excluded(job, input.exclude ?? []) && (input.remote === undefined || job.remote === input.remote),
   );
   const fresh = filterFreshness(deduped, freshnessHours, now);
@@ -423,9 +449,16 @@ async function runPipeline(
   }
 
   const ranked = [...fresh.kept].sort(rank).slice(0, limit * 2);
+  const alreadyChecked = ranked.filter((job) => wellfoundVerified.has(job.apply_url));
+  const toCheck = ranked.filter((job) => !wellfoundVerified.has(job.apply_url));
   const liveness = deps.skipLiveness
-    ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }> }
-    : await filterLive(ranked);
+    ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }>, blocked: 0, blockedUrls: [] as string[] }
+    : await filterLive(toCheck).then((outcome) => ({
+        ...outcome,
+        // Restored in rank order, because the leg's postings skipped the check rather than failing it.
+        live: ranked.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)),
+        blockedUrls: [...outcome.blockedUrls, ...alreadyChecked.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url)],
+      }));
 
   if (liveness.dead.length) {
     log.info("dropped dead postings", liveness.dead.map((d) => `${d.job.apply_url} (${d.reason})`));
@@ -433,6 +466,16 @@ async function runPipeline(
   }
 
   const jobs = liveness.live.slice(0, limit);
+  // The tool promises every apply_url was checked, so a posting the host refused to confirm has to say so rather than pass as verified.
+  const blockedLive = new Set(liveness.blockedUrls);
+  const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
+  const unverifiedLive = unverifiedUrls.length;
+  if (unverifiedLive) {
+    warnings.push(
+      `${unverifiedLive} of the returned posting(s) could not be liveness-checked because the host refused the check: ` +
+        `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`,
+    );
+  }
   if (!jobs.length) warnings.push("No live postings matched this search in the requested window.");
 
   return {
@@ -447,8 +490,11 @@ async function runPipeline(
         after_freshness: fresh.kept.length,
         after_liveness: liveness.live.length,
         returned: jobs.length,
+        unverified_live: unverifiedLive,
       },
+      unverified_urls: unverifiedUrls,
       vendor: vendorMetaOut,
+      wellfound: wellfoundMetaOut,
       catalog: catalogMetaOut,
       sweep: sweepMeta,
       elapsed_ms: Date.now() - started,
@@ -468,7 +514,8 @@ function emptyResult(
     meta: {
       queried_sources: queried,
       provider,
-      counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0 },
+      counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, unverified_live: 0 },
+      unverified_urls: [],
       elapsed_ms: Date.now() - started,
     },
   };

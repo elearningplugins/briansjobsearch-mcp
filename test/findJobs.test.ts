@@ -6,12 +6,15 @@ import type { SearchProvider } from "../src/providers/index.js";
 import { RateLimitedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
 
-/**
- * find_jobs is the route for hosts with no web search of their own — the one
- * that timed out under a scraping provider in #5. These prove the catalog sweep
- * is wired into it, and bounded, without touching the network: the provider and
- * the sweep are both stubs.
- */
+// The Wellfound role-page leg is a default leg now (#73).
+const stubWellfound = async () => ({
+  jobs: [],
+  warnings: [],
+  meta: { pages: [], unreachable: 0, planned: 0, read: 0, stopped: null, failed: false, failure_reason: null, rate_limited: false, refused: 0, requests: 1, urls_found: 0, urls_verified: 0, unverified_live: 0, unverified_urls: [], jobs: 0, elapsed_ms: 0 },
+});
+
+
+/** find_jobs is the route for hosts with no web search of their own — the one that timed out under a scraping provider in #5. */
 const emptyProvider: SearchProvider = {
   name: "stub",
   search: async () => [],
@@ -74,7 +77,7 @@ test("a run with no search results still returns what the catalog found", async 
   const { sweep } = stubSweep([catalogJob("second-nature")]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.equal(result.jobs.length, 1);
   assert.equal(result.jobs[0]?.company, "second-nature");
@@ -107,7 +110,7 @@ test("the run reports what the sweep read, not just what it found", async () => 
   const { sweep } = stubSweep([catalogJob("acme")]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.deepEqual(result.meta.catalog, {
     boards_read: 50,
@@ -123,7 +126,7 @@ test("the sweep's warnings reach the caller, so a partial read is never silent",
   const { sweep } = stubSweep([], ["Read 50 of 608 catalogued board(s) before the budget ran out."]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.ok(result.warnings.some((w) => w.includes("50 of 608")));
 });
@@ -140,7 +143,7 @@ test("the caller's filters are handed to the sweep rather than applied afterward
       freshness_hours: 48,
       limit: 10,
     },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], {
@@ -151,9 +154,7 @@ test("the caller's filters are handed to the sweep rather than applied afterward
     freshness_hours: 48,
     exclude: undefined,
     remote: undefined,
-    // Passed through like every other filter: the sweep decides how far a role
-    // widens, and a caller who wants QA without hardware test roles has to be
-    // able to say so on this leg too.
+    // Passed through like every other filter: the sweep decides how far a role widens, and a caller who wants QA without hardware test roles has to be able to say so on this leg too.
     role_breadth: undefined,
     limit: 10,
     budget_ms: 5_000,
@@ -164,7 +165,7 @@ test("use_catalog: false reproduces the search-only run", async () => {
   const { calls, sweep } = stubSweep([catalogJob("acme")]);
   const result = await findJobs(
     { roles: ["QA Engineer"], use_catalog: false },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.deepEqual(calls, []);
   assert.deepEqual(result.jobs, []);
@@ -172,12 +173,11 @@ test("use_catalog: false reproduces the search-only run", async () => {
 });
 
 test("expand_boards: false turns the catalog off too", async () => {
-  // The catalog only pays off through board expansion, so asking for a
-  // search-only result and getting expanded boards anyway would be a lie.
+  // The catalog only pays off through board expansion, so asking for a search-only result and getting expanded boards anyway would be a lie.
   const { calls, sweep } = stubSweep([catalogJob("acme")]);
   const result = await findJobs(
     { roles: ["QA Engineer"], expand_boards: false },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.deepEqual(calls, []);
   assert.equal(result.meta.catalog, undefined);
@@ -189,19 +189,18 @@ test("a sweep that throws degrades the run instead of failing it", async () => {
   }) as never;
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.deepEqual(result.jobs, []);
   assert.ok(result.warnings.some((w) => /catalog file went missing/.test(w)));
 });
 
 test("a search that returns nothing is no longer the end of the run", async () => {
-  // This is the #5 failure exactly: search rate-limited into silence. Before
-  // the catalog, find_jobs bailed here and reported "no postings matched".
+  // This is the #5 failure exactly: search rate-limited into silence.
   const { calls, sweep } = stubSweep([catalogJob("second-nature")]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.equal(calls.length, 1, "the sweep runs even when search found nothing to expand");
   assert.equal(result.jobs.length, 1);
@@ -216,15 +215,13 @@ test("a run where both search and the catalog come back empty says so plainly", 
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.deepEqual(result.jobs, []);
   assert.ok(result.warnings.some((w) => /No postings matched this search/.test(w)));
 });
 
-// ---------------------------------------------------------------------------
-// Failing fast when the search provider is blocking (#7)
-// ---------------------------------------------------------------------------
+// --- Failing fast when the search provider is blocking (#7) ---
 
 /** A provider that is rate-limited, the way a scraper is within a few queries. */
 function blockedProvider(): SearchProvider {
@@ -237,13 +234,11 @@ function blockedProvider(): SearchProvider {
 }
 
 test("a blocked provider ends the run quickly instead of burning cooloffs", async () => {
-  // The behaviour #7 measured: five challenges at five minutes each, so a run
-  // spent twenty-eight minutes to return five irrelevant jobs. Nobody waits
-  // that long, and the MCP host has long since timed out.
+  // The behaviour #7 measured: five challenges at five minutes each, so a run spent twenty-eight minutes to return five irrelevant jobs.
   const started = Date.now();
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["ashby", "greenhouse", "lever"] },
-    { provider: blockedProvider(), skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never },
+    { provider: blockedProvider(), skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never },
   );
   assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started}ms`);
   assert.deepEqual(result.jobs, []);
@@ -252,7 +247,7 @@ test("a blocked provider ends the run quickly instead of burning cooloffs", asyn
 test("the warning says what happened and what to do about it", async () => {
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["ashby"] },
-    { provider: blockedProvider(), skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never },
+    { provider: blockedProvider(), skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } })) as never },
   );
   const text = result.warnings.join(" ");
   // Naming the provider, the cause, and a way out — not "0 results".
@@ -266,24 +261,21 @@ test("a blocked search does not stop the catalog from carrying the run", async (
   const { sweep } = stubSweep([catalogJob("second-nature")]);
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["ashby"] },
-    { provider: blockedProvider(), skipLiveness: true, vendorSearch: stubVendor().vendorSearch, sweep },
+    { provider: blockedProvider(), skipLiveness: true, wellfound: stubWellfound, vendorSearch: stubVendor().vendorSearch, sweep },
   );
   assert.equal(result.jobs.length, 1);
   assert.ok(result.warnings.some((w) => /rate.?limit|challenge|block/i.test(w)));
 });
 
-// ---------------------------------------------------------------------------
-// The cross-company platform indexes (#12)
-// ---------------------------------------------------------------------------
+// --- The cross-company platform indexes (#12) ---
 
 test("the run reads the cross-company indexes, not only the catalog", async () => {
-  // Measured in #12: the index leg took a run from 126 jobs to 178 and the
-  // first job from 4.0s to 2.2s. deep_sweep had it; find_jobs did not.
+  // Measured in #12: the index leg took a run from 126 jobs to 178 and the first job from 4.0s to 2.2s. deep_sweep had it; find_jobs did not.
   const vendor = stubVendor([vendorJob("bolt")]);
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.equal(vendor.calls.length, 1);
   assert.deepEqual(result.jobs.map((j) => j.company), ["bolt"]);
@@ -299,7 +291,7 @@ test("the index runs before the catalog, so the first job does not wait on a swe
     order.push("catalog");
     return { jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 } };
   }) as never;
-  await findJobs({ roles: ["QA Engineer"] }, { provider: emptyProvider, skipLiveness: true, vendorSearch, sweep });
+  await findJobs({ roles: ["QA Engineer"] }, { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch, sweep });
   assert.deepEqual(order, ["vendor", "catalog"]);
 });
 
@@ -308,16 +300,16 @@ test("the caller's window and filters reach the index rather than being applied 
   const { sweep } = stubSweep([]);
   await findJobs(
     { roles: ["QA Engineer"], freshness_hours: 48, exclude: ["Crypto"], remote: true, limit: 10 },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.deepEqual(vendor.calls[0], {
     roles: ["QA Engineer"],
     freshness_hours: 48,
     exclude: ["Crypto"],
     remote: true,
-    // Widened: unwidened, "QA Engineer" returns nothing from an index that
-    // keyword-searches descriptions and answers with "Quality Assurance
-    // Engineer" titles. MAX_VENDOR_QUERIES is what bounds the cost.
+    // The selected platforms, so an unnamed one is never contacted at all.
+    sources: undefined,
+    // Widened: unwidened, "QA Engineer" returns nothing from an index that keyword-searches descriptions and answers with "Quality Assurance Engineer" titles.
     widen_roles: true,
     budget_ms: 8_000,
     limit: 50,
@@ -329,7 +321,7 @@ test("a caller who named only other platforms is not charged for the index", asy
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["ashby", "greenhouse"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.deepEqual(vendor.calls, []);
   assert.deepEqual(result.jobs, []);
@@ -343,7 +335,7 @@ test("a caller who named one indexed platform gets only that platform", async ()
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"], sources: ["smartrecruiters"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.equal(vendor.calls.length, 1);
   assert.deepEqual(result.jobs.map((j) => j.company), ["bolt"]);
@@ -354,7 +346,7 @@ test("use_catalog: false leaves the index out too, because that means search-onl
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"], use_catalog: false },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.deepEqual(vendor.calls, []);
   assert.deepEqual(result.jobs, []);
@@ -365,7 +357,7 @@ test("the run reports what the index cost and found", async () => {
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.deepEqual(result.meta.vendor, {
     queries: 2,
@@ -381,7 +373,7 @@ test("the index's warnings reach the caller, so a truncated budget is never sile
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.ok(result.warnings.some((w) => w.includes("3 widened title(s) unsearched")));
 });
@@ -393,7 +385,7 @@ test("an index that throws degrades the run instead of failing it", async () => 
   const { sweep } = stubSweep([catalogJob("second-nature")]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch, sweep },
   );
   assert.deepEqual(result.jobs.map((j) => j.company), ["second-nature"]);
   assert.ok(result.warnings.some((w) => /smartrecruiters returned HTTP 503/.test(w)));
@@ -405,7 +397,7 @@ test("an index hit and a catalog hit for the same posting are one job", async ()
   const { sweep } = stubSweep([{ ...both, freshness_confidence: "low", posted_at: null }]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.equal(result.jobs.length, 1);
   assert.equal(result.jobs[0]?.freshness_confidence, "high");
@@ -416,21 +408,19 @@ test("a run that only the index answered does not also report finding nothing", 
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.equal(result.jobs.length, 1);
   assert.equal(result.warnings.some((w) => /No postings matched this search/.test(w)), false);
 });
 
 test("the index leg runs on a clock, and the caller can set it", async () => {
-  // MAX_VENDOR_QUERIES bounds how many requests this makes, not how long they
-  // take: 24 requests at a 20s timeout with a retry each is minutes, and
-  // find_jobs runs inside a host's deadline.
+  // MAX_VENDOR_QUERIES bounds how many requests this makes, not how long they take: 24 requests at a 20s timeout with a retry each is minutes, and find_jobs runs inside a host's deadline.
   const vendor = stubVendor([]);
   const { sweep } = stubSweep([]);
   await findJobs(
     { roles: ["QA Engineer"], vendor_budget_ms: 3_000 },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: vendor.vendorSearch, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: vendor.vendorSearch, sweep },
   );
   assert.equal((vendor.calls[0] as { budget_ms: number }).budget_ms, 3_000);
 });
@@ -444,7 +434,7 @@ test("an index leg cut short by its budget says so rather than looking complete"
   const { sweep } = stubSweep([]);
   const result = await findJobs(
     { roles: ["QA Engineer"] },
-    { provider: emptyProvider, skipLiveness: true, vendorSearch: cut as never, sweep },
+    { provider: emptyProvider, skipLiveness: true, wellfound: stubWellfound, vendorSearch: cut as never, sweep },
   );
   assert.equal(result.meta.vendor?.exhausted, false);
   assert.ok(result.warnings.some((w) => /4 of 9 title\(s\) unsearched/.test(w)));
@@ -457,7 +447,7 @@ test("when a full sweep is rejected, find_jobs still runs the catalog and vendor
     { roles: ["QA Engineer"], full_sweep: true },
     {
       provider: emptyProvider,
-      skipLiveness: true,
+      skipLiveness: true, wellfound: stubWellfound,
       vendorSearch,
       sweep,
       startFullSweep: () => ({ id: "", status: "rejected", rejection_reason: "Too many sweeps running." }),

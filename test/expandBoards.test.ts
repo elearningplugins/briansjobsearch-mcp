@@ -75,7 +75,8 @@ test("Dayforce expands its anonymous feed with dates, pay and virtual location",
       MinHiringRate: 95000, MaxHiringRate: 110000, IsVirtualLocation: true,
     }]), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
-  const result = await expandBoards({ boards: [{ source: "dayforce", token: "acams" }] });
+  // Calendar-day timestamps from an hour ago can be over 24h old just after UTC midnight.
+  const result = await expandBoards({ boards: [{ source: "dayforce", token: "acams" }], freshness_hours: 48 });
   assert.deepEqual(seen, ["https://www.dayforcehcm.com/api/acams/V1/JobFeeds"]);
   assert.equal(result.jobs[0].posted_at, `${postedDay}T00:00:00.000Z`);
   assert.equal(result.jobs[0].freshness_confidence, "medium");
@@ -536,7 +537,7 @@ test("find_jobs expands the boards behind its search hits", async () => {
         })) as never,
         vendorSearch: (async () => ({
           jobs: [], boards: [], warnings: [],
-          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true },
+          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
         })) as never,
       },
     );

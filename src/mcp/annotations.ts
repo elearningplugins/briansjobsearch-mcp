@@ -2,6 +2,8 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
 /** Outbound fetch with no local persistence or background work. */
 const READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: true };
+/** Reads what this process already holds — a static registry, the shipped catalog, a local state file — and reaches no external service. */
+const LOCAL_READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 /** Network reach plus non-destructive local side effects (sweeps, learned boards). */
 const OPEN_WORLD_SIDE_EFFECT: ToolAnnotations = {
   readOnlyHint: false,
@@ -23,14 +25,14 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   expand_boards: OPEN_WORLD_SIDE_EFFECT,
   render_report: LOCAL_SIDE_EFFECT,
   discover_wellfound: READ,
-  list_sources: READ,
-  catalog_boards: READ,
+  list_sources: LOCAL_READ,
+  catalog_boards: LOCAL_READ,
   scan_site: OPEN_WORLD_SIDE_EFFECT,
   expand_career_page: READ,
   vendor_search: OPEN_WORLD_SIDE_EFFECT,
   deep_sweep: OPEN_WORLD_SIDE_EFFECT,
-  sweep_results: READ,
+  sweep_results: LOCAL_READ,
   discover_hacker_news: OPEN_WORLD_SIDE_EFFECT,
   discover_bluesky: OPEN_WORLD_SIDE_EFFECT,
-  refine_search: READ,
+  refine_search: LOCAL_READ,
 };

@@ -32,7 +32,11 @@ const findJobsMetaShape = {
     after_freshness: z.number(),
     after_liveness: z.number(),
     returned: z.number(),
+    /** Returned but not liveness-checked, because the host refused the check. */
+    unverified_live: z.number(),
   }),
+  /** Exactly which returned postings those were, so a client can mark those links unconfirmed. */
+  unverified_urls: z.array(z.string()),
   elapsed_ms: z.number(),
   vendor: z.object({
     queries: z.number(),
@@ -40,6 +44,13 @@ const findJobsMetaShape = {
     elapsed_ms: z.number(),
     exhausted: z.boolean(),
     jobs_found: z.number(),
+    per_platform: z.record(z.string(), z.object({
+      queries: z.number(),
+      jobs: z.number(),
+      exhausted: z.boolean(),
+      failed: z.boolean(),
+      warnings: z.array(z.string()),
+    })).optional(),
   }).optional(),
   catalog: z.object({
     boards_read: z.number(),
@@ -47,6 +58,15 @@ const findJobsMetaShape = {
     pages: z.number(),
     exhausted: z.boolean(),
     jobs_found: z.number(),
+    elapsed_ms: z.number(),
+  }).optional(),
+  wellfound: z.object({
+    pages_read: z.number(),
+    urls_found: z.number(),
+    jobs_found: z.number(),
+    rate_limited: z.boolean(),
+    unverified_live: z.number(),
+    requests: z.number(),
     elapsed_ms: z.number(),
   }).optional(),
   sweep: z.object({
@@ -115,6 +135,14 @@ export const verifyJobsOutputSchema = {
     after_freshness: z.number(),
     after_liveness: z.number(),
     returned: z.number(),
+    blocked: z.number(),
+    blocked_rate_limited: z.number(),
+    requests: z.number(),
+    unverified_live: z.number(),
+    /** How many of those refusals were a 429, so a client can report rate limiting rather than a plain refusal. */
+    unverified_rate_limited: z.number(),
+    /** Exactly which returned postings were not liveness-checked, so a client can mark those links unconfirmed. */
+    unverified_urls: z.array(z.string()),
     elapsed_ms: z.number(),
   }),
 };
@@ -191,6 +219,48 @@ export const listSourcesOutputSchema = {
     aggregator: z.boolean(),
   })),
   default_sources: z.array(z.string()),
+  /** Every route in the registry, not only the web-search domains. */
+  routes: z.array(z.object({
+    id: z.string(),
+    label: z.string(),
+    kind: z.string(),
+    output: z.string(),
+    selector: z.string(),
+    searched_by_default: z.boolean(),
+    /** True when the route runs on a refresh cadence and `sources` cannot select it. */
+    cadence_only: z.boolean(),
+    /** True when only the route's own tool can start it, because `sources` cannot carry its argument. */
+    caller_directed: z.boolean(),
+    selectable: z.boolean(),
+    call_instead: z.string().optional(),
+    excluded_reason: z.string().optional(),
+    filters: z.array(z.string()),
+    bounds: z.string(),
+    authoritative_timestamp: z.boolean(),
+    aggregator: z.boolean(),
+  })),
+  default_routes: z.array(z.string()),
+  source_tokens: z.array(z.string()),
+  everything_means: z.string(),
+  /** The board-discovery refresh schedule: cadence, staleness, cost, failures. */
+  board_refresh: z.object({
+    enabled: z.boolean(),
+    ttl_ms: z.number(),
+    stale: z.array(z.string()),
+    sources: z.array(z.object({
+      source: z.string(),
+      current: z.boolean(),
+      last_run_at: z.string().nullable(),
+      age_ms: z.number().nullable(),
+      ttl_ms: z.number(),
+      ok: z.boolean().nullable(),
+      boards: z.number().nullable(),
+      requests: z.number().nullable(),
+      succeeded: z.number().nullable(),
+      warnings: z.array(z.string()),
+    })),
+    note: z.string(),
+  }),
   note: z.string(),
 };
 
@@ -229,12 +299,21 @@ export const vendorSearchOutputSchema = {
     platforms: z.array(z.string()),
     elapsed_ms: z.number(),
     exhausted: z.boolean(),
+    per_platform: z.record(z.string(), z.object({
+      queries: z.number(),
+      jobs: z.number(),
+      exhausted: z.boolean(),
+      failed: z.boolean(),
+      warnings: z.array(z.string()),
+    })).optional(),
   }),
   next_step: z.string(),
 };
 
 export const deepSweepOutputSchema = {
   status: z.string(),
+  /** Tools to call for the requested sources this one cannot sweep. */
+  call_instead: z.array(z.string()).optional(),
   sweep_id: z.string().optional(),
   rejection_reason: z.string().optional(),
   active_sweeps: z.array(z.string()).optional(),
@@ -248,12 +327,31 @@ const sweepViewMetaShape = {
   found: z.number(),
   elapsed_ms: z.number(),
   exhaustive: z.boolean(),
+  superseded: z.number(),
+  duplicates: z.number(),
+  merged: z.number(),
+  legs: z.array(z.object({
+    leg: z.string(),
+    label: z.string(),
+    state: z.enum(["pending", "running", "complete", "capped", "failed", "skipped"]),
+    detail: z.string().optional(),
+    requests: z.number().optional(),
+    candidates: z.number().optional(),
+    unit: z.string().optional(),
+    jobs: z.number().optional(),
+    rate_limited: z.boolean().optional(),
+    started_at: z.number().optional(),
+    finished_at: z.number().optional(),
+    elapsed_ms: z.number().optional(),
+  })),
   throttled: z.record(z.number()).optional(),
   filter_contract: z.record(z.unknown()).optional(),
 };
 
 export const sweepResultsOutputSchema = {
   id: z.string(),
+  /** The same id under the name the comprehensive-run vocabulary uses. */
+  search_id: z.string(),
   status: z.string(),
   jobs: z.array(jobSchema),
   error: z.string().optional(),
@@ -268,6 +366,7 @@ export const discoverHackerNewsOutputSchema = {
   warnings: z.array(z.string()),
   meta: z.object({
     queries: z.number(),
+    succeeded: z.number(),
     comments: z.number(),
     candidates: z.number(),
     rejected: z.number(),
@@ -282,7 +381,10 @@ export const discoverBlueskyOutputSchema = {
   meta: z.object({
     feeds: z.number(),
     requests: z.number(),
+    succeeded: z.number(),
     posts: z.number(),
+    candidates: z.number(),
+    rejected: z.number(),
     elapsed_ms: z.number(),
   }),
   next_step: z.string(),

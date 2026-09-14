@@ -19,7 +19,11 @@ import { discoverHackerNewsBoards } from "../core/hackerNews.js";
 import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
-import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
+import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
+import { resolveSources } from "../core/queries.js";
+import { selectRoutes } from "../core/routeRegistry.js";
+import { ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
+import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { resolveReportPath } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
@@ -57,31 +61,31 @@ const findJobsShape = {
   location: z.string().optional()
     .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
   role_breadth: z.enum(["near", "broad"]).optional()
-    .describe("How far catalog title matching reaches in expand_boards and the sweep. \"broad\" (default) includes generic adjacent titles. On plan_search with full_sweep (default), web-search queries are always widened broadly — QA also searches SDET, Test Engineer, Quality Engineer, etc. — regardless of this flag."),
+    .describe("Title breadth for expand_boards and catalog sweeps. Default broad includes generic adjacent titles. plan_search with full_sweep always widens web queries broadly (QA includes SDET, Test Engineer, etc.), regardless of this flag."),
   remote: z.boolean().optional()
-    .describe("true keeps only remote postings; false keeps non-remote postings, including hybrid and unknown postings with a false fallback. Omit for both."),
+    .describe("true keeps remote postings; false keeps non-remote, including hybrid and unknown with a false fallback. Omit for both."),
   freshness_hours: z.number().int().positive().max(24 * 365).optional()
     .describe("How recent a posting must be, in hours. Defaults to 24 — the window this tool is built around."),
   seniority: z.enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"]).optional()
     .describe("Optional seniority term added to the query."),
   sources: z.array(z.string()).optional()
-    .describe("Optional subset of ATS slugs to search. Defaults to all non-aggregator sources. Also limits the background sweep: SmartRecruiters and Workable indexes run only when those slugs are included. Call list_sources for the slugs."),
+    .describe("ATS slugs from list_sources. Default: all non-aggregators. Also limits the background sweep; SmartRecruiters and Workable indexes run only when included."),
   exclude: z.array(z.string()).optional()
     .describe("Terms or company names to filter out of the results."),
   limit: z.number().int().positive().max(MAX_LIMIT).optional()
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
   use_catalog: z.boolean().optional()
-    .describe("Also read the shipped catalog's boards and the cross-company platform indexes (SmartRecruiters, Workable), not only the boards search revealed. Default true. Set false to reproduce a search-only run — on plan_search this also skips the default full_sweep background crawl."),
+    .describe("Read shipped catalog boards and SmartRecruiters/Workable indexes too. Default true. false selects search-only; on plan_search it also skips the default full_sweep crawl."),
   catalog_budget_ms: z.number().int().positive().max(120_000).optional()
-    .describe("How long the catalog sweep may spend. Default 12000. It pages 50 boards at a time and stops at whichever comes first: enough jobs, this budget, or the end of the slice — and always reports which."),
+    .describe("Catalog budget in ms, default 12000. Reads 50 boards per page; stops at enough jobs, the budget, or slice end, and reports which."),
   vendor_budget_ms: z.number().int().positive().max(120_000).optional()
-    .describe("How long the cross-company index leg (SmartRecruiters, Workable) may spend. Default 8000. It stops before a request that would overrun and reports `meta.vendor.exhausted: false` when titles went unsearched."),
+    .describe("SmartRecruiters/Workable index budget in ms, default 8000. Stops before a request would overrun; meta.vendor.exhausted is false when titles went unsearched."),
   catalog_country: z.string().optional()
     .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
   catalog_industry: z.string().optional()
     .describe('Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.'),
   full_sweep: z.boolean().optional()
-    .describe("Start an exhaustive catalog sweep automatically (deep_sweep). Default true on plan_search — the server reads every catalogued board while you run web searches; poll sweep_results. On find_jobs, pass true explicitly to start a background sweep instead of the 12s catalog sample. Pass false on plan_search for a plan only."),
+    .describe("Start an exhaustive background catalog sweep; poll sweep_results while running web searches. Default true on plan_search; false returns a plan only. On find_jobs, opt in with true to replace the 12s catalog sample."),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
@@ -102,6 +106,30 @@ const PLAN_SEARCH_DESCRIPTION = [
   "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open, which is the part you cannot do from search results alone.",
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
+].join("\n");
+
+const SWEEP_RESULTS_DESCRIPTION = [
+  "What a running or finished sweep has found. This only reads — it starts nothing.",
+  "",
+  "Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. A posting is published once however many legs found it; `meta.superseded` counts those a better copy arrived for after you were handed the first, and `meta.duplicates` those that were the same posting again.",
+  "",
+  "`meta.legs` is the per-leg lifecycle: pending, running, complete, capped, failed or skipped. Read `capped` carefully — the leg finished against its own bound, so its coverage is partial rather than whole, and \"complete\" is the only state that means it read everything it was going to. `skipped` means not searched, never searched and empty. One leg failing does not fail the run.",
+  "",
+  "`boards_read` of `slice_total` is the catalog coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` says what the sweep honored (roles, freshness, sources, catalog filters) against the plan fields left to web searches (keywords, location, seniority); its `legs` says which leg applied which, because they differ.",
+  "",
+  "To start a sweep rather than read one, call plan_search — it starts one by default and returns `sweep_id`. `search_id` is returned beside `id` for callers using the comprehensive-run vocabulary. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
+].join("\n");
+
+const LIST_SOURCES_DESCRIPTION = [
+  "List every route this server can search — ATS web-search domains, the cross-company indexes, the board catalog, board expansion and the discovery routes — with their slugs, the filters each one applies, its bound, and whether omitting `sources` selects it.",
+  "",
+  "Use it to reason about coverage, or to pick a `sources` subset for a narrower search. It does not search: to actually find jobs call plan_search, or find_jobs when you have no web search of your own.",
+  "",
+  "Answers from memory and a local file — no network request, and no search provider is constructed. Which backend is configured is deliberately not reported: the honest answer to a poor run is a better query, not a different backend.",
+  "",
+  "`everything_means` states exactly what omitting `sources` covers, as a bound rather than a promise, and every route that is off by default says why — the three aggregators among them. `board_refresh` reports the board-discovery cadence: which sources are stale, when each last ran, what it cost in requests, and whether it failed. Boards a refresh learns enter the next search, not the one that triggered it.",
+  "",
+  "A source unreachable during a given run is not reported here; that appears in that run's find_jobs or sweep warnings.",
 ].join("\n");
 
 const EXPAND_BOARDS_DESCRIPTION = [
@@ -179,17 +207,19 @@ const DEEP_SWEEP_DESCRIPTION = [
 ].join("\n");
 
 const VERIFY_JOBS_DESCRIPTION = [
-  "Turn a list of candidate job-posting URLs into verified job records: real titles and companies, authoritative posted dates, deduplicated, and confirmed still open.",
+  "Turn a list of candidate job-posting URLs into verified job records: real titles and companies, authoritative posted dates, deduplicated, and checked to still be open.",
   "",
   "This is the second half of the workflow that starts with plan_search. Run those searches with your own web search, collect the posting URLs, then pass them here. You do the searching — which you can do without ever meeting a CAPTCHA — and this does what you cannot: read Greenhouse's first_published, Lever's createdAt and Ashby's publishedAt for a trustworthy posted date, and fetch each page to confirm the posting has not been filled or pulled.",
   "",
   "Prefer this over trusting a search engine's recency filter. An engine's \"past 24 hours\" is a guess about when it crawled the page; the ATS timestamp is when the job was actually published. Pass freshness_hours (default 24) and postings outside the window are dropped, with the reason given in `rejected`.",
   "",
   "Anything discarded comes back in `rejected` with a reason, so you can tell the user \"3 of those are already closed\" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.",
+  "",
+  "Not every returned posting was confirmed: when a host refuses the liveness check the posting is kept, because a refusal is not evidence the job is gone. `meta.unverified_urls` names those links — call them unconfirmed, not open.",
 ].join("\n");
 
 const FIND_JOBS_DESCRIPTION = [
-  "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
+  "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live where the host allowed the check. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
   "",
   "If you have a web search tool of your own, prefer plan_search + verify_jobs — that pair delegates the searching to you and is markedly more reliable. Use find_jobs only when you cannot search the web yourself.",
   "",
@@ -201,7 +231,7 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
   "",
-  "Every apply_url has been checked to still resolve to a live posting. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
+  "Every apply_url has been checked to still resolve to a live posting, except those `meta.unverified_urls` names — the host refused to confirm them, so call those links unconfirmed. posted_at is only trustworthy when freshness_confidence is \"high\" (an authoritative ATS timestamp); \"low\" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.",
 ].join("\n");
 
 const discoverWellfoundShape = {
@@ -246,14 +276,7 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
   return Math.floor((meta.boards_read / meta.slice_total) * 100);
 }
 
-/**
- * The sweep still running in this session, if there is one.
- *
- * A report rendered mid-sweep is the failure this guards: it looks exactly like
- * a finished one, so nothing on the page or in the answer says that three
- * quarters of the catalog was never read. The sweep's salary pass runs after
- * the board loop too, so those rows are also missing pay they would have had.
- */
+/** The sweep still running in this session, if there is one. */
 function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number } | null {
   for (const view of listSweeps()) {
     if (id !== undefined && view.id !== id) continue;
@@ -319,7 +342,7 @@ export const SERVER_INSTRUCTIONS = [
   "",
   "The background sweep returns sweep_filter_contract on plan_search and meta.filter_contract on sweep_results — roles and freshness it applied vs keywords/location/seniority left to web searches.",
   "",
-  "Wellfound needs its own step: discover_wellfound. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it. Run it alongside the sweeps whenever Wellfound is in scope, then verify what it returns.",
+  "Wellfound is handled for you. It has no board API and blocks the pages that would let you walk from a company to its jobs, so neither search nor expand_boards can reach it — instead find_jobs and every sweep run its browse-page leg automatically and verify what it returns. Do not run a separate Wellfound step: the host rate-limits hard, and a second crawl only earns a 429 for the first.",
   "",
   "Zoho Recruit *is* expandable: any `*.zohorecruit.com` hit (including a stale or closed requisition URL) should go to expand_boards. Title-only Google on site:zohorecruit.com routinely misses same-day postings; the Careers portal list does not.",
   "",
@@ -389,6 +412,8 @@ export function registerTools(server: McpServer): void {
         exclude: z.array(z.string()).optional().describe("Terms or company names to filter out."),
         limit: z.number().int().positive().max(MAX_VERIFY_URLS).optional()
           .describe("Maximum jobs to return. Default 25."),
+        concurrency: z.number().int().positive().max(16).optional()
+          .describe("Postings read at once. Default 6. Lower it for a host that rate-limits hard, such as Wellfound."),
       },
     },
     async (args, extra) =>
@@ -449,26 +474,10 @@ export function registerTools(server: McpServer): void {
     },
     async (args) => {
       try {
-        /**
-         * Only the sweep these jobs came from, never whichever one is running.
-         *
-         * Ownership used to be read from session-global state: the first
-         * running sweep, whatever it was searching for. That is wrong twice
-         * over. A verified search with no connection to a background sweep
-         * could not be rendered at all while one ran, and passing allow_partial
-         * to get past that stamped the page with that sweep's coverage —
-         * numbers describing a search the reader never made, which is worse
-         * than no numbers.
-         *
-         * So the guard applies to a sweep the caller has actually claimed.
-         * Unattributed jobs render, and say nothing about coverage, because
-         * nothing here knows what their coverage was.
-         */
+        /** Only the sweep these jobs came from, never whichever one is running. */
         const claimed = typeof args.sweep_id === "string" ? args.sweep_id : undefined;
         const running = claimed === undefined ? null : runningSweep(claimed);
-        // Refused, not silently stamped: the caller has to have decided to do
-        // this. The user asking for a report early is a good reason and the
-        // flag exists for it; being partway through polling is not.
+        // Refused, not silently stamped: the caller has to have decided to do this.
         if (running && args.allow_partial !== true) {
           const pct = sweepPercent(running);
           return errorResult(
@@ -488,8 +497,7 @@ export function registerTools(server: McpServer): void {
           coverage_note: running
             ? `Partial results: this was built while a catalog sweep was still running, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%). Postings on the boards not yet read are missing, and pay may not have been checked.`
             : undefined,
-          // A report opened from disk has no hostname to report under, and a
-          // local file is not a site visit. Off unless asked for.
+          // A report opened from disk has no hostname to report under, and a local file is not a site visit.
         });
 
         const path = resolveReportPath(args.path, args.title);
@@ -540,10 +548,9 @@ export function registerTools(server: McpServer): void {
   server.registerTool(
     "list_sources",
     {
-      title: "List supported ATS platforms",
+      title: "List every route the server can search",
       annotations: TOOL_ANNOTATIONS.list_sources,
-      description:
-        "List the ATS platforms find_jobs can search, their slugs, and which ones expose an authoritative posted timestamp. Use it to reason about coverage, or to pick a `sources` subset for a narrower search.",
+      description: LIST_SOURCES_DESCRIPTION,
       inputSchema: z.object({}).strict(),
       outputSchema: listSourcesOutputSchema,
     },
@@ -557,14 +564,37 @@ export function registerTools(server: McpServer): void {
           aggregator: Boolean(source.aggregator),
         })),
         default_sources: DEFAULT_SOURCES,
+        // Derived from the route registry, so this listing cannot describe a set of routes the server does not actually run.
+        routes: ROUTES.map((route) => ({
+          id: route.id,
+          label: route.label,
+          kind: route.kind,
+          output: route.output,
+          selector: route.selector,
+          searched_by_default: route.default,
+          cadence_only: Boolean(route.cadence_only),
+          caller_directed: Boolean(route.caller_directed),
+          selectable: !route.cadence_only && !route.internal && !route.caller_directed,
+          ...(route.caller_directed ? { call_instead: route.id === "career-page" ? "expand_career_page" : "scan_site" } : {}),
+          ...(route.excluded_reason ? { excluded_reason: route.excluded_reason } : {}),
+          filters: route.filters,
+          bounds: route.bounds,
+          authoritative_timestamp: route.authoritative_timestamp,
+          aggregator: route.aggregator,
+        })),
+        default_routes: DEFAULT_ROUTES.map((route) => route.id),
+        // Exactly the tokens `sources` accepts, so a caller never passes one this server rejects.
+        source_tokens: ROUTE_SELECTORS,
+        everything_means: EVERYTHING_MEANS,
+        // Hacker News and Bluesky do not answer a search — they acquire board ids, which enter later catalog loads.
+        board_refresh: {
+          ...boardRefreshStatus(),
+          note:
+            "Board discovery runs on a refresh cadence, not per search. A stale source is refreshed in the " +
+            "background when a sweep starts; the boards it learns enter the next search, not the one that " +
+            "triggered it. Set BJS_BOARD_REFRESH=off to disable, or BJS_BOARD_REFRESH_TTL_MS to change the cadence.",
+        },
         // The configured search backend is deliberately not reported here.
-        // Which provider is wired up — a local browser over CDP, a Brave or
-        // Serper key, a SearXNG instance — is an operator's concern, set by
-        // environment and chosen for local testing. Naming it over MCP invites
-        // an assistant to treat it as a knob to reach for or to suggest to the
-        // user, when the honest answer to a bad run is a better query, not a
-        // different backend. It also constructed a provider as a side effect of
-        // a read-only listing call.
         note: "Sources unreachable during a given run are reported in that run's find_jobs warnings.",
       }), { structured: true }),
   );
@@ -780,7 +810,31 @@ export function registerTools(server: McpServer): void {
             rejection_reason: "No roles were provided after trimming whitespace.",
           };
         }
-        const sweepInput = { ...args, roles, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
+        // Resolved to runnable slugs, or "GreenHouse" and a caller-directed token each start a sweep that the equivalent request would have shared.
+        const requested = normalizeSources(args.sources);
+        const runnable = requested ? resolveSources(requested).map((source) => source.slug) : undefined;
+        if (requested) {
+          // Every named source, not just the whole list: ["greenhouse", "career-page"] used to sweep Greenhouse alone and report success, so the caller believed both routes were searched.
+          const sweepable = new Set(runnable);
+          const unsweepable = requested.filter((token) => !sweepable.has(token));
+          if (unsweepable.length) {
+            const selection = selectRoutes(unsweepable);
+            const instead = selection.caller_directed.map((token) =>
+              token === "career-page" ? "expand_career_page" : "scan_site",
+            );
+            return {
+              status: "rejected",
+              rejection_reason:
+                `A sweep reads catalogued boards, and ${unsweepable.join(", ")} name(s) nothing it can sweep. ` +
+                (selection.caller_directed.length
+                  ? `${selection.caller_directed.join(" and ")} need(s) a URL or domain a \`sources\` array cannot carry. `
+                  : "") +
+                "Call list_sources for the slugs a sweep accepts, and drop or replace the rest.",
+              ...(instead.length ? { call_instead: instead } : {}),
+            };
+          }
+        }
+        const sweepInput = { ...args, roles, sources: runnable, exhaustive: args.exhaustive ?? true, concurrency: args.concurrency ?? 8 };
         const handle = startSweep(sweepInput, createSweepRunner(sweepInput));
 
         if (handle.status === "rejected") {
@@ -811,8 +865,7 @@ export function registerTools(server: McpServer): void {
       title: "Read what a sweep has found so far",
       annotations: TOOL_ANNOTATIONS.sweep_results,
       outputSchema: sweepResultsOutputSchema,
-      description:
-        "What a running or finished sweep has found. Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. `boards_read` of `slice_total` is the coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` documents what the sweep honored (roles, freshness, sources, catalog filters) vs plan fields left to web searches (keywords, location, seniority). plan_search starts a sweep by default and returns sweep_id. Sweeps expire from memory after 24 hours (configurable via BJS_SWEEP_TTL_MS).",
+      description: SWEEP_RESULTS_DESCRIPTION,
       inputSchema: {
         sweep_id: z.string().optional().describe("The id plan_search or deep_sweep returned. Omit for the most recent sweep."),
         since: z.number().int().nonnegative().optional().describe("The `next_cursor` from your previous call. Omit to get everything found so far."),

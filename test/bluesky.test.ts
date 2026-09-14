@@ -76,6 +76,7 @@ test("discovery pages a feed until it runs out, and stops at its cap", async () 
         cursor: asked.length < 10 ? `c${asked.length}` : undefined,
       };
     },
+    validate: null,
     record: () => {},
   });
   assert.equal(asked.length, 3, "the page cap holds");
@@ -91,6 +92,7 @@ test("a feed that stops offering a cursor ends there", async () => {
       calls++;
       return { feed: [post("hiring", ["https://jobs.ashbyhq.com/acme/1"])] };
     },
+    validate: null,
     record: () => {},
   });
   assert.equal(calls, 1);
@@ -104,6 +106,7 @@ test("one unreachable feed does not cost the others", async () => {
       if (url.includes("bad")) throw new Error("gone");
       return { feed: [post("hiring", ["https://jobs.ashbyhq.com/acme/1"])] };
     },
+    validate: null,
     record: () => {},
   });
   assert.deepEqual(result.boards, [{ source: "ashby", token: "acme" }]);
@@ -115,9 +118,41 @@ test("what it finds is remembered, so a board seen once is known for good", asyn
   await discoverBlueskyBoards({
     feeds: ["at://did:plc:a/app.bsky.feed.generator/jobs"],
     fetch: async () => ({ feed: [post("hiring", ["https://jobs.ashbyhq.com/acme/1"])] }),
+    validate: async (boards) => boards,
     record: (boards) => learned.push(...boards),
   });
   assert.deepEqual(learned.map((b) => b.token), ["acme"]);
+});
+
+// Bluesky used to record whatever it parsed while Hacker News probed first, so the two disagreed.
+test("a board that does not answer is neither returned nor learned", async () => {
+  const learned: Array<{ token: string }> = [];
+  const result = await discoverBlueskyBoards({
+    feeds: ["at://did:plc:a/app.bsky.feed.generator/jobs"],
+    fetch: async () => ({
+      feed: [post("hiring", ["https://jobs.ashbyhq.com/acme/1", "https://jobs.ashbyhq.com/closedco/1"])],
+    }),
+    validate: async (boards) => boards.filter((b) => b.token === "acme"),
+    record: (boards) => learned.push(...boards),
+  });
+  assert.deepEqual(result.boards.map((b) => b.token), ["acme"]);
+  assert.deepEqual(learned.map((b) => b.token), ["acme"]);
+  assert.equal(result.meta.candidates, 2);
+  assert.equal(result.meta.rejected, 1);
+  assert.match(result.warnings.join(" "), /did not answer/);
+});
+
+// Skipping the check is allowed, but then nothing may be written down: an unverified board costs a request on every sweep for ever.
+test("with validation skipped, nothing is learned", async () => {
+  const learned: Array<{ token: string }> = [];
+  const result = await discoverBlueskyBoards({
+    feeds: ["at://did:plc:a/app.bsky.feed.generator/jobs"],
+    fetch: async () => ({ feed: [post("hiring", ["https://jobs.ashbyhq.com/acme/1"])] }),
+    validate: null,
+    record: (boards) => learned.push(...boards),
+  });
+  assert.equal(result.boards.length, 1);
+  assert.deepEqual(learned, []);
 });
 
 test("property: every board returned came from a link in the feed", () => {

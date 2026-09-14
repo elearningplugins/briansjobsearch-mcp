@@ -225,6 +225,121 @@ test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
   assert.equal(job.source, "zoho");
 });
 
+/** Like stubAts, but the liveness fetch of the named posting is refused with a 429. */
+function stubAtsRefusingLiveness(jobs: Record<string, { title: string; posted: string | null }>, refuse: string) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    const match = Object.keys(jobs).find((id) => url.includes(id));
+    const job = match ? jobs[match] : undefined;
+    if (!job) return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    if (url.startsWith(GH)) {
+      return {
+        status: 200, ok: true, url,
+        json: async () => ({
+          title: job.title,
+          company_name: "Acme",
+          absolute_url: `https://acme.com/careers/${match}`,
+          location: { name: "Remote" },
+          first_published: job.posted,
+          content: "A job.",
+        }),
+        text: async () => "",
+      } as Response;
+    }
+    if (match === refuse) {
+      return { status: 429, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    }
+    return { status: 200, ok: true, url, text: async () => `<h1>${job.title}</h1> Apply now`, json: async () => ({}) } as Response;
+  }) as typeof fetch;
+}
+
+// P2 from review: the count was taken before the limit, so it could report more unverified postings than were returned, or one the limit had cut away entirely.
+test("unverified_live counts only the postings actually returned", async () => {
+  const fixture = {
+    "111": { title: "Product Manager", posted: hoursAgo(2) },
+    "222": { title: "Staff Engineer", posted: hoursAgo(3) },
+  };
+  const urls = [
+    "https://job-boards.greenhouse.io/acme/jobs/111",
+    "https://job-boards.greenhouse.io/acme/jobs/222",
+  ];
+
+  stubAtsRefusingLiveness(fixture, "222");
+  const capped = await verifyJobs({ urls, limit: 1 });
+  assert.equal(capped.jobs.length, 1, "the limit kept one");
+  assert.equal(capped.meta.unverified_live, 0, "and the refused posting was not it");
+  assert.ok(
+    !capped.warnings.some((w) => w.includes("not liveness-checked")),
+    "so there is nothing to disclose",
+  );
+
+  stubAtsRefusingLiveness(fixture, "222");
+  const both = await verifyJobs({ urls, limit: 25 });
+  assert.equal(both.jobs.length, 2, "both are returned, the refused one included");
+  assert.equal(both.meta.unverified_live, 1, "and now it counts");
+  assert.ok(both.warnings.some((w) => w.includes("not liveness-checked")), "and is disclosed");
+});
+
+// P1 from review: enrichPage returned null for a 403, so a refused posting became "no job posting could be read" with blocked: 0 and the leg looked complete.
+test("a 403 during enrichment is a refusal, not an unreadable page", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    return { status: 403, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+  }) as typeof fetch;
+
+  const result = await verifyJobs({ urls: ["https://wellfound.com/jobs/1-qa"] });
+  assert.equal(result.meta.blocked, 1, "the host refused; it did not serve an empty page");
+  assert.ok(
+    result.rejected.some((r) => r.reason.includes("refused or failed")),
+    `expected a refusal reason, got ${JSON.stringify(result.rejected)}`,
+  );
+  assert.ok(result.warnings.some((w) => w.includes("refused or failed the request")), "and it is disclosed");
+  assert.equal(result.meta.blocked_rate_limited, 0, "a 403 is a refusal, not rate limiting");
+});
+
+// P1 from review: meta.unverified_urls was returned but undeclared, so structuredContent violated a schema that sets additionalProperties: false.
+test("the verify_jobs output schema declares every field the tool returns", async () => {
+  const { verifyJobsOutputSchema } = await import("../src/mcp/outputSchemas.js");
+  const { z } = await import("zod");
+  const fixture = {
+    "111": { title: "Product Manager", posted: hoursAgo(2) },
+    "222": { title: "Staff Engineer", posted: hoursAgo(3) },
+  };
+  stubAtsRefusingLiveness(fixture, "222");
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/111", "https://job-boards.greenhouse.io/acme/jobs/222"],
+  });
+  assert.ok(result.meta.unverified_urls.length > 0, "the run really did produce the field");
+  // Strict on meta too, because that is the object the undeclared fields were landing in.
+  const metaShape = (verifyJobsOutputSchema.meta as unknown as { shape: Record<string, unknown> }).shape;
+  const parsed = z.object({ ...verifyJobsOutputSchema, meta: z.object(metaShape as never).strict() }).strict().safeParse(result);
+  assert.ok(parsed.success, `structuredContent must satisfy its own schema: ${JSON.stringify(parsed.error?.issues)}`);
+});
+
+// P2 from review: requests was incremented once per candidate, so a Greenhouse posting whose structured API misses and whose page is read as a fallback reported two of the three fetches it made.
+test("meta.requests counts the requests actually issued, fallbacks included", async () => {
+  let fetched = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = input.toString();
+    fetched++;
+    // The structured API misses, so enrichment falls back to reading the posting page, and liveness reads it again.
+    if (url.startsWith(GH)) {
+      return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
+    }
+    return {
+      status: 200, ok: true, url,
+      text: async () => `<h1>Product Manager</h1><p>Acme is hiring. Apply now.</p>`,
+      json: async () => ({}),
+    } as Response;
+  }) as typeof fetch;
+
+  const result = await verifyJobs({
+    urls: ["https://job-boards.greenhouse.io/acme/jobs/777"],
+    freshness_hours: 0,
+  });
+  assert.ok(fetched > 1, `one candidate should cost more than one fetch here, got ${fetched}`);
+  assert.equal(result.meta.requests, fetched);
+});
 
 test("verification preserves TELECOMMUTE over onsite title wording", async () => {
   globalThis.fetch = (async () => new Response(`<script type="application/ld+json">${JSON.stringify({

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
+import { JobStream } from "./jobStream.js";
+import { LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
@@ -8,10 +10,11 @@ import { MAX_SWEEP_VIEW_WARNINGS, SWEEP_TTL_MS } from "./sweepJobs.js";
 
 interface SweepRecord {
   id: string;
-  seen: Set<string>;
+  /** Authority-aware, incremental. */
+  stream: JobStream;
   input: CatalogSweepInput;
   status: SweepStatus;
-  jobs: Job[];
+  legs: LegTracker;
   error?: string;
   warnings: string[];
   /** Warnings raised past the cap, counted rather than kept. */
@@ -46,12 +49,14 @@ function sweepInputKey(input: CatalogSweepInput): string {
   return JSON.stringify({
     roles: [...input.roles].sort(),
     sources: input.sources?.slice().sort() ?? null,
+    location: input.location ?? null,
     country: input.country ?? null,
     industry: input.industry ?? null,
     freshness_hours: input.freshness_hours ?? null,
     exclude: input.exclude?.slice().sort() ?? null,
     remote: input.remote ?? null,
     role_breadth: input.role_breadth ?? null,
+    widen_roles: input.widen_roles ?? false,
     exhaustive: input.exhaustive ?? false,
   });
 }
@@ -70,20 +75,27 @@ function purgeExpired(sweeps: Map<string, SweepRecord>, now = Date.now()): void 
 
 function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
   const since = Math.max(0, opts.since ?? 0);
+  const entries = record.stream.entriesSince(since);
   return {
     id: record.id,
     status: record.status,
-    jobs: record.jobs.slice(since),
+    jobs: entries.map((entry) => entry.job),
+    cursors: entries.map((entry) => entry.index),
     error: record.error,
     warnings: record.warnings_dropped
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
       : [...record.warnings],
-    next_cursor: record.jobs.length,
+    next_cursor: record.stream.length,
     meta: {
       roles: record.input.roles,
       boards_read: record.boards_read,
       slice_total: record.slice_total,
-      found: record.jobs.length,
+      found: record.stream.jobs.length,
+      // Cross-leg duplicates, resolved rather than published.
+      legs: record.legs.list(),
+      superseded: record.stream.superseded,
+      duplicates: record.stream.duplicates,
+      merged: record.stream.merged,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
       throttled: record.throttled,
@@ -134,8 +146,8 @@ export class InMemorySweepStore {
       id: randomUUID(),
       input,
       status: "running",
-      jobs: [],
-      seen: new Set<string>(),
+      stream: new JobStream(),
+      legs: new LegTracker(),
       warnings: [],
       warnings_dropped: 0,
       started_at: Date.now(),
@@ -158,20 +170,21 @@ export class InMemorySweepStore {
       signal: abort.signal,
       onJob: (job) => {
         if (abort.signal.aborted) return;
-        const key = job.id || job.apply_url;
-        if (record.seen.has(key)) return;
-        record.seen.add(key);
-        record.jobs.push(job);
+        // A superseded arrival replaces a worse copy in place, so a cursor never yields the same opening twice.
+        record.stream.add(job);
       },
       onProgress: ({ boards_read, slice_total }) => {
         record.boards_read = boards_read;
         record.slice_total = slice_total;
       },
+      onLeg: (leg, label, update) => {
+        if (abort.signal.aborted) return;
+        record.legs.register(leg, label);
+        record.legs.update(leg, update);
+      },
       onWarning: (warning) => {
         if (abort.signal.aborted) return;
-        // Capped rather than unbounded: an unreachable-board-heavy crawl raises
-        // one of these per page, and 2,500 of them held for a day is a leak and
-        // a payload nobody reads.
+        // Capped rather than unbounded: an unreachable-board-heavy crawl raises one of these per page, and 2,500 of them held for a day is a leak and a payload nobody reads.
         if (record.warnings.length >= MAX_SWEEP_VIEW_WARNINGS) {
           record.warnings_dropped++;
           return;
@@ -189,7 +202,7 @@ export class InMemorySweepStore {
           record.throttled = meta.throttled;
         }
         record.finished_at = Date.now();
-        log.info("sweep finished", { id: record.id, jobs: record.jobs.length, boards: meta.boards_read, status: record.status });
+        log.info("sweep finished", { id: record.id, jobs: record.stream.jobs.length, boards: meta.boards_read, status: record.status });
       })
       .catch((error) => {
         record.status = abort.signal.aborted ? "cancelled" : "failed";

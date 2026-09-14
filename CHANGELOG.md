@@ -6,7 +6,143 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The default tool listing is ten tools rather than sixteen, and `tools/list`
+  is 54,362 bytes rather than 71,163 — about a quarter of the context a client
+  spent before its first search. `deep_sweep`, `discover_bluesky`,
+  `discover_hacker_news`, `discover_wellfound`, `refine_search` and
+  `vendor_search` are internal legs a search now runs on its own; they are
+  hidden from the listing and **remain callable by name**, so nothing that
+  already calls one of them breaks. `BJS_ADVANCED_TOOLS=1` lists them again.
+  A test budgets the tool count, the total payload and each description, so the
+  surface cannot drift back. (#77, #59)
+- `sources` is resolved through one route registry covering every way the
+  server reaches a job, not just the web-search domains. `sources:
+  ["wellfound"]` now means all of Wellfound rather than its search domain
+  alone, and naming a platform still runs the catalog and board expansion for
+  it. `list_sources` is derived from the registry and states what omitting
+  `sources` covers, including why the aggregators are left out. (#72)
+- Hacker News and Bluesky board discovery run on a refresh cadence instead of
+  once per search, and both now probe a board before learning it. The boards a
+  refresh learns enter the next search, which the run says rather than implies.
+  `BJS_BOARD_REFRESH=off` disables it; `BJS_BOARD_REFRESH_TTL_MS` sets the
+  cadence. (#75)
+
+### Fixed
+
+- Sweeps that differ only by location are no longer coalesced. `location` lived
+  in a runner closure, so it was absent from the stored input and the
+  equivalent-sweep key, and a New York sweep returned Austin's Wellfound
+  results. (#74)
+- A verification rate limit no longer produces a complete Wellfound leg. That
+  path resolves with rejected URLs and a warning rather than throwing, so a run
+  whose every posting was blocked reported completion; `verify_jobs` now
+  reports `blocked` and the leg reads it. (#73, #74)
+- One vendor platform's page cap or failure no longer corrupts the other's
+  lifecycle. Aggregate completeness is computed from the final per-platform
+  states, and only global budget or request-cap stops apply to every platform.
+  (#74)
+- A short final SmartRecruiters page is not reported as capped: only a page the
+  platform actually filled means another exists. (#74)
+- `sources` is normalized once at the input boundary, so routing and execution
+  can no longer read different lists — `" SmartRecruiters "` selected a route
+  that then ran no request and sat pending for the whole sweep. (#72)
+- A byte-truncated `sweep_results` page and the instruction beside it quote the
+  same cursor. The payload used slot positions while the sentence still said
+  `since + shown`, so a caller following the words re-fetched a job the payload
+  had handed over. (#74)
+- A catalog leg that fails late reports the coverage it reached instead of
+  overwriting it with zeroes. (#74)
+- Wellfound failure is tracked rather than inferred from status-0 pages: a
+  discovery that threw, a verification that threw after pages read fine, and a
+  non-429 error status are all failures now, where each was reported complete.
+  (#73, #74)
+- `find_jobs` asks the cross-company index only for the platforms named.
+  `sources: ["smartrecruiters"]` queried Workable too and filtered afterwards,
+  which cannot undo the requests or the boards learned. (#72)
+- Reaching the vendor three-page cap is reported as not exhausted, per platform
+  and in aggregate. (#74)
+- A full sweep threads `location` into the Wellfound browse leg, which the
+  filter contract already claimed it did. (#73, #76)
+- `catalog` and `expand-boards` are no longer published as `sources` tokens.
+  `sources` is a vocabulary of platforms and those are stages every selected
+  platform goes through, so naming one promised a filter nothing implements —
+  it reached the catalog sweep as a platform filter and sliced to nothing, and
+  `find_jobs` rejected it as an unknown source. `list_sources` now publishes
+  `source_tokens`, exactly what `sources` accepts. (#72)
+- Wellfound no longer starts a browse page after its budget expired. The check
+  ran before the 1.2-second inter-page gap but not after it, so a call just
+  inside its budget slept and then started a 20-second request past the
+  deadline the budget exists to respect. (#73)
+- Refresh cost records requests attempted rather than requests that answered,
+  with `succeeded` reported separately; Bluesky counts a request that throws.
+  (#75)
+- An unparseable `BJS_BOARD_REFRESH_TTL_MS` falls back to the documented 24-hour
+  default instead of producing `NaN`, which left every source permanently stale
+  and put a non-finite `ttl_ms` against a numeric output schema. (#75)
+- Byte-truncated `sweep_results` pages resume at the slot they showed rather
+  than at a count of jobs shown. Merging retires slots, so cursor space is
+  larger than the job count, and a page beginning after a retired slot could
+  hand back a job the caller already had. (#74, #76)
+- A Wellfound 429 is recorded as a 429. `httpFetch` throws for a rate limit
+  rather than returning the response, and the catch recorded every throw as an
+  unreachable page, so a real refusal was reported as an outage. (#73)
+- Wellfound reports bounded coverage. Discovery truncates the planned browse
+  pages to a cap and a budget can stop it earlier, and neither was represented
+  anywhere, so a leg that left roles unsearched was marked complete. It now
+  carries planned/read counts and why it stopped, and the leg is capped
+  whenever it read fewer pages than the roles asked for. (#73, #74)
+- A board refresh where nothing answered is recorded as a failure. Both
+  discoverers absorb individual query and feed failures into warnings and
+  resolve normally, so a total outage was stored as a success and held current
+  for the full TTL, suppressing recovery. (#75)
+- A Wellfound outage is no longer reported as a completed search. A browse page
+  whose request never completed is recorded as `status: 0` and the crawl carries
+  on, so an offline platform returned zero jobs, no warning and a complete leg.
+  Unreachable pages are counted, warned about, and mark the leg failed (none
+  answered) or capped (some did not). (#73, #74)
+- A malformed board-refresh state file can no longer fail a sweep. Every
+  persisted field is validated and an invalid record discarded — `{"hacker-news":{}}`
+  is valid JSON that reached `new Date(undefined).toISOString()` — the schedule is
+  written through a temp file and renamed, and reading it sits inside a failure
+  boundary. (#75)
+- Incremental dedupe merges slots when a later record proves two published rows
+  are one posting. It stopped at the first matching key, so a record carrying
+  one row's URL and another's identity left both published where the batch
+  pipeline collapses them. A retired slot becomes a tombstone rather than being
+  removed, so cursors keep their meaning. (#76)
+- The route registry said the Wellfound leg ignores `remote`, `freshness_hours`
+  and `exclude`, which `list_sources` and `sweep_filter_contract.legs` then
+  published — the opposite of what the leg does. (#72, #73)
+- The Wellfound leg now applies `remote`. It was merged into results
+  unfiltered, so `remote: false` could return remote postings and `remote:
+  true` on-site ones — contradicting the sweep's own filter contract. (#73)
+- `hacker-news` and `bluesky` are no longer offered as `sources` tokens. The
+  registry said naming one selected that route; the sweep never ran a selected
+  discovery route, it refreshed whatever was stale, so the token promised
+  control it did not have. They are marked cadence-only, and naming one now
+  says so rather than being ignored. (#72, #75)
+- Index legs report their own numbers. One aggregate was copied onto both
+  platforms, so SmartRecruiters failing while Workable answered was reported as
+  SmartRecruiters complete, carrying Workable's jobs and the combined request
+  count. (#74)
+
 ### Added
+
+- The Wellfound `/role/` browse crawl runs as a default leg of `find_jobs` and
+  of every sweep, additive to the `site:wellfound.com` query that missed a live
+  posting fourteen hours old. Pacing, caps and rate-limit handling are
+  preserved; a direct search runs a bounded shape of it and says what it did
+  not read. (#73)
+- Per-leg status on a long run: `pending`, `running`, `complete`, `capped`,
+  `failed` or `skipped`, with requests, candidates, jobs and rate limiting.
+  `capped` is the distinction that matters — a leg that stopped against its
+  budget is finished but not whole. A failing leg no longer fails the run.
+  `sweep_results` also returns `search_id` beside `id`. (#74)
+- Cross-leg deduplication resolves the same opening reached by several routes
+  in favour of the first-party copy, publishing each logical posting exactly
+  once so a caller polling with a cursor never receives it twice. (#76)
 
 - Role-aware catalog sweep ordering (`src/core/sweepOrder.ts`): the slice is
   reordered by boards the family memory has matched, then by the industries a

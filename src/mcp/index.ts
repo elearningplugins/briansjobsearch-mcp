@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { log } from "../log.js";
 import { packageVersion } from "../version.js";
 import { registerTools, SERVER_INSTRUCTIONS } from "./registerTools.js";
+import { applyToolSurface } from "./toolSurface.js";
 
 // A closed pipe (client disconnected, or `| head`) is not worth a stack trace.
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
@@ -18,6 +19,8 @@ export function createServer(): McpServer {
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
   registerTools(server);
+  // Registration is the callable surface; this is the offered one. See toolSurface.
+  applyToolSurface(server);
   return server;
 }
 

@@ -1,40 +1,14 @@
 import { boardFromUrl } from "./expandBoards.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
+import { probeBoards } from "./boardProbe.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
 
-/**
- * Job boards named on Bluesky.
- *
- * Not a job source — the posts themselves are commentary, and reading them for
- * postings would mean trusting a stranger's summary over an ATS. What Bluesky
- * has is *pointers*: people announcing a role link to the board it lives on,
- * and a board is the durable thing.
- *
- * Measured before building it, because the obvious version does not work.
- * Three minutes of the public firehose carried 7,925 posts, five with hiring
- * wording and none with an ATS link at all, so filtering the firehose is a
- * stakeout for nothing. Post search would be the sensible route and is blocked
- * at the edge for unauthenticated clients — a CDN 403, not an API error, and
- * not something to build on.
- *
- * The feeds are different. Someone has already curated them, they are readable
- * without an account, and they page. Five of them yielded 26 distinct boards
- * from 1,560 posts — seven of which this catalog did not have, among them GSK,
- * Bristol Myers Squibb and Wellcome. That is a fair trade for twenty requests,
- * and every board found is one this tool can read directly ever after.
- */
+/** Job boards named on Bluesky. */
 
 const HOST = "https://public.api.bsky.app/xrpc";
 
-/**
- * Feeds worth reading, chosen by reading them rather than by name.
- *
- * A feed called "hiring" with one post from 2024 is worth nothing; these were
- * measured to carry live board links. Others can be found with
- * app.bsky.unspecced.getPopularFeedGenerators?query=jobs, which needs no
- * account either.
- */
+/** Feeds worth reading, chosen by reading them rather than by name. */
 export const DEFAULT_JOB_FEEDS = [
   // Games: the busiest of them, and almost entirely genuine hiring posts.
   "at://did:plc:4jrld6fwpnwqehtce56qshzv/app.bsky.feed.generator/game-jobs",
@@ -71,8 +45,7 @@ export function boardsInFeed(page: FeedPage): BoardRef[] {
     if (!record) continue;
     const links = (record.facets ?? []).flatMap((facet) => (facet?.features ?? []).map((f) => f?.uri).filter(Boolean));
     for (const link of links as string[]) {
-      // The same reader a search hit goes through, so a link to a platform's
-      // marketing site names no board here either.
+      // The same reader a search hit goes through, so a link to a platform's marketing site names no board here either.
       const ref = boardFromUrl(link);
       if (!ref) continue;
       const key = `${ref.source}:${ref.token}`;
@@ -88,13 +61,24 @@ export interface BlueskyDiscoveryInput {
   feeds?: string[];
   maxPages?: number;
   fetch?: (url: string) => Promise<FeedPage>;
+  /** Which candidates actually answer. */
+  validate?: ((boards: BoardRef[]) => Promise<BoardRef[]>) | null;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
 }
 
 export interface BlueskyDiscoveryResult {
   boards: BoardRef[];
   warnings: string[];
-  meta: { feeds: number; requests: number; posts: number; elapsed_ms: number };
+  meta: {
+    feeds: number;
+    requests: number;
+    /** Feeds that answered at least one page; zero means nothing was read. */
+    succeeded: number;
+    posts: number;
+    candidates: number;
+    rejected: number;
+    elapsed_ms: number;
+  };
 }
 
 /** Reads the jobs feeds and returns the boards they point at. */
@@ -116,14 +100,18 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
   const warnings: string[] = [];
   let requests = 0;
   let posts = 0;
+  let succeeded = 0;
 
   for (const feed of feeds) {
     let cursor: string | null = null;
+    let read = 0;
     for (let page = 0; page < maxPages; page++) {
       let payload: FeedPage;
       try {
-        payload = await fetchPage(feedUrl(feed, cursor));
+        // Counted before the await: a request that throws still cost one, and counting after undercounted exactly the runs worth knowing about.
         requests++;
+        payload = await fetchPage(feedUrl(feed, cursor));
+        read++;
       } catch (error) {
         // One feed being unreadable says nothing about the others.
         warnings.push(`Feed ${feed.split("/").pop()} could not be read: ${String(error)}`);
@@ -139,13 +127,27 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
       cursor = payload?.cursor ?? null;
       if (!cursor) break;
     }
+    if (read > 0) succeeded++;
   }
 
-  // A board named once is one this tool can read directly for ever after,
-  // which is worth more than the post that named it.
-  if (boards.length) record(boards.map((b) => ({ ...b, name: "" })));
+  const validate = input.validate === null ? null : (input.validate ?? probeBoards);
+  const kept = validate ? await validate(boards) : boards;
+  const rejected = boards.length - kept.length;
+  if (rejected > 0) {
+    warnings.push(
+      `${rejected} of ${boards.length} board(s) named in posts did not answer and were not kept — ` +
+        "people paste these by hand, and companies close boards.",
+    );
+  }
+
+  // A board named once is one this tool can read directly for ever after, which is worth more than the post that named it.
+  if (validate && kept.length) record(kept.map((b) => ({ ...b, name: "" })));
 
   const elapsed = Date.now() - started;
-  log.info("bluesky discovery", { feeds: feeds.length, requests, posts, boards: boards.length, elapsed_ms: elapsed });
-  return { boards, warnings, meta: { feeds: feeds.length, requests, posts, elapsed_ms: elapsed } };
+  log.info("bluesky discovery", { feeds: feeds.length, requests, posts, candidates: boards.length, boards: kept.length, elapsed_ms: elapsed });
+  return {
+    boards: kept,
+    warnings,
+    meta: { feeds: feeds.length, requests, succeeded, posts, candidates: boards.length, rejected, elapsed_ms: elapsed },
+  };
 }

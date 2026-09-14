@@ -3,6 +3,7 @@ import { jobId } from "./normalize.js";
 import { classifyWorkplace } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
+import { normalizeSources } from "./sources.js";
 import { dedupe } from "./dedupe.js";
 import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
 import { currentDeadline, withDeadline } from "./deadline.js";
@@ -11,55 +12,23 @@ import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
 import type { Job } from "./types.js";
 
-/**
- * The ATS platforms that do run a search across every company on them.
- *
- * The premise everywhere else here is that no such thing exists: each platform
- * publishes one board per company and nothing more, which is why a role can
- * only reach an ATS once something has revealed a board token. That premise is
- * true of Greenhouse, Lever, Ashby and Zoho. It is not true of SmartRecruiters
- * or Workable, both of which run a public, keyless, cross-company index — and
- * both hand back a publish timestamp from the platform itself.
- *
- * That makes this the cheapest discovery there is. One request answers "who is
- * hiring for this, anywhere on this platform, and when did they post it",
- * without a search engine in the path and without waiting for a crawler:
- * a posting 84 minutes old came back from the first query tried.
- *
- * SmartRecruiters goes further and names each company's board token, so a
- * keyword search doubles as board discovery — every hit teaches the catalog a
- * board it can read directly ever after. Workable names only a company UUID,
- * so it yields jobs but no boards, and pretending otherwise would produce
- * tokens that 404.
- */
+/** The ATS platforms that do run a search across every company on them. */
 
 /** Pages per platform per role. Each is 100 results, which is plenty deep. */
 export const MAX_VENDOR_PAGES = 3;
-/**
- * Total requests a search may make, across every role and both platforms.
- *
- * Widening is what makes this worth doing — "QA" also finds "SDET" and
- * "Software Engineer in Test" — but it turns one role into a dozen, and a
- * dozen roles times two platforms times three pages is seventy-two requests
- * for one question. The per-page caps bound depth; this bounds breadth.
- */
+/** Total requests a search may make, across every role and both platforms. */
 export const MAX_VENDOR_QUERIES = 24;
-/**
- * Eight seconds, for callers that run inside a host's request deadline.
- *
- * MAX_VENDOR_QUERIES bounds the *count* of requests, which is not the same as
- * bounding the time they take: twenty-four requests against two endpoints that
- * have gone slow, at a 20s timeout with one retry each, is minutes. That is
- * fine for vendor_search, which is the whole of what the caller asked for, and
- * for deep_sweep, which is explicitly long-running — so both stay unbounded by
- * default. It is not fine inside find_jobs, where this leg is one of three and
- * an overrun returns nothing at all. Eight seconds sits just above the 6.3s a
- * widened two-platform search measured warm, so a healthy run finishes and a
- * sick one is cut off.
- */
+
+const PLATFORM_LABEL: Record<VendorIndexPlatform, string> = {
+  smartrecruiters: "SmartRecruiters",
+  workable: "Workable",
+};
+/** Eight seconds, for callers that run inside a host's request deadline. */
 export const VENDOR_BUDGET_MS = 8_000;
 
 const SMARTRECRUITERS = "https://jobs.smartrecruiters.com/sr-jobs/search";
+/** Page size this asks SmartRecruiters for; a short page is the end of the results. */
+const SMARTRECRUITERS_PAGE = 100;
 const WORKABLE = "https://jobs.workable.com/api/v1/jobs";
 
 /** Cross-company index platforms vendorSearch can query. */
@@ -68,8 +37,9 @@ export type VendorIndexPlatform = (typeof VENDOR_INDEX_PLATFORMS)[number];
 
 /** Which vendor indexes to query given a source filter. Empty sources = both. */
 export function vendorPlatformsForSources(sources?: string[]): VendorIndexPlatform[] {
-  if (!sources?.length) return [...VENDOR_INDEX_PLATFORMS];
-  const allowed = new Set(sources);
+  const named = normalizeSources(sources);
+  if (!named?.length) return [...VENDOR_INDEX_PLATFORMS];
+  const allowed = new Set(named);
   return VENDOR_INDEX_PLATFORMS.filter((p) => allowed.has(p));
 }
 
@@ -155,10 +125,7 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
     if (!url || !raw?.title || (raw.state && raw.state !== "published")) continue;
 
     const posted = typeof raw?.created === "string" ? raw.created : null;
-    // Workable's fields are `subregion` and `countryName`. Reading `region`
-    // and `country` — keys it never sends — quietly reduced every location to
-    // its city, and left the remote postings, which carry no city, with no
-    // location at all.
+    // Workable's fields are `subregion` and `countryName`.
     const location = [raw?.location?.city, raw?.location?.subregion, raw?.location?.countryName]
       .filter((p) => typeof p === "string" && p)
       .join(", ");
@@ -169,23 +136,19 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
       company: String(raw?.company?.title ?? ""),
       location,
       remote: raw?.workplace === "remote",
-      // Workable publishes this three ways — "remote", "hybrid", "on_site" —
-      // and only the first survived the boolean.
+      // Workable publishes this three ways — "remote", "hybrid", "on_site" — and only the first survived the boolean.
       workplace: classifyWorkplace(raw?.workplace, location),
       posted_at: posted,
       freshness_confidence: posted ? "high" : "low",
       source: "workable",
       apply_url: url,
       snippet: snippetFrom(raw?.description),
-      // `snippetFrom` keeps the first 400 characters — the "About us" opening —
-      // and pay is stated at the bottom of a description. The full text is in
-      // this same payload, so reading it costs nothing.
+      // `snippetFrom` keeps the first 400 characters — the "About us" opening — and pay is stated at the bottom of a description.
       salary: extractSalary(fullText(raw?.description)) || null,
     });
   }
 
-  // Only a company UUID is published, never the account slug a Workable board
-  // is addressed by, so this platform yields jobs and no boards.
+  // Only a company UUID is published, never the account slug a Workable board is addressed by, so this platform yields jobs and no boards.
   return { jobs, boards: [], next: typeof payload?.nextPageToken === "string" ? payload.nextPageToken : null };
 }
 
@@ -205,16 +168,7 @@ export interface VendorSearchInput {
   sources?: string[];
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
-  /**
-   * Give up after this many milliseconds and return what has been found.
-   *
-   * Bounds two different things. No new request is started once the budget
-   * cannot fit one, and a request already in flight is aborted when the budget
-   * runs out — without the second, a single hung endpoint costs its whole
-   * timeout past the deadline whatever the first check decided.
-   *
-   * Omit for no clock bound: only the request count.
-   */
+  /** Give up after this many milliseconds and return what has been found. */
   budget_ms?: number;
 }
 
@@ -222,6 +176,17 @@ export interface VendorSearchDeps {
   fetch?: (url: string, signal?: AbortSignal) => Promise<Record<string, unknown>>;
   now?: () => number;
   record?: (boards: Array<{ source: string; token: string; name: string }>) => void;
+}
+
+/** One platform's own outcome, so a leg is never described by the other's numbers. */
+export interface VendorPlatformMeta {
+  queries: number;
+  jobs: number;
+  /** False when a budget, the request cap, or a failure left titles unsearched. */
+  exhausted: boolean;
+  /** True when this platform refused or errored; the other may still have answered. */
+  failed: boolean;
+  warnings: string[];
 }
 
 export interface VendorSearchResult {
@@ -234,15 +199,12 @@ export interface VendorSearchResult {
     elapsed_ms: number;
     /** False when a budget or the request cap left titles unsearched. */
     exhausted: boolean;
+    /** Per platform, because one can fail while the other answers. */
+    per_platform: Partial<Record<VendorIndexPlatform, VendorPlatformMeta>>;
   };
 }
 
-/**
- * Searches every platform that publishes a cross-company index.
- *
- * Widened like everything else: employers name the same job many ways, and one
- * request per name is cheap here in a way it never is against a search engine.
- */
+/** Searches every platform that publishes a cross-company index. */
 export async function vendorSearch(
   input: VendorSearchInput,
   deps: VendorSearchDeps = {},
@@ -271,29 +233,45 @@ export async function vendorSearch(
   const boards: BoardRef[] = [];
   const warnings: string[] = [];
   let queries = 0;
-  let exhausted = true;
+  // Only the stops that bound the whole run: the request cap, the clock, and having enough jobs to stop early.
+  let globalExhausted = true;
+  let capStopped = false;
   let searchedRoles = 0;
 
-  // The budget is two bounds, not one. This is the soft half: it decides
-  // whether to *start* a request, asking whether the next one would fit rather
-  // than noticing the overrun afterwards — checking after the fact means always
-  // overrunning by one, and one request here can be a 20s timeout plus a retry.
+  // Tracked per platform, because the aggregate hid the case that matters: SmartRecruiters failing while Workable answers.
+  const perPlatform: Partial<Record<VendorIndexPlatform, VendorPlatformMeta>> = {};
+  for (const platform of platforms) {
+    perPlatform[platform] = { queries: 0, jobs: 0, exhausted: true, failed: false, warnings: [] };
+  }
+  const note = (platform: VendorIndexPlatform, warning: string) => {
+    warnings.push(warning);
+    perPlatform[platform]?.warnings.push(warning);
+  };
+  // The cap can fall mid-role, where a page loop that simply ends leaves the platform looking as though it read everything there was.
+  const atCap = (platform: VendorIndexPlatform, role: string): boolean => {
+    if (queries < MAX_VENDOR_QUERIES) return false;
+    capStopped = true;
+    const meta = perPlatform[platform];
+    if (meta?.exhausted) {
+      meta.exhausted = false;
+      note(platform, `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`);
+    }
+    return true;
+  };
+
+  // The budget is two bounds, not one.
   const clockStart = now();
   let slowestQuery = 0;
   let budgetStopped = false;
 
-  // And this is the hard half: it ends a request already in flight, which is
-  // the only thing that bounds an endpoint that has stopped answering
-  // altogether. unref'd and cleared, so a search that finishes early never
-  // holds the process open waiting for its own deadline.
+  // And this is the hard half: it ends a request already in flight, which is the only thing that bounds an endpoint that has stopped answering altogether. unref'd and cleared, so a search that finishes early never holds the process open waiting for its own deadline.
   const deadline = input.budget_ms === undefined ? undefined : new AbortController();
   const deadlineTimer = deadline ? setTimeout(() => deadline.abort(), input.budget_ms) : undefined;
   deadlineTimer?.unref?.();
 
   const outOfTime = () => {
     if (input.budget_ms === undefined) return false;
-    // Recorded rather than merely returned, so that a budget which stops the
-    // last role's pages is reported as loudly as one that stops the first's.
+    // Recorded rather than merely returned, so that a budget which stops the last role's pages is reported as loudly as one that stops the first's.
     if (deadline?.signal.aborted || now() + slowestQuery > clockStart + input.budget_ms) {
       budgetStopped = true;
     }
@@ -308,19 +286,16 @@ export async function vendorSearch(
     }
   };
 
-  const keep = (parsed: ParsedPage) => {
-    // Boards first, and regardless of whether any posting matched: these
-    // indexes search descriptions and company names too, so a hit may be the
-    // wrong job at a company worth knowing about for ever after.
+  const keep = (parsed: ParsedPage, platform: VendorIndexPlatform) => {
+    const before = jobs.length;
+    // Boards first, and regardless of whether any posting matched: these indexes search descriptions and company names too, so a hit may be the wrong job at a company worth knowing about for ever after.
     boards.push(...parsed.boards);
 
     for (const job of parsed.jobs) {
-      // The caller asked about titles. "Dynamics 365" matching bet365's
-      // Customer Research Manager is the index doing its job and not ours.
+      // The caller asked about titles.
       if (roles.length && !titleMatches(job.title, roles)) continue;
       const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
-      // An undated posting is still an opening; it comes back flagged rather
-      // than dropped, and only a *dated* one can be ruled out by the window.
+      // An undated posting is still an opening; it comes back flagged rather than dropped, and only a *dated* one can be ruled out by the window.
       if (!Number.isNaN(stamp) && stamp < cutoff) continue;
       if (input.remote === false && job.remote) continue;
       if (input.remote === true && !job.remote) continue;
@@ -328,12 +303,14 @@ export async function vendorSearch(
       if ((input.exclude ?? []).some((term) => term.trim() && haystack.includes(term.toLowerCase()))) continue;
       jobs.push(job);
     }
+    const meta = perPlatform[platform];
+    if (meta) meta.jobs += jobs.length - before;
   };
 
   for (const role of roles) {
     if (outOfTime()) break;
     if (queries >= MAX_VENDOR_QUERIES) {
-      exhausted = false;
+      globalExhausted = false;
       warnings.push(
         `Stopped after ${queries} requests, with ${roles.length - roles.indexOf(role)} widened title(s) unsearched. ` +
           "Pass fewer roles, or widen_roles: false, to spend the budget where you want it.",
@@ -343,23 +320,31 @@ export async function vendorSearch(
     const term = encodeURIComponent(role);
 
     if (searchSmartRecruiters) {
-      // SmartRecruiters answers newest-first, so a page of results older than the
-      // window means every page behind it is older still.
-      for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
+      // SmartRecruiters answers newest-first, so a page of results older than the window means every page behind it is older still.
+      for (let page = 0; page < MAX_VENDOR_PAGES && !outOfTime(); page++) {
+        if (atCap("smartrecruiters", role)) break;
         try {
           queries++;
-          const parsed = parseSmartRecruiters(await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`));
+          perPlatform.smartrecruiters!.queries++;
+          const payload = await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`);
+          const returned = Array.isArray(payload?.content) ? payload.content.length : 0;
+          const parsed = parseSmartRecruiters(payload);
           if (!parsed.jobs.length) break;
-          keep(parsed);
+          keep(parsed, "smartrecruiters");
+          // Only a page the platform actually filled means another exists; a short final page is the end of the results, cap or no cap.
+          if (page === MAX_VENDOR_PAGES - 1 && returned >= SMARTRECRUITERS_PAGE) {
+            perPlatform.smartrecruiters!.exhausted = false;
+            note("smartrecruiters", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`);
+          }
         } catch (error) {
-          // An abort here is the budget expiring mid-request, which the budget's
-          // own warning already reports. Calling it a SmartRecruiters failure
-          // would blame the platform for our deadline.
+          // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
           if (isAbortError(error)) {
             budgetStopped = true;
             break;
           }
-          warnings.push(`SmartRecruiters search for "${role}" failed: ${String(error)}`);
+          perPlatform.smartrecruiters!.failed = true;
+          perPlatform.smartrecruiters!.exhausted = false;
+          note("smartrecruiters", `SmartRecruiters search for "${role}" failed: ${String(error)}`);
           break;
         }
       }
@@ -367,37 +352,48 @@ export async function vendorSearch(
 
     if (searchWorkable) {
       let token: string | null = null;
-      for (let page = 0; page < MAX_VENDOR_PAGES && queries < MAX_VENDOR_QUERIES && !outOfTime(); page++) {
+      for (let page = 0; page < MAX_VENDOR_PAGES && !outOfTime(); page++) {
+        if (atCap("workable", role)) break;
         try {
           queries++;
+          perPlatform.workable!.queries++;
           const payload = await timed(`${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
           const parsed = parseWorkable(payload);
-          keep(parsed);
+          keep(parsed, "workable");
           token = typeof parsed.next === "string" ? parsed.next : null;
           if (!token) break;
+          // Workable hands back a page token, so an unspent one at the cap is not an inference: there are demonstrably more results.
+          if (page === MAX_VENDOR_PAGES - 1) {
+            perPlatform.workable!.exhausted = false;
+            note("workable", `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`);
+          }
         } catch (error) {
           if (isAbortError(error)) {
             budgetStopped = true;
             break;
           }
-          warnings.push(`Workable search for "${role}" failed: ${String(error)}`);
+          perPlatform.workable!.failed = true;
+          perPlatform.workable!.exhausted = false;
+          note("workable", `Workable search for "${role}" failed: ${String(error)}`);
           break;
         }
       }
     }
 
-    // A role the budget interrupted part-way is not a role that was searched;
-    // counting it as one would understate what the caller is missing.
+    // A role the budget interrupted part-way is not a role that was searched; counting it as one would understate what the caller is missing.
     if (!budgetStopped) searchedRoles++;
     // Enough is enough, but it still means the remaining titles went unread.
     if (jobs.length >= limit * 2) {
-      exhausted = exhausted && searchedRoles >= roles.length;
+      globalExhausted = globalExhausted && searchedRoles >= roles.length;
       break;
     }
   }
 
+  if (capStopped) {
+    globalExhausted = false;
+  }
   if (budgetStopped) {
-    exhausted = false;
+    globalExhausted = false;
     warnings.push(
       `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${roles.length - searchedRoles} of ` +
         `${roles.length} title(s) unsearched. Raise budget_ms, or pass fewer roles, to search the rest. This is a ` +
@@ -407,23 +403,13 @@ export async function vendorSearch(
 
   deadlineTimer && clearTimeout(deadlineTimer);
 
-  // A board named by a search is a board this tool can read directly for ever
-  // after, which is worth more than the postings that revealed it.
+  // A board named by a search is a board this tool can read directly for ever after, which is worth more than the postings that revealed it.
   const uniqueBoards = [...new Map(boards.map((b) => [`${b.source}:${b.token}`, b])).values()];
   if (uniqueBoards.length) record(uniqueBoards.map((b) => ({ ...b, name: "" })));
 
   const unique = dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
   // Pay, for the postings actually returned.
-  //
-  // This leg never looked. SmartRecruiters' search payload carries no
-  // description — and pay is only ever stated in one — so every posting it
-  // found reported "salary not stated" no matter what the posting said. Its
-  // own detail endpoint takes no batch and has no bulk feed, so the only route
-  // is one request per posting, and it runs on the returned slice alone.
-  //
-  // Under a clock, like the sweep's: each lookup catches its own failure, so a
-  // deadline reached mid-pass costs pay, never postings.
   const returned = unique.slice(0, limit);
   if (returned.length) {
     const remaining = input.budget_ms === undefined
@@ -447,12 +433,26 @@ export async function vendorSearch(
   }
 
   const elapsed = Date.now() - started;
+  const exhausted = globalExhausted && Object.values(perPlatform).every((meta) => meta.exhausted);
   log.info("vendor search", { queries, jobs: unique.length, boards: uniqueBoards.length, elapsed_ms: elapsed, exhausted });
 
   return {
     jobs: returned,
     boards: uniqueBoards,
     warnings,
-    meta: { queries, platforms: [...platforms], elapsed_ms: elapsed, exhausted },
+    meta: {
+      queries,
+      platforms: [...platforms],
+      elapsed_ms: elapsed,
+      // Computed from the platforms rather than kept alongside them: a run is complete when nothing global stopped it and every platform read out.
+      exhausted,
+      // A budget or request-cap stop leaves every platform short; one platform's own cap or failure is its own.
+      per_platform: Object.fromEntries(
+        Object.entries(perPlatform).map(([platform, meta]) => [
+          platform,
+          { ...meta, exhausted: meta.exhausted && globalExhausted },
+        ]),
+      ),
+    },
   };
 }
