@@ -82,15 +82,35 @@ export function renderTable(): string {
   ].join("\n");
 }
 
+/** Why the README's generated section does not match the facts file, or null when it does. */
+export function platformTableDrift(readme: string): string | null {
+  const from = readme.indexOf(START);
+  const to = readme.indexOf(END);
+  if (from < 0 || to < 0) return `README.md is missing the ${START} / ${END} markers.`;
+  if (to < from) return `README.md has the ${END} marker before ${START}.`;
+  const embedded = readme.slice(from, to + END.length);
+  if (embedded.trim() !== renderTable().trim()) return "README.md's platform table is out of date — run `npm run docs:platforms`.";
+  return null;
+}
+
 if (process.argv[1]?.endsWith("platformTable.js")) {
   const path = "README.md";
   const readme = readFileSync(path, "utf8");
-  const from = readme.indexOf(START);
-  const to = readme.indexOf(END);
-  if (from < 0 || to < 0) {
-    console.error(`README.md is missing the ${START} / ${END} markers.`);
-    process.exit(1);
+  if (process.argv.includes("--check")) {
+    const drift = platformTableDrift(readme);
+    if (drift) {
+      console.error(drift);
+      process.exit(1);
+    }
+    console.log(`platform table is current: ${Object.keys(PLATFORM_FACTS).length} platforms`);
+  } else {
+    const from = readme.indexOf(START);
+    const to = readme.indexOf(END);
+    if (from < 0 || to < 0 || to < from) {
+      console.error(platformTableDrift(readme));
+      process.exit(1);
+    }
+    writeFileSync(path, readme.slice(0, from) + renderTable() + readme.slice(to + END.length));
+    console.log(`platform table rewritten: ${Object.keys(PLATFORM_FACTS).length} platforms`);
   }
-  writeFileSync(path, readme.slice(0, from) + renderTable() + readme.slice(to + END.length));
-  console.log(`platform table rewritten: ${Object.keys(PLATFORM_FACTS).length} platforms`);
 }

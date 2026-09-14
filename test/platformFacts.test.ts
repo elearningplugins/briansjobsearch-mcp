@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { PLATFORM_FACTS } from "../src/core/platformFacts.js";
-import { renderTable } from "../scripts/platformTable.js";
+import { platformTableDrift, renderTable } from "../scripts/platformTable.js";
 import { SOURCES } from "../src/core/sources.js";
 
 /** Tests run from dist/, so repository files are resolved from the cwd. */
@@ -54,15 +54,16 @@ test("every documented platform is reachable by search, alone or in a group", ()
 
 test("the README table matches the facts file", () => {
   const readme = readFileSync(repoFile("README.md"), "utf8");
-  const start = readme.indexOf("<!-- platform-table:start -->");
-  const end = readme.indexOf("<!-- platform-table:end -->");
-  assert.ok(start >= 0 && end > start, "the README should carry the generated-table markers");
-  const embedded = readme.slice(start, end + "<!-- platform-table:end -->".length);
-  assert.equal(
-    embedded.trim(),
-    renderTable().trim(),
-    "README.md is out of date — run `npm run docs:platforms`",
-  );
+  assert.equal(platformTableDrift(readme), null);
+});
+
+test("docs:check reports missing, reversed and stale markers without touching the file", () => {
+  const start = "<!-- platform-table:start -->";
+  const end = "<!-- platform-table:end -->";
+  assert.match(platformTableDrift("# README\n") ?? "", /missing the/);
+  assert.match(platformTableDrift(`${end}\nold\n${start}`) ?? "", /before/);
+  assert.match(platformTableDrift(`${start}\n| stale |\n${end}`) ?? "", /out of date/);
+  assert.equal(platformTableDrift(`intro\n${renderTable()}\noutro`), null);
 });
 
 test("every expandable platform is marked as having an authoritative timestamp", () => {

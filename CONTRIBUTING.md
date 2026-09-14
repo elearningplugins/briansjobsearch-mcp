@@ -29,6 +29,7 @@ npm test
 npm run lint        # read-only; the same command CI runs
 npm run lint:fix    # apply ESLint's safe fixes
 npm run lint:workflows  # actionlint (+ ShellCheck if installed) over .github/workflows
+npm run docs:check  # the README platform table still matches src/core/platformFacts.ts
 npm run check       # every read-only check; the full test suite is `npm test`
 ```
 
@@ -63,6 +64,10 @@ and otherwise downloads the release pinned in `scripts/actionlint.sh`, checks
 its SHA-256, and caches it under `~/.cache/briansjobsearch-mcp`. Install
 ShellCheck (`brew install shellcheck`) so the inline `run:` steps are checked
 too; CI's runner has it. Bump the version and every checksum together.
+
+The platform table between the `platform-table` markers in `README.md` is
+generated. Edit `src/core/platformFacts.ts`, run `npm run docs:platforms`,
+and commit both; `docs:check` fails when they disagree or a marker is missing.
 
 ## Tests
 
