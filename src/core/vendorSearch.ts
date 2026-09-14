@@ -1,5 +1,6 @@
 import { httpText, isAbortError } from "./http.js";
 import { jobId } from "./normalize.js";
+import { rec, records, text } from "./json.js";
 import { classifyWorkplace } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
@@ -61,30 +62,32 @@ export function canonicalSmartRecruitersUrl(url: string): string {
 }
 
 export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPage {
-  const content = Array.isArray(payload?.content) ? (payload.content as Array<Record<string, any>>) : [];
+  const content = records(payload.content);
   const jobs: Job[] = [];
   const boards: BoardRef[] = [];
   const seenBoards = new Set<string>();
 
   for (const raw of content) {
-    const applyUrl = canonicalSmartRecruitersUrl(typeof raw?.applyUrl === "string" ? raw.applyUrl : "");
-    if (!applyUrl || !raw?.name) continue;
+    const applyUrl = canonicalSmartRecruitersUrl(text(raw.applyUrl));
+    if (!applyUrl || !raw.name) continue;
 
-    const token = typeof raw?.company?.identifier === "string" ? raw.company.identifier : "";
+    const company = rec(raw.company);
+    const token = text(company.identifier);
     if (token && !seenBoards.has(token)) {
       seenBoards.add(token);
       boards.push({ source: "smartrecruiters", token });
     }
 
-    const posted = typeof raw?.releasedDate === "string" ? raw.releasedDate : null;
+    const posted = typeof raw.releasedDate === "string" ? raw.releasedDate : null;
+    const location = rec(raw.location);
     jobs.push({
       id: jobId(applyUrl),
-      title: String(raw.name),
-      company: String(raw?.company?.name ?? token ?? ""),
-      location: srLocation(raw?.location),
+      title: text(raw.name),
+      company: text(company.name) || token,
+      location: srLocation(location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
-      remote: smartRecruitersWorkplace(raw?.location) === "remote",
-      workplace: smartRecruitersWorkplace(raw?.location),
+      remote: smartRecruitersWorkplace(location) === "remote",
+      workplace: smartRecruitersWorkplace(location),
       posted_at: posted,
       // Straight from the platform, not a crawler's guess about when it looked.
       freshness_confidence: posted ? "high" : "low",
@@ -121,28 +124,28 @@ function snippetFrom(html: unknown): string {
 }
 
 export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
-  const list = Array.isArray(payload?.jobs) ? (payload.jobs as Array<Record<string, any>>) : [];
   const jobs: Job[] = [];
 
-  for (const raw of list) {
-    const url = typeof raw?.url === "string" ? raw.url : "";
+  for (const raw of records(payload.jobs)) {
+    const url = text(raw.url);
     // Drafts are visible in the index and are not open jobs.
-    if (!url || !raw?.title || (raw.state && raw.state !== "published")) continue;
+    if (!url || !raw.title || (raw.state && raw.state !== "published")) continue;
 
-    const posted = typeof raw?.created === "string" ? raw.created : null;
+    const posted = typeof raw.created === "string" ? raw.created : null;
     // Workable's fields are `subregion` and `countryName`.
-    const location = [raw?.location?.city, raw?.location?.subregion, raw?.location?.countryName]
+    const where = rec(raw.location);
+    const location = [where.city, where.subregion, where.countryName]
       .filter((p) => typeof p === "string" && p)
       .join(", ");
 
     jobs.push({
       id: jobId(url),
-      title: String(raw.title),
-      company: String(raw?.company?.title ?? ""),
+      title: text(raw.title),
+      company: text(rec(raw.company).title),
       location,
-      remote: raw?.workplace === "remote",
+      remote: raw.workplace === "remote",
       // Workable publishes this three ways — "remote", "hybrid", "on_site" — and only the first survived the boolean.
-      workplace: classifyWorkplace(raw?.workplace, location),
+      workplace: classifyWorkplace(text(raw.workplace), location),
       posted_at: posted,
       freshness_confidence: posted ? "high" : "low",
       source: "workable",

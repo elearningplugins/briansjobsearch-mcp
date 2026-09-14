@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { rec } from "../src/core/json.js";
 import fc from "fast-check";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +55,7 @@ test("a learned record holds board identity and nothing about a posting", () => 
   const [line] = serializeLearned([board("bjs-fixture-alpha")])
     .trim()
     .split("\n");
-  const parsed = JSON.parse(line!);
+  const parsed = rec(JSON.parse(line!));
   assert.deepEqual(Object.keys(parsed).sort(), ["first_seen", "last_seen", "name", "source", "token"]);
   // The line that keeps this a hint index rather than a job database.
   const text = line!.toLowerCase();

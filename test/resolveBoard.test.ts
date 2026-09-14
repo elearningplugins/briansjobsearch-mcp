@@ -24,7 +24,7 @@ afterEach(() => {
 test("a division name runs together, which is how the token is usually registered", () => {
   // "Alteva RCM" is served at "altevarcm"; "alteva" 404s.
   const candidates = tokenCandidates("Alteva RCM");
-  assert.ok(candidates.includes("altevarcm"), `missing altevarcm: ${candidates}`);
+  assert.ok(candidates.includes("altevarcm"), `missing altevarcm: ${candidates.join(", ")}`);
   assert.ok(candidates.indexOf("altevarcm") < candidates.indexOf("alteva"), "run-together form should be tried first");
 });
 
@@ -48,7 +48,7 @@ test("suffixes are tried in both directions", () => {
   // board is "machinifyinc" because "machinify" was already taken.
   const candidates = tokenCandidates("Machinify");
   assert.ok(candidates.includes("machinify"));
-  assert.ok(candidates.includes("machinifyinc"), `missing machinifyinc: ${candidates}`);
+  assert.ok(candidates.includes("machinifyinc"), `missing machinifyinc: ${candidates.join(", ")}`);
   assert.ok(candidates.indexOf("machinify") < candidates.indexOf("machinifyinc"), "bare name first");
 });
 
@@ -80,7 +80,7 @@ test("Embrace Software resolves on Zoho Recruit via the Careers portal", async (
     "joined+inc form should be among candidates",
   );
   const resolved = await resolveBoards(["Embrace Software Inc."], ["zoho"]);
-  assert.equal(resolved.unresolved.length, 0, `unresolved=${resolved.unresolved}`);
+  assert.equal(resolved.unresolved.length, 0, `unresolved=${resolved.unresolved.join(", ")}`);
   assert.equal(resolved.boards[0]?.source, "zoho");
   assert.equal(resolved.boards[0]?.token, "embracesoftwareinc");
   assert.ok((resolved.boards[0]?.postings ?? 0) >= 20);

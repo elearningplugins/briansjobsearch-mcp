@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { z } from "zod";
+import { sweepResultsOutputSchema } from "../src/mcp/outputSchemas.js";
 
 import { JobStream, jobKeys } from "../src/core/jobStream.js";
 import { legFilterContracts, buildSweepFilterContract, ALL_FILTERS } from "../src/core/sweepFilterContract.js";
@@ -23,6 +25,9 @@ function job(over: Partial<Job> = {}): Job {
     ...over,
   } as Job;
 }
+
+/** A sweep_results page as a host would read it, checked against the tool's declared output schema. */
+const sweepPage = (json: string) => z.object(sweepResultsOutputSchema).passthrough().parse(JSON.parse(json));
 
 test("a posting arriving twice by the same URL is published once", () => {
   const stream = new JobStream();
@@ -261,7 +266,7 @@ test("a byte-truncated page resumes at the slot shown, not at a job count", asyn
       legs: [],
     },
   };
-  const page = JSON.parse(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
+  const page = sweepPage(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
   assert.equal(page.jobs.length, 1, "the cap truncated the page");
   assert.equal(page.next_cursor, 2, "after slot 1, the slot actually shown");
   assert.notEqual(page.next_cursor, 1, "a job count would resend the job just shown");
@@ -327,7 +332,7 @@ test("the payload cursor and the instruction beside it agree", async () => {
       legs: [],
     },
   };
-  const page = JSON.parse(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
+  const page = sweepPage(sweepResultsStructured(view, { next_step: "go", max_bytes: 950 }).content[0]!.text!);
   assert.equal(page.jobs.length, 1);
   assert.equal(page.next_cursor, 3, "after the slot actually shown");
   const quoted = /since: (\d+)/.exec(page.next_step)!;

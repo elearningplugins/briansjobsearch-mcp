@@ -2,9 +2,8 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { list, rec } from "../src/core/json.js";
+import { urlOf } from "./helpers/urlOf.js";
 
-/** The URL a fetch stub was asked for, whatever form the caller used. */
-const urlOf = (input: RequestInfo | URL): string => (input instanceof Request ? input.url : String(input));
 import { withDeadline } from "../src/core/deadline.js";
 
 import {
@@ -3084,6 +3083,7 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
 
   // A counter object: assert.equal narrows a plain number to its asserted literal.
   const reads = { withText: 0, withoutText: 0 };
+  const totalReads = () => reads.withText + reads.withoutText;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = urlOf(input);
     const wantsContent = url.includes("content=true");
@@ -3136,7 +3136,7 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
 
   // And the richer entry now serves a reader that does not need text, without
   // a third request.
-  const before = reads.withText + reads.withoutText;
+  const before = totalReads();
   const plain = await expandBoards({
     boards: board,
     roles: ["Engineer"],
@@ -3145,7 +3145,7 @@ test("a keyword search is not answered from a sweep's text-less cache entry", as
     defer_salary: true,
     max_age_ms: MAX_AGE,
   });
-  assert.equal(reads.withText + reads.withoutText, before, "a text-free read reuses the richer entry");
+  assert.equal(totalReads(), before, "a text-free read reuses the richer entry");
   assert.equal(plain.jobs.length, 1);
 });
 

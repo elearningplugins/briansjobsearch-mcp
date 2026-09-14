@@ -20,6 +20,7 @@ import {
   noteHostOk,
 } from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 /**
  * A caller's deadline has to reach the request itself, not only the decision to
@@ -305,7 +306,7 @@ test("a body read by an httpFetch caller is under the deadline too", async (t) =
       () =>
         withDeadline(60, async () => {
           const response = await httpFetch("https://example.test/board", { timeoutMs: 20_000 });
-          return response.json();
+          return response.json() as Promise<unknown>;
         }),
       isAbortError,
     ),
@@ -414,7 +415,7 @@ test("being throttled by one host does not slow down another", async () => {
   process.env.BJS_HOST_COOLOFF_MS = "5000";
   resetHostCooloff();
   globalThis.fetch = (async (input: RequestInfo | URL) =>
-    String(input).includes("busy.example")
+    urlOf(input).includes("busy.example")
       ? new Response("slow down", { status: 429 })
       : new Response("ok", { status: 200 })) as typeof fetch;
   try {
@@ -472,7 +473,7 @@ function concurrencyRecorder(delayMs = 20) {
   const inFlight = new Map<string, number>();
   const peak = new Map<string, number>();
   const stub = (async (input: RequestInfo | URL) => {
-    const host = new URL(String(input)).hostname;
+    const host = new URL(urlOf(input)).hostname;
     const now = (inFlight.get(host) ?? 0) + 1;
     inFlight.set(host, now);
     peak.set(host, Math.max(peak.get(host) ?? 0, now));
@@ -864,7 +865,7 @@ test("an overlapping 200 does not release the queue a 429 just paused", async (t
 
   // The slow request starts first and returns 200 last; the quick one is refused.
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    if (String(input).includes("/slow")) {
+    if (urlOf(input).includes("/slow")) {
       await new Promise((r) => setTimeout(r, 80));
       return new Response("ok", { status: 200 });
     }
@@ -1230,7 +1231,7 @@ test("an Agent installed before our first request is left alone", async (t) => {
 test("withRequestCount counts every request its scope issues, nested scopes included", async () => {
   const { withRequestCount } = await import("../src/core/http.js");
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     return {
       status: 200,
       ok: true,

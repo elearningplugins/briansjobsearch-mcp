@@ -5,6 +5,7 @@ import { checkLiveness, filterLive } from "../src/core/liveness.js";
 import { looksClosed } from "../src/enrich/page.js";
 import { RateLimitedError, TransientError, BlockedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -14,7 +15,7 @@ afterEach(() => {
 /** Stubs global fetch with a canned response per requested URL. */
 function stubFetch(responses: Record<string, { status?: number; body?: string; url?: string }>) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const requested = typeof input === "string" ? input : input.toString();
+    const requested = typeof input === "string" ? input : urlOf(input);
     const canned = responses[requested] ?? { status: 404 };
     const status = canned.status ?? 200;
     return {
@@ -22,7 +23,7 @@ function stubFetch(responses: Record<string, { status?: number; body?: string; u
       ok: status >= 200 && status < 300,
       url: canned.url ?? requested,
       text: async () => canned.body ?? "",
-      json: async () => JSON.parse(canned.body ?? "{}"),
+      json: async (): Promise<unknown> => JSON.parse(canned.body ?? "{}"),
     } as Response;
   }) as typeof fetch;
 }

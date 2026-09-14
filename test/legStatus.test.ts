@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { z } from "zod";
+import { sweepResultsOutputSchema } from "../src/mcp/outputSchemas.js";
 
 import { LegTracker, isTerminal, TERMINAL_STATES } from "../src/core/legStatus.js";
 import { createSweepRunner } from "../src/core/sweepRunner.js";
@@ -60,6 +62,9 @@ async function runSweep(
   await runner({ onJob: (j) => jobs.push(j), onProgress: () => {}, onWarning: (w) => warnings.push(w), onLeg });
   return { legs, warnings, jobs };
 }
+
+/** A sweep_results page as a host would read it, checked against the tool's declared output schema. */
+const sweepPage = (json: string) => z.object(sweepResultsOutputSchema).passthrough().parse(JSON.parse(json));
 
 test("a terminal state is one a leg does not leave", () => {
   assert.deepEqual(TERMINAL_STATES, ["complete", "capped", "failed", "skipped"]);
@@ -237,7 +242,7 @@ test("the sweep view carries the leg statuses and a search_id alias", async () =
     [["catalog", "complete"]],
   );
 
-  const payload = JSON.parse(sweepResultsStructured(view, { next_step: "go" }).content[0]!.text!);
+  const payload = sweepPage(sweepResultsStructured(view, { next_step: "go" }).content[0]!.text!);
   assert.equal(payload.search_id, view.id, "the same run under the comprehensive-run name");
   assert.equal(payload.id, view.id, "and still under the name existing clients pass");
   resetSweeps();

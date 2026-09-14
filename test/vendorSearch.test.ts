@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 
+import { urlOf } from "./helpers/urlOf.js";
 import {
   MAX_VENDOR_PAGES,
   MAX_VENDOR_QUERIES,
@@ -768,7 +769,7 @@ test("the vendor leg looks for pay too, on the postings it returns", async () =>
   const original = globalThis.fetch;
   const detail: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("api.smartrecruiters.com") && /postings\/\d+/.test(url)) {
       detail.push(url);
       return new Response(

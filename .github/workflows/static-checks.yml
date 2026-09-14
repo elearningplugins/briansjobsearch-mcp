@@ -6,8 +6,8 @@ name: static-checks
 # and run the suite. `npm ci` runs `prepare`, which builds; the build is not
 # needed for lint but is the same install a contributor gets.
 #
-# Nothing here is wrapped in `continue-on-error`. ESLint warnings are the
-# type-boundary migration tracked in #109 and do not fail the job; errors do.
+# Nothing here is wrapped in `continue-on-error`, and ESLint runs with
+# --max-warnings 0, so a warning fails the job the same as an error.
 #
 # actionlint is pinned by version and checksum in scripts/actionlint.sh, so
 # the same binary runs here and locally (`npm run lint:workflows`). The

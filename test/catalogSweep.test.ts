@@ -12,6 +12,7 @@ import {
 } from "../src/core/catalogSweep.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import type { Job } from "../src/core/types.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 const realFetch = globalThis.fetch;
 
@@ -681,9 +682,9 @@ test("a board is remembered for the family of the posting, not of the query", as
       recordFamily: (boards, family) => recorded.push({ tokens: boards.map((b) => b.token), family }),
     },
   );
-  const byFamily = Object.fromEntries(recorded.map((r) => [r.family, r.tokens]));
-  assert.deepEqual(byFamily["nurse"], ["clinic"]);
-  assert.deepEqual(byFamily["software engineer"], ["saas"]);
+  const byFamily = new Map(recorded.map((r) => [r.family, r.tokens]));
+  assert.deepEqual(byFamily.get("nurse"), ["clinic"]);
+  assert.deepEqual(byFamily.get("software engineer"), ["saas"]);
 });
 
 test("one recognised role among several unrecognised ones still orders the sweep", async () => {
@@ -712,7 +713,7 @@ test("a sweep enriches the postings it returns with pay, once, at the end", asyn
   const original = globalThis.fetch;
   const detailCalls: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = urlOf(input);
     if (url.includes("boards-api.greenhouse.io") && url.includes("/jobs/")) {
       detailCalls.push(url);
       return new Response(JSON.stringify({ content: "<p>The base salary range is $130,000 - $160,000.</p>" }), {

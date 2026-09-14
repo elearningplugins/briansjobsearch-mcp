@@ -1,4 +1,5 @@
 import { httpFetch, httpText } from "./http.js";
+import { list, rec } from "./json.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
@@ -183,15 +184,9 @@ export async function resolveBoards(
 
           const response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
           if (!response.ok) continue;
-          const payload = (await response.json()) as any;
-          const listed = Array.isArray(payload)
-            ? payload
-            : Array.isArray(payload?.jobs)
-              ? payload.jobs
-              : // BambooHR names the array "result".
-                Array.isArray(payload?.result)
-                ? payload.result
-                : [];
+          const payload: unknown = await response.json();
+          // BambooHR names the array "result".
+          const listed = Array.isArray(payload) ? payload : list(rec(payload).jobs ?? rec(payload).result);
           const postings = listed.length;
           // An existing-but-empty board still resolves: the token is right, and
           // the company simply is not hiring today.

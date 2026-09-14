@@ -42,17 +42,18 @@ test("an unreadable SERP is an error, never an empty result set", () => {
  * The DOM is a hand-built stand-in rather than jsdom — the extractor touches a
  * small, known surface, and a fake keeps the failure legible.
  */
-function runExtractor(engine: string, dom: Record<string, unknown>) {
-  const el = (node: any): any => ({
-    ...node,
-    attributes: node.attributes ?? [],
-    querySelector: (s: string) => (node.find ? node.find(s) : null),
-    querySelectorAll: () => [],
-    closest: (s: string) => (node.closestFor ? node.closestFor(s) : null),
-  });
-  void el;
+/** What every extractor returns to the provider: a status and, when ok, the organic results. */
+interface Extracted {
+  status: string;
+  results: Array<{ url: string }>;
+}
+
+function runExtractor(engine: string, dom: Record<string, unknown>): Extracted {
   // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the extractor is browser source shipped as a string, so the test must evaluate it
-  const fn = new Function("document", "location", `return (${extractorFor(engine)});`);
+  const fn = new Function("document", "location", `return (${extractorFor(engine)});`) as (
+    document: unknown,
+    location: unknown,
+  ) => Extracted;
   return fn(dom.document, dom.location);
 }
 
@@ -60,18 +61,17 @@ function runExtractor(engine: string, dom: Record<string, unknown>) {
 function googleDom(cite: string, href = "/goto?url=CAESoQEB6zswFfRdrJc") {
   const h3 = { innerText: "Quality Assurance Software Engineer", tagName: "H3" };
   const citeEl = { innerText: cite, tagName: "CITE" };
-  const anchor: any = {
-    href: "https://www.google.com" + href,
-    innerText: h3.innerText,
-    querySelector: (s: string) => (/h3|h2/.test(s) ? h3 : null),
-    closest: () => null,
-  };
-  const container: any = {
+  const container = {
     innerText: h3.innerText + " Some snippet text.",
     querySelector: (s: string) => (s === "cite" ? citeEl : null),
   };
-  anchor.closest = (s: string) => (s.includes("data-testid") ? container : null);
-  anchor.parentElement = container;
+  const anchor = {
+    href: "https://www.google.com" + href,
+    innerText: h3.innerText,
+    querySelector: (s: string) => (/h3|h2/.test(s) ? h3 : null),
+    closest: (s: string) => (s.includes("data-testid") ? container : null),
+    parentElement: container,
+  };
   const document = {
     location: { hostname: "www.google.com", pathname: "/search" },
     title: "test - Google Search",

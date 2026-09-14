@@ -27,7 +27,7 @@ test("guarded returns textResult JSON for successful handlers", async () => {
     content: Array<{ text: string }>;
   };
   assert.equal(out.isError, undefined);
-  const parsed = JSON.parse(out.content[0]!.text);
+  const parsed: unknown = JSON.parse(out.content[0]!.text);
   assert.deepEqual(parsed, { ok: true });
 });
 

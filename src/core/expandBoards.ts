@@ -2168,8 +2168,8 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   const jobs = zohoPublishedJobs(parseZohoJobsList(page.text));
   const company = parseZohoCompanyName(page.text, token);
   return jobs.map((job) => {
-    const title = String(job.Posting_Title ?? job.Job_Opening_Name ?? "");
-    const id = String(job.id);
+    const title = text(job.Posting_Title) || text(job.Job_Opening_Name);
+    const id = text(job.id);
     return {
       title,
       company,

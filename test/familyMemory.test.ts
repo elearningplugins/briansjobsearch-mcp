@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { rec } from "../src/core/json.js";
 
 import {
   FAMILY_MEMORY_MAX,
@@ -33,7 +34,7 @@ test("a record is a board and a family, and nothing about the posting", () => {
   const path = fresh();
   recordFamilyMatches([{ source: "ashby", token: "acme" }], "qa", { path, now: T1 });
   const line = readFileSync(path, "utf8").trim();
-  assert.deepEqual(Object.keys(JSON.parse(line)).sort(), ["family", "last_matched", "source", "token"]);
+  assert.deepEqual(Object.keys(rec(JSON.parse(line))).sort(), ["family", "last_matched", "source", "token"]);
   for (const forbidden of ["title", "posted", "salary", "apply", "url", "company"]) {
     assert.equal(line.toLowerCase().includes(forbidden), false, `a family record must not carry ${forbidden}`);
   }

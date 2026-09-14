@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createProviderAsync } from "../src/providers/index.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 /** An endpoint that is definitely not listening, so Chrome detection fails fast. */
 const NO_CHROME = { BJS_CDP_ENDPOINT: "http://127.0.0.1:9" } as NodeJS.ProcessEnv;
@@ -71,7 +72,7 @@ test("MCP stdio rejects forced browser search backends", async () => {
 test("MCP stdio mode does not auto-select chrome when CDP is listening", async () => {
   const urls: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    urls.push(String(input));
+    urls.push(urlOf(input));
     return new Response("", { status: 404 });
   }) as typeof fetch;
   const provider = await createProviderAsync({ BJS_MCP_STDIO: "1" });

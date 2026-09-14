@@ -15,6 +15,7 @@ import {
 } from "../src/core/routeRegistry.js";
 import { SOURCES, DEFAULT_SOURCES } from "../src/core/sources.js";
 import { VENDOR_INDEX_PLATFORMS, vendorPlatformsForSources } from "../src/core/vendorSearch.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 /** The routes a token *names*, ignoring the cross-cutting ones. */
 const named = (sources?: string[]) =>
@@ -409,7 +410,7 @@ test("find_jobs discloses an apply link the host refused to check", async () => 
   const realFetch = globalThis.fetch;
   // 429 on the liveness fetch only: the posting is kept, but it was never confirmed.
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     if (url.includes("boards-api")) {
       return {
         status: 200,
@@ -488,11 +489,11 @@ test("find_jobs does not re-check a posting the Wellfound leg already verified",
   const fetched: string[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    fetched.push(input.toString());
+    fetched.push(urlOf(input));
     return {
       status: 200,
       ok: true,
-      url: input.toString(),
+      url: urlOf(input),
       text: async () => "Apply now",
       json: async () => ({}),
     } as Response;
@@ -543,7 +544,7 @@ test("one refused candidate does not lose the rest of the run", async () => {
   const { findJobs } = await import("../src/core/findJobs.js");
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     return { status: 403, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
   }) as typeof fetch;
 

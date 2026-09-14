@@ -16,6 +16,7 @@ import { titleMatches } from "../src/core/expandBoards.js";
 import { widenRoles } from "../src/core/roleSynonyms.js";
 import { filterFreshness } from "../src/core/freshness.js";
 import type { Job } from "../src/core/types.js";
+import type { JsonRecord } from "../src/core/json.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -78,9 +79,9 @@ test("Zoho entity decoding does not decode &amp; twice", () => {
 
 test("zohoPublishedJobs does not throw when a row is nullish", () => {
   // Kills OptionalChaining survivors on job?.Publish / job?.id.
-  assert.doesNotThrow(() => zohoPublishedJobs([null as any, undefined as any]));
+  assert.doesNotThrow(() => zohoPublishedJobs([null, undefined] as unknown as JsonRecord[]));
   assert.deepEqual(
-    zohoPublishedJobs([null as any, { id: "1", Publish: true }]).map((j) => j.id),
+    zohoPublishedJobs([null, { id: "1", Publish: true }] as unknown as JsonRecord[]).map((j) => j.id),
     ["1"],
   );
 });

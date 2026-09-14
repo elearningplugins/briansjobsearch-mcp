@@ -10,6 +10,7 @@ import {
 import { createSweepRunner } from "../src/core/sweepRunner.js";
 import { selectRoutes } from "../src/core/routeRegistry.js";
 import type { Job } from "../src/core/types.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 function job(url: string): Job {
   return {
@@ -1319,7 +1320,7 @@ test("a 5xx during enrichment is a refusal, not an empty leg", async () => {
   const { verifyJobs } = await import("../src/core/verifyJobs.js");
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     return { status: 503, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
   }) as typeof fetch;
   try {

@@ -4,8 +4,18 @@ import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
+import { z } from "zod";
 import { createServer } from "../src/mcp/index.js";
+import {
+  catalogBoardsOutputSchema,
+  listSourcesOutputSchema,
+  planSearchOutputSchema,
+  refineSearchOutputSchema,
+  renderReportOutputSchema,
+  sweepResultsOutputSchema,
+} from "../src/mcp/outputSchemas.js";
 import { packageVersion } from "../src/version.js";
+import { rec, text } from "../src/core/json.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
 import { resetSweeps, startSweep } from "../src/core/sweepJobs.js";
 
@@ -33,15 +43,27 @@ async function connect() {
   };
 }
 
-/** Every tool answers with one JSON text block; parse it the way a host would. */
-async function callJson(client: Client, name: string, args: Record<string, unknown>) {
+/** The output schema each tool declares, so a reply is typed by what the server promised rather than by a cast. */
+const OUTPUT = {
+  catalog_boards: catalogBoardsOutputSchema,
+  list_sources: listSourcesOutputSchema,
+  plan_search: planSearchOutputSchema,
+  refine_search: refineSearchOutputSchema,
+  render_report: renderReportOutputSchema,
+  sweep_results: sweepResultsOutputSchema,
+};
+
+/** Every tool answers with one JSON text block; parse it the way a host would, and check it against the tool's own output schema. */
+async function callJson<N extends keyof typeof OUTPUT>(client: Client, name: N, args: Record<string, unknown>) {
   const result = (await client.callTool({ name, arguments: args })) as {
     isError?: boolean;
     content: Array<{ type: string; text: string }>;
   };
   assert.notEqual(result.isError, true, `${name} returned an error: ${result.content?.[0]?.text}`);
   assert.equal(result.content[0]?.type, "text");
-  return JSON.parse(result.content[0]!.text);
+  return z.object(OUTPUT[name]).passthrough().parse(JSON.parse(result.content[0]!.text)) as z.infer<
+    z.ZodObject<(typeof OUTPUT)[N]>
+  >;
 }
 
 test("the server registers every tool it documents, catalog_boards included", async () => {
@@ -141,8 +163,8 @@ test("catalog_boards returns boards expand_boards can take, and says how big the
       assert.equal(typeof board.token, "string");
       assert.deepEqual(Object.keys(board).sort(), ["source", "token"], "boards must be BoardRefs and nothing else");
     }
-    assert.ok(page.warnings.some((w: string) => w.includes(String(page.total))));
-    assert.match(page.next_step, /expand_boards/);
+    assert.ok((page.warnings ?? []).some((w) => w.includes(String(page.total))));
+    assert.match(page.next_step ?? "", /expand_boards/);
   } finally {
     await close();
   }
@@ -153,7 +175,7 @@ test("catalog_boards refuses to page a whole platform without the opt-in", async
   try {
     const guarded = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 5 });
     assert.equal(guarded.next_offset, null);
-    assert.ok(guarded.warnings.some((w: string) => /industry/i.test(w)));
+    assert.ok((guarded.warnings ?? []).some((w) => /industry/i.test(w)));
 
     const opted = await callJson(client, "catalog_boards", { sources: ["ashby"], limit: 5, allow_unfiltered: true });
     assert.equal(opted.next_offset, 5);
@@ -167,12 +189,12 @@ test("catalog_boards looks a company up by name and hands back a career URL", as
   try {
     const hit = await callJson(client, "catalog_boards", { company: "Embrace Software Inc.", sources: ["zoho"] });
     assert.deepEqual(hit.boards, [{ source: "zoho", token: "embracesoftwareinc" }]);
-    assert.equal(hit.rows[0].career_url, "https://embracesoftwareinc.zohorecruit.com/jobs/Careers");
+    assert.equal(hit.rows?.[0]?.career_url, "https://embracesoftwareinc.zohorecruit.com/jobs/Careers");
 
     // A miss is answered with the way in that still works, not an error.
     const miss = await callJson(client, "catalog_boards", { company: "No Such Company Ltd" });
     assert.deepEqual(miss.boards, []);
-    assert.ok(miss.warnings.some((w: string) => /expand_boards/.test(w)));
+    assert.ok((miss.warnings ?? []).some((w) => /expand_boards/.test(w)));
   } finally {
     await close();
   }
@@ -280,7 +302,7 @@ test("catalog_boards accepts include_unclassified, the flag its own warning name
     );
     // And the advice must stop being given once it has been taken.
     assert.ok(
-      !widened.warnings.some((w: string) => w.includes("include_unclassified")),
+      !(widened.warnings ?? []).some((w) => w.includes("include_unclassified")),
       "the exclusion warning must not repeat once the flag is set",
     );
   } finally {
@@ -390,7 +412,7 @@ test("render_report writes HTML and respects open: false", async () => {
       },
     })) as { isError?: boolean; content: Array<{ text: string }> };
     assert.notEqual(result.isError, true);
-    const body = JSON.parse(result.content[0]!.text);
+    const body = z.object(renderReportOutputSchema).parse(JSON.parse(result.content[0]!.text));
     assert.ok(body.path);
     assert.equal(body.opened, false);
   } finally {
@@ -466,9 +488,9 @@ test("deep_sweep rejects blank roles", async () => {
       name: "deep_sweep",
       arguments: { roles: ["   "], sources: ["greenhouse"], widen_roles: false },
     })) as { content: Array<{ text: string }> };
-    const body = JSON.parse(result.content[0]!.text);
+    const body = rec(JSON.parse(result.content[0]!.text));
     assert.equal(body.status, "rejected");
-    assert.match(body.rejection_reason, /No roles were provided/);
+    assert.match(text(body.rejection_reason), /No roles were provided/);
   } finally {
     await close();
   }

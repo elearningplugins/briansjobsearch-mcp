@@ -49,20 +49,14 @@ through `src/log.ts`, which writes to stderr. The check matches direct calls
 only; an alias like `const out = console` slips past it, and the pruned MCP
 smoke test in CI remains the runtime proof that stdout stays clean.
 
-**Warnings do not fail CI.** They are the `any` and `no-unsafe-*` findings in
-external-payload handling, kept visible while that code is migrated to
-`unknown` plus narrowing, one adapter at a time. Those rules are errors in
-every file except the ones named in `legacyTypeBoundaries` in
-`eslint.config.mjs`; when you clean a file, delete it from that list so it
-stays clean, and never add a file to it. A cast is not a migration — narrow
-external JSON at the boundary and let the types flow from there.
-
-Formatting is Prettier's, at a 120-column width with the defaults otherwise
-(double quotes, semicolons, two-space indent). `.prettierignore` keeps it off
-build output, data, generated reports and the lockfile; the generated platform
-table in `README.md` sits between `prettier-ignore` markers so the generator
-and the formatter never disagree about it. Run `npm run format` before
-committing, or let your editor do it.
+**Warnings fail CI too** (`--max-warnings 0`). External JSON — an ATS
+payload, a search-engine response, a file someone wrote — is `unknown` at the
+boundary and is read through `src/core/json.ts`: `rec()`, `list()` and
+`records()` narrow to an object, an array, or an array's object entries, and
+`text()` spells out a string, number or boolean and turns anything else into
+`""`. A cast is not a migration; narrow at the boundary and let the types flow.
+In tests, parse a tool's reply with the output schema it declares in
+`src/mcp/outputSchemas.ts` rather than casting it.
 
 Conventions:
 

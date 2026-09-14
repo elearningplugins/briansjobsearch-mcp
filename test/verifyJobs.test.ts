@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { verifyJobs, MAX_VERIFY_URLS, closedReason } from "../src/core/verifyJobs.js";
 import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -14,7 +15,7 @@ const GH = "https://boards-api.greenhouse.io/v1/boards";
 /** Serves Greenhouse board API payloads and posting pages from a fixture map. */
 function stubAts(jobs: Record<string, { title: string; posted: string | null; status?: number }>) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     const match = Object.keys(jobs).find((id) => url.includes(id));
     const job = match ? jobs[match] : undefined;
 
@@ -264,7 +265,7 @@ test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
 /** Like stubAts, but the liveness fetch of the named posting is refused with a 429. */
 function stubAtsRefusingLiveness(jobs: Record<string, { title: string; posted: string | null }>, refuse: string) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     const match = Object.keys(jobs).find((id) => url.includes(id));
     const job = match ? jobs[match] : undefined;
     if (!job) return { status: 404, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
@@ -324,7 +325,7 @@ test("unverified_live counts only the postings actually returned", async () => {
 // P1 from review: enrichPage returned null for a 403, so a refused posting became "no job posting could be read" with blocked: 0 and the leg looked complete.
 test("a 403 during enrichment is a refusal, not an unreadable page", async () => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     return { status: 403, ok: false, url, text: async () => "", json: async () => ({}) } as Response;
   }) as typeof fetch;
 
@@ -367,7 +368,7 @@ test("the verify_jobs output schema declares every field the tool returns", asyn
 test("meta.requests counts the requests actually issued, fallbacks included", async () => {
   let fetched = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = input.toString();
+    const url = urlOf(input);
     fetched++;
     // The structured API misses, so enrichment falls back to reading the posting page, and liveness reads it again.
     if (url.startsWith(GH)) {

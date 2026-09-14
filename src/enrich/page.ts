@@ -2,6 +2,7 @@ import { httpFetch, BlockedError } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { cleanTitle } from "../core/normalize.js";
+import { rec, text } from "../core/json.js";
 import type { RawHit } from "../core/types.js";
 import { parseZohoDateOpened } from "../core/zoho.js";
 import { extractSalary } from "./salary.js";
@@ -104,8 +105,8 @@ function locationText(value: unknown): string {
   if (!value) return "";
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(locationText).filter(Boolean).join("; ");
-  const node = value as Record<string, any>;
-  const address = node.address ?? node;
+  const node = rec(value);
+  const address = rec(node.address ?? node);
   return [address.addressLocality, address.addressRegion, address.addressCountry]
     .filter((part) => typeof part === "string")
     .join(", ");
@@ -312,7 +313,7 @@ function prettify(slug: string): string {
 
 /** Whether a posting is remote, in the several vocabularies used to say so. */
 export function isRemote(jobLocationType: unknown, location: string, title: string): boolean {
-  const declared = String(jobLocationType ?? "").toUpperCase();
+  const declared = text(jobLocationType).toUpperCase();
   // The structured field is authoritative when present.
   if (declared.includes("TELECOMMUTE")) return true;
   return /\bremote\b|work from home|\bwfh\b|distributed|anywhere/i.test(`${location} ${title}`);
@@ -327,12 +328,12 @@ export function isRemote(jobLocationType: unknown, location: string, title: stri
  */
 export function salaryFromLd(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
-  const node = value as Record<string, any>;
-  const amount = node.value ?? node;
-  if (!amount || typeof amount !== "object") return null;
+  const node = rec(value);
+  if (node.value !== undefined && (!node.value || typeof node.value !== "object")) return null;
+  const amount = rec(node.value ?? node);
 
-  const currency = symbolFor(String(node.currency ?? amount.currency ?? "USD"));
-  const unit = unitSuffix(String(amount.unitText ?? ""));
+  const currency = symbolFor(text(node.currency) || text(amount.currency) || "USD");
+  const unit = unitSuffix(text(amount.unitText));
 
   const min = Number(amount.minValue);
   const max = Number(amount.maxValue);

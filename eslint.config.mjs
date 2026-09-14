@@ -21,7 +21,7 @@ const stdoutRestrictions = [
   },
 ];
 
-// External JSON must be `unknown` at the adapter boundary and narrowed before use. These are errors in every module except the ones below, which are still being migrated (issue #109, phase 5); remove a file from the list once it is clean, and never add one.
+// External JSON is `unknown` at the adapter boundary and narrowed through src/core/json.ts before use; nothing in the tree is typed `any`.
 const typeBoundaryRules = [
   "@typescript-eslint/no-explicit-any",
   "@typescript-eslint/no-unsafe-assignment",
@@ -33,36 +33,6 @@ const typeBoundaryRules = [
   "@typescript-eslint/restrict-template-expressions",
   "@typescript-eslint/restrict-plus-operands",
 ];
-const legacyTypeBoundaries = [
-  "src/core/resolveBoard.ts",
-  "src/core/vendorSearch.ts",
-  "src/core/zoho.ts",
-  "src/enrich/page.ts",
-  "test/braveApi.test.ts",
-  "test/catalogSweep.test.ts",
-  "test/distribution.test.ts",
-  "test/familyMemory.test.ts",
-  "test/guard.test.ts",
-  "test/helpers/noNetwork.ts",
-  "test/helpers/zohoEmbraceStub.ts",
-  "test/http.test.ts",
-  "test/jobStream.test.ts",
-  "test/learnedBoards.test.ts",
-  "test/legStatus.test.ts",
-  "test/liveness.test.ts",
-  "test/mcpServer.test.ts",
-  "test/providerSelection.test.ts",
-  "test/resolveBoard.test.ts",
-  "test/routeRegistry.test.ts",
-  "test/searxng.test.ts",
-  "test/serpExtractor.test.ts",
-  "test/toolResult.test.ts",
-  "test/vendorSearch.test.ts",
-  "test/verifyJobs.test.ts",
-  "test/wellfoundLeg.test.ts",
-  "test/zoho.test.ts",
-];
-
 export default tseslint.config(
   {
     ignores: [
@@ -171,10 +141,6 @@ export default tseslint.config(
         },
       ],
     },
-  },
-  {
-    files: legacyTypeBoundaries,
-    rules: Object.fromEntries(typeBoundaryRules.map((rule) => [rule, "warn"])),
   },
   // Shared runtime modules must keep stdout clear for the MCP transport.
   {
