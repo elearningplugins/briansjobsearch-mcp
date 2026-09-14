@@ -1603,7 +1603,7 @@ export function bambooLocation(job: JsonRecord): string {
  */
 async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
   const base = `https://${encodeURIComponent(token)}.bamboohr.com/careers`;
-  const listing = await cachedJson<{ result?: Array<JsonRecord> }>(`${base}/list`, {
+  const listing = await cachedJson<{ result?: unknown }>(`${base}/list`, {
     timeoutMs: 20_000,
     retries: 1,
     headers: { Accept: "application/json" },
@@ -1611,10 +1611,10 @@ async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
   // A board that does not exist fails to resolve at all, so a null here is a
   // real "unreachable" rather than an empty board.
   if (!listing) return null;
-  const jobs = Array.isArray(listing.result) ? listing.result : [];
+  const jobs = records(listing.result);
   if (!jobs.length) return [];
 
-  const listed = jobs.filter((job) => job?.id && job?.jobOpeningName).slice(0, MAX_BAMBOOHR_DATE_LOOKUPS);
+  const listed = jobs.filter((job) => job.id && job.jobOpeningName).slice(0, MAX_BAMBOOHR_DATE_LOOKUPS);
   const details = await mapLimit(listed, 4, async (job) => {
     const detail = await cachedJson<{ result?: { jobOpening?: JsonRecord } }>(
       `${base}/${encodeURIComponent(String(job.id))}/detail`,
@@ -1704,12 +1704,12 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
   // The board exists but its feed cannot be addressed: unreachable, not empty.
   if (!siteId) return null;
 
-  const feed = await cachedJson<{ data?: { jobs?: Array<JsonRecord> } }>(
+  const feed = await cachedJson<{ data?: { jobs?: unknown } }>(
     `${base}/core/jobs/${siteId}?getParams=${encodeURIComponent(APPLICANTPRO_PARAMS)}`,
     { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
   );
   if (!feed) return null;
-  const jobs = Array.isArray(feed.data?.jobs) ? feed.data!.jobs! : [];
+  const jobs = records(feed.data?.jobs);
 
   return jobs.map((job) => {
     const location = text(job.jobLocation) || [job.city, job.stateName].map(text).filter(Boolean).join(", ");
@@ -1856,15 +1856,15 @@ export function pinpointPay(job: JsonRecord): string | null {
  * a board that cannot be dated cannot answer the only question being asked.
  */
 async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
-  const feed = await cachedJson<{ data?: Array<JsonRecord> }>(
+  const feed = await cachedJson<{ data?: unknown }>(
     `https://${encodeURIComponent(token)}.pinpointhq.com/postings.json`,
     { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
   );
   if (!feed) return null;
-  const jobs = Array.isArray(feed.data) ? feed.data : [];
+  const jobs = records(feed.data);
   if (!jobs.length) return [];
 
-  const listed = jobs.filter((job) => job?.title).slice(0, MAX_PINPOINT_DATE_LOOKUPS);
+  const listed = jobs.filter((job) => job.title).slice(0, MAX_PINPOINT_DATE_LOOKUPS);
   const pages = await mapLimit(listed, 4, async (job) => {
     // Boards on a custom domain state that host here; it serves the same page
     // as the pinpointhq one, so whichever the board names is the one to read.
@@ -1977,12 +1977,12 @@ export function recruiteePay(salary: JsonRecord | null | undefined): string | nu
  * and a fully structured salary, all in one request.
  */
 async function fetchRecruitee(token: string): Promise<RawPosting[] | null> {
-  const feed = await cachedJson<{ offers?: Array<JsonRecord> }>(
+  const feed = await cachedJson<{ offers?: unknown }>(
     `https://${encodeURIComponent(token)}.recruitee.com/api/offers/`,
     { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
   );
   if (!feed) return null;
-  const offers = Array.isArray(feed.offers) ? feed.offers : [];
+  const offers = records(feed.offers);
 
   return offers.map((offer) => {
     // published_at is when it went live; created_at is when it was drafted, and
@@ -2036,12 +2036,12 @@ export function collapseWorkableJobs(jobs: Array<JsonRecord>): Array<JsonRecord>
  * former is the only one that answers "what is new".
  */
 async function fetchWorkable(token: string): Promise<RawPosting[] | null> {
-  const feed = await cachedJson<{ name?: string; jobs?: Array<JsonRecord> }>(
+  const feed = await cachedJson<{ name?: string; jobs?: unknown }>(
     `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(token)}?details=true`,
     { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
   );
   if (!feed) return null;
-  const jobs = Array.isArray(feed.jobs) ? feed.jobs : [];
+  const jobs = records(feed.jobs);
   if (!jobs.length) return [];
 
   // The feed names the employer, which beats un-slugging the token.

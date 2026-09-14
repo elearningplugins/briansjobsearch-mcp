@@ -30,6 +30,7 @@ import {
   mentionsAny,
   workableSearchCompany,
   paylocityEmployer,
+  type BoardSource,
 } from "../src/core/expandBoards.js";
 import { boardCacheStats, resetBoardCache, rememberPostings } from "../src/core/boardCache.js";
 import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "../src/core/zoho.js";
@@ -1145,6 +1146,68 @@ test("a Workable posting is dated when it went live and named by the feed", asyn
   // Stated remote despite naming a city — reading the location would say onsite.
   assert.equal(job!.remote, true);
   assert.match(String(job!.salary), /120,000/);
+});
+
+test("a malformed row in a board feed does not discard the board's valid postings", async (t) => {
+  // Every feed is narrowed through records() at the boundary, so a null or a
+  // string where a posting should be is dropped rather than thrown on — which
+  // previously reported the whole board unreadable and lost every real job.
+  const valid = {
+    id: "90",
+    shortcode: "ABC123",
+    title: "QA Engineer",
+    jobOpeningName: "QA Engineer",
+    url: "https://example.test/j/ABC123",
+    careers_url: "https://example.test/o/qa-engineer",
+    jobUrl: "https://example.test/jobs/90",
+    published_on: "2026-08-09",
+    published_at: "2026-08-09T00:00:00Z",
+    startDateRef: "Aug 9, 2026",
+    location: { name: "Remote", city: "" },
+  };
+  const rows = [null, "not a posting", 42, valid];
+  const feeds: Array<{ source: BoardSource; token: string; body: (url: string) => unknown }> = [
+    { source: "workable", token: "exec", body: () => ({ name: "Exec", jobs: rows }) },
+    { source: "recruitee", token: "acme", body: () => ({ offers: rows }) },
+    {
+      source: "pinpoint",
+      token: "photonic",
+      body: (url) => (url.endsWith("/postings.json") ? { data: rows } : "<html></html>"),
+    },
+    {
+      source: "bamboohr",
+      token: "tct",
+      body: (url) => (url.endsWith("/list") ? { result: rows } : { result: { jobOpening: {} } }),
+    },
+    {
+      source: "applicantpro",
+      token: "harneydh",
+      body: (url) =>
+        url.includes("/core/jobs/") ? { data: { jobs: rows } } : "{ componentData: { domainId : 11796, } }",
+    },
+  ];
+  for (const feed of feeds) {
+    await t.test(feed.source, async () => {
+      resetBoardCache();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const body = feed.body(urlOf(input));
+        const textBody = typeof body === "string" ? body : JSON.stringify(body);
+        return { ok: true, status: 200, url: urlOf(input), text: async () => textBody } as Response;
+      }) as typeof fetch;
+      const result = await expandBoards({
+        boards: [{ source: feed.source, token: feed.token }],
+        freshness_hours: 24 * 365 * 20,
+        include_undated: true,
+        defer_salary: true,
+      });
+      assert.equal(result.meta.boards[0]?.reachable, true, `${feed.source}: the board is still readable`);
+      assert.deepEqual(
+        result.jobs.map((j) => j.title),
+        ["QA Engineer"],
+        `${feed.source}: the valid posting survives its malformed neighbours`,
+      );
+    });
+  }
 });
 
 test("a JobDiva board token carries both the portal host and its account", () => {
