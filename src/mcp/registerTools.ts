@@ -61,31 +61,31 @@ const findJobsShape = {
   location: z.string().optional()
     .describe('Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.'),
   role_breadth: z.enum(["near", "broad"]).optional()
-    .describe("How far catalog title matching reaches in expand_boards and the sweep. \"broad\" (default) includes generic adjacent titles. On plan_search with full_sweep (default), web-search queries are always widened broadly — QA also searches SDET, Test Engineer, Quality Engineer, etc. — regardless of this flag."),
+    .describe("Title breadth for expand_boards and catalog sweeps. Default broad includes generic adjacent titles. plan_search with full_sweep always widens web queries broadly (QA includes SDET, Test Engineer, etc.), regardless of this flag."),
   remote: z.boolean().optional()
-    .describe("Set false to exclude remote-focused results. Defaults to including them."),
+    .describe("true keeps remote postings; false keeps non-remote, including hybrid and unknown with a false fallback. Omit for both."),
   freshness_hours: z.number().int().positive().max(24 * 365).optional()
     .describe("How recent a posting must be, in hours. Defaults to 24 — the window this tool is built around."),
   seniority: z.enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"]).optional()
     .describe("Optional seniority term added to the query."),
   sources: z.array(z.string()).optional()
-    .describe("Optional subset of ATS slugs to search. Defaults to all non-aggregator sources. Also limits the background sweep: SmartRecruiters and Workable indexes run only when those slugs are included. Call list_sources for the slugs."),
+    .describe("ATS slugs from list_sources. Default: all non-aggregators. Also limits the background sweep; SmartRecruiters and Workable indexes run only when included."),
   exclude: z.array(z.string()).optional()
     .describe("Terms or company names to filter out of the results."),
   limit: z.number().int().positive().max(MAX_LIMIT).optional()
     .describe(`Maximum jobs to return. Default 25, cap ${MAX_LIMIT}.`),
   use_catalog: z.boolean().optional()
-    .describe("Also read the shipped catalog's boards and the cross-company platform indexes (SmartRecruiters, Workable), not only the boards search revealed. Default true. Set false to reproduce a search-only run — on plan_search this also skips the default full_sweep background crawl."),
+    .describe("Read shipped catalog boards and SmartRecruiters/Workable indexes too. Default true. false selects search-only; on plan_search it also skips the default full_sweep crawl."),
   catalog_budget_ms: z.number().int().positive().max(120_000).optional()
-    .describe("How long the catalog sweep may spend. Default 12000. It pages 50 boards at a time and stops at whichever comes first: enough jobs, this budget, or the end of the slice — and always reports which."),
+    .describe("Catalog budget in ms, default 12000. Reads 50 boards per page; stops at enough jobs, the budget, or slice end, and reports which."),
   vendor_budget_ms: z.number().int().positive().max(120_000).optional()
-    .describe("How long the cross-company index leg (SmartRecruiters, Workable) may spend. Default 8000. It stops before a request that would overrun and reports `meta.vendor.exhausted: false` when titles went unsearched."),
+    .describe("SmartRecruiters/Workable index budget in ms, default 8000. Stops before a request would overrun; meta.vendor.exhausted is false when titles went unsearched."),
   catalog_country: z.string().optional()
     .describe('Narrow the catalog slice by country as the dataset spells it, e.g. "united states".'),
   catalog_industry: z.string().optional()
     .describe('Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.'),
   full_sweep: z.boolean().optional()
-    .describe("Start an exhaustive catalog sweep automatically (deep_sweep). Default true on plan_search — the server reads every catalogued board while you run web searches; poll sweep_results. On find_jobs, pass true explicitly to start a background sweep instead of the 12s catalog sample. Pass false on plan_search for a plan only."),
+    .describe("Start an exhaustive background catalog sweep; poll sweep_results while running web searches. Default true on plan_search; false returns a plan only. On find_jobs, opt in with true to replace the 12s catalog sample."),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
@@ -449,7 +449,7 @@ export function registerTools(server: McpServer): void {
         keywords: z.array(z.string()).optional()
           .describe("Skills or technologies to match against the posting's text as well as its title, e.g. [\"Playwright\", \"Kubernetes\"]. Use this when the user names a tool rather than a job — no posting has \"Playwright\" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
-        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
+        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback. Filtered Workday searches attempt up to five details per requested result, capped at 50 per call; unchecked candidates are skipped with a warning."),
         limit: z.number().int().nonnegative().optional().describe("Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one."),
         include_undated: z.boolean().optional()
           .describe("Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set."),
@@ -748,7 +748,7 @@ export function registerTools(server: McpServer): void {
           .describe('Job titles, e.g. ["QA Engineer", "SDET"]. Each is searched on both platforms.'),
         freshness_hours: z.number().int().positive().max(24 * 365).optional()
           .describe("Only return postings published within this window. Default 24."),
-        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform's own remote flag where there is one, and otherwise reads the location and title for the word."),
+        remote: z.boolean().optional().describe("true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback."),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
         widen_roles: z.boolean().optional()
           .describe("Also search adjacent titles. Default true. Each widened title is its own request, so the whole search is capped at 24."),
@@ -798,7 +798,7 @@ export function registerTools(server: McpServer): void {
         role_breadth: z.enum(["near", "broad"]).optional()
           .describe("How far widening reaches. \"broad\" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns \"Mechanical Test Engineer\" and \"Design Quality Engineer\", because a title matches when all its words appear. \"near\" keeps only titles naming the same job: \"Quality Assurance Engineer\" and \"SDET\" stay, the hardware roles do not."),
         remote: z.boolean().optional()
-          .describe("true keeps only remote postings, false keeps only on-site ones. Omit for both. Uses the platform own remote flag where there is one, and otherwise reads the location and title for the word."),
+          .describe("true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback."),
       },
     },
     async (args) =>

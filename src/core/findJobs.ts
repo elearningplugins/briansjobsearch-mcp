@@ -19,7 +19,7 @@ import { wellfoundLeg, WELLFOUND_DIRECT } from "./wellfoundLeg.js";
 import { selectRoutes, normalizeSources } from "./routeRegistry.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
-import { classifyWorkplace } from "./location.js";
+import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
 export const MAX_LIMIT = 50;
 /** Challenges tolerated before a search that has produced nothing is abandoned. */
@@ -375,13 +375,14 @@ async function runPipeline(
       }
       throw error;
     }
+    const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
     const job: Job = {
       id: jobId(fields.apply_url),
       title: fields.title,
       company: fields.company,
       location: fields.location,
-      remote: fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
-      workplace: classifyWorkplace(null, `${fields.location} ${fields.title}`),
+      remote: remoteForWorkplace(workplace, fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`)),
+      workplace,
       posted_at: fields.posted_at,
       freshness_confidence: fields.freshness_confidence,
       source: fields.source || sourceForUrl(fields.apply_url),
@@ -433,9 +434,11 @@ async function runPipeline(
   }
 
   // --- dedupe / freshness / liveness --------------------------------------
-
-  // Board records carry an authoritative timestamp, so dedupe's authority rules keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter((job) => !excluded(job, input.exclude ?? []));
+  // Board records carry an authoritative timestamp, so dedupe's authority rules
+  // keep them over the search-derived copy of the same posting.
+  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter((job) =>
+    !excluded(job, input.exclude ?? []) && (input.remote === undefined || job.remote === input.remote),
+  );
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
   if (fresh.unknown.length) {

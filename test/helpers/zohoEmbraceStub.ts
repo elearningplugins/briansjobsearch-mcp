@@ -1,7 +1,8 @@
 /** Fixture HTML for Embrace Software Inc. on Zoho Recruit — no live network. */
 
 export const EMBRACE_SENIOR_QA_ID = "720166000044120234";
-export const EMBRACE_DATE_OPENED = "2026-08-25";
+/** Recent enough for tests that exercise a 14-day filter, independent of the calendar date. */
+export const EMBRACE_DATE_OPENED = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 function htmlEncodeJson(value: unknown): string {
   return JSON.stringify(value).replace(/"/g, "&#34;");

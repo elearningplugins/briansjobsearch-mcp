@@ -202,6 +202,29 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Job remote flags agree with known workplace classifications: hybrid and
+  onsite postings are non-remote, while explicitly remote postings are remote.
+  Optional office attendance and onboarding do not override remote wording;
+  structured employer assertions and Ashby/Lever classifications are preserved.
+  Workday detail enrichment rechecks the requested remote filter, with at most
+  five detail attempts per requested result and 50 attempts per filtered call.
+  Unchecked Workday candidates are skipped with a warning when this budget ends.
+
+- `vendor_search` honors `limit: 0` as no result-count limit, returning all
+  unique matches and continuing through later roles. Vendor query request and
+  page caps still apply; elapsed-time budgets, including salary enrichment,
+  apply when `budget_ms` is supplied. Positive limits and the default of 50
+  are unchanged.
+
+- SmartRecruiters report previews use the job-description section's prose,
+  without section headings or preceding company boilerplate. Missing job
+  descriptions fall back to section bodies; salary extraction still reads
+  the full posting, including Additional Information.
+
+- Corrected 23 Zoho catalog display names from each board's own published
+  identity, so searches such as “Amazon” no longer return another company's
+  board under the searched-for name. Added `catalog:rename` for guarded,
+  name-only corrections to existing catalog rows. (#96)
 - An exhaustive catalog sweep exhausted the heap and aborted at 24,400 of
   93,308 boards. The board cache was bounded at 40,000 entries — a bound it
   could never reach, because a cached posting retained far more than it held: a

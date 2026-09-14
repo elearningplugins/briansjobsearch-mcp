@@ -10,7 +10,7 @@ import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { sourceForUrl } from "./sources.js";
 import { extractSalary } from "../enrich/salary.js";
 import type { Job } from "./types.js";
-import { classifyWorkplace } from "./location.js";
+import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
 export const MAX_VERIFY_URLS = 100;
 
@@ -164,13 +164,14 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       }
       throw error;
     }
+    const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
     const job: Job = {
       id: jobId(fields.apply_url),
       title: fields.title,
       company: fields.company,
       location: fields.location,
-      remote: fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`),
-      workplace: classifyWorkplace(null, `${fields.location} ${fields.title}`),
+      remote: remoteForWorkplace(workplace, fields.remote ?? /remote/i.test(`${fields.location} ${fields.title} ${fields.snippet}`)),
+      workplace,
       posted_at: fields.posted_at,
       freshness_confidence: fields.freshness_confidence,
       source: fields.source || sourceForUrl(fields.apply_url),

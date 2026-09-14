@@ -105,6 +105,17 @@ test("a remote posting is marked remote from the field that says so", () => {
   assert.equal(job!.remote, true);
 });
 
+test("hybrid and onsite career postings do not retain a conflicting remote flag", () => {
+  for (const [location, workplace] of [["Chicago (Hybrid Remote)", "hybrid"], ["On-site - Remote lab", "onsite"]]) {
+    const [job] = jobsFromCareerPage(page([{
+      ...QA_POSTING,
+      jobLocation: { address: { addressLocality: location, addressCountry: "US" } },
+    }]), "https://acme.com/c");
+    assert.equal(job!.workplace, workplace);
+    assert.equal(job!.remote, false);
+  }
+});
+
 test("stated pay is carried; unstated pay is never invented", () => {
   const withPay = jobsFromCareerPage(
     page([{ ...QA_POSTING, baseSalary: { "@type": "MonetaryAmount", currency: "USD", value: { "@type": "QuantitativeValue", minValue: 120000, maxValue: 150000, unitText: "YEAR" } } }]),
@@ -277,4 +288,13 @@ test("a followed page that cannot be read costs only itself", async () => {
     },
   });
   assert.deepEqual(result.jobs.map((j) => j.title), ["B"]);
+});
+
+
+test("career pages preserve structured remote assertions over attendance wording", () => {
+  for (const title of ["QA Engineer (in-person onboarding)", "QA Engineer (On-site)", "QA Engineer (Hybrid Remote)"]) {
+    const [job] = jobsFromCareerPage(page([{ ...QA_POSTING, title, jobLocationType: "TELECOMMUTE" }]), "https://acme.com/c");
+    assert.equal(job!.workplace, "remote", title);
+    assert.equal(job!.remote, true, title);
+  }
 });
