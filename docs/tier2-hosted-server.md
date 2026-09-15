@@ -1,8 +1,10 @@
-# Tier 2: hosted commercial MCP server
+# Historical design: hosted commercial MCP server
 
-This document tracks work for a **remote, multi-tenant** deployment. It is not
-shipped in v0.2.x. Local stdio (Tier 1 + Tier 3) remains the supported product
-until this milestone set is complete.
+**Status: cancelled as a product plan, 2026-09-14 (#54).** No hosted service
+is planned. Local stdio and local package distribution remain the supported
+product. The proposal below is an August 2026 design snapshot, retained for
+history; its SDK claims, protocol references, timelines, and milestones are
+not current requirements or commitments.
 
 ## Gate: MCP TypeScript SDK v2
 

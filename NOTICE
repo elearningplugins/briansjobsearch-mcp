@@ -1,0 +1,15 @@
+Brian's Job Search MCP
+Copyright (c) 2026 Brian Batt
+https://briansjobsearch.com
+https://github.com/elearningplugins/briansjobsearch-mcp
+
+This is the canonical MCP implementation of the Brian's Job Search
+methodology. The methodology is described in METHODOLOGY.md; trademark uses
+are described in TRADEMARKS.md.
+
+Code is licensed under MIT (LICENSE). Brian Batt's rights in the compiled
+board catalog are licensed under CC-BY-4.0 (data/catalog/LICENSE).
+Upstream material retains its original licenses and notices, reproduced in
+THIRD_PARTY_NOTICES.md. This notice does not add conditions to the MIT license
+or grant trademark rights. Derivatives are encouraged to preserve this NOTICE;
+catalog reuse must satisfy the attribution conditions where CC-BY-4.0 applies.

@@ -2,8 +2,12 @@
 
 Brian's Job Search MCP includes data derived from the projects listed below.
 Each source is licensed under the MIT License. These notices apply to the
-respective third-party material; the project as a whole remains licensed under
-the MIT License in [LICENSE](LICENSE).
+respective third-party material and remain required when that material is
+redistributed. Project code is MIT under [LICENSE](LICENSE). Brian Batt's
+rights in the compiled catalog are CC-BY-4.0 under
+[data/catalog/LICENSE](data/catalog/LICENSE); this does not replace the
+upstream MIT grants or claim ownership of individual public board identities.
+See [NOTICE](NOTICE) for project attribution.
 
 ## Invicto69/Job-dataset-samples
 

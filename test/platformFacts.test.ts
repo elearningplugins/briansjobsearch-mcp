@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { PLATFORM_FACTS } from "../src/core/platformFacts.js";
-import { platformTableDrift, renderTable } from "../scripts/platformTable.js";
+import {
+  catalogSummaryDrift,
+  platformTableDrift,
+  renderCatalogSummary,
+  renderTable,
+} from "../scripts/platformTable.js";
 import { SOURCES } from "../src/core/sources.js";
 
 /** Tests run from dist/, so repository files are resolved from the cwd. */
@@ -56,6 +61,16 @@ test("every documented platform is reachable by search, alone or in a group", ()
 test("the README table matches the facts file", () => {
   const readme = readFileSync(repoFile("README.md"), "utf8");
   assert.equal(platformTableDrift(readme), null);
+  assert.equal(catalogSummaryDrift(readme), null);
+});
+
+test("docs:check rejects missing, reversed and stale catalog summaries", () => {
+  const start = "<!-- catalog-summary:start -->";
+  const end = "<!-- catalog-summary:end -->";
+  assert.match(catalogSummaryDrift("# README\n") ?? "", /missing the/);
+  assert.match(catalogSummaryDrift(`${end}\nold\n${start}`) ?? "", /before/);
+  assert.match(catalogSummaryDrift(`${start}\n91,431 boards\n${end}`) ?? "", /out of date/);
+  assert.equal(catalogSummaryDrift(`intro\n${renderCatalogSummary()}\noutro`), null);
 });
 
 test("docs:check reports missing, reversed and stale markers without touching the file", () => {

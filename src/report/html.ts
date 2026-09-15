@@ -400,6 +400,7 @@ ${undated.map((job) => jobRow(job, now)).join("\n")}
 ${coverageHtml}${sponsorHtml}${sections}
 </main>
 <footer>
+  <p>Methodology from <a href="https://briansjobsearch.com" target="_blank" rel="noopener">Brian&#39;s Job Search</a></p>
   Created by <a href="https://www.linkedin.com/posts/brianbatt_jobsearch-activity-7432771497389121536-Zt2q" target="_blank" rel="noopener">Brian Batt</a> - Copyright 2024-2026
   <p>Find more jobs at <a href="https://remoterocketship.com/?ref=briansjobsearch" target="_blank" rel="noopener">Remote Rocketship</a> 🚀 | Check out the <a href="https://briansjobsearch.beehiiv.com/" target="_blank" rel="noopener">newsletter</a></p>
   <p><a href="https://briansjobsearch.com" target="_blank" rel="noopener">Brian&#39;s Job Search</a> | <a href="https://briansjobsearch.com/advertise.html" target="_blank" rel="noopener">Advertise</a></p>

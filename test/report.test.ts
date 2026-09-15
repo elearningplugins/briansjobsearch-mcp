@@ -210,6 +210,7 @@ test("the page is branded as the site", () => {
 
 test("the footer matches the site's", () => {
   const html = renderReport({ jobs: [job()], now: NOW });
+  assert.match(html, /Methodology from <a[^>]+https:\/\/briansjobsearch\.com[^>]*>Brian&#39;s Job Search<\/a>/);
   assert.match(html, /Created by <a[^>]+linkedin\.com[^>]*>Brian Batt<\/a> - Copyright 2024-2026/);
   assert.match(html, /Find more jobs at <a[^>]+remoterocketship\.com\/\?ref=briansjobsearch/);
   assert.match(html, /briansjobsearch\.beehiiv\.com/);

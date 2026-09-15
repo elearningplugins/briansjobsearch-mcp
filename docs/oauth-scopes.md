@@ -1,7 +1,8 @@
-# OAuth scopes and data retention (Tier 2 prep)
+# Historical design: OAuth scopes and data retention
 
-Planned scopes for a **hosted** Brian's Job Search MCP service. Local stdio
-does not enforce scopes today; names are reserved for Tier 2.
+The hosted-service proposal was cancelled as a product plan on 2026-09-14.
+This document retains its historical scope sketch; no hosted implementation
+or reserved scope contract is planned. Local stdio does not enforce OAuth scopes.
 
 ## Scope map
 
