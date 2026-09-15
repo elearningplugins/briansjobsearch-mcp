@@ -1,8 +1,8 @@
 # Contributing
 
 Thanks for helping improve Brian's Job Search MCP. This project ships as a
-local stdio server today; hosted HTTP is tracked separately in
-[docs/tier2-hosted-server.md](docs/tier2-hosted-server.md).
+local stdio server. The former hosted HTTP proposal is retained only as
+[historical design](docs/tier2-hosted-server.md); no hosted service is planned.
 
 ## Setup
 
@@ -72,9 +72,28 @@ its SHA-256, and caches it under `~/.cache/briansjobsearch-mcp`. Install
 ShellCheck (`brew install shellcheck`) so the inline `run:` steps are checked
 too; CI's runner has it. Bump the version and every checksum together.
 
-The platform table between the `platform-table` markers in `README.md` is
-generated. Edit `src/core/platformFacts.ts`, run `npm run docs:platforms`,
-and commit both; `docs:check` fails when they disagree or a marker is missing.
+The catalog summary and platform table between their markers in `README.md`
+are generated. Edit `src/core/platformFacts.ts` when platform behavior changes,
+run `npm run docs:platforms`, and commit both; `docs:check` also reads the
+shipped catalog and fails when either block disagrees or a marker is missing.
+
+### Add a platform
+
+Implement its reader in `src/core/expandBoards.ts`, add the corresponding
+source and URL resolution in `src/core/sources.ts`, and describe only verified
+fields in `src/core/platformFacts.ts`. Add fixture-based coverage for the list
+and detail payloads, including malformed external JSON. Run `npm run
+docs:platforms`, `npm run check`, and `npm test`. Avoid live network tests in
+the committed suite.
+
+### Contribute boards
+
+Review learned data before sharing it: it records companies reached during a
+search. `bjs --export-learned --out learned-boards-contribution.json` writes
+only boards absent from the shipped snapshot. Open a PR with the reviewed file
+under `data/contributions/`; maintainers fold it into the catalog with `npm run
+catalog:export -- --merge <file>`. Use `bjs --contribute-learned` only when you
+intend to open a public issue and accept its interactive disclosure prompt.
 
 `knip.jsonc` names every entry point — both executables, the package's
 public entry, the tests and their helpers, and the maintenance scripts. An

@@ -9,9 +9,14 @@ Paste your resume into your AI assistant and say _"find jobs posted in the last
 24 hours that are relevant to me."_ You get back a short ranked list of real
 postings with copy-paste apply links that have been checked to still resolve.
 
-**No API keys. No browser. No search-engine scraping.** Your assistant does the
-searching with the web search it already has; this server reads the ATS boards
-and postings directly, and every one of those endpoints is public and keyless.
+**The delegated workflow needs no API keys, browser, or server-side search-engine
+scraping.** Your assistant searches with its own web search; this server reads
+public, keyless ATS boards and postings directly. The optional `find_jobs`
+workflow uses a [search backend](docs/search-backends.md), which may need API
+keys or scrape search-engine HTML. Browser search is available only outside MCP
+stdio and requires the operator to opt in with their own debug-enabled browser.
+The server does not bypass authentication or solve CAPTCHAs; browser challenges
+are handed to the operator.
 
 **Why 24 hours matters.** Most postings reach LinkedIn and Indeed through
 scheduled feed scrapes, a delay of roughly 6 to 72 hours. Searching the ATS
@@ -25,15 +30,16 @@ directly means applying while few other people have seen the job. See
 
 ## The one constraint that shapes everything
 
-This is deliberately **stateless**: no company list, no board tokens, no job
-database, no crawl state. That is what has kept briansjobsearch.com running
-since 2023 with almost no upkeep, and it is not up for negotiation — a list of
-companies is a maintenance burden that turns a search tool into a data
-aggregator.
+The persistent catalog stores **board identities, never job postings**. The
+server ships a board catalog and can append learned boards and matched-family
+associations to local JSONL files. Sweeps, fetched postings, and request caches
+live in process memory; HTML reports are files the user chooses to keep. See
+[data retention](docs/data-retention.md) for defaults and off switches.
 
 One thing follows from it: **freshness cannot come from anything we store.** So
-it comes from the only place that actually knows — the ATS itself. Twenty-eight
-platforms publish an authoritative publish timestamp on their own board, and
+it comes from the only place that actually knows — the ATS itself. The platforms
+listed in the [generated table](#which-ats-platforms-it-can-expand) publish an
+authoritative timestamp on their own board, and
 `expand_boards` reads it.
 
 That is what removes the need for a keyed, date-filtered search backend. Search
@@ -155,9 +161,16 @@ catalog_boards({ sources: ["ashby"], country: "united states",
   -> page with next_offset until you have enough, or run out of budget
 ```
 
-91,431 board tokens across 20 platforms, shipped with the package as a 2.4 MB
-gzipped file — no network, no credentials, no Hugging Face at request time. It
-takes **no job title**: titles are matched against postings that have actually
+<!-- prettier-ignore-start -->
+<!-- catalog-summary:start -->
+
+**126,713 board rows across 27 catalog platforms**, shipped in a 2.66 MB gzipped snapshot. Catalog platforms are distinct from discovery sources and the expandable platforms listed below.
+
+<!-- catalog-summary:end -->
+<!-- prettier-ignore-end -->
+
+The catalog is shipped as a gzipped file — no network, no credentials, no
+Hugging Face at request time. It takes **no job title**: titles are matched against postings that have actually
 been fetched, inside `expand_boards`, where widening a role costs nothing
 because the board is already in memory.
 
@@ -199,12 +212,14 @@ back what is new since a cursor, so an assistant shows each job as it arrives
 rather than nothing for an hour and then everything. `bjs sweep --roles "…"
 --all` does the same in a terminal.
 
-A second search in the same session is nearly free, because a board is read
-whole: the boards a sweep fetched are kept for thirty minutes, so asking about
-a different role filters what is already in memory. Measured over one slice of
+A second catalog sweep can reuse whole-board postings fetched within thirty
+minutes by default (`max_age_ms: 1800000`). This is the bounded, compressed
+in-memory posting cache, separate from the HTTP request cache controlled by
+`BJS_CACHE_TTL_MS`, whose TTL defaults to zero. Asking about a different role
+can filter postings already in memory. Measured over one slice of
 608 boards: 7.8s for the first role, 0.3s, 0.2s and 0.2s for the next three.
-`expand_boards` never uses that cache — it answers "what went up today" and
-fetches live.
+`expand_boards` fetches live by default (`max_age_ms: 0`); callers can explicitly
+opt into posting-cache reuse. Neither cache persists across process restarts.
 
 **The order boards are read in is a permutation, never a filter.** A sweep is
 126,000 boards, almost none of which will ever carry the role being looked for,
@@ -584,10 +599,10 @@ payload — it costs a single request and it reversed the answer four times.
 
 ### Which ATS platforms it can expand
 
-Twenty-eight platforms can have their whole board read, so a single stale search
-hit reaches everything that company posted today. Eighteen of them answer in one
-or two requests. The other eight state a date only per posting, and cost a
-request each — capped, so a large board cannot run away. Every row below was
+The platforms below can have their whole board read, so a single stale search
+hit reaches everything that company posted today. Some answer in one or two
+requests; others state a date only per posting and cost a request each — capped,
+so a large board cannot run away. The generated summary counts both. Every row below was
 checked against a live board; none of it is inferred from a dataset.
 
 <!-- prettier-ignore-start -->
@@ -754,8 +769,9 @@ The blind spot is the chance a board gains a posting during the TTL, from
 measured rates across 8,021 boards (mean 0.24 postings/day, busiest 45.2). At
 30s a typical board is at 0.008%; the busiest is at 1.6%.
 
-Nothing is written to disk and nothing survives the process, so the stateless
-design holds — this is a request cache, not a job store. Failed responses are
+This HTTP request cache writes nothing to disk and does not survive the process.
+The separate whole-board posting cache has the same process-only lifetime.
+Failed HTTP responses are
 never retained: caching a 429 would turn one bad moment into minutes of them.
 
 **Is it better than the site?** `npm run compare <oracle.json>` takes the site's
@@ -1165,8 +1181,8 @@ npm test
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 - [SECURITY.md](SECURITY.md) — vulnerability reporting and local threat model
 - [server.json](server.json) — MCP Registry metadata for the planned npm package (unpublished until release)
-- [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — future hosted HTTP/OAuth plan (not shipped yet)
-- [docs/oauth-scopes.md](docs/oauth-scopes.md) — planned OAuth scopes (Tier 2)
+- [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — historical hosted-service proposal (cancelled)
+- [docs/oauth-scopes.md](docs/oauth-scopes.md) — historical OAuth scope sketch
 - [docs/data-retention.md](docs/data-retention.md) — what the server stores and for how long
 - [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute and maintainer release steps
 
@@ -1178,9 +1194,8 @@ npm test
   so it needs a backend configured; without one it falls back to scraping HTML
   endpoints, which get challenged under load, and those runs return partial
   results with a warning explaining the gap rather than failing.
-- **Freshness is only as good as the timestamp.** Twenty-eight platforms publish
-  an authoritative one and are listed above with the field it comes from;
-  eighteen of those are good to the minute, the rest to the day. Everywhere else
+- **Freshness is only as good as the timestamp.** The generated platform table
+  lists authoritative fields and whether they are precise to the minute or day. Everywhere else
   it is schema.org markup on the posting page, or nothing at all — and the tool
   says which, per job.
 - **Coverage is a sample, not an index.** Each search returns a page of results,
@@ -1188,8 +1203,10 @@ npm test
 - **Local disk use is limited and configurable.** Sweep handles live in process
   memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
   HTML under `BJS_REPORT_DIR` (default: system temp). Learned board tokens append
-  to `BJS_LEARNED_BOARDS` unless set to `off`. No accounts, no search history,
-  and your resume never reaches the server. Generated HTML reports load nothing
+  to `BJS_LEARNED_BOARDS` unless set to `off`; `BJS_FAMILY_MEMORY` independently
+  controls local associations between boards and searched role families. These
+  files can reveal search interests. There are no server accounts, and the
+  search tools take role parameters rather than your resume. Generated HTML reports load nothing
   from the network.
 - **Not in v1:** application tracking, saved searches, monitoring, alerts, or a
   hosted server.
@@ -1199,11 +1216,27 @@ npm test
 The methodology is Brian Batt's, built during a layoff in February 2023 and given
 away free at [briansjobsearch.com](https://briansjobsearch.com). This project
 packages it for AI assistants; the site is the original and the authority.
+This repository is the canonical MCP implementation. The intended official
+Registry identity is `io.github.elearningplugins/briansjobsearch-mcp`; public
+npm and Registry distribution remain deferred until their release gates are met.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Third-party material and its required
-attributions are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**MIT code; CC-BY-4.0 compiled catalog.** Code remains under [LICENSE](LICENSE).
+Brian Batt's copyright and database rights, where applicable, in the catalog's
+selection, arrangement, and original annotations are under
+[data/catalog/LICENSE](data/catalog/LICENSE). Package metadata uses
+`MIT AND CC-BY-4.0` because the package ships both components.
+Upstream material retains its MIT permissions and required
+[third-party notices](THIRD_PARTY_NOTICES.md). Individual public board identities
+and independently obtained URLs are not made proprietary by this license.
+
+Preserve the required license and attribution notices when redistributing
+licensed material. Suggested catalog credit is “Board catalog derived from
+Brian's Job Search MCP by Brian Batt,” with links to this repository,
+[briansjobsearch.com](https://briansjobsearch.com), and CC-BY-4.0, plus an
+indication of changes. Derivatives are encouraged to preserve [NOTICE](NOTICE);
+it does not add conditions to the MIT license.
 
 The MIT License does not grant rights to the "Brian's Job Search" name, logo,
 or branding. See [TRADEMARKS.md](TRADEMARKS.md) for permitted trademark uses.

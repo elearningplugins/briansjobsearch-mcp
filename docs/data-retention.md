@@ -1,4 +1,4 @@
-# Data retention (local stdio and Tier 2 prep)
+# Data retention (local stdio)
 
 ## Local stdio (current product)
 
@@ -11,10 +11,15 @@
 | Family memory | `BJS_FAMILY_MEMORY` JSONL (`matched-boards.jsonl`) | Until user deletes or disables |
 | Logs | stderr / host capture | Host-dependent; not persisted by the server |
 
-No resume or PII is sent to the MCP server by design — hosts pass search
-parameters only.
+The tool schemas accept search parameters, not resume files. A host can derive
+those parameters from a resume without sending the document to the server.
+Learned-board and family-memory files can reveal companies and role families
+searched, so review them before sharing and disable them for ephemeral runs.
 
-## Hosted Tier 2 (planned)
+## Historical hosted-service proposal
+
+The hosted-service plan was cancelled on 2026-09-14. The targets below are
+retained for design history and do not describe any running or planned service.
 
 | Data | Retention target |
 | --- | --- |
@@ -23,7 +28,6 @@ parameters only.
 | OAuth tokens | Per authorization server policy; not stored in MCP worker |
 | Reports | Object storage with **24h** default TTL unless tenant opts in |
 
-Hosted mode will document export and deletion per tenant before launch.
 
 ## User controls (local)
 

@@ -1,4 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { list, rec } from "../src/core/json.js";
 import { PLATFORM_FACTS } from "../src/core/platformFacts.js";
 import { SOURCES } from "../src/core/sources.js";
 
@@ -12,6 +14,39 @@ import { SOURCES } from "../src/core/sources.js";
 
 const START = "<!-- platform-table:start -->";
 const END = "<!-- platform-table:end -->";
+const CATALOG_START = "<!-- catalog-summary:start -->";
+const CATALOG_END = "<!-- catalog-summary:end -->";
+
+/** Read the shipped snapshot directly, without merging the operator's learned boards. */
+export function renderCatalogSummary(): string {
+  const compressed = readFileSync(new URL("../../data/catalog/boards-v1.json.gz", import.meta.url));
+  const rows = list(rec(JSON.parse(gunzipSync(compressed).toString("utf8"))).rows);
+  const platforms = new Set<string>();
+  for (const row of rows) {
+    const fields = list(row);
+    if (typeof fields[0] !== "string" || typeof fields[1] !== "string")
+      throw new Error("The shipped catalog has a malformed board row.");
+    platforms.add(fields[0]);
+  }
+  if (!rows.length) throw new Error("The shipped catalog has no board rows.");
+  return [
+    CATALOG_START,
+    "",
+    `**${rows.length.toLocaleString("en-US")} board rows across ${platforms.size} catalog platforms**, shipped in a ${(compressed.length / 1_000_000).toFixed(2)} MB gzipped snapshot. Catalog platforms are distinct from discovery sources and the expandable platforms listed below.`,
+    "",
+    CATALOG_END,
+  ].join("\n");
+}
+
+export function catalogSummaryDrift(readme: string): string | null {
+  const from = readme.indexOf(CATALOG_START);
+  const to = readme.indexOf(CATALOG_END);
+  if (from < 0 || to < 0) return `README.md is missing the ${CATALOG_START} / ${CATALOG_END} markers.`;
+  if (to < from) return `README.md has the ${CATALOG_END} marker before ${CATALOG_START}.`;
+  if (readme.slice(from, to + CATALOG_END.length).trim() !== renderCatalogSummary().trim())
+    return "README.md's catalog summary is out of date — run `npm run docs:platforms`.";
+  return null;
+}
 
 const PRECISION: Record<string, string> = {
   time: "to the minute",
@@ -98,20 +133,27 @@ if (process.argv[1]?.endsWith("platformTable.js")) {
   const path = "README.md";
   const readme = readFileSync(path, "utf8");
   if (process.argv.includes("--check")) {
-    const drift = platformTableDrift(readme);
+    const drift = platformTableDrift(readme) ?? catalogSummaryDrift(readme);
     if (drift) {
       console.error(drift);
       process.exit(1);
     }
     console.log(`platform table is current: ${Object.keys(PLATFORM_FACTS).length} platforms`);
   } else {
-    const from = readme.indexOf(START);
-    const to = readme.indexOf(END);
-    if (from < 0 || to < 0 || to < from) {
-      console.error(platformTableDrift(readme));
-      process.exit(1);
+    let generated = readme;
+    for (const [start, end, render] of [
+      [START, END, renderTable],
+      [CATALOG_START, CATALOG_END, renderCatalogSummary],
+    ] as const) {
+      const from = generated.indexOf(start);
+      const to = generated.indexOf(end);
+      if (from < 0 || to < 0 || to < from) {
+        console.error(`README.md has missing or reversed ${start} / ${end} markers.`);
+        process.exit(1);
+      }
+      generated = generated.slice(0, from) + render() + generated.slice(to + end.length);
     }
-    writeFileSync(path, readme.slice(0, from) + renderTable() + readme.slice(to + END.length));
+    writeFileSync(path, generated);
     console.log(`platform table rewritten: ${Object.keys(PLATFORM_FACTS).length} platforms`);
   }
 }

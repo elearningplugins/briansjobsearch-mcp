@@ -1,0 +1,26 @@
+SPDX-License-Identifier: CC-BY-4.0
+
+Brian's Job Search MCP compiled board catalog
+Copyright (c) 2026 Brian Batt
+
+To the extent Brian Batt holds copyright or database rights in the selection,
+arrangement, and original annotations of boards-v1.json.gz, those rights are
+licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0).
+
+License summary: https://creativecommons.org/licenses/by/4.0/
+Binding legal terms: https://creativecommons.org/licenses/by/4.0/legalcode
+
+When sharing the licensed compilation or adaptations, credit Brian Batt,
+link to the project and license, and indicate changes. Suggested credit:
+
+Board catalog derived from Brian's Job Search MCP by Brian Batt
+https://github.com/elearningplugins/briansjobsearch-mcp
+https://briansjobsearch.com
+Licensed under CC-BY-4.0; changes: [describe changes, if any].
+
+This license covers only rights held by Brian Batt. Upstream material retains
+its MIT permissions and required notices in ../../THIRD_PARTY_NOTICES.md.
+It does not restrict independently obtained public board identities or URLs,
+or uses that do not require permission under copyright or database rights.
+It does not license employer job content, third-party trademarks, or the
+Brian's Job Search marks. Project code remains MIT under ../../LICENSE.
