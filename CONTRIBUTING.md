@@ -162,9 +162,15 @@ nothing user-visible adds no changeset and does not trigger a release.
    `package-lock.json` and both `server.json` version fields, deletes the
    consumed changesets, and writes the new `CHANGELOG.md` section. Ordinary
    merges only update this PR; they never release.
-3. Merging that PR runs the workflow again with nothing pending, so it creates
-   the annotated `vX.Y.Z` tag on the merge commit and a GitHub release whose
-   notes are the changelog section.
+3. GitHub does not start `pull_request` workflows for a PR opened or updated by
+   the repository's `GITHUB_TOKEN`. After the bot finishes its final update,
+   close and immediately reopen the generated PR as a maintainer. The `reopened`
+   event starts `lint` and the Node 20/24 tests against the release candidate.
+   Review the generated versions and changelog, wait for every required check,
+   and then merge.
+4. Merging that PR runs the workflow again with nothing pending, so it creates
+   the `vX.Y.Z` tag on the merge commit and a GitHub release whose notes are the
+   changelog section.
 
 ### Public distribution (opt-in)
 
