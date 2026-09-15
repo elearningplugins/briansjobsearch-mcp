@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+### Patch Changes
+
+- [#113](https://github.com/elearningplugins/briansjobsearch-mcp/pull/113) [`d42677f`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/d42677f4acc69d1b2a98a23bf0f30f342f486b46) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Ship project attribution and catalog license notices, identify Brian Batt as the package author, and credit the methodology explicitly in HTML reports. Code remains MIT; the project's rights in the compiled catalog are CC-BY-4.0 with upstream MIT notices preserved.
+
+- [#108](https://github.com/elearningplugins/briansjobsearch-mcp/pull/108) [`e4c6955`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/e4c69558de63b71f1cebf5cec8ae07de030e0251) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Releases are now cut by Changesets: merging to `main` opens a release pull request, and merging that tags the commit and creates the GitHub release.
+
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
