@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+### Patch Changes
+
+- [#119](https://github.com/elearningplugins/briansjobsearch-mcp/pull/119) [`a7dee78`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/a7dee789ee5a00d83a8b4597fabe9a688556bdf5) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `bjs catalog --report` and `--file-issue` now write the same review template the weekly board refresh opens its pull request with: counts per platform, the structural gate's result, new and renamed boards whose name shares nothing with their token, and review questions answered from the data. A board learned twice is offered once, under the name the learned store keeps for it. Ashby's API URLs (`api.ashbyhq.com/posting-api/job-board/<org>`) now resolve to the board they name instead of a nonexistent `posting-api` board. The board export (`npm run catalog:export`) keeps the attribution entries promotions and renames add, names jobseek boards by company name rather than slug, and corrects rows that shipped under a slug.
+
 ## 0.4.1
 
 ### Patch Changes
