@@ -147,26 +147,7 @@ export function rowsFromAtsScrapers(file: string, csv: string, resolve: BoardRes
   return out;
 }
 
-/**
- * Boards found in any CSV that carries board URLs, whatever its columns are
- * called.
- *
- * Every registry of this kind has a different shape — ats-scrapers publishes
- * `name,slug,url`, jobseek publishes
- * `company_slug,board_slug,board_url,monitor_type,...` — but all of them name
- * boards by URL, and a URL is the one thing this tool can already read. So the
- * columns are not configured, they are found: any field that parses as a board
- * is one.
- *
- * Rows naming a career page rather than a board are skipped, which is most of
- * a registry built around employer-hosted sites. Those are a different problem
- * and are not solved by pretending the page is a board.
- *
- * jobseek names a board only by `company_slug` and keeps the display name in a
- * separate companies file. Pass that file's names (see `companyNamesFromCsv`)
- * and the slug is looked up, so a row reads "BAE Systems" rather than
- * "bae-systems". A slug the file does not know is kept as it is.
- */
+/** Boards from any CSV that holds board URLs, whatever its columns; `names` maps a company_slug to its display name. */
 export function boardsFromCsvUrls(
   csv: string,
   resolve: BoardResolver,
@@ -204,10 +185,7 @@ export function boardsFromCsvUrls(
   return out;
 }
 
-/**
- * Display names by slug, from a companies file shaped `slug,name,...` — the
- * one jobseek keeps beside its boards file.
- */
+/** Display names by slug from a `slug,name,...` companies file, like jobseek's companies.csv. */
 export function companyNamesFromCsv(csv: string): Map<string, string> {
   const table = parseCsv(csv);
   const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
@@ -223,17 +201,7 @@ export function companyNamesFromCsv(csv: string): Map<string, string> {
   return names;
 }
 
-/**
- * Gives a shipped row its display name when an earlier import wrote the
- * registry's slug in its place.
- *
- * Before the companies file was read, every jobseek board shipped named by its
- * slug, and the export keeps the shipped row wherever it already has a board,
- * so those names would never have been corrected. A row is renamed only when
- * the registry lists the same board, the row's name is a slug the companies
- * file knows, and that slug stands for exactly the name the registry gives the
- * board — any other name was chosen by something else and is left alone.
- */
+/** Renames rows shipped under a registry slug to the display name the registry now gives that same board. */
 export function correctSlugNames(
   rows: readonly CatalogRow[],
   imported: readonly CatalogRow[],

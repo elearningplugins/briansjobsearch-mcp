@@ -95,15 +95,7 @@ export function parseLearned(text: string): LearnedBoard[] {
   return out;
 }
 
-/**
- * One record per board, the way an append-only file means it.
- *
- * Two processes that learn the same board before either reads the other's line
- * both append it, so the file can hold a board twice. A later line wins on
- * last_seen and on its name, unless that name is empty; the first sighting is
- * kept. The index and a fresh read both go through this, so a caller gets the
- * same records whether or not this process has loaded the file yet.
- */
+/** One record per board: a later line wins on last_seen and on a non-empty name; the first sighting is kept. */
 function coalesceLearned(boards: LearnedBoard[]): LearnedBoard[] {
   const byKey = new Map<string, LearnedBoard>();
   for (const board of boards) {
@@ -379,13 +371,7 @@ export interface BoardContribution {
   name: string;
 }
 
-/**
- * The boards worth offering: everything learned that the shipped export does
- * not already hold, each once, in a stable order so two people's files diff
- * cleanly. A board learned twice is one board, named the way the store names
- * it (coalesceLearned) — counting it twice made a report's headline wrong
- * (#85), and keeping the first line could keep an empty name over a real one.
- */
+/** Learned boards the shipped export lacks, each once under the store's name for it, sorted so files diff cleanly. */
 export function learnedContribution(learned: LearnedBoard[], shipped: CatalogRow[]): BoardContribution[] {
   const known = new Set(shipped.map((r) => `${r.source}:${r.token}`));
   return coalesceLearned(learned)

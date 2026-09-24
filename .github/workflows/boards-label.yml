@@ -1,10 +1,6 @@
 name: label board issues
 
-# `bjs catalog --file-issue` files from the contributor's own account, and
-# GitHub drops labels set by anyone without write access. The body carries a
-# marker instead (CATALOG_CHANGE_MARKER in src/core/catalogReport.ts), and this
-# labels the issue from it. Older releases filed without the marker, under a
-# "Catalog:" title. Neither is used anywhere but this condition.
+# Labels CLI-filed issues from their body marker or old "Catalog:" title; GitHub drops labels set without write access.
 on:
   issues:
     types: [opened]

@@ -351,8 +351,7 @@ async function main() {
       // contains everything this run learned.
       const shipped = shippedCatalog();
       const contribution = learnedContribution(learned, shipped);
-      // The same write-up the weekly refresh opens its pull request with, so a
-      // maintainer reviews a contribution and a refresh the same way.
+      // Same write-up as the weekly refresh PR, so contributions and refreshes are reviewed alike.
       const report = contributionReport(contribution, {
         catalogVersion: catalogMeta().version,
         shipped,
@@ -376,8 +375,7 @@ async function main() {
         );
         return;
       }
-      // No --label: GitHub drops labels set by anyone without write access, so
-      // the repository's workflow labels the issue by the marker in its body.
+      // No --label: GitHub drops labels from non-collaborators, so a workflow labels it from the body marker.
       const result = spawnSync(
         "gh",
         ["issue", "create", "--repo", repo, "--title", report.title, "--body", report.body],

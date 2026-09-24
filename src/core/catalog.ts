@@ -336,15 +336,7 @@ export interface CatalogMeta {
   source_dataset?: string;
 }
 
-/**
- * A `source_dataset` that keeps every entry already recorded and adds each new
- * one once.
- *
- * The file credits more than the export reads on any one run: promoting and
- * renaming append their own entries, and the rows they describe are still in
- * the file after an export that starts from it. Rebuilding the field from the
- * export's own inputs erased those entries on every weekly refresh.
- */
+/** Keeps every `source_dataset` entry already recorded and appends each new one once. */
 export function mergeAttribution(previous: string | undefined, entries: readonly string[]): string {
   const kept = (previous ?? "")
     .split(";")

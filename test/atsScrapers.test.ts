@@ -190,8 +190,7 @@ test("a name column is used when there is one, and never invented", () => {
 });
 
 test("a company slug is looked up in the registry's companies file", () => {
-  // jobseek keys its boards by company_slug and keeps display names beside
-  // them; without the lookup a board shipped as "bae-systems".
+  // jobseek keys boards by company_slug; without the lookup a board shipped as "bae-systems".
   const names = companyNamesFromCsv(
     'slug,name,website\nbae-systems,BAE Systems,https://www.baesystems.com\noreilly-auto-parts,"O\'Reilly Auto Parts, Inc",x\n',
   );

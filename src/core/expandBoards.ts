@@ -369,11 +369,7 @@ export function boardFromUrl(url: string): BoardRef | null {
   }
   if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
   if (host.endsWith("ashbyhq.com")) {
-    // Ashby's own API names the board after /job-board/ — the URL fetchAshby
-    // reads, and the one jobseek lists for eleven boards. Read like a board page
-    // it made a single token, "posting-api", out of all of them: a board that
-    // does not exist (Ashby answers 404), shipped under whichever company came
-    // first.
+    // Ashby's API URL names the board after /job-board/; read as a board page it made a 404 board, "posting-api".
     if (host === "api.ashbyhq.com") {
       const at = segments.indexOf("job-board");
       const org = at >= 0 ? segments[at + 1] : undefined;

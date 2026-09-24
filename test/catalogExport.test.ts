@@ -141,9 +141,7 @@ test("a refresh keeps the shipped attribution, names registry boards, and writes
   assert.match(body, /keeps all 4 earlier entries; adds/);
   assert.match(body, /Renamed rows \(1\):\*\*\n {5}- `workable:in-space` — BAE Systems/, "the rename is name-checked");
 
-  // Run again with one more registry, which lists nothing new. A run that
-  // changes no row leaves the file alone, so its report must not claim the
-  // attribution the new registry would have added.
+  // A run that adds a registry but changes no row leaves the file alone and reports no credit.
   const extra = join(cwd, "extra.csv");
   writeFileSync(extra, "company_slug,board_url\n");
   const again = spawnSync(

@@ -26,8 +26,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      # The report is the same template `bjs catalog --file-issue` files for a
-      # contribution (src/core/catalogReport.ts), so both are reviewed alike.
+      # Same template as `bjs catalog --file-issue` (src/core/catalogReport.ts), so both are reviewed alike.
       - name: Import maintained board registries
         run: >-
           npm run catalog:export --

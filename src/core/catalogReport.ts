@@ -2,19 +2,7 @@ import { gateCatalog, normalizeCompanyName } from "./catalog.js";
 import type { BoardResolver, CatalogRow } from "./catalog.js";
 import { isExcludedBoard } from "./sources.js";
 
-/**
- * The write-up of a change to the board catalog, for the person who decides
- * whether it ships.
- *
- * One template serves both ways boards reach the catalog: the weekly refresh
- * opens its pull request with it, and `bjs catalog --file-issue` files it as an
- * issue when someone offers the boards their runs found. A maintainer reads the
- * same sections in the same order either way, and every answer that can be
- * computed is computed, so neither author is left to fill in a form.
- *
- * Like the contribution file it describes, it carries boards and never
- * postings, which is what keeps it safe to post in public.
- */
+/** One review template for board changes: the weekly refresh PR and `bjs catalog --file-issue` both render it. */
 
 /** Marks a body as one of these, so a workflow can label it wherever it was filed. */
 export const CATALOG_CHANGE_MARKER = "<!-- bjs:catalog-change -->";
@@ -42,11 +30,7 @@ export interface CatalogChange {
   attribution?: { before?: string; after?: string };
   /** Gzipped size of the shipped file, when this change writes one. */
   bytes?: { before: number; after: number };
-  /**
-   * What a refresh built its rows from. The weekly run starts from the shipped
-   * file and can only add, correct a slug name, or drop what the gate refuses;
-   * an export from the dataset rebuilds every row, so any of them can change.
-   */
+  /** "shipped": the weekly run, which only adds, fixes slug names or gates rows out; "dataset": any row can change. */
   baseline?: "shipped" | "dataset";
 }
 
@@ -55,13 +39,7 @@ export interface CatalogReport {
   body: string;
 }
 
-/**
- * Renders a change as a title and a Markdown body.
- *
- * Lists shrink until the body fits under GitHub's limit. A contribution keeps
- * its boards.json for as long as it fits, because that block is what a
- * maintainer merges; when it cannot fit, the body says which file to attach.
- */
+/** Renders a change as a title and Markdown body, shrinking lists until it fits GitHub's body limit. */
 export function renderCatalogChange(change: CatalogChange): CatalogReport {
   const title = changeTitle(change);
   for (const listed of [50, 10, 0]) {
@@ -73,13 +51,7 @@ export function renderCatalogChange(change: CatalogChange): CatalogReport {
   return { title, body: changeBody(change, 0, false).slice(0, BODY_MAX) };
 }
 
-/**
- * The boards a run learned, as the issue `bjs catalog --file-issue` files.
- *
- * They are checked the way a maintainer's promote will check them — excluded
- * boards and rows the gate refuses are set apart — so the person filing sees
- * what would ship before anyone else reads it.
- */
+/** The issue `bjs catalog --file-issue` files, with excluded and gate-refused boards set apart as promote would. */
 export function contributionReport(
   boards: ReadonlyArray<{ source: string; token: string; name: string }>,
   context: { catalogVersion: string; shipped: readonly CatalogRow[]; resolve: BoardResolver },
@@ -124,8 +96,7 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
   const refresh = change.kind === "refresh";
   const after = change.before.length + added.length - removed.length;
   const platforms = new Set(added.map((r) => r.source)).size;
-  // A rename writes a name as surely as an addition does, so both are checked;
-  // they are counted apart because only one of them grows the list.
+  // Renames write names too, so both are checked, counted apart since only additions grow the list.
   const names = [
     { label: "New boards", noun: "the new boards", ...nameReview(added) },
     { label: "Renamed rows", noun: "the renamed rows", ...nameReview(renamed.map((r) => r.row)) },
@@ -411,14 +382,7 @@ function nameReview(rows: readonly CatalogRow[]): {
   };
 }
 
-/**
- * Whether a board's name and its token plausibly describe the same company.
- *
- * A rough test, used only to point a reviewer at rows worth opening: the
- * name's words, run together, or its initials appear in the token. It is what
- * surfaces a parent company's name on a subsidiary's board — BAE Systems on
- * `in-space`, Bunge on `viterra` — which no structural check can see.
- */
+/** Whether the name's words or initials appear in the token; flags parent-company names on subsidiary boards. */
 function nameFitsToken(row: CatalogRow): boolean {
   if (!row.name.trim() || OPAQUE.test(row.token)) return true;
   const token = row.token.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -450,10 +414,7 @@ function mb(bytes: number): string {
   return `${(bytes / 1e6).toFixed(2)} MB`;
 }
 
-/**
- * Text from a registry or a search, made inert: no markup, nothing that breaks
- * a table, and no @-mention that would notify a stranger.
- */
+/** Makes registry text inert: no markup, no table breaks, no @-mentions. */
 function text(value: string): string {
   return value
     .replace(/[\\`*_[\]|#~]/g, "\\$&")

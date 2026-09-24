@@ -1,24 +1,5 @@
 #!/usr/bin/env node
-/**
- * Builds data/catalog/boards-v1.json.gz from the Hugging Face companies dataset.
- *
- * Offline, by the weekly refresh workflow or a maintainer — never at request
- * time. The shipped file is the only thing the server reads, so an install
- * needs no network, no credentials, and no parquet reader. Refreshing the
- * catalog is a release.
- *
- *   curl -L -o companies.parquet \
- *     "https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket/resolve/data/companies/companies.parquet"
- *   BJS_PARQUET=./companies.parquet npm run catalog:export
- *
- * Without a parquet the shipped file is the baseline, which is how the weekly
- * workflow runs: it only adds what the registries list. `--report <file>` and
- * `--report-title <file>` write the pull request that change is reviewed in.
- *
- * Parquet is read through python/pyarrow because that is what the dataset ships
- * for and adding a parquet reader to the runtime dependency tree to run a
- * maintainer script is a bad trade.
- */
+/** Rebuilds boards-v1.json.gz offline from the shipped file (or a BJS_PARQUET export) plus the board registries. */
 import { spawnSync } from "node:child_process";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
@@ -195,8 +176,7 @@ async function main(): Promise<void> {
     imports.push({ credit: ATS_SCRAPERS_CREDIT, rows: await readAtsScrapers(dir, strictImports) });
   }
 
-  // Display names for a registry that names its boards only by company slug.
-  // Read before the boards, which look their slugs up in it.
+  // Display names for registries that name boards only by company slug; read before the boards that look them up.
   const names = new Map<string, string>();
   const nameSources = flagValues("--companies-csv");
   for (const location of nameSources) {
@@ -233,8 +213,7 @@ async function main(): Promise<void> {
     withContributions = mergeContributions(rows, contributed);
   }
 
-  // A board an earlier import shipped under the registry's slug takes the
-  // registry's own name now that the companies file says what it is.
+  // Rows an earlier import shipped under a registry slug take the registry's display name.
   const imported = imports.flatMap((i) => i.rows);
   const corrected = correctSlugNames(withContributions, imported, names);
 
@@ -247,8 +226,7 @@ async function main(): Promise<void> {
       const key = keyOf(row);
       if (known.has(key)) continue;
       known.add(key);
-      // Excluded for everyone, whichever registry lists it — the same rule a
-      // contributed board meets in mergeContributions.
+      // Excluded for everyone, whichever registry lists it, as mergeContributions does for contributions.
       if (isExcludedBoard(row.source, row.token)) {
         excluded.push(row);
         continue;
@@ -274,10 +252,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // The shipped file credits more than this run reads: promoted and renamed
-  // rows are still in it when it is the baseline, so their entries stay. A
-  // parquet export rebuilds every row, so it credits only its own inputs and
-  // names what it let go.
+  // Keep every credit already in the shipped file; a parquet export rebuilds every row, so it credits only its inputs.
   const credits = [
     DATASET,
     scrapersFlag >= 0 ? ATS_SCRAPERS_CREDIT : "",
@@ -305,15 +280,11 @@ async function main(): Promise<void> {
     source_dataset: sourceDataset,
   });
 
-  // Rows decide whether the file is rewritten; attribution rides along. A source
-  // that changed no row has contributed nothing to credit yet, and rewriting for
-  // metadata alone would open a pull request that changes no board. Its entry is
-  // written with the first row it changes.
+  // Only row changes rewrite the file, so a source that changed no row isn't credited until it does.
   const unchanged = currentEncoded !== null && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows);
   const gz = unchanged ? null : gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
 
-  // The pull request this change is reviewed in, measured against the shipped
-  // file whichever baseline the rows were built from.
+  // The review report, measured against the shipped file whichever baseline built the rows.
   const reportPath = flagValue("--report");
   const titlePath = flagValue("--report-title");
   if (reportPath || titlePath) {
@@ -323,8 +294,7 @@ async function main(): Promise<void> {
     const contributedKeys = new Set(contributed.map(keyOf));
     const gatedOut = new Map(gated.rejected.map((r) => [keyOf(r.row), r.reason]));
     const added = final.filter((r) => !shippedByKey.has(keyOf(r)));
-    // Every registry read is listed, including one that added nothing, so the
-    // pull request shows it ran.
+    // List every registry read, including one that added nothing, so the pull request shows it ran.
     const origins = new Map<string, { listed?: number; boards: number }>(
       imports.map((i) => [i.credit, { listed: i.rows.length, boards: 0 }]),
     );
@@ -350,8 +320,7 @@ async function main(): Promise<void> {
       rejected: gated.rejected.filter((r) => !shippedByKey.has(keyOf(r.row))),
       excluded,
       origins: [...origins].map(([label, entry]) => ({ label, ...entry })),
-      // Only what is written is reported: an unchanged file keeps its old
-      // attribution, whatever this run would have credited.
+      // Report credit and size only when the file is written.
       attribution: gz ? { before: previous, after: sourceDataset } : undefined,
       bytes: gz && existsSync(out) ? { before: readFileSync(out).length, after: gz.length } : undefined,
     });

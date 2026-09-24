@@ -15,9 +15,7 @@ const SHIPPED: CatalogRow[] = [
   row("workday", "pnc.wd5/External", "PNC", "banking"),
 ];
 
-// ---------------------------------------------------------------------------
 // The contribution a person files as an issue
-// ---------------------------------------------------------------------------
 
 test("a contribution report lists the boards, grouped by platform", () => {
   const report = contributionReport(
@@ -75,9 +73,7 @@ test("a contribution sets apart what would not ship, and keeps it out of boards.
   assert.equal(json.includes("acme/jobs"), false);
 });
 
-// ---------------------------------------------------------------------------
 // The refresh the weekly workflow opens as a pull request
-// ---------------------------------------------------------------------------
 
 test("an additive refresh says so, with counts per platform and per source", () => {
   const report = renderCatalogChange({
@@ -127,8 +123,7 @@ test("a refresh that renames or removes rows says it changes existing rows", () 
     "a removal says why",
   );
   assert.match(report.body, /Spot-checked the renamed rows/);
-  // The report explains how a shipped row can change, and has to agree with
-  // its own Removed list.
+  // The text on how a shipped row can change must agree with the report's Removed list.
   assert.match(report.body, /removes one only when the structural gate finds its token no longer addresses a board/);
   assert.match(report.body, /Removed rows leave every sweep and lookup/);
   assert.match(report.body, /Agreed with the reason given for each removed row/);
@@ -173,8 +168,7 @@ test("a parent company's name on a subsidiary's board is pointed out", () => {
 });
 
 test("a renamed row is checked for a name that fits its token, and counted apart from new boards", () => {
-  // A rename writes a name as surely as an addition does. 653 renames with the
-  // check on new boards only left every renamed misfit out of question 2.
+  // A rename writes a name too; checking only new boards left renamed misfits out of question 2.
   const report = renderCatalogChange({
     kind: "refresh",
     catalogVersion: "v1",

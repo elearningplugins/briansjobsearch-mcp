@@ -339,8 +339,7 @@ test("a contribution carries board identity and no trace of who searched for wha
 });
 
 test("a board learned under two names is offered once, under the store's name for it", () => {
-  // #84 listed AubergeCollection and BlueAlly twice each, so "63 boards" was
-  // not 63 boards. The later name wins, as it does in the store's own index.
+  // #84 listed BlueAlly twice; the later non-empty name wins, as in the store's own index.
   const unnamed = { ...board("blueally", T1, "smartrecruiters"), name: "" };
   const named = { ...board("blueally", T2, "smartrecruiters"), name: "BlueAlly" };
   assert.deepEqual(learnedContribution([unnamed, named], []), [
@@ -354,8 +353,7 @@ test("a board learned under two names is offered once, under the store's name fo
 });
 
 test("a fresh read of a file holding a board twice returns it once", () => {
-  // Two processes can each append the same board. A process that had not
-  // loaded the index yet read the raw lines, and got both.
+  // A process that hadn't loaded the index read raw lines, so a board appended twice came back twice.
   const path = join(mkdtempSync(join(tmpdir(), "bjs-learned-dup-")), "learned.jsonl");
   writeFileSync(
     path,
