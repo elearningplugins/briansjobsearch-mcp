@@ -19,9 +19,11 @@ npm test
 
 1. Open an issue or comment on an existing one before large features.
 2. Branch from `main` (or the active release branch named in the open PR).
-3. Keep diffs focused — match surrounding style and naming.
-4. Add or update tests when behavior changes.
-5. Run `npm run check` and `npm test` before opening a PR.
+3. Keep diffs focused — match surrounding style and naming, except for comments.
+4. Write every comment on a single line: one `//` line, a one-line `/** ... */`, or one `#` line in YAML. A comment
+   never spans lines, even where the surrounding code's comments do, and a multi-line comment you edit becomes one line.
+5. Add or update tests when behavior changes.
+6. Run `npm run check` and `npm test` before opening a PR.
 
 ## Static checks
 
