@@ -4,18 +4,18 @@ import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { buildQueries } from "../core/queries.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
-import { expandBoards } from "../core/expandBoards.js";
+import { expandBoards, boardFromUrl } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { catalogSweep } from "../core/catalogSweep.js";
-import { readLearned, learnedContribution, contributionReport } from "../core/learnedBoards.js";
+import { readLearned, learnedContribution } from "../core/learnedBoards.js";
+import { contributionReport } from "../core/catalogReport.js";
 import { spawnSync } from "node:child_process";
 import {
   catalogBoards,
   catalogIndustries,
   catalogMeta,
   countCatalog,
-  loadCatalog,
   shippedCatalog,
   lookupByName,
   careerUrl,
@@ -349,17 +349,19 @@ async function main() {
       const learned = readLearned();
       // Against the shipped rows, not the merged catalog, which already
       // contains everything this run learned.
-      const contribution = learnedContribution(learned, shippedCatalog());
-      const body = contributionReport(contribution, {
+      const shipped = shippedCatalog();
+      const contribution = learnedContribution(learned, shipped);
+      // Same write-up as the weekly refresh PR, so contributions and refreshes are reviewed alike.
+      const report = contributionReport(contribution, {
         catalogVersion: catalogMeta().version,
-        found: contribution.length,
-        total: loadCatalog().length,
+        shipped,
+        resolve: boardFromUrl,
       });
-      if (!body) {
+      if (!report) {
         process.stderr.write("nothing to contribute: every board you have reached is already in the catalog\n");
         return;
       }
-      process.stdout.write(`${body}\n`);
+      process.stdout.write(`${report.body}\n`);
 
       const repo = typeof flags["file-issue"] === "string" ? flags["file-issue"] : null;
       if (!repo) return;
@@ -368,15 +370,19 @@ async function main() {
       // posts their job hunt by running a command with the wrong flag.
       if (!flags.yes) {
         process.stderr.write(
-          `\nThat body would be filed as an issue on ${repo}. It names ${contribution.length} companies you reached.\n` +
+          `\nThat body would be filed on ${repo} as "${report.title}". It names ${contribution.length} companies you reached.\n` +
             "Read it, then re-run with --yes to file it.\n",
         );
         return;
       }
-      const title = `Catalog: ${contribution.length} board(s) found that ${catalogMeta().version} does not have`;
-      const result = spawnSync("gh", ["issue", "create", "--repo", repo, "--title", title, "--body", body], {
-        encoding: "utf8",
-      });
+      // No --label: GitHub drops labels from non-collaborators, so a workflow labels it from the body marker.
+      const result = spawnSync(
+        "gh",
+        ["issue", "create", "--repo", repo, "--title", report.title, "--body", report.body],
+        {
+          encoding: "utf8",
+        },
+      );
       process.stderr.write(
         result.status === 0 ? `filed: ${result.stdout.trim()}\n` : `could not file: ${result.stderr}\n`,
       );
@@ -394,7 +400,7 @@ async function main() {
       process.stderr.write(
         `wrote ${out}: ${contribution.length} board(s) the shipped catalog does not have, of ${learned.length} learned.\n` +
           "It names the companies whose boards you reached — read it before sharing it.\n" +
-          "To contribute: open a PR adding it, or send it to the maintainer; `npm run catalog:export -- --merge <file>` folds it into the next release.\n",
+          "To contribute: `bjs catalog --file-issue elearningplugins/briansjobsearch-mcp` files these boards as an issue, and a maintainer folds them into the next release with `npm run catalog:promote -- <file>`.\n",
       );
       return;
     }

@@ -1,0 +1,21 @@
+name: label board issues
+
+# Labels CLI-filed issues from their body marker or old "Catalog:" title; GitHub drops labels set without write access.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: contains(github.event.issue.body, '<!-- bjs:catalog-change -->') || startsWith(github.event.issue.title, 'Catalog:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Label the issue
+        run: gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-label boards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}

@@ -147,22 +147,12 @@ export function rowsFromAtsScrapers(file: string, csv: string, resolve: BoardRes
   return out;
 }
 
-/**
- * Boards found in any CSV that carries board URLs, whatever its columns are
- * called.
- *
- * Every registry of this kind has a different shape — ats-scrapers publishes
- * `name,slug,url`, jobseek publishes
- * `company_slug,board_slug,board_url,monitor_type,...` — but all of them name
- * boards by URL, and a URL is the one thing this tool can already read. So the
- * columns are not configured, they are found: any field that parses as a board
- * is one.
- *
- * Rows naming a career page rather than a board are skipped, which is most of
- * a registry built around employer-hosted sites. Those are a different problem
- * and are not solved by pretending the page is a board.
- */
-export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogRow[] {
+/** Boards from any CSV that holds board URLs, whatever its columns; `names` maps a company_slug to its display name. */
+export function boardsFromCsvUrls(
+  csv: string,
+  resolve: BoardResolver,
+  names: ReadonlyMap<string, string> = new Map(),
+): CatalogRow[] {
   const table = parseCsv(csv);
   if (!table.length) return [];
   const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
@@ -181,10 +171,11 @@ export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogR
       const key = `${ref.source}:${ref.token}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const named = nameAt >= 0 ? (line[nameAt] ?? "").trim() : "";
       out.push({
         source: ref.source as CatalogRow["source"],
         token: ref.token,
-        name: nameAt >= 0 ? (line[nameAt] ?? "").trim() : "",
+        name: names.get(named) ?? named,
         industry: "",
         country: "",
       });
@@ -192,4 +183,38 @@ export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogR
     }
   }
   return out;
+}
+
+/** Display names by slug from a `slug,name,...` companies file, like jobseek's companies.csv. */
+export function companyNamesFromCsv(csv: string): Map<string, string> {
+  const table = parseCsv(csv);
+  const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
+  const slugAt = header.indexOf("slug");
+  const nameAt = header.indexOf("name");
+  const names = new Map<string, string>();
+  if (slugAt < 0 || nameAt < 0) return names;
+  for (const line of table.slice(1)) {
+    const slug = (line[slugAt] ?? "").trim();
+    const name = (line[nameAt] ?? "").trim();
+    if (slug && name) names.set(slug, name);
+  }
+  return names;
+}
+
+/** Renames rows shipped under a registry slug to the display name the registry now gives that same board. */
+export function correctSlugNames(
+  rows: readonly CatalogRow[],
+  imported: readonly CatalogRow[],
+  names: ReadonlyMap<string, string>,
+): { rows: CatalogRow[]; renamed: Array<{ row: CatalogRow; from: string }> } {
+  const importedNames = new Map(imported.map((r) => [`${r.source}:${r.token}`, r.name]));
+  const renamed: Array<{ row: CatalogRow; from: string }> = [];
+  const out = rows.map((row) => {
+    const wanted = importedNames.get(`${row.source}:${row.token}`);
+    if (!wanted || wanted === row.name || names.get(row.name) !== wanted) return row;
+    const next = { ...row, name: wanted };
+    renamed.push({ row: next, from: row.name });
+    return next;
+  });
+  return { rows: out, renamed };
 }

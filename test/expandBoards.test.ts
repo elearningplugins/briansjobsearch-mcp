@@ -1680,6 +1680,22 @@ test("a platform's own pages are not company boards", () => {
   }
 });
 
+test("Ashby's API URL names the board after /job-board/, not the API", () => {
+  // jobseek lists eleven boards this way; each became ashby:posting-api, which Ashby answers with a 404.
+  assert.deepEqual(boardFromUrl("https://api.ashbyhq.com/posting-api/job-board/apollo-graphql"), {
+    source: "ashby",
+    token: "apollo-graphql",
+  });
+  assert.deepEqual(boardFromUrl("https://api.ashbyhq.com/posting-api/job-board/engflow?includeCompensation=true"), {
+    source: "ashby",
+    token: "engflow",
+  });
+  assert.equal(boardFromUrl("https://api.ashbyhq.com/posting-api/job-board/"), null);
+  assert.equal(boardFromUrl("https://api.ashbyhq.com/other-endpoint"), null);
+  // The gate reads a row back through its board page, so this drops the shipped ashby:posting-api row.
+  assert.equal(boardFromUrl("https://jobs.ashbyhq.com/posting-api"), null);
+});
+
 test("a company whose name happens to be an ordinary word is still a board", () => {
   // The reserved list has to be short, or it starts eating real companies.
   assert.deepEqual(boardFromUrl("https://jobs.ashbyhq.com/notion"), { source: "ashby", token: "notion" });

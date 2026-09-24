@@ -368,7 +368,15 @@ export function boardFromUrl(url: string): BoardRef | null {
     return null;
   }
   if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
-  if (host.endsWith("ashbyhq.com")) return token ? { source: "ashby", token } : null;
+  if (host.endsWith("ashbyhq.com")) {
+    // Ashby's API URL names the board after /job-board/; read as a board page it made a 404 board, "posting-api".
+    if (host === "api.ashbyhq.com") {
+      const at = segments.indexOf("job-board");
+      const org = at >= 0 ? segments[at + 1] : undefined;
+      return org ? { source: "ashby", token: org } : null;
+    }
+    return token && token.toLowerCase() !== "posting-api" ? { source: "ashby", token } : null;
+  }
   if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
   if (host === "jobs.dayforcehcm.com") {
     // Current URLs are /<locale>/<tenant>/<board>/jobs/<id>; older links omit

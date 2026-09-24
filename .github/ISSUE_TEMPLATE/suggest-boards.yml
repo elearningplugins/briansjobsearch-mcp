@@ -1,0 +1,43 @@
+name: Suggest job boards
+description: Offer job boards that do not ship with the package yet.
+title: "Boards: "
+labels: ["boards"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **The CLI files this for you.** It checks each board against the list that ships with the package and fills in the same sections the weekly board refresh uses, so a maintainer reviews both the same way:
+
+        ```sh
+        npx -y -p briansjobsearch-mcp bjs expand --urls "https://jobs.ashbyhq.com/acme,https://job-boards.greenhouse.io/example"
+        npx -y -p briansjobsearch-mcp bjs catalog --file-issue elearningplugins/briansjobsearch-mcp
+        ```
+
+        The second command prints the issue and files it only when you run it again with `--yes`. It lists every board `bjs` has reached on your machine, so read it before you post it.
+
+        Use this form if you would rather not run anything.
+  - type: textarea
+    id: boards
+    attributes:
+      label: Boards
+      description: >-
+        One board URL per line, on an ATS such as Greenhouse, Lever, Ashby or Workday — not a company's own careers page.
+        Add the company name after the URL when the URL does not make it obvious.
+      placeholder: |
+        https://jobs.ashbyhq.com/acme
+        https://acme.wd5.myworkdayjobs.com/External  Acme Holdings
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where they came from
+      description: How you found them — a company's careers page, a search, a list someone publishes.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: Each URL is a board on an ATS, not a company's own careers page.
+          required: true
+        - label: I opened each board and it lists jobs.

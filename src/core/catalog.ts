@@ -336,6 +336,18 @@ export interface CatalogMeta {
   source_dataset?: string;
 }
 
+/** Keeps every `source_dataset` entry already recorded and appends each new one once. */
+export function mergeAttribution(previous: string | undefined, entries: readonly string[]): string {
+  const kept = (previous ?? "")
+    .split(";")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  for (const entry of entries) {
+    if (entry && !kept.includes(entry)) kept.push(entry);
+  }
+  return kept.join("; ");
+}
+
 /**
  * Encodes rows as arrays rather than objects. Ninety thousand rows of repeated
  * keys is the difference between a 19 MB file and a 7.7 MB one, and the whole

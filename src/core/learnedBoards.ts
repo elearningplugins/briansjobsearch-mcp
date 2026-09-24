@@ -95,6 +95,21 @@ export function parseLearned(text: string): LearnedBoard[] {
   return out;
 }
 
+/** One record per board: a later line wins on last_seen and on a non-empty name; the first sighting is kept. */
+function coalesceLearned(boards: LearnedBoard[]): LearnedBoard[] {
+  const byKey = new Map<string, LearnedBoard>();
+  for (const board of boards) {
+    const key = `${board.source}:${board.token}`;
+    const known = byKey.get(key);
+    byKey.set(key, {
+      ...board,
+      first_seen: known?.first_seen || board.first_seen,
+      name: board.name || known?.name || "",
+    });
+  }
+  return [...byKey.values()];
+}
+
 /** Keeps the most recently seen boards, so the bound drops what is least likely to still exist. */
 export function pruneLearned(boards: LearnedBoard[], max = LEARNED_BOARDS_MAX): LearnedBoard[] {
   if (boards.length <= max) return boards;
@@ -179,7 +194,7 @@ export function readLearned(path = learnedPath()): LearnedBoard[] {
   // What this process has learned but not yet re-read is still learned.
   if (index) return [...index.values()];
   try {
-    return parseLearned(readFileSync(path, "utf8"));
+    return coalesceLearned(parseLearned(readFileSync(path, "utf8")));
   } catch {
     // No file yet is the normal case on a first run.
     return [];
@@ -319,15 +334,8 @@ function loadIndex(path: string): Map<string, LearnedBoard> {
   const existing = indexes.get(path);
   if (existing) return existing;
   const index = new Map<string, LearnedBoard>();
-  for (const board of parseLearned(safeRead(path))) {
-    // A later line for the same board wins on last_seen but keeps the first
-    // sighting, which is what an append-only file means by an update.
-    const known = index.get(`${board.source}:${board.token}`);
-    index.set(`${board.source}:${board.token}`, {
-      ...board,
-      first_seen: known?.first_seen || board.first_seen,
-      name: board.name || known?.name || "",
-    });
+  for (const board of coalesceLearned(parseLearned(safeRead(path)))) {
+    index.set(`${board.source}:${board.token}`, board);
   }
   indexes.set(path, index);
   return index;
@@ -363,13 +371,10 @@ export interface BoardContribution {
   name: string;
 }
 
-/**
- * The boards worth offering: everything learned that the shipped export does
- * not already hold, in a stable order so two people's files diff cleanly.
- */
+/** Learned boards the shipped export lacks, each once under the store's name for it, sorted so files diff cleanly. */
 export function learnedContribution(learned: LearnedBoard[], shipped: CatalogRow[]): BoardContribution[] {
   const known = new Set(shipped.map((r) => `${r.source}:${r.token}`));
-  return learned
+  return coalesceLearned(learned)
     .filter((b) => b.token.trim() && !known.has(`${b.source}:${b.token}`))
     .map((b) => ({ source: b.source, token: b.token, name: b.name }))
     .sort((a, b) => a.source.localeCompare(b.source) || a.token.localeCompare(b.token));
@@ -407,61 +412,4 @@ export function mergeContributions(dataset: CatalogRow[], contributions: BoardCo
     });
   }
   return [...dataset, ...added];
-}
-
-/**
- * The boards a run learned, written up for a maintainer.
- *
- * The export file is for merging; this is for a person to read and decide on —
- * an issue body, a pull request description, a message. It carries the same
- * thing the file does and nothing more: boards, never postings, so it stays
- * safe to post somewhere public even though the file it came from is a record
- * of what somebody searched for.
- */
-export function contributionReport(
-  boards: BoardContribution[],
-  context: { catalogVersion: string; found: number; total: number },
-): string | null {
-  if (!boards.length) return null;
-
-  const bySource = new Map<string, BoardContribution[]>();
-  for (const board of boards) {
-    const list = bySource.get(board.source) ?? [];
-    list.push(board);
-    bySource.set(board.source, list);
-  }
-
-  const lines: string[] = [
-    `Found ${boards.length} board(s) that catalog ${context.catalogVersion} does not have, ` +
-      `out of ${context.total.toLocaleString()} it does.`,
-    "",
-    "These are boards this tool reached and read — a platform and a token, nothing about any posting.",
-    "",
-  ];
-
-  for (const [source, list] of [...bySource].sort((a, b) => b[1].length - a[1].length)) {
-    lines.push(`**${source} (${list.length})**`, "");
-    for (const board of list.slice(0, 50)) {
-      lines.push(`- \`${board.token}\`${board.name ? ` — ${board.name}` : ""}`);
-    }
-    if (list.length > 50) lines.push(`- …and ${list.length - 50} more`);
-    lines.push("");
-  }
-
-  lines.push(
-    "To merge these into the shipped catalog:",
-    "",
-    "```sh",
-    "npm run catalog:export -- --merge boards.json",
-    "```",
-    "",
-    "<details><summary>boards.json</summary>",
-    "",
-    "```json",
-    JSON.stringify(boards, null, 2),
-    "```",
-    "",
-    "</details>",
-  );
-  return lines.join("\n");
 }

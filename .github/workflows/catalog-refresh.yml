@@ -17,6 +17,8 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      JOBSEEK: https://raw.githubusercontent.com/colophon-group/jobseek/main/apps/crawler/data
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -24,16 +26,25 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # Same template as `bjs catalog --file-issue` (src/core/catalogReport.ts), so both are reviewed alike.
       - name: Import maintained board registries
-        run: npm run catalog:export -- --strict-imports --ats-scrapers --boards-csv https://raw.githubusercontent.com/colophon-group/jobseek/main/apps/crawler/data/boards.csv
+        run: >-
+          npm run catalog:export --
+          --strict-imports
+          --ats-scrapers
+          --boards-csv "$JOBSEEK/boards.csv"
+          --companies-csv "$JOBSEEK/companies.csv"
+          --report "$RUNNER_TEMP/boards-report.md"
+          --report-title "$RUNNER_TEMP/boards-report-title.txt"
+      - name: Read the pull request title
+        id: report
+        run: echo "title=$(cat "$RUNNER_TEMP/boards-report-title.txt")" >> "$GITHUB_OUTPUT"
       - name: Open a catalog update pull request
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
           branch: automation/catalog-refresh
           delete-branch: true
-          commit-message: Refresh shipped board catalog
-          title: Refresh shipped board catalog
-          body: |
-            Automated weekly refresh of the maintained board registries.
-
-            The export retains the shipped snapshot as its baseline, applies the structural gate, and records source attribution in the catalog metadata.
+          commit-message: ${{ steps.report.outputs.title }}
+          title: ${{ steps.report.outputs.title }}
+          body-path: ${{ runner.temp }}/boards-report.md
+          labels: boards
