@@ -42,6 +42,12 @@ export interface CatalogChange {
   attribution?: { before?: string; after?: string };
   /** Gzipped size of the shipped file, when this change writes one. */
   bytes?: { before: number; after: number };
+  /**
+   * What a refresh built its rows from. The weekly run starts from the shipped
+   * file and can only add, correct a slug name, or drop what the gate refuses;
+   * an export from the dataset rebuilds every row, so any of them can change.
+   */
+  baseline?: "shipped" | "dataset";
 }
 
 export interface CatalogReport {
@@ -155,7 +161,10 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
       lines.push("");
     }
     lines.push(
-      "A refresh adds boards. It changes a shipped row only to replace a registry's slug with the registry's own display name.",
+      change.baseline === "dataset"
+        ? "This export rebuilt every row from the dataset rather than from the shipped file, so any shipped row can be renamed or removed. Both are listed below."
+        : "A refresh adds boards. It changes a shipped row only to replace a registry's slug with the registry's own display name, " +
+            "and removes one only when the structural gate finds its token no longer addresses a board — listed under Removed, with the reason.",
     );
   } else {
     lines.push("These are boards this tool reached and read — a platform and a token, nothing about any posting.");
@@ -222,7 +231,8 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
       (unfiltered
         ? `${count(unfiltered)} new board(s) have no industry or country, so sweeps filtered by industry or country skip them; name lookups and unfiltered sweeps reach them.`
         : "Every new board has an industry or a country, so filtered sweeps can reach it.") +
-      (renamed.length ? " Renamed rows change what a company-name lookup matches." : ""),
+      (renamed.length ? " Renamed rows change what a company-name lookup matches." : "") +
+      (removed.length ? " Removed rows leave every sweep and lookup." : ""),
   );
   lines.push(
     "5. **Who picks it up?** " +
@@ -236,6 +246,7 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
   lines.push("- [ ] Checked the names under question 2");
   lines.push("- [ ] No placeholder or test tokens, such as `acme`, `example` or `*-fixture`");
   if (renamed.length) lines.push("- [ ] Spot-checked the renamed rows");
+  if (removed.length) lines.push("- [ ] Agreed with the reason given for each removed row");
 
   if (added.length || removed.length || renamed.length || rejected.length) lines.push("", "## Boards", "");
   if (added.length) {

@@ -127,6 +127,21 @@ test("a refresh that renames or removes rows says it changes existing rows", () 
     "a removal says why",
   );
   assert.match(report.body, /Spot-checked the renamed rows/);
+  // The report explains how a shipped row can change, and has to agree with
+  // its own Removed list.
+  assert.match(report.body, /removes one only when the structural gate finds its token no longer addresses a board/);
+  assert.match(report.body, /Removed rows leave every sweep and lookup/);
+  assert.match(report.body, /Agreed with the reason given for each removed row/);
+  const rebuilt = renderCatalogChange({
+    kind: "refresh",
+    baseline: "dataset",
+    catalogVersion: "v1",
+    before: SHIPPED,
+    added: [],
+    removed: [{ row: SHIPPED[2]! }],
+  });
+  assert.match(rebuilt.body, /rebuilt every row from the dataset/);
+  assert.equal(rebuilt.body.includes("only when the structural gate"), false, "a dataset export can drop any row");
 });
 
 test("a refresh with nothing new says so", () => {

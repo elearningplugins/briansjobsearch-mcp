@@ -336,6 +336,7 @@ async function main(): Promise<void> {
     }
     const report = renderCatalogChange({
       kind: "refresh",
+      baseline: fromParquet ? "dataset" : "shipped",
       catalogVersion: encoded.version,
       before: shipped,
       added,
