@@ -36,6 +36,9 @@ jobs:
           --companies-csv "$JOBSEEK/companies.csv"
           --report "$RUNNER_TEMP/boards-report.md"
           --report-title "$RUNNER_TEMP/boards-report-title.txt"
+      # README.md states the shipped board count, and CI fails the PR when it disagrees with the file.
+      - name: Regenerate the README's board summary
+        run: node dist/scripts/platformTable.js
       - name: Read the pull request title
         id: report
         run: echo "title=$(cat "$RUNNER_TEMP/boards-report-title.txt")" >> "$GITHUB_OUTPUT"
