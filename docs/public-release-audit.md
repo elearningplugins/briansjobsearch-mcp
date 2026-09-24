@@ -30,6 +30,48 @@ package distribution has occurred.
 No history rewrite is indicated by these findings. A fresh secret scan should
 still be run immediately before publication because history may change.
 
+## Secret-scan baseline
+
+Baseline date: 2026-09-24. This is Phase 1 of
+[the secret-scanning plan](secret-scanning-plan.md). It is not the final
+publication-gate scan, which must be repeated against the exact candidate commit.
+
+- Scanner: Gitleaks 8.30.1 with its built-in rules, run through
+  `scripts/gitleaks.sh`. The release checksums file matches GitHub's asset
+  digests, and each pinned archive was verified against it.
+- Target: a fresh clone at `main` =
+  `f8cdbe1d8e34c80680198a5fb9d0570e3c8f7442`. Every remote branch and tag
+  (14 refs, 422 reachable commits) was included, and Gitleaks read the 343
+  commits that carry a patch (about 5.85 MB). A `--mirror` clone adds the 71
+  `refs/pull/*` refs that become fetchable when the repository is public. It
+  reached 434 commits, 350 of them with patches, and produced the same findings.
+- Before review: 22 `generic-api-key` findings, the same count and rule as the
+  2026-09-14 audit. They cover 14 distinct values in 9 commits dated 2026-08-23
+  to 2026-09-04. All of those commits predate that audit, and no later commit
+  adds a finding. The earlier report was not retained, so the findings could
+  not be compared fingerprint by fingerprint.
+- Review: every value is a board token in the shipped catalog, both at
+  audit-era `main` (`8704512`) and at the scanned commit. The values are
+  Paylocity and ADP UUIDs and Workable, SmartRecruiters, Lever, and GoHire
+  slugs. They appear in tests, the ADP live-check script, promoted contribution
+  records, and validation output. None is a credential. The earlier audit
+  counted the Paylocity UUID in `test/catalog.test.ts` separately, as a
+  URL-resolution parameter. It is the path segment of a public
+  `recruiting.paylocity.com` URL and also a catalog token. Either reading gives
+  the same conclusion.
+- `.gitleaksignore` lists exactly these 22 fingerprints, with one comment per
+  group giving its reason. After adding it, the clone and the mirror both
+  reported 0 findings.
+- The catalog `data/catalog/boards-v1.json.gz` is compressed, so `git log -p`
+  treats it as binary and neither the range scan nor the history scan reads
+  its contents. Each of its 17 committed versions was decompressed and scanned
+  with `gitleaks stdin`. That scan found two distinct values, both false
+  positives: an industry label (`generic-api-key`) and a company name
+  (`linkedin-client-id`). CI does not cover the catalog, and no exclusion was
+  added.
+- The unredacted reports were used for this review only and were not retained.
+  Neither this document nor `.gitleaksignore` reproduces a detected value.
+
 ## License, attribution, and provenance
 
 - Code remains MIT under `LICENSE`.
@@ -83,6 +125,7 @@ Changing repository visibility, publishing to npm, and publishing to the MCP
 Registry are separate external actions. The release workflow keeps public
 distribution disabled unless `BJS_PUBLISH_NPM=true` and the `release`
 environment gate are both configured. Before publication, rerun the secret
-scan and clean-clone checks against the exact commit, review GitHub repository
+scan (the plan's final publication gate, including `refs/pull/*`) and
+clean-clone checks against the exact commit, review GitHub repository
 metadata and access, and confirm that retaining the documented validation data
 is still the desired decision.
