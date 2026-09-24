@@ -164,7 +164,7 @@ catalog_boards({ sources: ["ashby"], country: "united states",
 <!-- prettier-ignore-start -->
 <!-- catalog-summary:start -->
 
-**126,713 board rows across 27 catalog platforms**, shipped in a 2.66 MB gzipped snapshot. Catalog platforms are distinct from discovery sources and the expandable platforms listed below.
+**126,832 board rows across 27 catalog platforms**, shipped in a 2.66 MB gzipped snapshot. Catalog platforms are distinct from discovery sources and the expandable platforms listed below.
 
 <!-- catalog-summary:end -->
 <!-- prettier-ignore-end -->
