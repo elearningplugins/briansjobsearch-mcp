@@ -20,12 +20,52 @@ As of 2026-09-24:
 
 - Phase 1 is complete. The baseline is recorded in
   [the public-release audit](public-release-audit.md#secret-scan-baseline).
-- Phase 2 is complete: `scripts/gitleaks.sh`, `.gitleaksignore`,
-  `.github/workflows/secret-scan.yml`, and `npm run check:secrets`.
-- Phase 3: every case was exercised locally in a scratch clone, running the
-  same script and the workflow's own event dispatch. Still to do: watch the
-  workflow pass and fail on GitHub, then make `gitleaks` a required check.
+- Phase 2 is complete: `scripts/gitleaks.sh`, `scripts/gitleaks-compressed.toml`,
+  `.gitleaksignore`, `.github/workflows/secret-scan.yml`,
+  `npm run check:secrets`, and the self-test `npm run test:secrets`.
+- Phase 3: the self-test covers every fake-credential case and runs in the
+  same job on every pull request, push, and scheduled scan. That makes the
+  disposable fake-credential pull request unnecessary; its commit would stay
+  in `refs/pull/*` for good. Still to do: a manual full-history run on
+  `main`, then make `gitleaks` a required check.
 - Phase 4 and the final publication gate have not started.
+
+## Coverage beyond patches
+
+Plain `gitleaks git` reads only what `git log -p` prints, which misses two
+places a value can hide. The scan covers both:
+
+- **Merge resolutions.** `git log -p` prints no diff for a merge commit. The
+  scan adds `--remerge-diff` (Git 2.36+), which prints what a merge changed
+  beyond the automatic merge, such as a conflict resolution. Each finding
+  keeps a commit fingerprint. For a conflicted file, Gitleaks reports the path
+  with a `b/` prefix, so copy fingerprints exactly as printed.
+  `--remerge-diff` prints nothing for a merge with three or more parents, so
+  the scan refuses any octopus merge.
+- **Compressed files.** `git log -p` treats a `.gz` file as binary. The scan
+  decompresses every version that the selected commits add, puts each JSON
+  row on its own line, and scans the result. For that scan it uses
+  `scripts/gitleaks-compressed.toml`, which is the built-in rules plus
+  reviewed false positives, each an exact anchored value for one rule.
+  Fingerprints cannot work here, because a row's line number moves whenever
+  rows are added.
+
+A scan of the checked-out tree was considered and rejected. It would re-flag
+every reviewed ATS identifier under line-number fingerprints that change
+whenever those files are edited. It would also miss values that exist only
+in history.
+
+`scripts/gitleaks-selftest.sh` builds a throwaway repository with a generated
+fake token. It fails if the scan misses that token in any of these places:
+
+- an ordinary commit
+- a conflict resolution
+- an octopus merge
+- an earlier `.gz` version
+- a branch that is not checked out
+
+It also fails if the compressed-file exceptions allow anything other than
+their exact values, or if the token appears in the log.
 
 ## Known gaps
 
@@ -33,18 +73,16 @@ As of 2026-09-24:
   refs, including those of deleted branches, become fetchable once the
   repository is public, and only GitHub support can remove them. The
   publication gate therefore scans them once.
-- **The compressed catalog.** `data/catalog/boards-v1.json.gz` is binary to
-  `git log -p`, so Gitleaks never reads its rows. The baseline scanned every
-  committed version decompressed. A recurring check would need a way to
-  fingerprint rows: the file is one line of JSON, so a stdin fingerprint would
-  cover the whole file.
-- **Merge resolutions.** `git log -p` shows no diff for a merge commit, so a
-  value introduced only while resolving a conflict is not scanned. GitHub
-  push protection is the second control for this case.
 - **Squash and rebase merges.** A fingerprint names a commit. If a pull request
   adds a fingerprint for one of its own commits, merge it with a merge commit.
   Squashing or rebasing gives that commit a new SHA, and the push scan on
   `main` then fails.
+- **Other archive formats.** Only `.gz` is decompressed, because the catalog
+  is the repository's only compressed file. Committing another archive format
+  needs its own decompression step.
+- **Full-scan time.** Each catalog version adds about 2.5 seconds to a
+  full-history scan, which is under a minute today. The job's 10-minute
+  timeout allows for about 200 weekly catalog versions.
 
 ## Implementation decision
 
@@ -68,6 +106,8 @@ Never use `latest`, a floating action tag, or an unverified downloaded binary.
 ## Files to add
 
 - `scripts/gitleaks.sh`: download, checksum, cache, and run the pinned binary.
+- `scripts/gitleaks-compressed.toml`: exact-value exceptions for reviewed false positives in decompressed `.gz` files.
+- `scripts/gitleaks-selftest.sh`: fake-token regression cases that run in the same job.
 - `.gitleaksignore`: exact fingerprints for reviewed historical false positives.
 - `.github/workflows/secret-scan.yml`: required range scans plus scheduled and manual full-history scans.
 - An optional `check:secrets` package script for the documented local command.

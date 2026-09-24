@@ -62,15 +62,29 @@ publication-gate scan, which must be repeated against the exact candidate commit
 - `.gitleaksignore` lists exactly these 22 fingerprints, with one comment per
   group giving its reason. After adding it, the clone and the mirror both
   reported 0 findings.
-- The catalog `data/catalog/boards-v1.json.gz` is compressed, so `git log -p`
-  treats it as binary and neither the range scan nor the history scan reads
-  its contents. Each of its 17 committed versions was decompressed and scanned
-  with `gitleaks stdin`. That scan found two distinct values, both false
-  positives: an industry label (`generic-api-key`) and a company name
-  (`linkedin-client-id`). CI does not cover the catalog, and no exclusion was
-  added.
+- Merge resolutions: a rescan with `--remerge-diff` covered all 71 merges,
+  including those reachable only from `refs/pull/*`. It produced the same 22
+  findings and nothing more. Five merges carry conflict-resolution content,
+  and none of it is flagged. No octopus merge exists.
+- Compressed catalog: `git log -p` treats `data/catalog/boards-v1.json.gz` as
+  binary, so the history scan never reads it. Each of its 17 committed versions
+  was decompressed and scanned with one JSON row per line. Every version
+  contains the same three findings, which are two distinct values, both false
+  positives:
+  - The industry label `primary/secondary`, which `generic-api-key` reads as a
+    value because the name before it contains "api" (for example "Chapin
+    School").
+  - The French company-name word `ETABLISSEMENTS`, which `linkedin-client-id`
+    reads after a board token that contains "linkedin".
+
+  A fingerprint cannot hold these values, because a row's line number moves
+  whenever rows are added. `scripts/gitleaks-compressed.toml` therefore allows
+  each value exactly, for its one rule, in decompressed `.gz` scans only. These
+  two public catalog strings are the only detected values reproduced anywhere.
+  With that file, every version scans clean.
 - The unredacted reports were used for this review only and were not retained.
-  Neither this document nor `.gitleaksignore` reproduces a detected value.
+  Neither this document nor `.gitleaksignore` reproduces a detected
+  credential-shaped value.
 
 ## License, attribution, and provenance
 

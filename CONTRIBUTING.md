@@ -37,6 +37,7 @@ npm run docs:check  # the README platform table still matches src/core/platformF
 npm run check:unused  # Knip: dependency hygiene fails, unused exports are listed for review
 npm run check       # every read-only check; the full test suite is `npm test`
 npm run check:secrets  # Gitleaks over every local ref; add `-- origin/main HEAD` for just your branch
+npm run test:secrets   # the scanner still catches fake tokens in commits, merge resolutions and .gz files
 ```
 
 `eslint.config.mjs` holds the configuration. It is type-aware, so it takes
@@ -78,19 +79,31 @@ too; CI's runner has it. Bump the version and every checksum together.
 `npm run check:secrets` runs `scripts/gitleaks.sh`, which pins Gitleaks the
 same way. It always uses the pinned binary, even when `gitleaks` is on your
 PATH, because each release changes the rules and therefore the findings. It
-is not part of `npm run check`: with no arguments it reads every local branch
-and stash, including ones that never leave your machine. The `secret-scan`
-workflow's `gitleaks` job scans the commits each pull request or push to
-`main` adds, and scans all history weekly and on manual dispatch. Findings are
-printed with the value redacted.
+reads each commit's patch and, through `--remerge-diff`, what each merge
+changed beyond the automatic merge, such as a conflict resolution. Git 2.36 or
+later is required, and an octopus merge is refused because Git cannot show
+what one changed. Every committed version of a `.gz` file is also
+decompressed, one JSON row per line, and scanned. With no arguments it covers
+all history, which takes about a minute because every catalog version is
+decompressed. It is not part of `npm run check` because it reads every local
+branch, including ones that never leave your machine.
+`npm run test:secrets` runs the scanner against a throwaway repository of
+generated fake tokens and fails if any hiding place goes unread.
+
+The `secret-scan` workflow's `gitleaks` job runs both. It scans the commits
+each pull request or push to `main` adds, and all history weekly and on manual
+dispatch. Findings are printed with the value redacted.
 
 If `gitleaks` fails, treat the finding as real, and never paste the value into
 an issue, comment, or chat. Follow the finding response in
 [the secret-scanning plan](docs/secret-scanning-plan.md#finding-response). If
-review shows a false positive, add its exact fingerprint to `.gitleaksignore`
-under a one-line comment giving the reason. Merge that pull request with a
-merge commit: a fingerprint names a commit, and squashing or rebasing gives
-the commit a new SHA.
+review shows a false positive in history, add its fingerprint to
+`.gitleaksignore` exactly as printed, under a one-line comment giving the
+reason. Merge that pull request with a merge commit: a fingerprint names a
+commit, and squashing or rebasing gives the commit a new SHA. A decompressed
+`.gz` file has no stable fingerprint, so a reviewed false positive there goes
+in `scripts/gitleaks-compressed.toml` as an exact, anchored value for one
+rule, never a pattern.
 
 The catalog summary and platform table between their markers in `README.md`
 are generated. Edit `src/core/platformFacts.ts` when platform behavior changes,

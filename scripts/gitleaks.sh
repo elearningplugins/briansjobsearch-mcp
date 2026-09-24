@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scans Git history for secrets with a checksum-verified pinned Gitleaks release; CI runs this same script (`npm run check:secrets`).
+# Scans Git history, merge resolutions and decompressed .gz files for secrets with a checksum-verified pinned Gitleaks release; CI runs this same script (`npm run check:secrets`).
 set -euo pipefail
 
 VERSION="8.30.1"
@@ -25,7 +25,13 @@ if [ -e .gitleaks.toml ]; then
   exit 1
 fi
 
-log_opts="--all"
+# Plain `git log -p` shows no diff for a merge commit; --remerge-diff (Git 2.36+) shows what it changed beyond the automatic merge, such as a conflict resolution.
+if ! git log -1 --remerge-diff --format= >/dev/null 2>&1; then
+  echo "$(git version) has no --remerge-diff, so merge resolutions cannot be scanned; install Git 2.36 or later" >&2
+  exit 1
+fi
+
+revs=(--exclude=refs/stash --all)
 case $# in
   0) ;;
   2)
@@ -40,11 +46,19 @@ case $# in
     elif ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
       echo "base commit '$base' is not in this clone, so scanning all reachable history" >&2
     else
-      log_opts="$base..$head"
+      revs=("$base..$head")
     fi
     ;;
   *) usage ;;
 esac
+
+# --remerge-diff shows nothing for a merge of three or more parents, so the scan refuses one rather than skip what it changed.
+octopus=$(git rev-list --min-parents=3 "${revs[@]}")
+if [ -n "$octopus" ]; then
+  echo "these octopus merges cannot be scanned for what they change; split them into two-parent merges:" >&2
+  echo "$octopus" >&2
+  exit 1
+fi
 
 # Checksums are from https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_checksums.txt
 case "$(uname -s)_$(uname -m)" in
@@ -55,25 +69,42 @@ case "$(uname -s)_$(uname -m)" in
   *) echo "no pinned gitleaks build for $(uname -s)/$(uname -m); add its checksum from the release above" >&2; exit 1 ;;
 esac
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/briansjobsearch-mcp/gitleaks-${VERSION}-${platform}"
 if [ ! -x "$cache/gitleaks" ]; then
-  mkdir -p "$(dirname "$cache")"
-  tmp=$(mktemp -d "$cache.XXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
   archive="gitleaks_${VERSION}_${platform}.tar.gz"
-  curl -fsSL -o "$tmp/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${archive}"
+  curl -fsSL -o "$work/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${archive}"
   if command -v sha256sum >/dev/null; then
-    echo "$sha256  $tmp/$archive" | sha256sum -c - >/dev/null
+    echo "$sha256  $work/$archive" | sha256sum -c - >/dev/null
   else
-    echo "$sha256  $tmp/$archive" | shasum -a 256 -c - >/dev/null
+    echo "$sha256  $work/$archive" | shasum -a 256 -c - >/dev/null
   fi
-  tar xzf "$tmp/$archive" -C "$tmp" gitleaks
+  tar xzf "$work/$archive" -C "$work" gitleaks
   mkdir -p "$cache"
-  mv "$tmp/gitleaks" "$cache/gitleaks"
-  rm -rf "$tmp"
-  trap - EXIT
+  mv "$work/gitleaks" "$cache/gitleaks.partial.$$"
+  mv "$cache/gitleaks.partial.$$" "$cache/gitleaks"
 fi
+gitleaks="$cache/gitleaks"
 
-echo "gitleaks $VERSION: git log $log_opts" >&2
+status=0
+
+echo "gitleaks $VERSION: git log --remerge-diff ${revs[*]}" >&2
 # --redact keeps secret values out of the log; each finding still names its rule, commit, file, line and fingerprint.
-exec "$cache/gitleaks" git --no-banner --redact --verbose --gitleaks-ignore-path .gitleaksignore --log-opts="$log_opts" .
+"$gitleaks" git --no-banner --redact --verbose --gitleaks-ignore-path .gitleaksignore --log-opts="--remerge-diff ${revs[*]}" . || status=1
+
+# git log sees a .gz file as binary, so every version the scanned commits add is decompressed, split to one JSON row per line, and scanned with the exact-value exceptions in scripts/gitleaks-compressed.toml.
+blobs=$(git rev-list --objects "${revs[@]}" | sed -n 's/^\([0-9a-f]\{40,64\}\) \(.*\.gz\)$/\1 \2/p')
+while read -r blob path; do
+  [ -n "$blob" ] || continue
+  echo "gitleaks $VERSION: $path at blob $blob, decompressed (find its commits with: git log --all --find-object=$blob)" >&2
+  if ! git cat-file blob "$blob" | gzip -dc | perl -pe 's/\],\[/],\n[/g' >"$work/decompressed"; then
+    echo "could not decompress $path at blob $blob" >&2
+    status=1
+    continue
+  fi
+  "$gitleaks" stdin --no-banner --redact --verbose --config scripts/gitleaks-compressed.toml <"$work/decompressed" || status=1
+done <<<"$blobs"
+
+exit "$status"
