@@ -1,0 +1,25 @@
+name: label board issues
+
+# `bjs catalog --file-issue` files from the contributor's own account, and
+# GitHub drops labels set by anyone without write access. The body carries a
+# marker instead (CATALOG_CHANGE_MARKER in src/core/catalogReport.ts), and this
+# labels the issue from it. Older releases filed without the marker, under a
+# "Catalog:" title. Neither is used anywhere but this condition.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: contains(github.event.issue.body, '<!-- bjs:catalog-change -->') || startsWith(github.event.issue.title, 'Catalog:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Label the issue
+        run: gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-label boards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}

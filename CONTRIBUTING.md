@@ -88,12 +88,18 @@ the committed suite.
 
 ### Contribute boards
 
-Review learned data before sharing it: it records companies reached during a
-search. `bjs --export-learned --out learned-boards-contribution.json` writes
-only boards absent from the shipped snapshot. Open a PR with the reviewed file
-under `data/contributions/`; maintainers fold it into the catalog with `npm run
-catalog:export -- --merge <file>`. Use `bjs --contribute-learned` only when you
-intend to open a public issue and accept its interactive disclosure prompt.
+`bjs catalog --file-issue elearningplugins/briansjobsearch-mcp` offers the
+boards your runs reached that the shipped snapshot lacks. It prints the issue
+and files it only when run again with `--yes`: the list names companies you
+reached during a search, so read it before sharing it. Without the CLI, use
+the **Suggest job boards** issue form.
+
+The issue carries the same write-up as the weekly board refresh pull request
+(`src/core/catalogReport.ts`) — counts per platform, the structural gate's
+result, names that do not match their token, and the review questions — and a
+workflow labels both `boards`. Maintainers save its `boards.json` block, or
+the file `bjs catalog --export-learned` writes, under `data/contributions/` and
+fold it in with `npm run catalog:promote -- <file>`.
 
 `knip.jsonc` names every entry point — both executables, the package's
 public entry, the tests and their helpers, and the maintenance scripts. An

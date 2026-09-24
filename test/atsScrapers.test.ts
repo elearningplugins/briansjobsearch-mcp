@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 
-import { atsScrapersSource, boardsFromCsvUrls, parseCsv, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
+import {
+  atsScrapersSource,
+  boardsFromCsvUrls,
+  companyNamesFromCsv,
+  correctSlugNames,
+  parseCsv,
+  rowsFromAtsScrapers,
+} from "../src/core/atsScrapers.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 
 // ---------------------------------------------------------------------------
@@ -180,6 +187,55 @@ test("a name column is used when there is one, and never invented", () => {
   assert.equal(withName[0]?.name, "Acme Inc");
   const withoutName = boardsFromCsvUrls("board_url\nhttps://jobs.ashbyhq.com/acme\n", boardFromUrl);
   assert.equal(withoutName[0]?.name, "");
+});
+
+test("a company slug is looked up in the registry's companies file", () => {
+  // jobseek keys its boards by company_slug and keeps display names beside
+  // them; without the lookup a board shipped as "bae-systems".
+  const names = companyNamesFromCsv(
+    'slug,name,website\nbae-systems,BAE Systems,https://www.baesystems.com\noreilly-auto-parts,"O\'Reilly Auto Parts, Inc",x\n',
+  );
+  assert.equal(names.get("oreilly-auto-parts"), "O'Reilly Auto Parts, Inc");
+  const csv = [
+    "company_slug,board_slug,board_url",
+    "bae-systems,bae-systems-in-space,https://apply.workable.com/in-space/",
+    "unknown-co,unknown-co-careers,https://jobs.ashbyhq.com/unknown",
+  ].join("\n");
+  assert.deepEqual(
+    boardsFromCsvUrls(csv, boardFromUrl, names).map((r) => r.name),
+    ["BAE Systems", "unknown-co"],
+    "a slug the companies file does not know is kept rather than dropped",
+  );
+});
+
+test("a companies file without slug and name columns names nothing", () => {
+  assert.equal(companyNamesFromCsv("company,website\nAcme,https://acme.com\n").size, 0);
+  assert.equal(companyNamesFromCsv("").size, 0);
+});
+
+test("a shipped row named by a registry slug takes the registry's name, and no other row changes", () => {
+  const names = new Map([
+    ["bae-systems", "BAE Systems"],
+    ["acme", "Acme"],
+  ]);
+  const shipped = [
+    { source: "workable" as const, token: "in-space", name: "bae-systems", industry: "", country: "" },
+    // Named by something else — the dataset, a rename — so it is left alone.
+    { source: "greenhouse" as const, token: "acme", name: "Acme Corporation", industry: "software", country: "" },
+    // A slug-looking name the registry does not list for this board.
+    { source: "ashby" as const, token: "other", name: "bae-systems", industry: "", country: "" },
+  ];
+  const imported = [
+    { source: "workable" as const, token: "in-space", name: "BAE Systems", industry: "", country: "" },
+    { source: "greenhouse" as const, token: "acme", name: "Acme", industry: "", country: "" },
+  ];
+  const result = correctSlugNames(shipped, imported, names);
+  assert.deepEqual(
+    result.rows.map((r) => r.name),
+    ["BAE Systems", "Acme Corporation", "bae-systems"],
+  );
+  assert.deepEqual(result.renamed, [{ row: result.rows[0], from: "bae-systems" }]);
+  assert.equal(result.rows[1], shipped[1], "an untouched row is the same object");
 });
 
 test("a file with no URLs at all imports nothing rather than throwing", () => {

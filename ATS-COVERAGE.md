@@ -302,7 +302,13 @@ broader, which is the opposite of ats-scrapers.
 
 ```sh
 npm run catalog:export -- --boards-csv <path-or-url>   # repeatable
+npm run catalog:export -- --companies-csv <path-or-url> # names for company_slug
 ```
+
+jobseek names a board only by `company_slug`, so its `companies.csv` supplies
+the display name: a board ships as "BAE Systems", not "bae-systems". Rows an
+earlier refresh shipped under the slug are corrected the next time the
+registry lists them.
 
 The columns are found rather than configured: every registry of this kind has
 its own shape — `name,slug,url` here, `company_slug,board_slug,board_url,...`

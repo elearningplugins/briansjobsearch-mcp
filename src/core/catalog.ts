@@ -337,6 +337,26 @@ export interface CatalogMeta {
 }
 
 /**
+ * A `source_dataset` that keeps every entry already recorded and adds each new
+ * one once.
+ *
+ * The file credits more than the export reads on any one run: promoting and
+ * renaming append their own entries, and the rows they describe are still in
+ * the file after an export that starts from it. Rebuilding the field from the
+ * export's own inputs erased those entries on every weekly refresh.
+ */
+export function mergeAttribution(previous: string | undefined, entries: readonly string[]): string {
+  const kept = (previous ?? "")
+    .split(";")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  for (const entry of entries) {
+    if (entry && !kept.includes(entry)) kept.push(entry);
+  }
+  return kept.join("; ");
+}
+
+/**
  * Encodes rows as arrays rather than objects. Ninety thousand rows of repeated
  * keys is the difference between a 19 MB file and a 7.7 MB one, and the whole
  * point of the shipped catalog is that it fits in the package.

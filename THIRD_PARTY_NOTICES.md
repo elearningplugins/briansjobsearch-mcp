@@ -50,8 +50,11 @@ SOFTWARE.
 
 Source: <https://github.com/colophon-group/jobseek>
 
-Used for ATS board entries from `boards.csv` in
-`data/catalog/boards-v1.json.gz`.
+Used for ATS board entries from `boards.csv`, and the company names in
+`companies.csv` (its `slug` and `name` columns only), in
+`data/catalog/boards-v1.json.gz`. Both are repository configuration under the
+MIT License below; jobseek's CC BY-NC 4.0 notice covers only the job postings
+its web application serves, none of which are read.
 
 MIT License
 

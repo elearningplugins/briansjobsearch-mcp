@@ -2,17 +2,22 @@
 /**
  * Builds data/catalog/boards-v1.json.gz from the Hugging Face companies dataset.
  *
- * Offline, on demand, by a maintainer — never at request time. The shipped file
- * is the only thing the server reads, so an install needs no network, no
- * credentials, and no parquet reader. Refreshing the catalog is a release.
+ * Offline, by the weekly refresh workflow or a maintainer — never at request
+ * time. The shipped file is the only thing the server reads, so an install
+ * needs no network, no credentials, and no parquet reader. Refreshing the
+ * catalog is a release.
  *
  *   curl -L -o companies.parquet \
  *     "https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket/resolve/data/companies/companies.parquet"
  *   BJS_PARQUET=./companies.parquet npm run catalog:export
  *
+ * Without a parquet the shipped file is the baseline, which is how the weekly
+ * workflow runs: it only adds what the registries list. `--report <file>` and
+ * `--report-title <file>` write the pull request that change is reviewed in.
+ *
  * Parquet is read through python/pyarrow because that is what the dataset ships
  * for and adding a parquet reader to the runtime dependency tree to run a
- * maintainer script once a quarter is a bad trade.
+ * maintainer script is a bad trade.
  */
 import { spawnSync } from "node:child_process";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -24,13 +29,22 @@ import {
   rowFromDataset,
   countCatalog,
   gateCatalog,
+  mergeAttribution,
   CATALOG_FILE,
 } from "../src/core/catalog.js";
 import type { EncodedCatalog, CatalogRow, DatasetRow } from "../src/core/catalog.js";
 import { mergeContributions } from "../src/core/learnedBoards.js";
-import { atsScrapersSource, boardsFromCsvUrls, rowsFromAtsScrapers } from "../src/core/atsScrapers.js";
+import {
+  atsScrapersSource,
+  boardsFromCsvUrls,
+  companyNamesFromCsv,
+  correctSlugNames,
+  rowsFromAtsScrapers,
+} from "../src/core/atsScrapers.js";
 import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
+import { isExcludedBoard } from "../src/core/sources.js";
+import { renderCatalogChange } from "../src/core/catalogReport.js";
 
 const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet";
 
@@ -40,6 +54,7 @@ const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet"
  * from being only as fresh as the last parquet snapshot.
  */
 const ATS_SCRAPERS = "https://raw.githubusercontent.com/kalil0321/ats-scrapers/HEAD/ats-companies";
+const ATS_SCRAPERS_CREDIT = "kalil0321/ats-scrapers (MIT)";
 const ATS_SCRAPERS_FILES = [
   "adp",
   "ashby",
@@ -106,18 +121,50 @@ json.dump(rows, sys.stdout)
   return JSON.parse(res.stdout) as DatasetRow[];
 }
 
+/** How a registry is credited in `source_dataset`. */
+function credit(location: string): string {
+  const jobseek = /colophon-group\/jobseek\/.*?([^/]+\.csv)$/i.exec(location);
+  return jobseek ? `colophon-group/jobseek ${jobseek[1]} (MIT)` : location;
+}
+
+/** A local path or a URL, read as text. */
+async function readText(location: string): Promise<string> {
+  return /^https?:\/\//i.test(location)
+    ? fetch(location).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    : readFileSync(resolve(location), "utf8");
+}
+
+/** Every value given for a repeatable flag. */
+function flagValues(flag: string): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < process.argv.length; i++) {
+    if (process.argv[i] === flag && process.argv[i + 1]) values.push(process.argv[i + 1]!);
+  }
+  return values;
+}
+
+function flagValue(flag: string): string | undefined {
+  const at = process.argv.indexOf(flag);
+  const value = at >= 0 ? process.argv[at + 1] : undefined;
+  return value && !value.startsWith("--") ? value : undefined;
+}
+
+const keyOf = (row: { source: string; token: string }): string => `${row.source}:${row.token}`;
+
 async function main(): Promise<void> {
   const out = resolve("data", "catalog", CATALOG_FILE);
   const currentEncoded = existsSync(out)
     ? (JSON.parse(gunzipSync(readFileSync(out)).toString("utf8")) as EncodedCatalog)
     : null;
+  const shipped = currentEncoded ? decodeCatalog(currentEncoded).rows : [];
   const strictImports = process.argv.includes("--strict-imports");
   const positional = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : undefined;
   const parquet = resolve(positional ?? process.env.BJS_PARQUET ?? "companies.parquet");
+  const fromParquet = existsSync(parquet);
   const rows: CatalogRow[] = [];
   let rawCount: number;
   let dropped = 0;
-  if (existsSync(parquet)) {
+  if (fromParquet) {
     const raw = readParquet(parquet);
     rawCount = raw.length;
     for (const entry of raw) {
@@ -126,9 +173,8 @@ async function main(): Promise<void> {
       else dropped++;
     }
   } else if (currentEncoded) {
-    const current = decodeCatalog(currentEncoded);
-    for (const row of current.rows) rows.push(row);
-    rawCount = current.rows.length;
+    for (const row of shipped) rows.push(row);
+    rawCount = shipped.length;
     console.error(`No parquet at ${parquet}; using the shipped catalog as the refresh baseline.`);
   } else {
     throw new Error(`No parquet at ${parquet} and no shipped catalog at ${out}.`);
@@ -141,28 +187,37 @@ async function main(): Promise<void> {
   // wins where both describe a board, because it carries an industry and a
   // country these files do not.
   const scrapersFlag = process.argv.indexOf("--ats-scrapers");
-  let imported: CatalogRow[] = [];
+  const imports: Array<{ credit: string; rows: CatalogRow[] }> = [];
   if (scrapersFlag >= 0) {
     const next = process.argv[scrapersFlag + 1];
     const dir = next && !next.startsWith("--") ? next : null;
     console.error(`reading ats-scrapers board lists${dir ? ` from ${dir}` : " from GitHub"}:`);
-    imported = await readAtsScrapers(dir, strictImports);
+    imports.push({ credit: ATS_SCRAPERS_CREDIT, rows: await readAtsScrapers(dir, strictImports) });
+  }
+
+  // Display names for a registry that names its boards only by company slug.
+  // Read before the boards, which look their slugs up in it.
+  const names = new Map<string, string>();
+  const nameSources = flagValues("--companies-csv");
+  for (const location of nameSources) {
+    try {
+      const found = companyNamesFromCsv(await readText(location));
+      for (const [slug, name] of found) names.set(slug, name);
+      console.error(`  ${location.slice(0, 70)}: ${found.size} company name(s)`);
+    } catch (error) {
+      if (strictImports) throw error;
+      console.error(`  ${location}: could not be read (${String(error)})`);
+    }
   }
 
   // Any other registry that names boards by URL. Repeatable, and a path or a
   // URL alike — the columns are found rather than configured.
-  const csvSources: string[] = [];
-  for (let i = 0; i < process.argv.length; i++) {
-    if (process.argv[i] === "--boards-csv" && process.argv[i + 1]) csvSources.push(process.argv[i + 1]!);
-  }
+  const csvSources = flagValues("--boards-csv");
   for (const location of csvSources) {
     try {
-      const csv = /^https?:\/\//i.test(location)
-        ? await fetch(location).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        : readFileSync(resolve(location), "utf8");
-      const found = boardsFromCsvUrls(csv, boardFromUrl);
+      const found = boardsFromCsvUrls(await readText(location), boardFromUrl, names);
       console.error(`  ${location.slice(0, 70)}: ${found.length} board(s)`);
-      imported.push(...found);
+      imports.push({ credit: credit(location), rows: found });
     } catch (error) {
       if (strictImports) throw error;
       console.error(`  ${location}: could not be read (${String(error)})`);
@@ -178,14 +233,31 @@ async function main(): Promise<void> {
     withContributions = mergeContributions(rows, contributed);
   }
 
-  const known = new Set(withContributions.map((r) => `${r.source}:${r.token}`));
-  const addedFromScrapers = imported.filter((r) => {
-    const key = `${r.source}:${r.token}`;
-    if (known.has(key)) return false;
-    known.add(key);
-    return true;
-  });
-  const everything = [...withContributions, ...addedFromScrapers];
+  // A board an earlier import shipped under the registry's slug takes the
+  // registry's own name now that the companies file says what it is.
+  const imported = imports.flatMap((i) => i.rows);
+  const corrected = correctSlugNames(withContributions, imported, names);
+
+  const known = new Set(corrected.rows.map(keyOf));
+  const origin = new Map<string, string>();
+  const excluded: CatalogRow[] = [];
+  const addedFromImports: CatalogRow[] = [];
+  for (const { credit: from, rows: listed } of imports) {
+    for (const row of listed) {
+      const key = keyOf(row);
+      if (known.has(key)) continue;
+      known.add(key);
+      // Excluded for everyone, whichever registry lists it — the same rule a
+      // contributed board meets in mergeContributions.
+      if (isExcludedBoard(row.source, row.token)) {
+        excluded.push(row);
+        continue;
+      }
+      origin.set(key, from);
+      addedFromImports.push(row);
+    }
+  }
+  const everything = [...corrected.rows, ...addedFromImports];
 
   // Nothing ships that cannot address its own board. The audit that found
   // 11,687 such rows was a one-off; this is the gate that keeps them out.
@@ -202,27 +274,89 @@ async function main(): Promise<void> {
     }
   }
 
+  // The shipped file credits more than this run reads: promoted and renamed
+  // rows are still in it when it is the baseline, so their entries stay. A
+  // parquet export rebuilds every row, so it credits only its own inputs and
+  // names what it let go.
+  const credits = [
+    DATASET,
+    scrapersFlag >= 0 ? ATS_SCRAPERS_CREDIT : "",
+    ...csvSources.map(credit),
+    ...nameSources.map(credit),
+  ].filter(Boolean);
+  const previous = currentEncoded?.source_dataset;
+  const sourceDataset = fromParquet ? credits.join("; ") : mergeAttribution(previous, credits);
+  if (fromParquet && previous) {
+    const lost = previous
+      .split(";")
+      .map((e) => e.trim())
+      .filter((e) => e && !credits.includes(e));
+    if (lost.length) {
+      console.error(
+        `attribution no longer credits ${lost.join("; ")}: a parquet export rebuilds every row, ` +
+          "so boards those steps added are gone unless their files are passed with --merge.",
+      );
+    }
+  }
+
   const encoded = encodeCatalog(gated.kept, {
     version: "v1",
     generated_at: new Date().toISOString(),
-    source_dataset: [
-      DATASET,
-      scrapersFlag >= 0 ? "kalil0321/ats-scrapers (MIT)" : "",
-      ...csvSources.map((c) => (c.includes("colophon-group/jobseek") ? "colophon-group/jobseek boards.csv (MIT)" : c)),
-    ]
-      .filter(Boolean)
-      .join("; "),
+    source_dataset: sourceDataset,
   });
+
+  const unchanged = currentEncoded !== null && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows);
+  const gz = unchanged ? null : gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
+
+  // The pull request this change is reviewed in, measured against the shipped
+  // file whichever baseline the rows were built from.
+  const reportPath = flagValue("--report");
+  const titlePath = flagValue("--report-title");
+  if (reportPath || titlePath) {
+    const final = decodeCatalog(encoded).rows;
+    const shippedByKey = new Map(shipped.map((r) => [keyOf(r), r]));
+    const finalKeys = new Set(final.map(keyOf));
+    const contributedKeys = new Set(contributed.map(keyOf));
+    const added = final.filter((r) => !shippedByKey.has(keyOf(r)));
+    // Every registry read is listed, including one that added nothing, so the
+    // pull request shows it ran.
+    const origins = new Map<string, { listed?: number; boards: number }>(
+      imports.map((i) => [i.credit, { listed: i.rows.length, boards: 0 }]),
+    );
+    for (const row of added) {
+      const from = origin.get(keyOf(row)) ?? (contributedKeys.has(keyOf(row)) ? "contributed boards" : DATASET);
+      const entry = origins.get(from) ?? { boards: 0 };
+      entry.boards++;
+      origins.set(from, entry);
+    }
+    const report = renderCatalogChange({
+      kind: "refresh",
+      catalogVersion: encoded.version,
+      before: shipped,
+      added,
+      removed: shipped.filter((r) => !finalKeys.has(keyOf(r))),
+      renamed: final.flatMap((row) => {
+        const was = shippedByKey.get(keyOf(row));
+        return was && was.name !== row.name ? [{ row, from: was.name }] : [];
+      }),
+      rejected: gated.rejected.filter((r) => !shippedByKey.has(keyOf(r.row))),
+      excluded,
+      origins: [...origins].map(([label, entry]) => ({ label, ...entry })),
+      attribution: { before: previous, after: sourceDataset },
+      bytes: gz && existsSync(out) ? { before: readFileSync(out).length, after: gz.length } : undefined,
+    });
+    if (reportPath) writeFileSync(resolve(reportPath), report.body);
+    if (titlePath) writeFileSync(resolve(titlePath), `${report.title}\n`);
+  }
 
   // Written relative to the working directory: this runs as `npm run
   // catalog:export` from the repo root, and the compiled script lives under
   // dist/, where a path relative to the module would land in the build output.
   mkdirSync(dirname(out), { recursive: true });
-  if (currentEncoded && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows)) {
+  if (!gz) {
     console.log(`unchanged ${encoded.rows.length} boards → ${out}`);
     return;
   }
-  const gz = gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
   writeFileSync(out, gz);
 
   const kept = encoded.rows.length;
@@ -235,7 +369,10 @@ async function main(): Promise<void> {
       `merged    ${withContributions.length - rows.length} contributed board(s) of ${contributed.length} offered`,
     );
   if (imported.length)
-    console.log(`imported  ${addedFromScrapers.length} new board(s) from ats-scrapers, of ${imported.length} listed`);
+    console.log(`imported  ${addedFromImports.length} new board(s) from the registries, of ${imported.length} listed`);
+  if (excluded.length) console.log(`excluded  ${excluded.length} listed board(s) that are excluded for everyone`);
+  if (corrected.renamed.length)
+    console.log(`renamed   ${corrected.renamed.length} shipped row(s) named by a registry slug`);
   console.log(`wrote     ${kept} boards → ${out} (${(gz.length / 1e6).toFixed(2)} MB gzipped)`);
   for (const { source, boards } of countCatalog(gated.kept)) console.log(`  ${source.padEnd(16)} ${boards}`);
 }

@@ -161,8 +161,17 @@ export function rowsFromAtsScrapers(file: string, csv: string, resolve: BoardRes
  * Rows naming a career page rather than a board are skipped, which is most of
  * a registry built around employer-hosted sites. Those are a different problem
  * and are not solved by pretending the page is a board.
+ *
+ * jobseek names a board only by `company_slug` and keeps the display name in a
+ * separate companies file. Pass that file's names (see `companyNamesFromCsv`)
+ * and the slug is looked up, so a row reads "BAE Systems" rather than
+ * "bae-systems". A slug the file does not know is kept as it is.
  */
-export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogRow[] {
+export function boardsFromCsvUrls(
+  csv: string,
+  resolve: BoardResolver,
+  names: ReadonlyMap<string, string> = new Map(),
+): CatalogRow[] {
   const table = parseCsv(csv);
   if (!table.length) return [];
   const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
@@ -181,10 +190,11 @@ export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogR
       const key = `${ref.source}:${ref.token}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const named = nameAt >= 0 ? (line[nameAt] ?? "").trim() : "";
       out.push({
         source: ref.source as CatalogRow["source"],
         token: ref.token,
-        name: nameAt >= 0 ? (line[nameAt] ?? "").trim() : "",
+        name: names.get(named) ?? named,
         industry: "",
         country: "",
       });
@@ -192,4 +202,51 @@ export function boardsFromCsvUrls(csv: string, resolve: BoardResolver): CatalogR
     }
   }
   return out;
+}
+
+/**
+ * Display names by slug, from a companies file shaped `slug,name,...` — the
+ * one jobseek keeps beside its boards file.
+ */
+export function companyNamesFromCsv(csv: string): Map<string, string> {
+  const table = parseCsv(csv);
+  const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
+  const slugAt = header.indexOf("slug");
+  const nameAt = header.indexOf("name");
+  const names = new Map<string, string>();
+  if (slugAt < 0 || nameAt < 0) return names;
+  for (const line of table.slice(1)) {
+    const slug = (line[slugAt] ?? "").trim();
+    const name = (line[nameAt] ?? "").trim();
+    if (slug && name) names.set(slug, name);
+  }
+  return names;
+}
+
+/**
+ * Gives a shipped row its display name when an earlier import wrote the
+ * registry's slug in its place.
+ *
+ * Before the companies file was read, every jobseek board shipped named by its
+ * slug, and the export keeps the shipped row wherever it already has a board,
+ * so those names would never have been corrected. A row is renamed only when
+ * the registry lists the same board, the row's name is a slug the companies
+ * file knows, and that slug stands for exactly the name the registry gives the
+ * board — any other name was chosen by something else and is left alone.
+ */
+export function correctSlugNames(
+  rows: readonly CatalogRow[],
+  imported: readonly CatalogRow[],
+  names: ReadonlyMap<string, string>,
+): { rows: CatalogRow[]; renamed: Array<{ row: CatalogRow; from: string }> } {
+  const importedNames = new Map(imported.map((r) => [`${r.source}:${r.token}`, r.name]));
+  const renamed: Array<{ row: CatalogRow; from: string }> = [];
+  const out = rows.map((row) => {
+    const wanted = importedNames.get(`${row.source}:${row.token}`);
+    if (!wanted || wanted === row.name || names.get(row.name) !== wanted) return row;
+    const next = { ...row, name: wanted };
+    renamed.push({ row: next, from: row.name });
+    return next;
+  });
+  return { rows: out, renamed };
 }
