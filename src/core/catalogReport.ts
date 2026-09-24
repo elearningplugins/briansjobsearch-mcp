@@ -29,7 +29,8 @@ export interface CatalogChange {
   /** The shipped rows, which every count is measured against. */
   before: readonly CatalogRow[];
   added: readonly CatalogRow[];
-  removed?: readonly CatalogRow[];
+  /** Shipped rows this change drops, with the gate's reason when it was the gate. */
+  removed?: ReadonlyArray<{ row: CatalogRow; reason?: string }>;
   renamed?: ReadonlyArray<{ row: CatalogRow; from: string }>;
   /** Offered boards the structural gate refused. */
   rejected?: ReadonlyArray<{ row: CatalogRow; reason: string }>;
@@ -37,6 +38,7 @@ export interface CatalogChange {
   excluded?: readonly CatalogRow[];
   /** Each source read, how many boards it listed, and how many of them are new. */
   origins?: ReadonlyArray<{ label: string; listed?: number; boards: number }>;
+  /** The file's `source_dataset` before and after, when this change writes the file. */
   attribution?: { before?: string; after?: string };
   /** Gzipped size of the shipped file, when this change writes one. */
   bytes?: { before: number; after: number };
@@ -116,9 +118,13 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
   const refresh = change.kind === "refresh";
   const after = change.before.length + added.length - removed.length;
   const platforms = new Set(added.map((r) => r.source)).size;
-  const misnamed = added.filter((r) => !nameFitsToken(r));
-  const unnamed = added.filter((r) => !r.name.trim()).length;
-  const slugNamed = added.filter((r) => SLUG.test(r.name)).length;
+  // A rename writes a name as surely as an addition does, so both are checked;
+  // they are counted apart because only one of them grows the list.
+  const names = [
+    { label: "New boards", noun: "the new boards", ...nameReview(added) },
+    { label: "Renamed rows", noun: "the renamed rows", ...nameReview(renamed.map((r) => r.row)) },
+  ].filter((group) => group.rows > 0);
+  const misnamed = names.reduce((n, group) => n + group.misfits.length, 0);
   const unfiltered = added.filter((r) => !r.industry && !r.country).length;
 
   const lines: string[] = [CATALOG_CHANGE_MARKER, "", "## Summary", ""];
@@ -165,10 +171,14 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
   if (excluded.length) {
     lines.push(`- **Excluded:** ${count(excluded.length)} board(s) are excluded for everyone and are left out.`);
   }
-  lines.push(
-    `- **Names:** ${count(unnamed)} have no name, ${count(slugNamed)} look like a slug, ` +
-      `${count(misnamed.length)} share nothing with their token (question 2).`,
-  );
+  if (names.length) {
+    const parts = names.map(
+      (group) =>
+        `of ${group.noun}, ${count(group.unnamed)} have no name, ${count(group.slugs)} look like a slug ` +
+        `and ${count(group.misfits.length)} share nothing with their token`,
+    );
+    lines.push(`- **Names:** ${parts.join("; ")} (question 2).`);
+  }
   lines.push(`- **Existing rows:** ${count(removed.length)} removed, ${count(renamed.length)} renamed.`);
   const attribution = attributionLine(change.attribution);
   if (attribution) lines.push(`- **Attribution:** ${attribution}`);
@@ -191,15 +201,17 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
   lines.push(
     "2. **Do the names belong to the boards?** " +
       `The names come from ${refresh ? "the source registries" : "the runs that found the boards"}, not from the boards themselves. ` +
-      (misnamed.length
-        ? `These ${count(misnamed.length)} share nothing with their token, which usually means a parent company's name on a subsidiary's board. Open them before merging:`
+      (misnamed
+        ? "A name that shares nothing with its token usually means a parent company's name on a subsidiary's board. Open these before merging:"
         : "Every name shares a word or its initials with its token, or the token is an ID that names nothing."),
   );
-  if (misnamed.length) {
-    const shown = Math.min(listed, 25);
-    for (const row of misnamed.slice(0, shown))
-      lines.push(`   - ${code(`${row.source}:${row.token}`)} — ${text(row.name)}`);
-    if (misnamed.length > shown) lines.push(`   - …and ${count(misnamed.length - shown)} more`);
+  const shown = Math.min(listed, 25);
+  for (const group of names) {
+    if (!group.misfits.length) continue;
+    lines.push(`   - **${group.label} (${count(group.misfits.length)}):**`);
+    for (const row of group.misfits.slice(0, shown))
+      lines.push(`     - ${code(`${row.source}:${row.token}`)} — ${text(row.name)}`);
+    if (group.misfits.length > shown) lines.push(`     - …and ${count(group.misfits.length - shown)} more`);
   }
   lines.push(
     "3. **What can the checks not see?** The gate is structural. It proves that a token addresses a board, but it fetches nothing, " +
@@ -230,7 +242,14 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
     lines.push(...detailsBlock(`Added (${count(added.length)})`, groupedRows(added, listed), listed, refresh));
   }
   if (removed.length) {
-    lines.push(...detailsBlock(`Removed (${count(removed.length)})`, groupedRows(removed, listed), listed, refresh));
+    const items = removed
+      .slice(0, listed)
+      .map(
+        ({ row, reason }) =>
+          `- ${code(`${row.source}:${row.token}`)}${row.name ? ` — ${text(row.name)}` : ""}${reason ? `: ${text(reason)}` : ""}`,
+      );
+    if (removed.length > listed && listed) items.push(`- …and ${count(removed.length - listed)} more`);
+    lines.push(...detailsBlock(`Removed (${count(removed.length)})`, items, listed, refresh));
   }
   if (renamed.length) {
     const items = renamed
@@ -283,7 +302,7 @@ function platformTable(change: CatalogChange): string[] {
   const { added, removed = [], renamed = [] } = change;
   const before = tally(change.before);
   const plus = tally(added);
-  const minus = tally(removed);
+  const minus = tally(removed.map((r) => r.row));
   const moved = tally(renamed.map((r) => r.row));
   const touched = [...new Set([...plus.keys(), ...minus.keys(), ...moved.keys()])].sort(
     (a, b) =>
@@ -365,6 +384,21 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
 
 /** Tokens that are IDs or hosts, which say nothing about who owns the board. */
 const OPAQUE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|oraclecloud\.com/i;
+
+/** How many of these rows have no name, a slug for a name, or a name that does not fit the token. */
+function nameReview(rows: readonly CatalogRow[]): {
+  rows: number;
+  unnamed: number;
+  slugs: number;
+  misfits: CatalogRow[];
+} {
+  return {
+    rows: rows.length,
+    unnamed: rows.filter((r) => !r.name.trim()).length,
+    slugs: rows.filter((r) => SLUG.test(r.name)).length,
+    misfits: rows.filter((r) => !nameFitsToken(r)),
+  };
+}
 
 /**
  * Whether a board's name and its token plausibly describe the same company.

@@ -305,6 +305,10 @@ async function main(): Promise<void> {
     source_dataset: sourceDataset,
   });
 
+  // Rows decide whether the file is rewritten; attribution rides along. A source
+  // that changed no row has contributed nothing to credit yet, and rewriting for
+  // metadata alone would open a pull request that changes no board. Its entry is
+  // written with the first row it changes.
   const unchanged = currentEncoded !== null && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows);
   const gz = unchanged ? null : gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
 
@@ -317,6 +321,7 @@ async function main(): Promise<void> {
     const shippedByKey = new Map(shipped.map((r) => [keyOf(r), r]));
     const finalKeys = new Set(final.map(keyOf));
     const contributedKeys = new Set(contributed.map(keyOf));
+    const gatedOut = new Map(gated.rejected.map((r) => [keyOf(r.row), r.reason]));
     const added = final.filter((r) => !shippedByKey.has(keyOf(r)));
     // Every registry read is listed, including one that added nothing, so the
     // pull request shows it ran.
@@ -334,7 +339,9 @@ async function main(): Promise<void> {
       catalogVersion: encoded.version,
       before: shipped,
       added,
-      removed: shipped.filter((r) => !finalKeys.has(keyOf(r))),
+      removed: shipped
+        .filter((r) => !finalKeys.has(keyOf(r)))
+        .map((row) => ({ row, reason: gatedOut.get(keyOf(row)) })),
       renamed: final.flatMap((row) => {
         const was = shippedByKey.get(keyOf(row));
         return was && was.name !== row.name ? [{ row, from: was.name }] : [];
@@ -342,7 +349,9 @@ async function main(): Promise<void> {
       rejected: gated.rejected.filter((r) => !shippedByKey.has(keyOf(r.row))),
       excluded,
       origins: [...origins].map(([label, entry]) => ({ label, ...entry })),
-      attribution: { before: previous, after: sourceDataset },
+      // Only what is written is reported: an unchanged file keeps its old
+      // attribution, whatever this run would have credited.
+      attribution: gz ? { before: previous, after: sourceDataset } : undefined,
       bytes: gz && existsSync(out) ? { before: readFileSync(out).length, after: gz.length } : undefined,
     });
     if (reportPath) writeFileSync(resolve(reportPath), report.body);

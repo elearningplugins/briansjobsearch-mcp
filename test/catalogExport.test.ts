@@ -139,4 +139,31 @@ test("a refresh keeps the shipped attribution, names registry boards, and writes
   assert.match(body, /bae-systems → BAE Systems/);
   assert.match(body, /\*\*Excluded:\*\* 1 board/);
   assert.match(body, /keeps all 4 earlier entries; adds/);
+  assert.match(body, /Renamed rows \(1\):\*\*\n {5}- `workable:in-space` — BAE Systems/, "the rename is name-checked");
+
+  // Run again with one more registry, which lists nothing new. A run that
+  // changes no row leaves the file alone, so its report must not claim the
+  // attribution the new registry would have added.
+  const extra = join(cwd, "extra.csv");
+  writeFileSync(extra, "company_slug,board_url\n");
+  const again = spawnSync(
+    process.execPath,
+    [
+      resolve("dist/scripts/catalogExport.js"),
+      "--boards-csv",
+      boards,
+      "--boards-csv",
+      extra,
+      "--companies-csv",
+      companies,
+      "--report",
+      "again.md",
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /unchanged 3 boards/);
+  const quiet = readFileSync(join(cwd, "again.md"), "utf8");
+  assert.match(quiet, /No changes/);
+  assert.equal(quiet.includes("Attribution"), false, "nothing was written, so nothing was credited");
 });

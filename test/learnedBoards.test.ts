@@ -338,17 +338,40 @@ test("a contribution carries board identity and no trace of who searched for wha
   assert.deepEqual(Object.keys(entry!).sort(), ["name", "source", "token"]);
 });
 
-test("a board learned under two names is offered once", () => {
+test("a board learned under two names is offered once, under the store's name for it", () => {
   // #84 listed AubergeCollection and BlueAlly twice each, so "63 boards" was
-  // not 63 boards.
-  const learned = [
-    board("blueally", T1, "smartrecruiters"),
-    { ...board("blueally", T2, "smartrecruiters"), name: "BlueAlly" },
-  ];
+  // not 63 boards. The later name wins, as it does in the store's own index.
+  const unnamed = { ...board("blueally", T1, "smartrecruiters"), name: "" };
+  const named = { ...board("blueally", T2, "smartrecruiters"), name: "BlueAlly" };
+  assert.deepEqual(learnedContribution([unnamed, named], []), [
+    { source: "smartrecruiters", token: "blueally", name: "BlueAlly" },
+  ]);
   assert.deepEqual(
-    learnedContribution(learned, []).map((c) => `${c.source}:${c.token}`),
-    ["smartrecruiters:blueally"],
+    learnedContribution([named, unnamed], []).map((c) => c.name),
+    ["BlueAlly"],
+    "a later line with no name does not erase an earlier one",
   );
+});
+
+test("a fresh read of a file holding a board twice returns it once", () => {
+  // Two processes can each append the same board. A process that had not
+  // loaded the index yet read the raw lines, and got both.
+  const path = join(mkdtempSync(join(tmpdir(), "bjs-learned-dup-")), "learned.jsonl");
+  writeFileSync(
+    path,
+    serializeLearned([
+      { ...board("blueally", T1, "smartrecruiters"), name: "" },
+      board("other", T1, "zoho"),
+      { ...board("blueally", T2, "smartrecruiters"), name: "BlueAlly" },
+    ]),
+  );
+  const read = readLearned(path);
+  assert.deepEqual(
+    read.map((b) => `${b.source}:${b.token} ${b.name}`),
+    ["smartrecruiters:blueally BlueAlly", "zoho:other other"],
+  );
+  assert.equal(read[0]!.first_seen, new Date(T1).toISOString(), "the first sighting is kept");
+  assert.equal(read[0]!.last_seen, new Date(T2).toISOString(), "the last sighting moves");
 });
 
 test("contributions are ordered so two people's files diff cleanly", () => {

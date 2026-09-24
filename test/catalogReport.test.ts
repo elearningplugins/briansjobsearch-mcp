@@ -113,7 +113,7 @@ test("a refresh that renames or removes rows says it changes existing rows", () 
     catalogVersion: "v1",
     before: SHIPPED,
     added: [],
-    removed: [SHIPPED[2]!],
+    removed: [{ row: SHIPPED[2]!, reason: "token does not address any board" }],
     renamed: [{ row: row("ashby", "second-nature", "Second Nature Inc"), from: "second-nature" }],
   });
   assert.equal(report.title, "Boards: refresh removes 1, renames 1");
@@ -121,6 +121,11 @@ test("a refresh that renames or removes rows says it changes existing rows", () 
   assert.match(report.body, /Renamed \(1\)/);
   assert.match(report.body, /second-nature → Second Nature Inc/);
   assert.match(report.body, /Removed \(1\)/);
+  assert.match(
+    report.body,
+    /`workday:pnc\.wd5\/External` — PNC: token does not address any board/,
+    "a removal says why",
+  );
   assert.match(report.body, /Spot-checked the renamed rows/);
 });
 
@@ -146,10 +151,32 @@ test("a parent company's name on a subsidiary's board is pointed out", () => {
     ],
   });
   const question = report.body.slice(report.body.indexOf("2. **Do the names"), report.body.indexOf("3. **"));
-  assert.match(question, /These 2 share nothing with their token/);
+  assert.match(question, /New boards \(2\)/);
   assert.match(question, /`workable:in-space` — BAE Systems/);
   assert.match(question, /`workday:viterra\.wd3\/External-CAN` — Bunge/);
   assert.equal(/bilh|asburyauto|6aea33a3/.test(question), false);
+});
+
+test("a renamed row is checked for a name that fits its token, and counted apart from new boards", () => {
+  // A rename writes a name as surely as an addition does. 653 renames with the
+  // check on new boards only left every renamed misfit out of question 2.
+  const report = renderCatalogChange({
+    kind: "refresh",
+    catalogVersion: "v1",
+    before: SHIPPED,
+    added: [row("greenhouse", "qdrant", "Qdrant")],
+    renamed: [
+      { row: row("workable", "in-space", "BAE Systems"), from: "bae-systems" },
+      { row: row("ashby", "second-nature", "Second Nature"), from: "second-nature" },
+    ],
+  });
+  const question = report.body.slice(report.body.indexOf("2. **Do the names"), report.body.indexOf("3. **"));
+  assert.equal(question.includes("New boards"), false, "no new board is a misfit, so that group is not listed");
+  assert.match(question, /Renamed rows \(1\):\*\*\n {5}- `workable:in-space` — BAE Systems/);
+  assert.match(
+    report.body,
+    /of the new boards, 0 have no name, 0 look like a slug and 0 share nothing with their token; of the renamed rows, 0 have no name, 0 look like a slug and 1 share nothing/,
+  );
 });
 
 test("names written as registry slugs are counted", () => {
@@ -163,7 +190,7 @@ test("names written as registry slugs are counted", () => {
       row("ashby", "x", ""),
     ],
   });
-  assert.match(report.body, /\*\*Names:\*\* 1 have no name, 1 look like a slug/);
+  assert.match(report.body, /\*\*Names:\*\* of the new boards, 1 have no name, 1 look like a slug/);
 });
 
 test("attribution the shipped file loses is called out", () => {

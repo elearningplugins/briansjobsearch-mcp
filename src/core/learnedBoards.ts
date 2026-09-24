@@ -95,6 +95,29 @@ export function parseLearned(text: string): LearnedBoard[] {
   return out;
 }
 
+/**
+ * One record per board, the way an append-only file means it.
+ *
+ * Two processes that learn the same board before either reads the other's line
+ * both append it, so the file can hold a board twice. A later line wins on
+ * last_seen and on its name, unless that name is empty; the first sighting is
+ * kept. The index and a fresh read both go through this, so a caller gets the
+ * same records whether or not this process has loaded the file yet.
+ */
+function coalesceLearned(boards: LearnedBoard[]): LearnedBoard[] {
+  const byKey = new Map<string, LearnedBoard>();
+  for (const board of boards) {
+    const key = `${board.source}:${board.token}`;
+    const known = byKey.get(key);
+    byKey.set(key, {
+      ...board,
+      first_seen: known?.first_seen || board.first_seen,
+      name: board.name || known?.name || "",
+    });
+  }
+  return [...byKey.values()];
+}
+
 /** Keeps the most recently seen boards, so the bound drops what is least likely to still exist. */
 export function pruneLearned(boards: LearnedBoard[], max = LEARNED_BOARDS_MAX): LearnedBoard[] {
   if (boards.length <= max) return boards;
@@ -179,7 +202,7 @@ export function readLearned(path = learnedPath()): LearnedBoard[] {
   // What this process has learned but not yet re-read is still learned.
   if (index) return [...index.values()];
   try {
-    return parseLearned(readFileSync(path, "utf8"));
+    return coalesceLearned(parseLearned(readFileSync(path, "utf8")));
   } catch {
     // No file yet is the normal case on a first run.
     return [];
@@ -319,15 +342,8 @@ function loadIndex(path: string): Map<string, LearnedBoard> {
   const existing = indexes.get(path);
   if (existing) return existing;
   const index = new Map<string, LearnedBoard>();
-  for (const board of parseLearned(safeRead(path))) {
-    // A later line for the same board wins on last_seen but keeps the first
-    // sighting, which is what an append-only file means by an update.
-    const known = index.get(`${board.source}:${board.token}`);
-    index.set(`${board.source}:${board.token}`, {
-      ...board,
-      first_seen: known?.first_seen || board.first_seen,
-      name: board.name || known?.name || "",
-    });
+  for (const board of coalesceLearned(parseLearned(safeRead(path)))) {
+    index.set(`${board.source}:${board.token}`, board);
   }
   indexes.set(path, index);
   return index;
@@ -366,18 +382,14 @@ export interface BoardContribution {
 /**
  * The boards worth offering: everything learned that the shipped export does
  * not already hold, each once, in a stable order so two people's files diff
- * cleanly. A board learned under two names is still one board, and counting it
- * twice made a report's headline wrong (#85).
+ * cleanly. A board learned twice is one board, named the way the store names
+ * it (coalesceLearned) — counting it twice made a report's headline wrong
+ * (#85), and keeping the first line could keep an empty name over a real one.
  */
 export function learnedContribution(learned: LearnedBoard[], shipped: CatalogRow[]): BoardContribution[] {
   const known = new Set(shipped.map((r) => `${r.source}:${r.token}`));
-  return learned
-    .filter((b) => {
-      const key = `${b.source}:${b.token}`;
-      if (!b.token.trim() || known.has(key)) return false;
-      known.add(key);
-      return true;
-    })
+  return coalesceLearned(learned)
+    .filter((b) => b.token.trim() && !known.has(`${b.source}:${b.token}`))
     .map((b) => ({ source: b.source, token: b.token, name: b.name }))
     .sort((a, b) => a.source.localeCompare(b.source) || a.token.localeCompare(b.token));
 }

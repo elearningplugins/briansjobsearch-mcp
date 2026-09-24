@@ -368,7 +368,19 @@ export function boardFromUrl(url: string): BoardRef | null {
     return null;
   }
   if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
-  if (host.endsWith("ashbyhq.com")) return token ? { source: "ashby", token } : null;
+  if (host.endsWith("ashbyhq.com")) {
+    // Ashby's own API names the board after /job-board/ — the URL fetchAshby
+    // reads, and the one jobseek lists for eleven boards. Read like a board page
+    // it made a single token, "posting-api", out of all of them: a board that
+    // does not exist (Ashby answers 404), shipped under whichever company came
+    // first.
+    if (host === "api.ashbyhq.com") {
+      const at = segments.indexOf("job-board");
+      const org = at >= 0 ? segments[at + 1] : undefined;
+      return org ? { source: "ashby", token: org } : null;
+    }
+    return token && token.toLowerCase() !== "posting-api" ? { source: "ashby", token } : null;
+  }
   if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
   if (host === "jobs.dayforcehcm.com") {
     // Current URLs are /<locale>/<tenant>/<board>/jobs/<id>; older links omit
