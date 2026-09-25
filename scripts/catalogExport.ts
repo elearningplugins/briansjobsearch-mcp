@@ -29,10 +29,10 @@ import { isExcludedBoard } from "../src/core/sources.js";
 import { renderCatalogChange } from "../src/core/catalogReport.js";
 import {
   COMMON_CRAWL_COLLINFO,
+  advanceCrawl,
   commonCrawlBoards,
   commonCrawlCredit,
   latestCrawl,
-  liveBoards,
 } from "../src/core/commonCrawl.js";
 
 const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet";
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
     }
   }
 
-  // Common Crawl's URL index: each crawl is read once, and credited only when every board it named was checked, so an unfinished one is retried.
+  // Common Crawl's URL index: an unfinished crawl resumes past the boards data/common-crawl/<crawl>.json rules out, and is credited once every board is checked.
   const crawlCredits: string[] = [];
   if (process.argv.includes("--common-crawl")) {
     try {
@@ -227,15 +227,19 @@ async function main(): Promise<void> {
         const found = await commonCrawlBoards(crawl);
         // Case-insensitive, so a crawled "Acme" is not checked or added beside a known "acme".
         const known = new Set([...rows, ...imports.flatMap((i) => i.rows)].map((r) => keyOf(r).toLowerCase()));
-        const candidates = [...found.values()].filter((ref) => !known.has(keyOf(ref).toLowerCase()));
-        const budgetMs = Number(flagValue("--common-crawl-budget") ?? 25) * 60_000;
-        const checked = await liveBoards(candidates, { budgetMs });
+        const checked = await advanceCrawl({
+          crawl,
+          found,
+          known,
+          progressDir: resolve("data", "common-crawl"),
+          budgetMs: Number(flagValue("--common-crawl-budget") ?? 25) * 60_000,
+        });
         console.error(
-          `  ${credited}: ${found.size} board(s), ${candidates.length} not yet catalogued, ` +
+          `  ${credited}: ${found.size} board(s), ${checked.candidates} left to check, ` +
             `${checked.rows.length} live, ${checked.dead} not answering, ${checked.unchecked} left for a later run`,
         );
         imports.push({ credit: credited, rows: checked.rows });
-        if (!checked.unchecked) crawlCredits.push(credited);
+        if (checked.finished) crawlCredits.push(credited);
       }
     } catch (error) {
       // The index host is often overloaded; an uncredited crawl is simply read again next week, so this never fails the refresh.

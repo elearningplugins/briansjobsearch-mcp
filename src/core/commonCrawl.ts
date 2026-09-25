@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { log } from "../log.js";
 import { normalizeToken } from "./catalog.js";
@@ -248,7 +250,8 @@ export async function boardLiveness(ref: BoardRef): Promise<Liveness> {
 interface LiveBoardsResult {
   rows: CatalogRow[];
   checked: number;
-  dead: number;
+  /** Keys (source:token, lower-cased) of the boards checked and found not answering. */
+  dead: string[];
   /** Boards the budget ran out before, which a later run should check again. */
   unchecked: number;
 }
@@ -256,7 +259,14 @@ interface LiveBoardsResult {
 /** Checks boards round-robin across platforms, one request in flight and at least gapMs between starts per platform, so no ATS sees a burst. */
 export async function liveBoards(
   boards: BoardRef[],
-  opts: { budgetMs: number; workers?: number; gapMs?: number; check?: (ref: BoardRef) => Promise<Liveness> },
+  opts: {
+    budgetMs: number;
+    /** At most this many checks are started, however much budget is left. */
+    maxChecks?: number;
+    workers?: number;
+    gapMs?: number;
+    check?: (ref: BoardRef) => Promise<Liveness>;
+  },
 ): Promise<LiveBoardsResult> {
   const deadline = Date.now() + opts.budgetMs;
   const gapMs = opts.gapMs ?? 1_000;
@@ -270,8 +280,9 @@ export async function liveBoards(
   const busy = new Set<string>();
   const lastStart = new Map<string, number>();
   const rows: CatalogRow[] = [];
+  const dead: string[] = [];
   let checked = 0;
-  let dead = 0;
+  let started = 0;
 
   const take = (): BoardRef | null => {
     const now = Date.now();
@@ -280,7 +291,8 @@ export async function liveBoards(
       if (!queue.length || busy.has(source) || now - (lastStart.get(source) ?? 0) < gapMs) continue;
       if (best === null || (lastStart.get(source) ?? 0) < (lastStart.get(best) ?? 0)) best = source;
     }
-    if (best === null) return null;
+    if (best === null || started >= (opts.maxChecks ?? Infinity)) return null;
+    started++;
     busy.add(best);
     lastStart.set(best, now);
     return queues.get(best)!.shift()!;
@@ -291,7 +303,7 @@ export async function liveBoards(
     while (Date.now() < deadline) {
       const ref = take();
       if (!ref) {
-        if (!remaining()) return;
+        if (!remaining() || started >= (opts.maxChecks ?? Infinity)) return;
         await sleep(50);
         continue;
       }
@@ -306,7 +318,7 @@ export async function liveBoards(
             industry: "",
             country: "",
           });
-        } else dead++;
+        } else dead.push(`${ref.source}:${ref.token}`.toLowerCase());
       } catch (error) {
         // An unanswered board is not a dead one; it is left for a later run rather than counted either way.
         log.debug("common crawl liveness check failed", { board: `${ref.source}:${ref.token}`, error: String(error) });
@@ -317,6 +329,76 @@ export async function liveBoards(
   };
   await Promise.all(Array.from({ length: opts.workers ?? 6 }, worker));
   return { rows, checked, dead, unchecked: boards.length - checked };
+}
+
+/** How far a crawl too large for one run has got: the boards already checked and found not answering, so the next run starts past them. */
+interface CrawlProgress {
+  crawl: string;
+  not_answering: string[];
+}
+
+function readProgress(path: string, crawl: string): Set<string> {
+  try {
+    const progress = rec(JSON.parse(readFileSync(path, "utf8")));
+    return text(progress.crawl) === crawl ? new Set(list(progress.not_answering).map(text).filter(Boolean)) : new Set();
+  } catch {
+    // No file is the normal case: the crawl is new, or it finished last time.
+    return new Set();
+  }
+}
+
+interface AdvanceCrawlResult {
+  /** Live boards to add. */
+  rows: CatalogRow[];
+  /** Boards the crawl names that the catalog lacks and no earlier run found not answering. */
+  candidates: number;
+  /** Boards found not answering by this run. */
+  dead: number;
+  unchecked: number;
+  /** Every board the crawl names has now been checked, so the crawl can be credited and its progress file is gone. */
+  finished: boolean;
+}
+
+/** Checks a crawl's uncatalogued boards, resuming after those earlier runs found not answering, and keeps that record until the crawl is finished. */
+export async function advanceCrawl(opts: {
+  crawl: string;
+  found: Map<string, BoardRef>;
+  /** Keys (source:token, lower-cased) already in the catalog or another import. */
+  known: ReadonlySet<string>;
+  progressDir: string;
+  budgetMs: number;
+  maxChecks?: number;
+  gapMs?: number;
+  check?: (ref: BoardRef) => Promise<Liveness>;
+}): Promise<AdvanceCrawlResult> {
+  const path = join(opts.progressDir, `${opts.crawl}.json`);
+  const notAnswering = readProgress(path, opts.crawl);
+  const candidates = [...opts.found.entries()]
+    .filter(([key]) => !opts.known.has(key) && !notAnswering.has(key))
+    .map(([, ref]) => ref);
+  const result = await liveBoards(candidates, {
+    budgetMs: opts.budgetMs,
+    maxChecks: opts.maxChecks,
+    gapMs: opts.gapMs,
+    check: opts.check,
+  });
+  const finished = result.unchecked === 0;
+  if (finished) {
+    rmSync(path, { force: true });
+  } else {
+    for (const key of result.dead) notAnswering.add(key);
+    const progress: CrawlProgress = { crawl: opts.crawl, not_answering: [...notAnswering].sort() };
+    mkdirSync(opts.progressDir, { recursive: true });
+    // One key per line, so a refresh pull request's diff shows exactly which boards were ruled out.
+    writeFileSync(path, JSON.stringify(progress, null, 2) + "\n");
+  }
+  return {
+    rows: result.rows,
+    candidates: candidates.length,
+    dead: result.dead.length,
+    unchecked: result.unchecked,
+    finished,
+  };
 }
 
 /** Reads one crawl's URL index for every ATS prefix: cluster.idx once, then only the byte ranges that can hold those hosts. */

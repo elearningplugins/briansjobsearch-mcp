@@ -138,9 +138,10 @@ The weekly `refresh catalog` workflow also reads Common Crawl's URL index
 (`npm run catalog:export -- --common-crawl latest`). It reads the static
 `cluster.idx` and byte ranges of the index shards for each ATS host, never
 the overloaded query server, and adds only boards that answer one list
-request. A crawl is credited in `source_dataset` once every board it named
-has been checked, and later runs skip a credited crawl, so only the first
-run after each monthly crawl does any work. If the index cannot be read, the
+request. A crawl too large for one run records the boards it found not
+answering in `data/common-crawl/<crawl>.json`, so the next run resumes past
+them. Once every board it named has been checked, the crawl is credited in
+`source_dataset`, its progress file is deleted, and later runs skip it. If the index cannot be read, the
 refresh carries on without it and retries the next week. Promote a backfill
 with `--credit "Common Crawl <crawl id> URL index"` for each crawl it read.
 

@@ -2,7 +2,12 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
+  advanceCrawl,
   blocksForPrefix,
   boardLiveness,
   boardsFromCdx,
@@ -95,7 +100,7 @@ test("only boards that answer are kept, and a board whose check failed is left f
     ["greenhouse", "named", "Named Inc"],
     ["lever", "live", "Live"],
   ]);
-  assert.equal(result.dead, 1);
+  assert.deepEqual(result.dead, ["lever:gone"]);
   assert.equal(result.unchecked, 1);
 });
 
@@ -198,4 +203,77 @@ test("an export that only credits a finished crawl still writes, so the crawl is
   // A registry that changed no row is still not credited on its own, as before.
   assert.equal(catalogUnchanged(before, encoded("Invicto69 dataset; some registry"), []), true);
   assert.equal(catalogUnchanged(null, before, []), false);
+});
+
+test("a crawl too big for one run resumes past the boards earlier runs found not answering, and is finished once all are checked", async () => {
+  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const found = new Map<string, BoardRef>(
+    Array.from({ length: 20 }, (_, i): [string, BoardRef] => [`lever:b${i}`, { source: "lever", token: `b${i}` }]),
+  );
+  const checkedPerRun: string[][] = [];
+  const known = new Set<string>();
+  let finished = false;
+  let live: string[] = [];
+  for (let run = 0; run < 10 && !finished; run++) {
+    const checked: string[] = [];
+    const result = await advanceCrawl({
+      crawl: "CC-MAIN-2026-43",
+      found,
+      known,
+      progressDir,
+      budgetMs: 5_000,
+      gapMs: 0,
+      maxChecks: 3,
+      check: async (ref) => {
+        checked.push(ref.token);
+        return { live: ref.token === "b19" };
+      },
+    });
+    checkedPerRun.push(checked);
+    // A live board enters the catalog, which is what the next run's known set is built from.
+    for (const row of result.rows) known.add(`${row.source}:${row.token}`.toLowerCase());
+    live = [...live, ...result.rows.map((r) => r.token)];
+    finished = result.finished;
+  }
+  const all = checkedPerRun.flat();
+  assert.equal(new Set(all).size, all.length, "no board is checked twice across runs");
+  assert.equal(all.length, 20);
+  assert.deepEqual(live, ["b19"]);
+  assert.ok(finished, "the crawl finishes and can be credited");
+  assert.equal(
+    existsSync(join(progressDir, "CC-MAIN-2026-43.json")),
+    false,
+    "a finished crawl leaves no progress file",
+  );
+});
+
+test("progress kept for one crawl is never read as another's", async () => {
+  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const found = new Map<string, BoardRef>([
+    ["lever:a", { source: "lever", token: "a" }],
+    ["lever:b", { source: "lever", token: "b" }],
+  ]);
+  const dead = async () => ({ live: false });
+  await advanceCrawl({
+    crawl: "CC-MAIN-2026-43",
+    found,
+    known: new Set(),
+    progressDir,
+    budgetMs: 5_000,
+    maxChecks: 1,
+    check: dead,
+  });
+  const saved = JSON.parse(readFileSync(join(progressDir, "CC-MAIN-2026-43.json"), "utf8")) as {
+    not_answering: string[];
+  };
+  assert.equal(saved.not_answering.length, 1);
+  const other = await advanceCrawl({
+    crawl: "CC-MAIN-2026-47",
+    found,
+    known: new Set(),
+    progressDir,
+    budgetMs: 5_000,
+    check: dead,
+  });
+  assert.equal(other.candidates, 2);
 });
