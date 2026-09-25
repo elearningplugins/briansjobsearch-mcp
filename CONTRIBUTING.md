@@ -134,6 +134,13 @@ workflow labels both `boards`. Maintainers save its `boards.json` block, or
 the file `bjs catalog --export-learned` writes, under `data/contributions/` and
 fold it in with `npm run catalog:promote -- <file>`.
 
+A board's name is the one it states about itself. `npm run boards:audit -- --out <file> --review <file>`
+reads every shipped Zoho board's own name. `--out` gets a rename for each
+contributed row whose board names a different company; `--review` gets the
+rows where the company dataset and the board disagree, which may be a legal
+name rather than a stranger. Read both, then apply with
+`npm run catalog:rename -- <file>`.
+
 `knip.jsonc` names every entry point — both executables, the package's
 public entry, the tests and their helpers, and the maintenance scripts. An
 unlisted, unused or unresolved dependency and an unreferenced file fail the

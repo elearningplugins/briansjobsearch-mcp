@@ -525,7 +525,7 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
 }
 
 /** Legal suffixes are not part of a company's identity; word stems are. */
-const LEGAL_SUFFIXES = new Set([
+export const LEGAL_SUFFIXES: ReadonlySet<string> = new Set([
   "inc",
   "llc",
   "ltd",

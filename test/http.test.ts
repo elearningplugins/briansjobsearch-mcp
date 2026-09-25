@@ -5,6 +5,7 @@ import { getEventListeners } from "node:events";
 import {
   httpFetch,
   httpText,
+  httpTextPrefix,
   isAbortError,
   mapLimit,
   TransientError,
@@ -1257,4 +1258,39 @@ test("withRequestCount counts every request its scope issues, nested scopes incl
   assert.equal(outer.requests, 3);
   assert.equal(outer.result, "outer");
   restore();
+});
+
+test("a prefix read stops once it has what it came for, and lets the rest of the body go", async (t) => {
+  t.after(restore);
+  const encoder = new TextEncoder();
+  let pulled = 0;
+  let cancelled = false;
+  globalThis.fetch = (async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled++;
+          controller.enqueue(encoder.encode(pulled === 1 ? "<html><title>Acme</title>" : "x".repeat(64 * 1024)));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+  const page = await httpTextPrefix("https://example.com/", { enough: (text) => text.includes("</title>") });
+  assert.equal(page.ok, true);
+  assert.equal(page.text, "<html><title>Acme</title>");
+  assert.ok(pulled <= 2, `read ${pulled} chunks of an endless body`);
+  assert.equal(cancelled, true);
+
+  pulled = 0;
+  const capped = await httpTextPrefix("https://example.com/", { maxBytes: 100_000, enough: () => false });
+  assert.ok(capped.text.length >= 100_000 && capped.text.length < 200_000, `read ${capped.text.length} characters`);
+});
+
+test("a prefix read of a missing page reports the status and reads nothing", async (t) => {
+  t.after(restore);
+  globalThis.fetch = (async () => new Response("not here", { status: 404 })) as typeof fetch;
+  assert.deepEqual(await httpTextPrefix("https://example.com/"), { ok: false, status: 404, text: "" });
 });

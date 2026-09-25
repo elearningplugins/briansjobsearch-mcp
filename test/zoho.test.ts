@@ -7,6 +7,7 @@ import {
   isZohoCareersPortal,
   parseZohoCompanyName,
   parseZohoDateOpened,
+  zohoStatedName,
   parseZohoJobsList,
   zohoPublishedJobs,
   zohoTitleSlug,
@@ -96,6 +97,15 @@ test("parseZohoCompanyName decodes HTML entities in company_name", () => {
 
 test("parseZohoCompanyName reads og:site_name with irregular spacing", () => {
   assert.equal(parseZohoCompanyName(`property="og:site_name"   content="Acme Labs"`, "token"), "Acme Labs");
+});
+
+test("zohoStatedName says nothing rather than make a name from the token", () => {
+  assert.equal(zohoStatedName("<html></html>"), "");
+  assert.equal(
+    zohoStatedName('<meta property="og:site_name" content="People&#39;s Television">'),
+    "People's Television",
+  );
+  assert.equal(parseZohoCompanyName("<html></html>", "embrace"), "Embrace", "the display name still falls back");
 });
 
 test("parseZohoCompanyName trims and collapses token separators", () => {

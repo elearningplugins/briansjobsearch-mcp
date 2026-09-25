@@ -179,6 +179,30 @@ test("recording is additive across runs, and a repeat does not duplicate", () =>
   assert.equal(numentica.last_seen, new Date(T2).toISOString());
 });
 
+test("a name the board states replaces a guessed one, and the correction survives a re-read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned-boards.jsonl");
+  const shipped = () => false;
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hello Starling" }], {
+    path,
+    now: T1,
+    shipped,
+  });
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hello" }], { path, now: T2, shipped });
+  assert.equal(readLearned(path)[0]?.name, "Hello Starling", "a name that is only another guess does not replace one");
+
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hitch", nameFromBoard: true }], {
+    path,
+    now: T2,
+    shipped,
+  });
+  resetLearnedCache();
+  const read = readLearned(path);
+  assert.equal(read.length, 1);
+  assert.equal(read[0]?.name, "Hitch");
+  assert.equal(read[0]?.first_seen, new Date(T1).toISOString(), "the first sighting is kept");
+});
+
 test("a board the shipped catalog already holds is not learned again", () => {
   // The store is the other half of the catalog: what the export lacks. A sweep
   // reads the export, so without this it re-learned every board it read — one

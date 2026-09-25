@@ -50,7 +50,6 @@ export function zohoPublishedJobs(list: JsonRecord[]): JsonRecord[] {
   return list.filter((job) => job?.Publish !== false && Boolean(job?.id));
 }
 
-/** Employer name from Careers HTML (`company_name` or og tags). */
 /**
  * A copy of `value` that holds no reference to the document it came from.
  *
@@ -71,12 +70,23 @@ function detach(value: string): string {
   return value.length < 13 ? value : Buffer.from(value, "utf16le").toString("utf16le");
 }
 
-export function parseZohoCompanyName(html: string, fallbackToken: string): string {
+/** `og:site_name` sits in the page head, about 13KB in, so it can be read without the 1.7MB behind it. */
+export const ZOHO_SITE_NAME = /property="og:site_name"\s+content="([^"]+)"/i;
+
+/** The name a portal states about itself (`company_name`, then `og:site_name`), or "" when it states none. */
+export function zohoStatedName(html: string): string {
   // Non-greedy until the closing &#34; so values may contain &amp; / &lt; / &#39;.
   const embedded = html.match(/&#34;company_name&#34;:&#34;(.*?)&#34;/);
-  if (embedded?.[1]) return detach(decodeZohoEntities(embedded[1]));
-  const og = html.match(/property="og:site_name"\s+content="([^"]+)"/i);
-  if (og?.[1]) return detach(og[1]);
+  if (embedded?.[1]) return detach(decodeZohoEntities(embedded[1]).trim());
+  const og = html.match(ZOHO_SITE_NAME);
+  if (og?.[1]) return detach(decodeZohoEntities(og[1]).trim());
+  return "";
+}
+
+/** Employer name from Careers HTML, or one made from the token when the portal states none. */
+export function parseZohoCompanyName(html: string, fallbackToken: string): string {
+  const stated = zohoStatedName(html);
+  if (stated) return stated;
   return fallbackToken
     .replace(/[-_]+/g, " ")
     .trim()

@@ -31,6 +31,16 @@ test("catalogRename changes names only and reports unchanged offers", () => {
   );
 });
 
+test("a rename can clear metadata that described the company the row wrongly named", () => {
+  const result = renameCatalogRows(
+    [row("amazon", "Amazon")],
+    parseCatalogRenames([{ source: "zoho", token: "amazon", name: "AudioTronix", industry: "", country: "" }]),
+  );
+  assert.deepEqual(result.rows, [{ source: "zoho", token: "amazon", name: "AudioTronix", industry: "", country: "" }]);
+  assert.deepEqual(result.changed, [{ key: "zoho:amazon", before: "Amazon", after: "AudioTronix", cleared: true }]);
+  assert.throws(() => parseCatalogRenames([{ source: "zoho", token: "x", name: "X", country: 1 }]), /country/);
+});
+
 test("an empty offered name does not blank the catalog", () => {
   const result = renameCatalogRows(
     [row("skewahead", "Skew Ahead")],

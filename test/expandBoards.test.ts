@@ -37,6 +37,7 @@ import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "..
 import { extractSalary } from "../src/enrich/salary.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
+import { readLearned } from "../src/core/learnedBoards.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -3449,4 +3450,31 @@ test("Workday refill caps detail attempts across boards and still returns other 
       assert.ok(!result.warnings.some((warning) => /were published in the last/.test(warning)));
     });
   }
+});
+
+test("a named company whose only board belongs to someone else is reported, never expanded", async () => {
+  // #95: amazon.zohorecruit.com is a real portal, and it is AudioTronix's.
+  const portal =
+    '<meta property="og:site_name" content="AudioTronix">' +
+    '<input value="[{&#34;id&#34;:&#34;1&#34;,&#34;Posting_Title&#34;:&#34;QA Engineer&#34;}]" id="jobs">';
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    urlOf(input) === "https://amazon.zohorecruit.com/jobs/Careers"
+      ? new Response(portal, { status: 200 })
+      : new Response("", { status: 404 })) as typeof fetch;
+  const result = await expandBoards({ companies: ["Amazon"], roles: ["QA Engineer"], freshness_hours: 24 * 30 });
+  assert.deepEqual(result.jobs, []);
+  assert.ok(
+    result.warnings.some((w) => w.includes('zoho:amazon names itself "AudioTronix"') && w.includes("`boards`")),
+    result.warnings.join("\n"),
+  );
+});
+
+test("a board reached by URL is remembered under the name it states, not one made from its token", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    urlOf(input).startsWith("https://boards-api.greenhouse.io/v1/boards/zzfixture-sighted/jobs")
+      ? Response.json({ jobs: [{ title: "QA Engineer", company_name: "Brightmoor Tutoring", absolute_url: "" }] })
+      : new Response("", { status: 404 })) as typeof fetch;
+  await expandBoards({ urls: ["https://boards.greenhouse.io/zzfixture-sighted"], defer_salary: true });
+  const learned = readLearned().find((b) => b.source === "greenhouse" && b.token === "zzfixture-sighted");
+  assert.equal(learned?.name, "Brightmoor Tutoring");
 });

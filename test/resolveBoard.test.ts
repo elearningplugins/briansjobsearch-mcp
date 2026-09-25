@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 
 import fc from "fast-check";
 
-import { tokenCandidates, resolveBoards, probeCandidates } from "../src/core/resolveBoard.js";
+import { tokenCandidates, resolveBoards, probeCandidates, confirmBoard } from "../src/core/resolveBoard.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import { expandBoards } from "../src/core/expandBoards.js";
 import { resetBoardCache } from "../src/core/boardCache.js";
 import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
+import { readLearned, recordLearnedBoards } from "../src/core/learnedBoards.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -116,7 +118,7 @@ const CATALOG: CatalogRow[] = [
 
 test("a catalogued company is probed at its known board first", () => {
   const candidates = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], CATALOG);
-  assert.deepEqual(candidates[0], { source: "ashby", token: "second-nature" });
+  assert.deepEqual(candidates[0], { source: "ashby", token: "second-nature", basis: "dataset" });
 });
 
 test("the catalog only reorders the probes — every guess is still tried after it", () => {
@@ -125,7 +127,7 @@ test("the catalog only reorders the probes — every guess is still tried after 
   // Not necessarily longer: "second-nature" is also one of the blind token
   // guesses, so the catalog hit dedupes against it. What must hold is that the
   // certain probe is first and nothing was taken away.
-  assert.deepEqual(guided[0], { source: "ashby", token: "second-nature" });
+  assert.deepEqual(guided[0], { source: "ashby", token: "second-nature", basis: "dataset" });
   assert.ok(guided.length >= blind.length);
   for (const guess of blind) {
     assert.ok(
@@ -174,5 +176,201 @@ test("property: probe candidates are always a subset of token candidates × sour
         assert.ok((sources as readonly string[]).includes(c.source));
       }
     }),
+  );
+});
+
+// Identity (#88, #95): a board that exists is not yet the company's board.
+
+/** Answers each URL from the table, and anything else with a 404, so no probe reaches the network. */
+function stubBoards(routes: Record<string, () => Response>): void {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const route = routes[urlOf(input)];
+    return route ? route() : new Response("", { status: 404 });
+  }) as typeof fetch;
+}
+
+const html = (body: string) => () => new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+const json = (body: unknown) => () => Response.json(body);
+const zohoPortal = (name: string) =>
+  html(
+    `<head><meta property="og:site_name" content="${name}"></head>` +
+      '<input value="[{&#34;id&#34;:&#34;1&#34;,&#34;Posting_Title&#34;:&#34;QA&#34;}]" id="jobs">',
+  );
+
+test("a catalog row whose token is only the name's first word is weighed as the guess it came from", () => {
+  const rows: CatalogRow[] = [
+    { source: "zoho", token: "british", name: "British Business Bank", industry: "", country: "" },
+    { source: "zoho", token: "bbb", name: "British Business Bank", industry: "", country: "" },
+  ];
+  const candidates = probeCandidates("British Business Bank", ["zoho"], rows);
+  assert.equal(candidates.find((c) => c.token === "british")?.basis, "first word");
+  assert.equal(candidates.find((c) => c.token === "bbb")?.basis, "catalog");
+  const vouched = { ...rows[0], industry: "banking" };
+  assert.equal(
+    probeCandidates("British Business Bank", ["zoho"], [vouched])[0]?.basis,
+    "dataset",
+    "the dataset is no guess",
+  );
+});
+
+test("a first word is marked as a guess, and a token that spells the whole name is not", () => {
+  const candidates = probeCandidates("Alteva RCM", ["greenhouse"], []);
+  assert.equal(candidates.find((c) => c.token === "altevarcm")?.basis, "whole name");
+  assert.equal(candidates.find((c) => c.token === "alteva")?.basis, "first word");
+  assert.equal(probeCandidates("Tailscale", ["greenhouse"], [])[0]?.basis, "whole name", "one word is the whole name");
+});
+
+test("a board's own name decides, and without one only the catalog or the whole name will do", () => {
+  assert.equal(confirmBoard("Knight Frank", "Knight Frank MENA", "whole name"), "board name");
+  assert.equal(confirmBoard("Amazon", "AudioTronix", "whole name"), null);
+  assert.equal(confirmBoard("Amazon", "AudioTronix", "catalog"), null, "the board outranks a catalog row");
+  assert.equal(confirmBoard("Afghanistan International Bank", "AIB", "catalog"), "catalog", "its own spelling");
+  assert.equal(confirmBoard("Afghanistan International Bank", "AIB", "whole name"), null, "but never for a guess");
+  assert.equal(confirmBoard("CredPal", "Crednet Technologies Limited", "dataset"), "catalog", "the dataset stands");
+  assert.equal(confirmBoard("CredPal", "Crednet Technologies Limited", "catalog"), null);
+  assert.equal(confirmBoard("Second Nature", "", "catalog"), "catalog");
+  assert.equal(confirmBoard("Machinify", "", "whole name"), "whole name");
+  assert.equal(confirmBoard("Hello Starling", "", "first word"), null);
+});
+
+test("a real portal that names a different company is turned away, and the name reports as unresolved", async () => {
+  stubBoards({ "https://amazon.zohorecruit.com/jobs/Careers": zohoPortal("AudioTronix") });
+  const resolved = await resolveBoards(["Amazon"], ["zoho"]);
+  assert.deepEqual(resolved.boards, []);
+  assert.deepEqual(resolved.unresolved, ["Amazon"]);
+  assert.deepEqual(resolved.rejected, [{ source: "zoho", token: "amazon", company: "Amazon", name: "AudioTronix" }]);
+});
+
+test("an empty Greenhouse board is named by its own record, and a stranger's is turned away", async () => {
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/peak/jobs": json({ jobs: [] }),
+    "https://boards-api.greenhouse.io/v1/boards/peak": json({ name: "Peak Physical Therapy - Upstream" }),
+  });
+  const resolved = await resolveBoards(["Peak PEO"], ["greenhouse"]);
+  assert.deepEqual(resolved.unresolved, ["Peak PEO"]);
+  assert.equal(resolved.rejected[0]?.name, "Peak Physical Therapy - Upstream");
+});
+
+test("Workable's account name is read from the probe itself", async () => {
+  stubBoards({
+    "https://apply.workable.com/api/v1/widget/accounts/city?details=true": json({ name: "city", jobs: [] }),
+  });
+  const resolved = await resolveBoards(["City to Sea"], ["workable"]);
+  assert.deepEqual(resolved.unresolved, ["City to Sea"]);
+  assert.equal(resolved.rejected[0]?.name, "city");
+});
+
+test("a first-word guess stands when the board's own name agrees, and is remembered under that name", async () => {
+  stubBoards({
+    "https://api.lever.co/v0/postings/zzfixture?mode=json": json([{ text: "QA Engineer" }]),
+    "https://jobs.lever.co/zzfixture": html("<html><head><title>Zzfixture &amp; Co</title></head>"),
+  });
+  const resolved = await resolveBoards(["Zzfixture Technologies"], ["lever"]);
+  assert.deepEqual(resolved.unresolved, []);
+  assert.deepEqual(resolved.boards, [
+    {
+      source: "lever",
+      token: "zzfixture",
+      company: "Zzfixture Technologies",
+      name: "Zzfixture & Co",
+      resolved_by: "board name",
+      postings: 1,
+    },
+  ]);
+  const learned = readLearned().find((b) => b.source === "lever" && b.token === "zzfixture");
+  assert.equal(learned?.name, "Zzfixture & Co", "the board's name, never the one searched for");
+});
+
+test("a first-word guess on a board that names no one is turned away and never remembered", async () => {
+  stubBoards({
+    "https://api.ashbyhq.com/posting-api/job-board/zzfixtureaka": json({ jobs: [] }),
+    "https://jobs.ashbyhq.com/zzfixtureaka": html("<html><title>Jobs</title></html>"),
+  });
+  const resolved = await resolveBoards(["Zzfixtureaka Case Management"], ["ashby"]);
+  assert.deepEqual(resolved.unresolved, ["Zzfixtureaka Case Management"]);
+  assert.deepEqual(resolved.rejected, [
+    { source: "ashby", token: "zzfixtureaka", company: "Zzfixtureaka Case Management", name: "" },
+  ]);
+  assert.equal(
+    readLearned().some((b) => b.token === "zzfixtureaka"),
+    false,
+  );
+});
+
+test("Ashby's organization name is read from its board page", async () => {
+  stubBoards({
+    "https://api.ashbyhq.com/posting-api/job-board/zzfixtureorg": json({ jobs: [] }),
+    "https://jobs.ashbyhq.com/zzfixtureorg": html(
+      '<script>window.__appData = {"organization":{"organizationId":"x","name":"Zzfixtureorg (fka \\"Old\\")"}};</script>',
+    ),
+  });
+  const resolved = await resolveBoards(["Zzfixtureorg"], ["ashby"]);
+  assert.equal(resolved.boards[0]?.name, 'Zzfixtureorg (fka "Old")');
+  assert.equal(resolved.boards[0]?.resolved_by, "board name", "a parenthetical does not make it another company");
+});
+
+test("a token that spells the whole name still resolves when the board cannot say who it is", async () => {
+  stubBoards({
+    "https://zzfixturemachine.bamboohr.com/careers/list": json({ result: [] }),
+    "https://zzfixturemachine.bamboohr.com/careers/company-info": () => new Response("", { status: 500 }),
+  });
+  const resolved = await resolveBoards(["Zzfixturemachine"], ["bamboohr"]);
+  assert.equal(resolved.boards[0]?.resolved_by, "whole name");
+  assert.equal(resolved.boards[0]?.name, "Zzfixturemachine");
+});
+
+test("BambooHR's company name is read from its company-info record", async () => {
+  stubBoards({
+    "https://zzfixturelux.bamboohr.com/careers/list": json({ result: [] }),
+    "https://zzfixturelux.bamboohr.com/careers/company-info": json({ result: { name: "Zzfixturelux Beauty" } }),
+  });
+  const resolved = await resolveBoards(["Zzfixturelux Food and Drink Agency"], ["bamboohr"]);
+  assert.equal(resolved.rejected[0]?.name, "Zzfixturelux Beauty");
+});
+
+test("turning one board away keeps probing, so the company's real board is still found", async () => {
+  stubBoards({
+    "https://zzfixturehello.zohorecruit.com/jobs/Careers": zohoPortal("Hitch"),
+    "https://boards-api.greenhouse.io/v1/boards/zzfixturehello/jobs": json({
+      jobs: [{ title: "QA", company_name: "Zzfixturehello" }],
+    }),
+  });
+  const resolved = await resolveBoards(["Zzfixturehello"], ["zoho", "greenhouse"]);
+  assert.equal(resolved.boards[0]?.source, "greenhouse");
+  assert.deepEqual(resolved.unresolved, []);
+  assert.equal(resolved.rejected[0]?.name, "Hitch");
+});
+
+test("a name the board states replaces one an earlier run guessed", async () => {
+  recordLearnedBoards([{ source: "greenhouse", token: "zzfixturepeak", name: "Zzfixturepeak PEO" }]);
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/zzfixturepeak/jobs": json({
+      jobs: [{ title: "PT", company_name: "Zzfixturepeak Physical Therapy" }],
+    }),
+  });
+  await resolveBoards(["Zzfixturepeak Physical Therapy"], ["greenhouse"]);
+  const learned = readLearned().find((b) => b.source === "greenhouse" && b.token === "zzfixturepeak");
+  assert.equal(learned?.name, "Zzfixturepeak Physical Therapy");
+});
+
+test("a board turned away corrects the name an earlier run learned for it, and adds nothing new", async () => {
+  recordLearnedBoards([{ source: "greenhouse", token: "zzfixturegym", name: "Zzfixturegym PEO" }]);
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/zzfixturegym/jobs": json({
+      jobs: [{ title: "PT", company_name: "Zzfixturegym Physical Therapy" }],
+    }),
+    "https://zzfixturegym.zohorecruit.com/jobs/Careers": zohoPortal("Hitch"),
+  });
+  const resolved = await resolveBoards(["Zzfixturegym PEO"], ["greenhouse", "zoho"]);
+  assert.deepEqual(resolved.unresolved, ["Zzfixturegym PEO"]);
+  const learned = readLearned();
+  assert.equal(
+    learned.find((b) => b.token === "zzfixturegym" && b.source === "greenhouse")?.name,
+    "Zzfixturegym Physical Therapy",
+  );
+  assert.equal(
+    learned.some((b) => b.token === "zzfixturegym" && b.source === "zoho"),
+    false,
+    "a stranger's board is not learned",
   );
 });

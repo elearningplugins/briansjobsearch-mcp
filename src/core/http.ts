@@ -796,6 +796,41 @@ export async function httpText(
   throw lastError ?? new Error(`fetch failed: ${url}`);
 }
 
+/** Reads a page until `enough` finds what it came for or `maxBytes` arrive, then drops the rest. */
+export async function httpTextPrefix(
+  url: string,
+  options: FetchOptions & { maxBytes?: number; enough?: (text: string) => boolean } = {},
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const { maxBytes = 64 * 1024, enough, signal = currentDeadline(), ...rest } = options;
+  const response = await httpFetch(url, { ...rest, signal });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    return { ok: false, status: response.status, text: "" };
+  }
+  const reader = response.body?.getReader();
+  // A stubbed response in a test may have no stream behind it.
+  if (!reader) return { ok: true, status: response.status, text: (await response.text()).slice(0, maxBytes) };
+  // Cancelling the reader settles a read in flight, so a deadline ends the loop rather than waiting on the socket.
+  const onAbort = () => void reader.cancel(signal?.reason).catch(() => {});
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  try {
+    while (bytes < maxBytes && !enough?.(text)) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    await reader.cancel().catch(() => {});
+  }
+  if (signal?.aborted) throw signal.reason;
+  return { ok: true, status: response.status, text };
+}
+
 /** Runs tasks with bounded concurrency so we never hammer a host. */
 export async function mapLimit<T, R>(
   items: T[],

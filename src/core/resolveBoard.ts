@@ -1,42 +1,24 @@
-import { httpFetch, httpText } from "./http.js";
-import { list, rec } from "./json.js";
+import { httpFetch, httpText, httpTextPrefix } from "./http.js";
+import { list, rec, records, text } from "./json.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
-import { isZohoCareersPortal, parseZohoJobsList, zohoPublishedJobs } from "./zoho.js";
+import { isZohoCareersPortal, parseZohoJobsList, zohoPublishedJobs, zohoStatedName } from "./zoho.js";
 import { lookupByName, loadCatalog } from "./catalog.js";
-import { recordLearnedBoards } from "./learnedBoards.js";
+import { recordLearnedBoards, type BoardSighting } from "./learnedBoards.js";
 import type { CatalogRow } from "./catalog.js";
+import { relatedCompany, sameCompany } from "./boardIdentity.js";
+import { decodeEntities } from "./entities.js";
 
-/**
- * Finds the board a named company posts on, by trying the token it would have.
- *
- * expand_boards reads a whole board, but only once it knows the token — and
- * tokens come from search results. That leaves a hole with a sharp edge: a
- * company whose *indexed* postings do not match your query is invisible, and so
- * is everything on its board, however well it matches. Alteva RCM demonstrated
- * it exactly. Its Greenhouse board carries 39 postings, almost all medical
- * coding and accounts-receivable roles, so no QA search ever surfaced the
- * company. Two QA roles went up and were unreachable, not because the board was
- * hard to read, but because nothing had ever revealed the token "altevarcm".
- *
- * There is no way to enumerate boards: Greenhouse serves no board index and no
- * sitemap (both 404), Lever and Ashby likewise. So when a person already knows
- * the company — they saw a posting, someone mentioned it, they want to work
- * there — asking for the token by name is the only route, and a far better one
- * than hoping search reveals it.
- *
- * Stateless by construction, like the rest of discovery: nothing is stored, and
- * each name is resolved by asking the ATS whether that board exists.
- *
- * BambooHR is included because it is the widest of these by some way — a survey
- * of published boards found more of them than of Greenhouse — and it has no
- * index whatsoever, so resolving a name is not merely the better route in but
- * the only one.
- */
+/** Finds a named company's board by probing the tokens it would have, since no platform publishes a board index. */
 
-/** How token-shaped a company name can be written. */
-export function tokenCandidates(company: string): string[] {
+/** A token worth probing, and whether it spells the whole name or only the name's first word. */
+interface TokenGuess {
+  token: string;
+  whole: boolean;
+}
+
+function tokenGuesses(company: string): TokenGuess[] {
   const cleaned = company
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ")
@@ -48,162 +30,243 @@ export function tokenCandidates(company: string): string[] {
   // Legal suffixes are almost never part of a board token.
   const trimmed = words.filter((w) => !["inc", "llc", "ltd", "corp", "co", "gmbh", "plc", "the"].includes(w));
   const base = trimmed.length ? trimmed : words;
-
   const joined = base.join("");
-  const hyphenated = base.join("-");
-  const first = base[0];
 
-  const out = [joined, hyphenated, first];
-  // A company that trades under a division name often registers the two run
-  // together — "Alteva RCM" is served at "altevarcm", not "alteva".
-  if (base.length > 1) out.push(first + base.slice(1).join(""));
-  // Suffixes are stripped above because they are usually absent from a token,
-  // but plenty of boards add one back to claim a name already taken:
-  // "Machinify" is served at "machinifyinc", and "machinify" 404s. Stripping
-  // alone found Alteva and missed Machinify, so try both directions.
-  for (const suffix of ["inc", "careers", "jobs", "hq"]) {
-    out.push(joined + suffix);
-  }
-  return [...new Set(out.filter((t) => t && t.length >= 2))];
+  const guesses: TokenGuess[] = [
+    // A division name runs together: "Alteva RCM" is served at "altevarcm", not "alteva".
+    { token: joined, whole: true },
+    { token: base.join("-"), whole: true },
+    // The first word alone finds "Palantir Technologies" at "palantir", and found Hello Starling a stranger's board.
+    { token: base[0], whole: base.length === 1 },
+  ];
+  // Boards add a suffix back to claim a name already taken: "Machinify" is served at "machinifyinc".
+  for (const suffix of ["inc", "careers", "jobs", "hq"]) guesses.push({ token: joined + suffix, whole: true });
+
+  const seen = new Set<string>();
+  return guesses.filter(({ token }) => {
+    if (token.length < 2 || seen.has(token)) return false;
+    seen.add(token);
+    return true;
+  });
 }
 
-/**
- * Only the platforms that answer "does this board exist?" in one cheap request.
- * The rest have no such endpoint, so a name cannot be probed against them.
- *
- * Zoho has no JSON existence API; a Careers HTML page with `input#jobs` is the
- * signal (DNS failure / missing blob = not a portal).
- */
+/** A multi-word name's first word as a token, the guess that lands on strangers; undefined for one word. */
+export function firstWordToken(company: string): string | undefined {
+  return tokenGuesses(company).find((g) => !g.whole)?.token;
+}
+
+/** How token-shaped a company name can be written, best guess first. */
+export function tokenCandidates(company: string): string[] {
+  return tokenGuesses(company).map(({ token }) => token);
+}
+
+/** Platforms that answer "does this board exist?" in one request; Zoho's answer is a page with `input#jobs`. */
 export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby" | "bamboohr" | "workable" | "zoho">;
 
 const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
   lever: (t) => `https://api.lever.co/v0/postings/${encodeURIComponent(t)}?mode=json`,
   ashby: (t) => `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(t)}`,
-  // Workable's own search pages (jobs.workable.com/view/<id>/...) never name
-  // the account, so a name probe is the only way in from one of those URLs —
-  // and search returns that form routinely.
+  // Workable's own search pages never name the account, so a name probe is the only way in from one of those URLs.
   workable: (t) => `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(t)}?details=true`,
-  // BambooHR gives every company its own subdomain, so a name that is not a
-  // board fails to resolve in DNS rather than returning 404. That is a cleaner
-  // signal than most, and it matters here: BambooHR is the largest platform
-  // with no board index at all, so a name is the only way in.
+  // An unknown BambooHR subdomain fails in DNS rather than returning 404, and BambooHR has no board index at all.
   bamboohr: (t) => `https://${encodeURIComponent(t)}.bamboohr.com/careers/list`,
 };
 
+/** Why a board was probed: the company dataset or a contributed row lists it, or its token spells the name. */
+export type ProbeBasis = "dataset" | "catalog" | "whole name" | "first word";
+
+/** What says a board is the company's: its own name, or, when it states none, the catalog or the whole name. */
+export type ResolvedBy = "board name" | "catalog" | "whole name";
+
 export interface ResolvedBoard extends BoardRef {
+  /** The name the caller asked for. */
   company: string;
+  /** The name the board states about itself, or the asked name when the board states none. */
+  name: string;
+  resolved_by: ResolvedBy;
   postings: number;
+}
+
+/** A board that answered to a name but was not used, because it names someone else or nothing says whose it is. */
+export interface RejectedBoard extends BoardRef {
+  company: string;
+  /** The name the board states about itself; "" when it states none and the token was only the name's first word. */
+  name: string;
 }
 
 export interface ResolveResult {
   boards: ResolvedBoard[];
   /** Names that matched no board on any platform, so the caller can say so. */
   unresolved: string[];
+  /** Boards that exist but were not taken as the company's, so the caller can say which and why. */
+  rejected: RejectedBoard[];
   attempts: number;
 }
 
 /** Pause between probes, so resolving a list of names is not a burst. */
 const PROBE_INTERVAL_MS = 300;
 
-/**
- * Resolves company names to boards, trying each platform in turn.
- *
- * A name that resolves nowhere is reported rather than dropped: "we could not
- * find a board for that company" and "that company has no open roles" are
- * different answers, and only the second is about the company.
- */
-/**
- * The boards to probe for a company, best guess first.
- *
- * The catalog goes first because it is the one entry that is not a guess: it
- * names the platform and the token outright, so the probe that confirms it is
- * usually the only request made, instead of a token guess crossed with every
- * platform. It only ever *reorders* — every blind candidate is still tried
- * behind it, because the catalog is a partial list and a miss must cost
- * nothing but the old behaviour.
- *
- * A catalogued board on a platform with no name probe is left out: it could not
- * be confirmed, and resolving a name to an unconfirmed board would hand back a
- * company that may not be the right one.
- */
+/** Boards to probe for a company, catalogued ones first; one on a platform with no probe could not be confirmed. */
 export function probeCandidates(
   company: string,
   sources: ProbeableSource[],
   catalog: CatalogRow[] = loadCatalog(),
-): Array<{ source: ProbeableSource; token: string }> {
+): Array<{ source: ProbeableSource; token: string; basis: ProbeBasis }> {
   const probeable = new Set<string>(sources);
-  const out: Array<{ source: ProbeableSource; token: string }> = [];
+  const out: Array<{ source: ProbeableSource; token: string; basis: ProbeBasis }> = [];
   const seen = new Set<string>();
-  const push = (source: ProbeableSource, token: string) => {
+  const push = (source: ProbeableSource, token: string, basis: ProbeBasis) => {
     const key = `${source}:${token}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ source, token });
+    out.push({ source, token, basis });
   };
 
+  const firstWord = firstWordToken(company);
+  // The catalog only reorders: every blind guess is still tried behind it, because the catalog is a partial list.
   for (const row of lookupByName(company, catalog)) {
-    if (probeable.has(row.source)) push(row.source as ProbeableSource, row.token);
+    if (!probeable.has(row.source)) continue;
+    // Only the company dataset gives a row an industry or country, and it pairs companies with boards independently.
+    if (row.industry || row.country) push(row.source as ProbeableSource, row.token, "dataset");
+    // A contributed row whose token is the name's first word is how guesses got promoted (#95).
+    else push(row.source as ProbeableSource, row.token, row.token === firstWord ? "first word" : "catalog");
   }
-  for (const token of tokenCandidates(company)) {
-    for (const source of sources) push(source, token);
+  for (const { token, whole } of tokenGuesses(company)) {
+    for (const source of sources) push(source, token, whole ? "whole name" : "first word");
   }
   return out;
 }
 
+/** Asks whether a board exists: null if not, else its posting count and the answer to read a name from. */
+async function probeBoard(
+  source: ProbeableSource,
+  token: string,
+): Promise<{ postings: number; answer: unknown } | null> {
+  if (source === "zoho") {
+    // `#jobs` ends the page, so it is read whole; an unknown subdomain gets a ~2.6KB catch-all, a portal ~1.8MB.
+    const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+    const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
+    if (!page.ok || !isZohoCareersPortal(page.text)) return null;
+    return { postings: zohoPublishedJobs(parseZohoJobsList(page.text)).length, answer: page.text };
+  }
+  const response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
+  if (!response.ok) return null;
+  const answer: unknown = await response.json();
+  // BambooHR names the array "result". An empty board still resolves: the company is not hiring today.
+  const listed = Array.isArray(answer) ? answer : list(rec(answer).jobs ?? rec(answer).result);
+  return { postings: listed.length, answer };
+}
+
+const NAME_FETCH = { timeoutMs: 10_000, retries: 0 };
+
+/** Ashby's board page embeds its organization as JSON, a few kilobytes in. */
+const ASHBY_ORGANIZATION = /"organization":\{[^{}]*?"name":("(?:[^"\\]|\\.)*")/;
+
+/** The name a board states, from the probe's answer or one small request; "" when it states none or fails. */
+async function boardStatedName(source: ProbeableSource, token: string, answer: unknown): Promise<string> {
+  const t = encodeURIComponent(token);
+  try {
+    switch (source) {
+      case "greenhouse": {
+        const fromJobs =
+          records(rec(answer).jobs)
+            .map((job) => text(job.company_name).trim())
+            .find(Boolean) ?? "";
+        if (fromJobs) return fromJobs;
+        // An empty board has no jobs to read a name from, but its own record still names it.
+        const response = await httpFetch(`https://boards-api.greenhouse.io/v1/boards/${t}`, NAME_FETCH);
+        return response.ok ? text(rec(await response.json()).name).trim() : "";
+      }
+      case "workable":
+        return text(rec(answer).name).trim();
+      case "lever": {
+        // The title is the first thing on a hosted board page that can run to a megabyte.
+        const page = await httpTextPrefix(`https://jobs.lever.co/${t}`, {
+          ...NAME_FETCH,
+          enough: (html) => html.includes("</title>"),
+        });
+        return page.ok ? decodeEntities(page.text.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "").trim() : "";
+      }
+      case "ashby": {
+        const page = await httpTextPrefix(`https://jobs.ashbyhq.com/${t}`, {
+          ...NAME_FETCH,
+          enough: (html) => ASHBY_ORGANIZATION.test(html),
+        });
+        const literal = page.ok ? page.text.match(ASHBY_ORGANIZATION)?.[1] : undefined;
+        return literal ? text(JSON.parse(literal)).trim() : "";
+      }
+      case "bamboohr": {
+        const response = await httpFetch(`https://${t}.bamboohr.com/careers/company-info`, NAME_FETCH);
+        return response.ok ? text(rec(rec(await response.json()).result).name).trim() : "";
+      }
+      case "zoho":
+        return zohoStatedName(text(answer));
+    }
+  } catch (error) {
+    log.debug("board name lookup failed", { source, token, error: String(error) });
+    return "";
+  }
+}
+
+/** On what evidence a board is the company's; null if it names another, or names none and a first word matched. */
+export function confirmBoard(company: string, stated: string, basis: ProbeBasis): ResolvedBy | null {
+  if (sameCompany(company, stated)) return "board name";
+  // The dataset's pairing stands on its own, as before: CredPal's board calls itself "Crednet Technologies Limited".
+  if (basis === "dataset") return "catalog";
+  if (!stated) return basis === "first word" ? null : basis;
+  // A contributed row still vouches for a board that spells the name its own way ("AIB"), but not for a stranger's.
+  return basis === "catalog" && relatedCompany(company, stated) ? "catalog" : null;
+}
+
+/** Resolves company names to boards, reporting names that resolve nowhere rather than dropping them. */
 export async function resolveBoards(
   companies: string[],
   sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "workable", "bamboohr", "zoho"],
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];
+  const rejected: RejectedBoard[] = [];
+  const sightings: BoardSighting[] = [];
   let attempts = 0;
 
   for (const company of companies.map((c) => c.trim()).filter(Boolean)) {
     let found = false;
-    outer: {
-      for (const { source, token } of probeCandidates(company, sources)) {
-        attempts++;
-        if (attempts > 1) await sleep(PROBE_INTERVAL_MS);
-        try {
-          if (source === "zoho") {
-            // Unlike the JSON probes this reads a whole HTML page, and the
-            // `#jobs` blob sits at the very end of it — so no byte cap can help.
-            // It stays affordable because Zoho answers an unknown subdomain with
-            // a ~2.6KB catch-all page: only a portal that really exists costs the
-            // full ~1.8MB, and finding one ends the search for this company.
-            const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
-            const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
-            if (!page.ok || !isZohoCareersPortal(page.text)) continue;
-            const postings = zohoPublishedJobs(parseZohoJobsList(page.text)).length;
-            boards.push({ source: "zoho", token, company, postings });
-            log.info("resolved board", { company, source, token, postings });
-            found = true;
-            break outer;
-          }
-
-          const response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
-          if (!response.ok) continue;
-          const payload: unknown = await response.json();
-          // BambooHR names the array "result".
-          const listed = Array.isArray(payload) ? payload : list(rec(payload).jobs ?? rec(payload).result);
-          const postings = listed.length;
-          // An existing-but-empty board still resolves: the token is right, and
-          // the company simply is not hiring today.
-          boards.push({ source, token, company, postings });
-          log.info("resolved board", { company, source, token, postings });
-          found = true;
-          break outer;
-        } catch (error) {
-          log.debug("board probe failed", { company, source, token, error: String(error) });
-        }
+    for (const { source, token, basis } of probeCandidates(company, sources)) {
+      attempts++;
+      if (attempts > 1) await sleep(PROBE_INTERVAL_MS);
+      let hit: Awaited<ReturnType<typeof probeBoard>>;
+      try {
+        hit = await probeBoard(source, token);
+      } catch (error) {
+        log.debug("board probe failed", { company, source, token, error: String(error) });
+        continue;
       }
+      if (!hit) continue;
+      // A board that exists is not yet the company's: "Amazon" landed on AudioTronix's portal (#95).
+      const stated = await boardStatedName(source, token, hit.answer);
+      const resolvedBy = confirmBoard(company, stated, basis);
+      if (!resolvedBy) {
+        rejected.push({ source, token, company, name: stated });
+        log.info("rejected board", { company, source, token, stated });
+        continue;
+      }
+      boards.push({ source, token, company, name: stated || company, resolved_by: resolvedBy, postings: hit.postings });
+      sightings.push({ source, token, name: stated || company, nameFromBoard: Boolean(stated) });
+      log.info("resolved board", { company, source, token, stated, postings: hit.postings });
+      found = true;
+      break;
     }
     if (!found) unresolved.push(company);
   }
 
-  // A name resolved the hard way is exactly the board the catalog did not have.
-  recordLearnedBoards(boards.map(({ source, token, company }) => ({ source, token, name: company })));
+  // Only confirmed boards are remembered, under the name the board states, which outranks a name guessed earlier.
+  recordLearnedBoards(sightings);
+  // A board turned away is never learned, but one learned earlier under a searched-for name takes its own.
+  recordLearnedBoards(
+    rejected.filter((r) => r.name).map(({ source, token, name }) => ({ source, token, name, nameFromBoard: true })),
+    { knownOnly: true },
+  );
 
-  return { boards, unresolved, attempts };
+  return { boards, unresolved, rejected, attempts };
 }

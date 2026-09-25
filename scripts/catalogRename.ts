@@ -1,20 +1,5 @@
 #!/usr/bin/env node
-/**
- * Corrects the display name on boards already in the shipped catalog.
- *
- * catalogPromote only adds; mergeContributions skips a source:token the
- * catalog already has, so it cannot fix a row that shipped under the wrong
- * company. That gap is how a board can keep a name it was never entitled to
- * once it has shipped once.
- *
- * The name a board is entitled to is the one the board states about itself.
- * Pass a JSON array of {source, token, name} — the same shape a contribution
- * file has — and every matching row takes that name. Tokens are never changed:
- * a wrong token is a different board, and belongs in the gate, not here.
- *
- *   npm run catalog:rename -- data/contributions/2026-09-04-issue-87.json
- *   npm run catalog:rename -- <file> --dry-run
- */
+/** Renames shipped boards to the name each states, never their tokens: catalogRename <names.json> [--dry-run]. */
 import { gzipSync, gunzipSync } from "node:zlib";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -31,11 +16,14 @@ export interface CatalogRename {
   source: string;
   token: string;
   name: string;
+  /** Present only to replace the row's own, as "" does when the row named a different company than its board. */
+  industry?: string;
+  country?: string;
 }
 
 export interface CatalogRenameResult {
   rows: CatalogRow[];
-  changed: Array<{ key: string; before: string; after: string }>;
+  changed: Array<{ key: string; before: string; after: string; cleared?: true }>;
   unchanged: string[];
 }
 
@@ -58,7 +46,14 @@ export function parseCatalogRenames(value: unknown): CatalogRename[] {
     if (typeof row.name !== "string") {
       throw new Error(`rename input row ${index + 1} has no string name`);
     }
-    const rename = { source: row.source.trim(), token: row.token.trim(), name: row.name.trim() };
+    for (const field of ["industry", "country"] as const) {
+      if (row[field] !== undefined && typeof row[field] !== "string") {
+        throw new Error(`rename input row ${index + 1} has a ${field} that is not a string`);
+      }
+    }
+    const rename: CatalogRename = { source: row.source.trim(), token: row.token.trim(), name: row.name.trim() };
+    if (typeof row.industry === "string") rename.industry = row.industry.trim();
+    if (typeof row.country === "string") rename.country = row.country.trim();
     const key = `${rename.source}:${rename.token}`;
     if (seen.has(key)) throw new Error(`rename input contains duplicate key ${key}`);
     seen.add(key);
@@ -69,23 +64,29 @@ export function parseCatalogRenames(value: unknown): CatalogRename[] {
 
 /** Apply name-only corrections, rejecting any key the shipped catalog does not contain. */
 export function renameCatalogRows(rows: CatalogRow[], wanted: CatalogRename[]): CatalogRenameResult {
-  const byKey = new Map(wanted.map((row) => [`${row.source}:${row.token}`, row.name]));
+  const byKey = new Map(wanted.map((row) => [`${row.source}:${row.token}`, row]));
   const matched = new Set<string>();
   const changed: CatalogRenameResult["changed"] = [];
   const unchanged: string[] = [];
   const renamed = rows.map((row) => {
     const key = `${row.source}:${row.token}`;
-    const next = byKey.get(key);
-    if (next === undefined) return row;
+    const offer = byKey.get(key);
+    if (offer === undefined) return row;
     matched.add(key);
-    // An empty name means "this board does not say who it is"; do not blank a
-    // useful name already held.
-    if (!next || next === row.name) {
+    const next: CatalogRow = {
+      ...row,
+      // An empty name means "this board does not say who it is"; do not blank a useful name already held.
+      name: offer.name || row.name,
+      industry: offer.industry ?? row.industry,
+      country: offer.country ?? row.country,
+    };
+    if (next.name === row.name && next.industry === row.industry && next.country === row.country) {
       unchanged.push(key);
       return row;
     }
-    changed.push({ key, before: row.name, after: next });
-    return { ...row, name: next };
+    const cleared = (!next.industry && Boolean(row.industry)) || (!next.country && Boolean(row.country));
+    changed.push({ key, before: row.name, after: next.name, ...(cleared ? { cleared: true as const } : {}) });
+    return next;
   });
 
   const missing = [...byKey.keys()].filter((key) => !matched.has(key));
@@ -113,7 +114,10 @@ export function runCatalogRename(args = process.argv.slice(2)): number {
   console.error(`offered   ${wanted.length} name(s)`);
   console.error(`renamed   ${result.changed.length}:`);
   for (const change of result.changed) {
-    console.error(`  ${change.key.padEnd(19)} ${JSON.stringify(change.before)} -> ${JSON.stringify(change.after)}`);
+    const note = change.cleared ? "  (industry and country cleared)" : "";
+    console.error(
+      `  ${change.key.padEnd(19)} ${JSON.stringify(change.before)} -> ${JSON.stringify(change.after)}${note}`,
+    );
   }
 
   if (dryRun) {

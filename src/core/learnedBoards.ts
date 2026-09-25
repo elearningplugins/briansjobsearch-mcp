@@ -46,6 +46,8 @@ export interface BoardSighting {
   source: string;
   token: string;
   name?: string;
+  /** The name is the board's own statement about itself, so it replaces a name that was only a guess. */
+  nameFromBoard?: boolean;
 }
 
 /**
@@ -244,7 +246,7 @@ function alreadyShipped(key: string): boolean {
  */
 export function recordLearnedBoards(
   sightings: BoardSighting[],
-  opts: { path?: string; now?: number; max?: number; shipped?: (key: string) => boolean } = {},
+  opts: { path?: string; now?: number; max?: number; shipped?: (key: string) => boolean; knownOnly?: boolean } = {},
 ): void {
   if (!sightings.length) return;
   if (!opts.path && !learnedEnabled()) return;
@@ -262,18 +264,24 @@ export function recordLearnedBoards(
       const token = (sighting.token ?? "").trim();
       if (!token || !sighting.source) continue;
       const key = `${sighting.source}:${token}`;
-      // The export already holds this one, so remembering it buys nothing and
-      // costs an eviction. See LEARNED_BOARDS_MAX: this is what keeps the cap
-      // spent on boards the catalog lacks.
+      // The export already holds this one, so remembering it would only cost an eviction (see LEARNED_BOARDS_MAX).
       if (shipped(key)) continue;
       const known = index.get(key);
       if (known) {
-        // Seen again. Worth knowing, not worth a disk write: the file is a
-        // list of boards, and this board is already on it.
         known.last_seen = new Date(now).toISOString();
-        if (!known.name && sighting.name) known.name = sighting.name;
+        if (sighting.nameFromBoard && sighting.name && sighting.name !== known.name) {
+          // A correction is appended as a later line, which wins on name when the file is read again.
+          known.name = sighting.name;
+          added.push(known);
+          version++;
+        } else if (!known.name && sighting.name) {
+          // Seen again. Worth knowing, not worth a disk write: this board is already on the list.
+          known.name = sighting.name;
+        }
         continue;
       }
+      // Only correcting what is already known: a board seen but not trusted is not added.
+      if (opts.knownOnly) continue;
       const record: LearnedBoard = {
         source: sighting.source,
         token,

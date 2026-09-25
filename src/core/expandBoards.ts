@@ -3,6 +3,7 @@ import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
 import { jobId } from "./normalize.js";
+import { decodeEntities } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
@@ -10,6 +11,7 @@ import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
 import { classifyWorkplace, countryFromAlpha2, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import { nameIsToken } from "./boardIdentity.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import {
@@ -28,6 +30,9 @@ import {
   zohoTitleSlug,
 } from "./zoho.js";
 import type { Job, Workplace } from "./types.js";
+
+// Re-exported so the readers that already import it from here keep working.
+export { decodeEntities };
 
 /**
  * The ATS platforms that publish a whole board *with a publish timestamp*. The
@@ -187,6 +192,16 @@ export const BOARD_SOURCES = [
 ] as const;
 
 export type BoardSource = (typeof BOARD_SOURCES)[number];
+
+/** Platforms whose payload names the employer, so a posting's company is the board's own statement. */
+const STATES_EMPLOYER: ReadonlySet<BoardSource> = new Set([
+  "greenhouse",
+  "smartrecruiters",
+  "breezy",
+  "jobscore",
+  "workable",
+  "zoho",
+]);
 
 export interface BoardRef {
   source: BoardSource;
@@ -1744,38 +1759,6 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/**
- * Turns HTML entities back into the characters they stand for.
- *
- * Stripping tags is not the same as decoding text: an XML or RSS feed that
- * escapes its content leaves `&amp;` behind once the tags are gone, so a title
- * reaches the report reading "Java &amp; AWS Full Stack Developer". Only the
- * five XML predefined entities plus numeric references are handled, which is
- * all a feed can legally contain without declaring more.
- */
-export function decodeEntities(text: string): string {
-  return (
-    text
-      .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-      .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
-      .replace(/&nbsp;/gi, " ")
-      // Dashes and quotes employers actually type. &mdash; is the one that
-      // matters most here: Esri writes its pay as "$79,664 &mdash; $133,120 USD",
-      // and left undecoded the range falls apart and only the top figure is read
-      // — which reports the ceiling of a band as if it were the salary.
-      .replace(/&[mn]dash;/gi, "\u2014")
-      .replace(/&hellip;/gi, "…")
-      .replace(/&[lr]squo;/gi, "'")
-      .replace(/&[lr]dquo;/gi, '"')
-      .replace(/&quot;/gi, '"')
-      .replace(/&apos;|&#39;/gi, "'")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">")
-      // Ampersand last, so "&amp;lt;" does not become "<".
-      .replace(/&amp;/gi, "&")
-  );
-}
-
 /** One `<item>` of a Trakstar job feed, flattened. */
 export function parseTrakstarFeed(xml: string): Array<Record<string, string>> {
   const out: Array<Record<string, string>> = [];
@@ -2440,8 +2423,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // the second is about the company.
       warnings.push(
         `No expandable board found for: ${unresolved.join(", ")}. ` +
-          "Tried Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit. " +
+          "Tried Greenhouse, Lever, Ashby, Workable, BambooHR and Zoho Recruit. " +
           "They may use another ATS, or post under a different name.",
+      );
+    }
+    // Named rather than hidden: the caller may know that a board which answered to the name is the right one after all.
+    const refused = resolved.rejected.filter((r) => unresolved.includes(r.company));
+    if (refused.length) {
+      const why = (r: (typeof refused)[number]) =>
+        r.name
+          ? `names itself "${r.name}"`
+          : `names no company, and "${r.token}" is only the first word of "${r.company}"`;
+      warnings.push(
+        `Not used, because nothing shows the board is that company's: ` +
+          `${refused.map((r) => `${r.source}:${r.token} ${why(r)}`).join("; ")}. ` +
+          "Pass one in `boards` to read it anyway.",
       );
     }
   }
@@ -2672,11 +2668,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
+  /** What each board says it is called, where its payload names the employer rather than echoing the token. */
+  const statedNames = new Map<string, string>();
   let seen = 0;
 
   for (const { board, postings, reachable } of perBoard) {
     seen += postings.length;
     let fresh = 0;
+    if (STATES_EMPLOYER.has(board.source)) {
+      const company = postings.find((p) => p.company.trim())?.company.trim();
+      if (company && !nameIsToken(company, board.token)) statedNames.set(`${board.source}:${board.token}`, company);
+    }
 
     for (const posting of postings) {
       if (!posting.apply_url || !posting.title) continue;
@@ -2768,14 +2770,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     boardStats.push({ ...board, postings: postings.length, fresh, reachable });
   }
 
-  // A board that answered is a board worth remembering: the shipped catalog is
-  // a snapshot and will never hear about a company it did not have on export
-  // day, but a board reached once is one request away forever after. Boards
-  // only — nothing about the postings just read.
+  // A board that answered is remembered under the name it states, if any; boards only, never postings.
   recordLearnedBoards(
     boardStats
       .filter((b) => b.reachable)
-      .map((b) => ({ source: b.source, token: b.token, name: companyFromToken(b.token) })),
+      .map((b) => {
+        const stated = statedNames.get(`${b.source}:${b.token}`);
+        return stated
+          ? { source: b.source, token: b.token, name: stated, nameFromBoard: true }
+          : { source: b.source, token: b.token, name: companyFromToken(b.token) };
+      }),
   );
 
   // "We could not read this board" and "this company has no openings" are very
