@@ -1,0 +1,39 @@
+# Each entry is one reviewed finding (commit:file:rule:line); a public ATS board ID that is also a shipped catalog token, not a credential. See docs/public-release-audit.md.
+
+# Paylocity and ADP board IDs in the ADP live check and its expandBoards tests (2026-08-23)
+edc95f6a7b216c6c8c60d29830821b112593e75c:scripts/checkAts.ts:generic-api-key:35
+edc95f6a7b216c6c8c60d29830821b112593e75c:scripts/checkAts.ts:generic-api-key:40
+edc95f6a7b216c6c8c60d29830821b112593e75c:test/expandBoards.test.ts:generic-api-key:299
+edc95f6a7b216c6c8c60d29830821b112593e75c:test/expandBoards.test.ts:generic-api-key:312
+
+# Paylocity board ID in the expandBoards fixture for the 12-platform expansion (2026-08-23)
+2071c2bfac0da4a75ab83385594b4d68bdcd6b37:test/expandBoards.test.ts:generic-api-key:234
+
+# Paylocity board ID read from the path of a public recruiting.paylocity.com URL in a catalog test (2026-08-26)
+17133aa62053c6a1c89f746275962fcec8714f9e:test/catalog.test.ts:generic-api-key:203
+
+# Paylocity board ID in the posting-page expandBoards tests (2026-09-01)
+8969fead36709abefbd57bfc42d733e96ca749bf:test/expandBoards.test.ts:generic-api-key:2254
+8969fead36709abefbd57bfc42d733e96ca749bf:test/expandBoards.test.ts:generic-api-key:2264
+8969fead36709abefbd57bfc42d733e96ca749bf:test/expandBoards.test.ts:generic-api-key:2276
+
+# GoHire and Paylocity board IDs in a promoted validation-run contribution (2026-08-27)
+7943c739e86505852dba6a82e2d6971dcb4b0054:data/contributions/2026-08-27-validation-run.json:generic-api-key:24
+7943c739e86505852dba6a82e2d6971dcb4b0054:data/contributions/2026-08-27-validation-run.json:generic-api-key:49
+7943c739e86505852dba6a82e2d6971dcb4b0054:data/contributions/2026-08-27-validation-run.json:generic-api-key:164
+7943c739e86505852dba6a82e2d6971dcb4b0054:data/contributions/2026-08-27-validation-run.json:generic-api-key:169
+7943c739e86505852dba6a82e2d6971dcb4b0054:data/contributions/2026-08-27-validation-run.json:generic-api-key:239
+
+# SmartRecruiters board IDs in a promoted learned-boards contribution (2026-08-29)
+fe05c73129061aa617a0d86d83999b6f3a9a33e2:data/contributions/2026-08-29-learned-boards.json:generic-api-key:29
+fe05c73129061aa617a0d86d83999b6f3a9a33e2:data/contributions/2026-08-29-learned-boards.json:generic-api-key:189
+
+# ADP and Workable board IDs in the promoted issue #87 contribution (2026-09-04)
+3ceea55ab3b9e18becbc535c3133220c7267e5ad:data/contributions/2026-09-04-issue-87.json:generic-api-key:4
+3ceea55ab3b9e18becbc535c3133220c7267e5ad:data/contributions/2026-09-04-issue-87.json:generic-api-key:584
+
+# Workable and Lever board IDs in the 2026-08-26 validation-run output (2026-08-27 and 2026-08-28)
+aaf58d6f0e945a3ef10340138b974297ea08cf34:test-runs/2026-08-26/inverted-data-buckets.json:generic-api-key:297
+aaf58d6f0e945a3ef10340138b974297ea08cf34:test-runs/2026-08-26/inverted-data.json:generic-api-key:342
+aaf58d6f0e945a3ef10340138b974297ea08cf34:test-runs/2026-08-26/inverted-data.json:generic-api-key:794
+b999e3f6940337632020bf41802bd12961333bca:test-runs/2026-08-26/stale-google-8page/cell-swe-lever-google.json:generic-api-key:385

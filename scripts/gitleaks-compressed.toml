@@ -1,0 +1,15 @@
+# Gitleaks' built-in rules plus exact-value exceptions for reviewed false positives in decompressed .gz files; scripts/gitleaks.sh uses it for those scans only.
+[extend]
+useDefault = true
+
+# An industry label the generic rule reads as a value when the company name before it contains "api" (for example "Chapin School"); reviewed 2026-09-24.
+[[allowlists]]
+description = "Catalog industry label primary/secondary"
+targetRules = ["generic-api-key"]
+regexes = ['''^primary/secondary$''']
+
+# A French company-name word the LinkedIn client ID rule reads after a board token that contains "linkedin"; reviewed 2026-09-24.
+[[allowlists]]
+description = "Catalog company name ETABLISSEMENTS"
+targetRules = ["linkedin-client-id"]
+regexes = ['''^ETABLISSEMENTS$''']

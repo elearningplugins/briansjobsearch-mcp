@@ -30,6 +30,62 @@ package distribution has occurred.
 No history rewrite is indicated by these findings. A fresh secret scan should
 still be run immediately before publication because history may change.
 
+## Secret-scan baseline
+
+Baseline date: 2026-09-24. This is the reviewed starting point for the
+`secret-scan` workflow. It is not the pre-publication scan, which must be
+repeated against the exact candidate commit.
+
+- Scanner: Gitleaks 8.30.1 with its built-in rules, run through
+  `scripts/gitleaks.sh`. The release checksums file matches GitHub's asset
+  digests, and each pinned archive was verified against it.
+- Target: a fresh clone at `main` =
+  `f8cdbe1d8e34c80680198a5fb9d0570e3c8f7442`. Every remote branch and tag
+  (14 refs, 422 reachable commits) was included, and Gitleaks read the 343
+  commits that carry a patch (about 5.85 MB). A `--mirror` clone adds the 71
+  `refs/pull/*` refs that become fetchable when the repository is public. It
+  reached 434 commits, 350 of them with patches, and produced the same findings.
+- Before review: 22 `generic-api-key` findings, the same count and rule as the
+  2026-09-14 audit. They cover 14 distinct values in 9 commits dated 2026-08-23
+  to 2026-09-04. All of those commits predate that audit, and no later commit
+  adds a finding. The earlier report was not retained, so the findings could
+  not be compared fingerprint by fingerprint.
+- Review: every value is a board token in the shipped catalog, both at
+  audit-era `main` (`8704512`) and at the scanned commit. The values are
+  Paylocity and ADP UUIDs and Workable, SmartRecruiters, Lever, and GoHire
+  slugs. They appear in tests, the ADP live-check script, promoted contribution
+  records, and validation output. None is a credential. The earlier audit
+  counted the Paylocity UUID in `test/catalog.test.ts` separately, as a
+  URL-resolution parameter. It is the path segment of a public
+  `recruiting.paylocity.com` URL and also a catalog token. Either reading gives
+  the same conclusion.
+- `.gitleaksignore` lists exactly these 22 fingerprints, with one comment per
+  group giving its reason. After adding it, the clone and the mirror both
+  reported 0 findings.
+- Merge resolutions: a rescan with `--remerge-diff` covered all 71 merges,
+  including those reachable only from `refs/pull/*`. It produced the same 22
+  findings and nothing more. Five merges carry conflict-resolution content,
+  and none of it is flagged. No octopus merge exists.
+- Compressed catalog: `git log -p` treats `data/catalog/boards-v1.json.gz` as
+  binary, so the history scan never reads it. Each of its 17 committed versions
+  was decompressed and scanned with one JSON row per line. Every version
+  contains the same three findings, which are two distinct values, both false
+  positives:
+  - The industry label `primary/secondary`, which `generic-api-key` reads as a
+    value because the name before it contains "api" (for example "Chapin
+    School").
+  - The French company-name word `ETABLISSEMENTS`, which `linkedin-client-id`
+    reads after a board token that contains "linkedin".
+
+  A fingerprint cannot hold these values, because a row's line number moves
+  whenever rows are added. `scripts/gitleaks-compressed.toml` therefore allows
+  each value exactly, for its one rule, in decompressed `.gz` scans only. These
+  two public catalog strings are the only detected values reproduced anywhere.
+  With that file, every version scans clean.
+- The unredacted reports were used for this review only and were not retained.
+  Neither this document nor `.gitleaksignore` reproduces a detected
+  credential-shaped value.
+
 ## License, attribution, and provenance
 
 - Code remains MIT under `LICENSE`.
@@ -82,7 +138,14 @@ still be run immediately before publication because history may change.
 Changing repository visibility, publishing to npm, and publishing to the MCP
 Registry are separate external actions. The release workflow keeps public
 distribution disabled unless `BJS_PUBLISH_NPM=true` and the `release`
-environment gate are both configured. Before publication, rerun the secret
-scan and clean-clone checks against the exact commit, review GitHub repository
-metadata and access, and confirm that retaining the documented validation data
-is still the desired decision.
+environment gate are both configured. Before publication:
+
+- Rerun the secret scan against the exact commit, in a fresh clone that has
+  also fetched `refs/pull/*/head`. Those refs become public with the
+  repository.
+- Confirm that `.gitleaksignore` and `scripts/gitleaks-compressed.toml` hold
+  only reviewed entries.
+- Rerun the clean-clone checks against the exact commit.
+- Review GitHub repository metadata and access.
+- Confirm that retaining the documented validation data is still the desired
+  decision.
