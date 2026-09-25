@@ -168,15 +168,18 @@ uploading the detected secret as a public artifact.
 Before making the check required:
 
 1. Confirm a clean branch passes both the range scan and manual full-history scan.
-2. On a disposable branch, commit a scanner-provided fake test credential and
-   confirm the pull-request check fails.
-3. Remove the test commit rather than merging an allow-list for it.
-4. Confirm an existing reviewed ATS identifier remains ignored only at its
+2. Run `npm run test:secrets`, which the `gitleaks` job also runs every time.
+   It plants a generated fake token in a throwaway repository and confirms
+   the scan fails for each hiding place, including an ordinary commit, a
+   merge-conflict resolution and an earlier `.gz` version, without printing
+   the token. Nothing is pushed, so no fake credential lands in `refs/pull/*`,
+   where it would stay after the repository is public.
+3. Confirm an existing reviewed ATS identifier remains ignored only at its
    recorded fingerprint.
-5. Change the same file with a new secret-shaped value and confirm it fails.
-6. Confirm the scheduled/manual job scans all history rather than only the
+4. Change the same file with a new secret-shaped value and confirm it fails.
+5. Confirm the scheduled/manual job scans all history rather than only the
    default branch tip.
-7. Run `npm run lint:workflows` and the normal repository checks.
+6. Run `npm run lint:workflows` and the normal repository checks.
 
 Add the `gitleaks` job name to the `main` branch protection rules only after the
 workflow has passed on `main`. Require the branch to be up to date before merge,
@@ -212,7 +215,10 @@ For every new finding:
 5. Decide whether history rewriting is warranted; deletion from `HEAD` does not
    remove a credential from Git history.
 6. Document the remediation without reproducing the credential.
-7. If false positive, add only its exact fingerprint after review and record why.
+7. If false positive, record why after review. In history, add only its exact
+   fingerprint to `.gitleaksignore`. In a decompressed `.gz` file, add only
+   its exact, anchored value for that one rule to
+   `scripts/gitleaks-compressed.toml`.
 
 ## Final publication gate
 
@@ -224,6 +230,7 @@ Immediately before changing repository visibility:
 - [ ] The same scan, in a fresh clone after `git fetch origin '+refs/pull/*/head:refs/remotes/origin/pull/*'`, reports zero unreviewed findings.
 - [ ] The pinned version and checksums match the reviewed release.
 - [ ] `.gitleaksignore` contains only individually reviewed fingerprints.
+- [ ] `scripts/gitleaks-compressed.toml` contains only individually reviewed exact values, each anchored and limited to one rule.
 - [ ] The scan result is recorded in `docs/public-release-audit.md` without secret values.
 - [ ] `npm run check`, `npm test`, and `npm audit --omit=dev` pass.
 - [ ] After visibility changes, GitHub native scanning and push protection are verified.
