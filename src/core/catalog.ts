@@ -188,9 +188,9 @@ const CAREER_URL: Record<BoardSource, (token: string) => string> = {
   recruitee: (t) => `https://${t}.recruitee.com/`,
   workable: (t) => `https://apply.workable.com/${t}/`,
   jobdiva: (t) => `https://${t.split(":")[0]}.jobdiva.com/`,
-  // The region rides in the token: "acme" is .com, "acme:in" the Indian data centre (see ZOHO_REGIONS in zoho.ts).
   // One board, and its token is decorative.
   apple: () => "https://jobs.apple.com/en-us/search",
+  // The region rides in the token: "acme" is .com, "acme:in" the Indian data centre (see ZOHO_REGIONS in zoho.ts).
   zoho: (t) => {
     const at = t.lastIndexOf(":");
     const region = at < 0 ? "com" : t.slice(at + 1);

@@ -35,33 +35,54 @@ function normalizeIpv4Mapped(address: string): string {
   const mapped = lower.match(/^(?:::|(?:0{1,4}:){5})ffff:(.+)$/)?.[1];
   if (mapped === undefined) return lower;
   const hex = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (!hex) return mapped;
+  // Anything else after ffff is not an IPv4 address, so the whole address is read as IPv6.
+  if (!hex) return isIP(mapped) === 4 ? mapped : lower;
   const [high, low] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
-/** True for loopback, private, link-local, and metadata addresses. */
+/** An IPv6 address as its eight 16-bit groups, with any IPv4 tail folded in; null when it is not IPv6. */
+function ipv6Groups(address: string): number[] | null {
+  let text = address.toLowerCase().split("%")[0];
+  if (isIP(text) !== 6) return null;
+  const tail = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (tail) {
+    const [a, b, c, d] = tail.slice(1).map(Number);
+    text = `${text.slice(0, tail.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, rest] = text.split("::");
+  const parse = (part: string | undefined) => (part ? part.split(":").map((group) => parseInt(group, 16)) : []);
+  const before = parse(head);
+  const after = parse(rest);
+  const gap = rest === undefined ? [] : new Array<number>(8 - before.length - after.length).fill(0);
+  return [...before, ...gap, ...after];
+}
+
+/** True for any address that is not public unicast: loopback, private, link-local, reserved, documentation. */
 export function isPrivateIp(address: string): boolean {
   const ip = normalizeIpv4Mapped(address);
-  if (ip === "::1" || ip === "0:0:0:0:0:0:0:1") return true;
   if (ip.includes(":")) {
-    const lower = ip.toLowerCase();
-    if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // unique local
-    if (lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb"))
-      return true; // link-local
-    return false;
+    const groups = ipv6Groups(ip);
+    if (!groups) return true;
+    const [first, second] = groups;
+    // Only global unicast, 2000::/3, is public; "::", loopback, fc00::/7, fe80::/10 and ff00::/8 fall outside.
+    if ((first & 0xe000) !== 0x2000) return true;
+    // Inside it: Teredo and IETF (2001::/23), documentation (2001:db8::/32, 3fff::/20), 6to4 (2002::/16).
+    if (first === 0x2001 && (second < 0x0200 || second === 0x0db8)) return true;
+    if (first === 0x2002) return true;
+    return first === 0x3fff && second < 0x1000;
   }
   const parts = ip.split(".").map((p) => Number(p));
   if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) return true;
-  const [a, b] = parts;
-  if (a === 0) return true;
-  if (a === 10) return true;
-  if (a === 127) return true;
+  const [a, b, c] = parts;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true; // this network, private, loopback, multicast and reserved
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  return false;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF assignments and TEST-NET-1
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  return (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113); // TEST-NET-2 and -3
 }
 
 function isBlockedHostname(hostname: string): boolean {

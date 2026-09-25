@@ -103,7 +103,8 @@ test("isPrivateIp catches common ranges", () => {
   assert.equal(isPrivateIp("fc00::1"), true);
   assert.equal(isPrivateIp("fd12::1"), true);
   assert.equal(isPrivateIp("fe80::1"), true);
-  assert.equal(isPrivateIp("2001:db8::1"), false);
+  assert.equal(isPrivateIp("2001:db8::1"), true, "documentation space is not public");
+  assert.equal(isPrivateIp("2606:4700::1111"), false);
   assert.equal(isPrivateIp("not-an-ip"), true);
   assert.equal(isPrivateIp("1.2.3"), true);
   assert.equal(isPrivateIp("1.2.3.256"), true);
@@ -222,15 +223,20 @@ describe("the guarded dispatcher checks addresses as each socket opens", () => {
 });
 
 /** The private ranges SECURITY.md promises to block, as a reference model for isPrivateIp. */
-function privateV4(a: number, b: number): boolean {
+function privateV4(a: number, b: number, c: number): boolean {
   return (
     a === 0 ||
     a === 10 ||
     a === 127 ||
+    a >= 224 ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
   );
 }
 
@@ -245,12 +251,12 @@ test("property: an IPv4 address is private exactly when it falls in a blocked ra
   fc.assert(
     fc.property(first, second, octet, octet, (a, b, c, d) => {
       const address = `${a}.${b}.${c}.${d}`;
-      assert.equal(isPrivateIp(address), privateV4(a, b), address);
-      assert.equal(isPrivateIp(`::ffff:${address}`), privateV4(a, b), `::ffff:${address}`);
+      assert.equal(isPrivateIp(address), privateV4(a, b, c), address);
+      assert.equal(isPrivateIp(`::ffff:${address}`), privateV4(a, b, c), `::ffff:${address}`);
       // The same address as URL parsing writes it: two hex groups after ::ffff:.
       const hex = `::ffff:${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-      assert.equal(isPrivateIp(hex), privateV4(a, b), hex);
-      assert.equal(isPrivateIp(`0:0:0:0:0:ffff:${address}`), privateV4(a, b), `long form of ${address}`);
+      assert.equal(isPrivateIp(hex), privateV4(a, b, c), hex);
+      assert.equal(isPrivateIp(`0:0:0:0:0:ffff:${address}`), privateV4(a, b, c), `long form of ${address}`);
     }),
     { numRuns: 2000 },
   );
@@ -264,20 +270,68 @@ test("an address that is not four whole octets in range is treated as private", 
   assert.equal(isPrivateIp("1.2.3.0"), false);
 });
 
-test("IPv6 loopback, unique-local and link-local are private, and nothing merely ending like them is", () => {
-  for (const address of ["::1", "0:0:0:0:0:0:0:1", "fc00::1", "fd12::1", "fe80::1", "fe9f::1", "FEA0::1", "feb0::1"]) {
+test("IPv6 outside public unicast is private, and a public address merely ending like one is not", () => {
+  for (const address of [
+    "::",
+    "0:0:0:0:0:0:0:0",
+    "::1",
+    "0:0:0:0:0:0:0:1",
+    "fc00::1",
+    "fd12::1",
+    "fe80::1",
+    "fe9f::1",
+    "FEA0::1",
+    "feb0::1",
+    "fe80::1%eth0",
+    "fec0::1",
+    "ff02::1",
+    "::a00:1",
+    "64:ff9b::a00:1",
+    "2001:db8::1",
+    "2001::1",
+    "2002:a00:1::1",
+    "3fff::1",
+  ]) {
     assert.equal(isPrivateIp(address), true, address);
   }
-  for (const address of [
-    "2001:db8::fe8",
-    "2001:db8::fe9",
-    "2001:db8::fea",
-    "2001:db8::feb",
-    "fec0::1",
-    "2606:4700::1111",
-  ]) {
+  for (const address of ["2606:4700::fe8", "2606:4700::fe9", "2a00:1450::fea", "2a00:1450::feb", "2606:4700::1111"]) {
     assert.equal(isPrivateIp(address), false, address);
   }
+});
+
+/** Public unicast IPv6 as a reference model: 2000::/3 less Teredo and IETF, documentation and 6to4 ranges. */
+function publicV6(groups: number[]): boolean {
+  const [first, second] = groups;
+  if ((first & 0xe000) !== 0x2000) return false;
+  if (first === 0x2001 && (second < 0x0200 || second === 0x0db8)) return false;
+  if (first === 0x2002) return false;
+  return !(first === 0x3fff && second < 0x1000);
+}
+
+test("property: an IPv6 address is public exactly when it is public unicast, however it is compressed", () => {
+  const group = fc.oneof(
+    fc.integer({ min: 0, max: 0xffff }),
+    fc.constantFrom(0, 0x1fff, 0x2000, 0x2001, 0x2002, 0x3fff, 0x4000, 0x01ff, 0x0200, 0x0db8, 0x0fff, 0x1000, 0xfe80),
+  );
+  fc.assert(
+    fc.property(fc.array(group, { minLength: 8, maxLength: 8 }), (groups) => {
+      const full = groups.map((g) => g.toString(16)).join(":");
+      // Every run of zeros as "::", the form a URL or a resolver writes.
+      const compressed = full.replace(/(^|:)0(:0)+(:|$)/, "::").replace(/^:([^:])/, "::$1");
+      const mapped = groups.slice(0, 6).every((g, i) => g === (i === 5 ? 0xffff : 0));
+      if (mapped) return;
+      assert.equal(isPrivateIp(full), !publicV6(groups), full);
+      assert.equal(isPrivateIp(compressed), !publicV6(groups), compressed);
+    }),
+    { numRuns: 2000 },
+  );
+});
+
+test("the unspecified address is refused as a literal and as a name's answer", async () => {
+  await assert.rejects(assertPublicHttpUrl("http://[::]/"), UnsafeUrlError);
+  await assert.rejects(assertPublicHttpUrl("http://0.0.0.0/"), UnsafeUrlError);
+  setDnsLookupForTests(async () => ({ address: "::" }));
+  await assert.rejects(assertPublicHttpUrl("https://anywhere.example/"), /Blocked IP for anywhere\.example: ::/);
 });
 
 test("local names and bracketed private literals are refused, with the reason", async () => {
@@ -338,9 +392,9 @@ test("the guarded dispatcher refuses a public address on a port that is not for 
 
 test("an IPv4-mapped address is read only when it is exactly that form", () => {
   assert.equal(isPrivateIp("0000:0000:0000:0000:0000:ffff:10.0.0.1"), true, "a long form with full groups");
-  assert.equal(isPrivateIp("2001:db8::ffff:a00:1"), false, "ffff inside another address is not a mapping");
-  assert.equal(isPrivateIp("::ffff:1:2:a00:1"), false, "more than two groups after ffff is not an IPv4 address");
-  assert.equal(isPrivateIp("::ffff:a00:1:5"), false);
+  assert.equal(isPrivateIp("2606:4700::ffff:a00:1"), false, "ffff inside a public address is not a mapping");
+  assert.equal(isPrivateIp("::ffff:1:2:a00:1"), true, "more than two groups after ffff is IPv6 outside public space");
+  assert.equal(isPrivateIp("::ffff:a00:1:5"), true);
 });
 
 test("each private range ends exactly where it should", () => {
@@ -383,5 +437,27 @@ test("the guarded dispatcher refuses a private IPv6 literal on an allowed port",
     );
   } finally {
     setAllowedPortsForTests(null);
+  }
+});
+
+test("the guarded dispatcher refuses a service bound to the unspecified address, by literal and by name", async () => {
+  const server = createServer((_request, response) => response.end("LOCAL"));
+  await new Promise<void>((resolve) => server.listen(0, "::", resolve));
+  const port = (server.address() as AddressInfo).port;
+  setAllowedPortsForTests([port]);
+  try {
+    // Without the guard the service answers, so each refusal below is the guard's.
+    assert.equal(await (await undiciFetch(`http://[::1]:${port}/`)).text(), "LOCAL");
+    await assert.rejects(undiciFetch(`http://[::]:${port}/`, { dispatcher: publicOnlyDispatcher }), (error: Error) =>
+      /Blocked destination: :::/.test(String((error as { cause?: unknown }).cause)),
+    );
+    setDnsLookupForTests(async () => ({ address: "::" }));
+    await assert.rejects(
+      undiciFetch(`http://unspecified.example:${port}/`, { dispatcher: publicOnlyDispatcher }),
+      (error: Error) => /Blocked IP for unspecified\.example: ::/.test(String((error as { cause?: unknown }).cause)),
+    );
+  } finally {
+    setAllowedPortsForTests(null);
+    await new Promise((resolve) => server.close(resolve));
   }
 });

@@ -24,11 +24,7 @@ afterEach(() => {
   resetBoardCache();
 });
 
-// expand_boards reads a whole board, but only once it knows the token — and
-// tokens come from search results. A company whose indexed postings do not match
-// your query is invisible, and so is everything on its board. Alteva RCM showed
-// it: 39 postings, almost all medical coding, so no QA search ever surfaced the
-// company while two QA roles sat there.
+// A board is read only once its token is known: Alteva RCM's coding postings hid its QA roles from search.
 
 test("a division name runs together, which is how the token is usually registered", () => {
   // "Alteva RCM" is served at "altevarcm"; "alteva" 404s.
@@ -41,8 +37,7 @@ test("legal suffixes are dropped, and the stripped form is preferred", () => {
   const candidates = tokenCandidates("Sauce Labs Inc.");
   assert.ok(candidates.includes("saucelabs"));
   assert.ok(tokenCandidates("Novara LLC").includes("novara"));
-  // "saucelabsinc" is still offered, because some boards add a suffix back to
-  // claim a name already taken — but only after the stripped form is tried.
+  // "saucelabsinc" is still offered, since boards add a suffix back to claim a taken name, but only after "saucelabs".
   assert.ok(candidates.indexOf("saucelabs") < candidates.indexOf("saucelabsinc"));
 });
 
@@ -53,8 +48,7 @@ test("hyphenated and single-word forms are both offered", () => {
 });
 
 test("suffixes are tried in both directions", () => {
-  // Stripping alone found Alteva RCM at "altevarcm" and missed Machinify, whose
-  // board is "machinifyinc" because "machinify" was already taken.
+  // Stripping alone missed Machinify, whose board is "machinifyinc" because "machinify" was taken.
   const candidates = tokenCandidates("Machinify");
   assert.ok(candidates.includes("machinify"));
   assert.ok(candidates.includes("machinifyinc"), `missing machinifyinc: ${candidates.join(", ")}`);
@@ -107,9 +101,7 @@ test("Embrace Software resolves on Zoho Recruit via the Careers portal", async (
   );
 });
 
-// ---------------------------------------------------------------------------
-// Catalog-first probe order (#8)
-// ---------------------------------------------------------------------------
+// Catalog-first probe order (#8).
 
 const CATALOG: CatalogRow[] = [
   {
@@ -131,9 +123,7 @@ test("a catalogued company is probed at its known board first", () => {
 test("the catalog only reorders the probes — every guess is still tried after it", () => {
   const blind = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], []);
   const guided = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], CATALOG);
-  // Not necessarily longer: "second-nature" is also one of the blind token
-  // guesses, so the catalog hit dedupes against it. What must hold is that the
-  // certain probe is first and nothing was taken away.
+  // "second-nature" is also a blind guess and dedupes against the catalog hit; the catalog probe must come first.
   assert.deepEqual(guided[0], { source: "ashby", token: "second-nature", basis: "dataset" });
   assert.ok(guided.length >= blind.length);
   for (const guess of blind) {
@@ -145,11 +135,9 @@ test("the catalog only reorders the probes — every guess is still tried after 
 });
 
 test("a catalogued board on a platform that cannot be probed is not offered as one", () => {
-  // SmartRecruiters has no name probe; pretending otherwise would resolve a
-  // company to a board nothing had confirmed exists.
+  // SmartRecruiters has no name probe, so a catalogued board there could never be confirmed.
   const candidates = probeCandidates("BigCo", ["greenhouse", "lever", "ashby"], CATALOG);
-  // "bigco" is still a blind token guess on the probeable platforms; what must
-  // not appear is the catalogued SmartRecruiters board itself.
+  // "bigco" is still guessed on probeable platforms; the catalogued SmartRecruiters board must not appear.
   assert.equal(
     candidates.some((c) => String(c.source) === "smartrecruiters"),
     false,
