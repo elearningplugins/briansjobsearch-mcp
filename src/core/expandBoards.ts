@@ -441,11 +441,17 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("myworkdayjobs.com")) {
     // .../en-US/<site>/job/... — the tenant lives in the hostname.
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
-    // The site is the first segment that is neither a locale nor the literal
-    // "job" path that precedes a posting. Skipping anything *starting* with
-    // "job" also skipped 44 boards whose site is itself named "jobs".
-    const site = segments.find((s2) => !/^[a-z]{2}-[A-Z]{2}$/.test(s2) && s2 !== "job" && s2 !== "en-US");
-    return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+    // The API path /wday/cxs/<tenant>/<site>/... names the site fourth.
+    if (segments[0] === "wday" && segments[1] === "cxs") {
+      return segments[3] ? { source: "workday", token: `${tenantHost}/${segments[3]}` } : null;
+    }
+    // A leading locale (en-US, en-us, es, ar) precedes the site, but a two-letter site such as /aa or /co/job/... is itself the board.
+    const leadingLocale = /^[a-z]{2}(-[a-z]{2})?$/i.test(segments[0] ?? "") && segments[1] && segments[1] !== "job";
+    const path = leadingLocale ? segments.slice(1) : segments;
+    // Skipping only the literal "job", not anything starting with it, keeps the 44 boards whose site is named "jobs".
+    const site = path.find((s2) => !/^[a-z]{2}-[a-z]{2}$/i.test(s2) && s2 !== "job");
+    // A dotted segment is a crawled file (robots.txt, llms.txt) or a truncated "..." display URL, never a site.
+    return site && !site.includes(".") ? { source: "workday", token: `${tenantHost}/${site}` } : null;
   }
   // JobDiva hosts every client portal on its own numbered hosts, and keys the
   // board on an opaque "a" token that the portal URL carries in the open. So

@@ -1,0 +1,150 @@
+import test, { afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
+
+import {
+  blocksForPrefix,
+  boardLiveness,
+  boardsFromCdx,
+  commonCrawlBoards,
+  fallbackBoardName,
+  latestCrawl,
+  liveBoards,
+} from "../src/core/commonCrawl.js";
+import type { BoardRef } from "../src/core/expandBoards.js";
+import { urlOf } from "./helpers/urlOf.js";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+/** A CDX line as the index stores it: SURT key, timestamp, then a JSON record. */
+const cdx = (surt: string, url: string) => `${surt} 20260901000000 {"url": "${url}", "status": "200"}`;
+
+test("the newest crawl is the one collinfo sorts last, whatever order it lists them in", () => {
+  const collinfo = [
+    { id: "CC-MAIN-2026-34" },
+    { id: "CC-MAIN-2026-39" },
+    { id: "CC-MAIN-2025-51" },
+    { id: "not-a-crawl" },
+  ];
+  assert.equal(latestCrawl(collinfo), "CC-MAIN-2026-39");
+  assert.equal(latestCrawl({ unexpected: true }), null);
+});
+
+test("a prefix is read from the block before its first key, which can begin mid-block, through its last", () => {
+  const index = [
+    "co,lever,api)/x 1\tcdx-00001.gz\t0\t10\t1",
+    "co,lever,jobs)/acme 1\tcdx-00001.gz\t10\t20\t2",
+    "co,lever,jobs)/zeta 1\tcdx-00001.gz\t30\t40\t3",
+    "co,lever,www)/ 1\tcdx-00001.gz\t70\t50\t4",
+  ];
+  assert.deepEqual(
+    blocksForPrefix(index, "co,lever,jobs)").map((b) => b.offset),
+    [0, 10, 30],
+  );
+  // A prefix no block begins with still lives inside the block before where it would sort.
+  assert.deepEqual(
+    blocksForPrefix(index, "co,lever,eu,jobs)").map((b) => b.offset),
+    [0],
+  );
+});
+
+test("CDX lines become one board each, deduplicated case-insensitively, with crawled files and other hosts left out", () => {
+  const text = [
+    cdx("co,lever,jobs)/acme/1", "https://jobs.lever.co/acme/1"),
+    cdx("co,lever,jobs)/acme/2", "https://jobs.lever.co/Acme/2"),
+    cdx("co,lever,jobs)/beta", "https://jobs.lever.co/beta"),
+    cdx("com,myworkdayjobs,acme,wd5)/robots.txt", "https://acme.wd5.myworkdayjobs.com/robots.txt"),
+    cdx("co,lever,www)/", "https://www.lever.co/"),
+    "co,lever,jobs)/broken 20260901000000 {not json",
+  ].join("\n");
+  const boards = boardsFromCdx(text, "co,lever,jobs)");
+  assert.deepEqual([...boards.keys()], ["lever:acme", "lever:beta"]);
+  assert.equal(boardsFromCdx(text, "com,myworkdayjobs,").size, 0);
+});
+
+test("a stand-in name is read from a slug token, and an opaque token is left unnamed rather than guessed", () => {
+  assert.equal(fallbackBoardName("workday", "adient.wd3/external"), "Adient");
+  assert.equal(fallbackBoardName("zoho", "access-hr:eu"), "Access HR");
+  assert.equal(fallbackBoardName("ultipro", "ABO1001ABODA/eda8a0af-a107-4b3b-9a80-04988433d7fe"), "");
+  assert.equal(fallbackBoardName("paylocity", "0005a0af-b8ae-4a24-9ae3-458109fffbda"), "");
+});
+
+test("only boards that answer are kept, and a board whose check failed is left for a later run", async () => {
+  const boards: BoardRef[] = [
+    { source: "lever", token: "live" },
+    { source: "lever", token: "gone" },
+    { source: "ashby", token: "flaky" },
+    { source: "greenhouse", token: "named" },
+  ];
+  const result = await liveBoards(boards, {
+    budgetMs: 5_000,
+    gapMs: 0,
+    check: async (ref) => {
+      if (ref.token === "flaky") throw new Error("socket hang up");
+      if (ref.token === "named") return { live: true, name: "Named Inc" };
+      return { live: ref.token === "live" };
+    },
+  });
+  assert.deepEqual(result.rows.map((r) => [r.source, r.token, r.name]).sort(), [
+    ["greenhouse", "named", "Named Inc"],
+    ["lever", "live", "Live"],
+  ]);
+  assert.equal(result.dead, 1);
+  assert.equal(result.unchecked, 1);
+});
+
+test("one platform never has two checks in flight, however many boards it has queued", async () => {
+  const inFlight = new Map<string, number>();
+  let worst = 0;
+  const boards: BoardRef[] = Array.from({ length: 12 }, (_, i) => ({ source: "lever", token: `b${i}` }));
+  await liveBoards(boards, {
+    budgetMs: 5_000,
+    gapMs: 0,
+    workers: 6,
+    check: async (ref) => {
+      const now = (inFlight.get(ref.source) ?? 0) + 1;
+      inFlight.set(ref.source, now);
+      worst = Math.max(worst, now);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight.set(ref.source, now - 1);
+      return { live: true };
+    },
+  });
+  assert.equal(worst, 1);
+});
+
+test("a board's stated name is used, a name that only restates the token is not, and SmartRecruiters needs postings to count", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    if (url.includes("boards-api.greenhouse.io/v1/boards/acme")) return Response.json({ name: "Acme Robotics" });
+    if (url.includes("boards-api.greenhouse.io/v1/boards/plain")) return Response.json({ name: "plain" });
+    if (url.includes("api.smartrecruiters.com")) return Response.json({ totalFound: 0, content: [] });
+    return new Response("not found", { status: 404 });
+  }) as typeof fetch;
+  assert.deepEqual(await boardLiveness({ source: "greenhouse", token: "acme" }), { live: true, name: "Acme Robotics" });
+  assert.deepEqual(await boardLiveness({ source: "greenhouse", token: "plain" }), { live: true, name: undefined });
+  assert.equal((await boardLiveness({ source: "greenhouse", token: "missing" })).live, false);
+  assert.equal((await boardLiveness({ source: "smartrecruiters", token: "Anything" })).live, false);
+});
+
+test("a crawl is read through cluster.idx and byte ranges of the shards, never the query server", async () => {
+  const block = gzipSync(
+    Buffer.from(cdx("io,greenhouse,job-boards)/acme/jobs/1", "https://job-boards.greenhouse.io/acme/jobs/1")),
+  );
+  const requested: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = urlOf(input);
+    requested.push(url);
+    if (url.endsWith("/cluster.idx")) {
+      return new Response(`io,greenhouse,job-boards)/acme 1\tcdx-00042.gz\t0\t${block.length}\t1\n`);
+    }
+    assert.equal(new Headers(init?.headers).get("range"), `bytes=0-${block.length - 1}`);
+    return new Response(block, { status: 206 });
+  }) as typeof fetch;
+  const boards = await commonCrawlBoards("CC-MAIN-2026-39", { fetchImpl, gapMs: 0 });
+  assert.deepEqual([...boards.values()], [{ source: "greenhouse", token: "acme" }]);
+  assert.ok(requested.every((u) => u.startsWith("https://data.commoncrawl.org/cc-index/collections/CC-MAIN-2026-39/")));
+});
