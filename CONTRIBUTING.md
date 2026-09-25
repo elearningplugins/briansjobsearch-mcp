@@ -136,10 +136,11 @@ fold it in with `npm run catalog:promote -- <file>`.
 
 A board's name is the one it states about itself. `npm run boards:audit -- --out <file> --review <file>`
 reads every shipped Zoho board's own name. `--out` gets a rename for each
-contributed row whose board names a different company; `--review` gets the
-rows where the company dataset and the board disagree, which may be a legal
-name rather than a stranger. Read both, then apply with
-`npm run catalog:rename -- <file>`.
+contributed row whose board names a different company; read it, then apply it
+with `npm run catalog:rename -- <file>`. `--review` lists the rows where the
+company dataset and the board disagree. Most are a legal name, a rebrand or a
+parent company, and a row's name is only read when someone looks a company up
+by name, so leave them unless one is plainly another company's board.
 
 `knip.jsonc` names every entry point — both executables, the package's
 public entry, the tests and their helpers, and the maintenance scripts. An
