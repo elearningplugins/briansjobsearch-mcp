@@ -37,6 +37,7 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
       headers: { accept: "text/html" },
       timeoutMs: 12_000,
       retries: 1,
+      publicOnly: true,
     });
 
     if (response.status === 404 || response.status === 410) {

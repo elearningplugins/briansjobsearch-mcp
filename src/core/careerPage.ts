@@ -197,7 +197,7 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
   const fetchPage =
     opts.fetch ??
     (async (target: string) => {
-      const res = await httpText(target, { timeoutMs: 20_000, retries: 1 });
+      const res = await httpText(target, { timeoutMs: 20_000, retries: 1, publicOnly: true });
       return { ok: res.ok, status: res.status, text: res.text.slice(0, MAX_PAGE_BYTES) };
     });
 

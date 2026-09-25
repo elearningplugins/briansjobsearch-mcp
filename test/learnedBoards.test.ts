@@ -179,6 +179,49 @@ test("recording is additive across runs, and a repeat does not duplicate", () =>
   assert.equal(numentica.last_seen, new Date(T2).toISOString());
 });
 
+test("a name the board states replaces a guessed one, and the correction survives a re-read", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned-boards.jsonl");
+  const shipped = () => false;
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hello Starling" }], {
+    path,
+    now: T1,
+    shipped,
+  });
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hello" }], { path, now: T2, shipped });
+  assert.equal(readLearned(path)[0]?.name, "Hello Starling", "a name that is only another guess does not replace one");
+
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hitch", nameFromBoard: true }], {
+    path,
+    now: T2,
+    shipped,
+  });
+  resetLearnedCache();
+  const read = readLearned(path);
+  assert.equal(read.length, 1);
+  assert.equal(read[0]?.name, "Hitch");
+  assert.equal(read[0]?.first_seen, new Date(T1).toISOString(), "the first sighting is kept");
+});
+
+test("a stated name that is already the known name writes nothing, and a nameless board is filled in without a write", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const path = join(dir, "learned-boards.jsonl");
+  const shipped = () => false;
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-same", name: "Same Co" }], { path, now: T1, shipped });
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-blank" }], { path, now: T1, shipped });
+  const before = readFileSync(path, "utf8");
+  assert.ok(before.includes('"name":""'), "a board seen with no name is kept with an empty one");
+
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-same", name: "Same Co", nameFromBoard: true }], {
+    path,
+    now: T2,
+    shipped,
+  });
+  recordLearnedBoards([{ source: "zoho", token: "zzfixture-blank", name: "Blank Co" }], { path, now: T2, shipped });
+  assert.equal(readFileSync(path, "utf8"), before, "neither sighting is worth a disk write");
+  assert.equal(readLearned(path).find((b) => b.token === "zzfixture-blank")?.name, "Blank Co");
+});
+
 test("a board the shipped catalog already holds is not learned again", () => {
   // The store is the other half of the catalog: what the export lacks. A sweep
   // reads the export, so without this it re-learned every board it read — one

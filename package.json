@@ -16,7 +16,7 @@
   "homepage": "https://github.com/elearningplugins/briansjobsearch-mcp#readme",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.18.1"
   },
   "bin": {
     "bjs": "dist/src/cli/index.js",
@@ -58,6 +58,7 @@
     "catalog:export": "npm run build && node dist/scripts/catalogExport.js",
     "catalog:promote": "npm run build && node dist/scripts/catalogPromote.js",
     "catalog:rename": "npm run build && node dist/scripts/catalogRename.js",
+    "boards:audit": "npm run build && node dist/scripts/boardsAudit.js",
     "test:zoho": "npm run build && BJS_LEARNED_BOARDS=\"${TMPDIR:-/tmp}/bjs-test-learned-$$.jsonl\" node --test dist/test/zoho.test.js",
     "test:mutation": "stryker run",
     "test:mutation:file": "node scripts/mutation.mjs",
@@ -75,6 +76,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.30.0",
+    "undici": "^7.30.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

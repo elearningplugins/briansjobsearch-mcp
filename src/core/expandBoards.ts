@@ -3,6 +3,7 @@ import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
 import { jobId } from "./normalize.js";
+import { decodeEntities } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
@@ -10,6 +11,7 @@ import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
 import { classifyWorkplace, countryFromAlpha2, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
+import { nameIsToken } from "./boardIdentity.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import {
@@ -20,14 +22,23 @@ import {
   rememberUnreachable,
 } from "./boardCache.js";
 import {
+  assertZohoHost,
   isZohoCareersPortal,
   parseZohoCompanyName,
   parseZohoDateOpened,
   parseZohoJobsList,
+  splitZohoToken,
+  ZOHO_OWN_DOMAIN,
+  ZOHO_REGIONS,
+  zohoHost,
   zohoPublishedJobs,
   zohoTitleSlug,
 } from "./zoho.js";
+import { assertBoardHost } from "./safeUrl.js";
 import type { Job, Workplace } from "./types.js";
+
+// Re-exported so the readers that already import these from here keep working.
+export { decodeEntities, splitZohoToken, ZOHO_REGIONS, zohoHost };
 
 /**
  * The ATS platforms that publish a whole board *with a publish timestamp*. The
@@ -57,15 +68,6 @@ async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]
     return null;
   }
 }
-
-/**
- * Zoho's data centres. `.com` is the default and stays unqualified in a token,
- * so every board token already in use keeps working unchanged.
- *
- * Ordered longest-first: `.com.au` has to be tested before `.com`, or an
- * Australian board reads as a `.com` one named "acme.zohorecruit".
- */
-export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
 
 /**
  * First path segments that are a platform talking about itself.
@@ -101,27 +103,6 @@ const RESERVED_PATHS = new Set([
   "robots.txt",
   "sitemap.xml",
 ]);
-
-/**
- * The host a Zoho token names.
- *
- * Three shapes, and a dot is what tells them apart: "acme" is a .com board,
- * "acme:in" is the Indian data centre, and "careers.facctum.com" is a career
- * site Zoho serves on the company's own domain — a whole host, used as it is.
- */
-export function zohoHost(token: string): string {
-  const [sub, region] = splitZohoToken(token);
-  if (sub.includes(".")) return sub;
-  return `${sub}.zohorecruit.${region}`;
-}
-
-/** Splits "acme:in" into its subdomain and region, defaulting to .com. */
-export function splitZohoToken(token: string): [string, string] {
-  const at = token.lastIndexOf(":");
-  if (at < 0) return [token, "com"];
-  const region = token.slice(at + 1);
-  return (ZOHO_REGIONS as readonly string[]).includes(region) ? [token.slice(0, at), region] : [token, "com"];
-}
 
 /** join.com serves five jobs a page; cap the paging so one board cannot run away. */
 const MAX_JOIN_PAGES = 20;
@@ -187,6 +168,16 @@ export const BOARD_SOURCES = [
 ] as const;
 
 export type BoardSource = (typeof BOARD_SOURCES)[number];
+
+/** Platforms whose payload names the employer, so a posting's company is the board's own statement. */
+const STATES_EMPLOYER: ReadonlySet<BoardSource> = new Set([
+  "greenhouse",
+  "smartrecruiters",
+  "breezy",
+  "jobscore",
+  "workable",
+  "zoho",
+]);
 
 export interface BoardRef {
   source: BoardSource;
@@ -964,6 +955,7 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ limit: 20, offset, searchText: "" }),
+      publicOnly: true,
       timeoutMs: 25_000,
       retries: 1,
     });
@@ -1394,7 +1386,7 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
   const url =
     `https://${host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions` +
     `?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${encodeURIComponent(site)},limit=200`;
-  const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1 });
+  const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1, publicOnly: true });
   if (!response.ok) return null;
 
   const payload = rec(await response.json());
@@ -1753,38 +1745,6 @@ async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
       dayResolutionOnly: true,
     };
   });
-}
-
-/**
- * Turns HTML entities back into the characters they stand for.
- *
- * Stripping tags is not the same as decoding text: an XML or RSS feed that
- * escapes its content leaves `&amp;` behind once the tags are gone, so a title
- * reaches the report reading "Java &amp; AWS Full Stack Developer". Only the
- * five XML predefined entities plus numeric references are handled, which is
- * all a feed can legally contain without declaring more.
- */
-export function decodeEntities(text: string): string {
-  return (
-    text
-      .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-      .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
-      .replace(/&nbsp;/gi, " ")
-      // Dashes and quotes employers actually type. &mdash; is the one that
-      // matters most here: Esri writes its pay as "$79,664 &mdash; $133,120 USD",
-      // and left undecoded the range falls apart and only the top figure is read
-      // — which reports the ceiling of a band as if it were the salary.
-      .replace(/&[mn]dash;/gi, "\u2014")
-      .replace(/&hellip;/gi, "…")
-      .replace(/&[lr]squo;/gi, "'")
-      .replace(/&[lr]dquo;/gi, '"')
-      .replace(/&quot;/gi, '"')
-      .replace(/&apos;|&#39;/gi, "'")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">")
-      // Ampersand last, so "&amp;lt;" does not become "<".
-      .replace(/&amp;/gi, "&")
-  );
 }
 
 /** One `<item>` of a Trakstar job feed, flattened. */
@@ -2180,7 +2140,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
  */
 async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   const url = `https://${zohoHost(token)}/jobs/Careers`;
-  const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
+  const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1, publicOnly: true }));
   if (!page.ok) return null;
   // A catch-all or marketing response without the Careers embed is not a board.
   if (!isZohoCareersPortal(page.text)) return null;
@@ -2206,13 +2166,40 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
 async function attachZohoDates(postings: RawPosting[]): Promise<void> {
   const need = postings.filter((p) => p.apply_url && !p.posted_at).slice(0, MAX_ZOHO_DATE_LOOKUPS);
   await mapLimit(need, 8, async (posting) => {
+    // Checked like its board, since a host can resolve somewhere else by the time its detail pages are asked for.
+    try {
+      await assertZohoHost(new URL(posting.apply_url).hostname);
+    } catch {
+      return;
+    }
     const res = await boardCache.run(posting.apply_url, () =>
-      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0 }),
+      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0, publicOnly: true }),
     );
     if (!res.ok) return;
     const opened = parseZohoDateOpened(res.text);
     if (opened) posting.posted_at = opened;
   });
+}
+
+/** Where a platform lets a token name a host, that host and the platform's own domain; null where a token cannot. */
+function tokenHost(ref: BoardRef): { host: string; own: RegExp } | null {
+  if (ref.source === "zoho") return { host: zohoHost(ref.token), own: ZOHO_OWN_DOMAIN };
+  if (ref.source === "oracle") return { host: ref.token.split(":")[0] ?? "", own: /\.oraclecloud\.com$/i };
+  if (ref.source === "workday")
+    return { host: `${ref.token.split("/")[0] ?? ""}.myworkdayjobs.com`, own: /\.myworkdayjobs\.com$/i };
+  return null;
+}
+
+/** Whether a token's host fails the rule a caller's URL is held to (SECURITY.md); a check that errors refuses. */
+async function unsafeTokenHost(ref: BoardRef): Promise<boolean> {
+  const named = tokenHost(ref);
+  if (!named) return false;
+  try {
+    await assertBoardHost(named.host, named.own);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -2451,8 +2438,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // the second is about the company.
       warnings.push(
         `No expandable board found for: ${unresolved.join(", ")}. ` +
-          "Tried Greenhouse, Lever, Ashby, BambooHR and Zoho Recruit. " +
+          "Tried Greenhouse, Lever, Ashby, Workable, BambooHR and Zoho Recruit. " +
           "They may use another ATS, or post under a different name.",
+      );
+    }
+    // Named rather than hidden: the caller may know that a board which answered to the name is the right one after all.
+    const refused = resolved.rejected.filter((r) => unresolved.includes(r.company));
+    if (refused.length) {
+      const why = (r: (typeof refused)[number]) =>
+        r.name
+          ? `names itself "${r.name}"`
+          : `names no company, and "${r.token}" is only the first word of "${r.company}"`;
+      warnings.push(
+        `Not used, because nothing shows the board is that company's: ` +
+          `${refused.map((r) => `${r.source}:${r.token} ${why(r)}`).join("; ")}. ` +
+          "Pass one in `boards` to read it anyway.",
       );
     }
   }
@@ -2495,6 +2495,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(
       `Skipped ${excluded.length} board(s) whose postings are not distinct openings: ` +
         `${excluded.join("; ")}. Expand the hiring company's own board instead.`,
+    );
+  }
+  // A token that names a host is held to the rule a caller's URL is: a plain hostname that resolves publicly.
+  const checked = await Promise.all([...byKey].map(async ([key, ref]) => ((await unsafeTokenHost(ref)) ? key : null)));
+  const unsafe = checked.filter((key): key is string => key !== null);
+  for (const key of unsafe) byKey.delete(key);
+  if (unsafe.length) {
+    warnings.push(
+      `Skipped ${unsafe.length} board(s) whose host could not be confirmed as a public web address: ${unsafe.join(", ")}.`,
     );
   }
 
@@ -2683,11 +2692,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
+  /** What each board says it is called, where its payload names the employer rather than echoing the token. */
+  const statedNames = new Map<string, string>();
   let seen = 0;
 
   for (const { board, postings, reachable } of perBoard) {
     seen += postings.length;
     let fresh = 0;
+    if (STATES_EMPLOYER.has(board.source)) {
+      const company = postings.find((p) => p.company.trim())?.company.trim();
+      if (company && !nameIsToken(company, board.token)) statedNames.set(`${board.source}:${board.token}`, company);
+    }
 
     for (const posting of postings) {
       if (!posting.apply_url || !posting.title) continue;
@@ -2779,14 +2794,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     boardStats.push({ ...board, postings: postings.length, fresh, reachable });
   }
 
-  // A board that answered is a board worth remembering: the shipped catalog is
-  // a snapshot and will never hear about a company it did not have on export
-  // day, but a board reached once is one request away forever after. Boards
-  // only — nothing about the postings just read.
+  // A board that answered is remembered under the name it states, if any; boards only, never postings.
   recordLearnedBoards(
     boardStats
       .filter((b) => b.reachable)
-      .map((b) => ({ source: b.source, token: b.token, name: companyFromToken(b.token) })),
+      .map((b) => {
+        const stated = statedNames.get(`${b.source}:${b.token}`);
+        return stated
+          ? { source: b.source, token: b.token, name: stated, nameFromBoard: true }
+          : { source: b.source, token: b.token, name: companyFromToken(b.token) };
+      }),
   );
 
   // "We could not read this board" and "this company has no openings" are very

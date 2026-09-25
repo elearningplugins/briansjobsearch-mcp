@@ -291,7 +291,7 @@ the whole pipeline server-side. It searches server-side and so does need a
 
 ## Install
 
-Requires Node.js 20 or newer. Runs on macOS, Linux, and Windows.
+Requires Node.js 20.18.1 or newer. Runs on macOS, Linux, and Windows.
 
 > **The repository is private and not on npm yet.** Until both change, the only
 > working install is **clone + build** on a machine that can reach the repo.
@@ -564,8 +564,9 @@ consumer credit", "$30M Series A". A looser pattern would have reported a
 funding round as a salary.
 
 Every result is `freshness_confidence: "high"` — the timestamp is the ATS's own.
-Nothing is stored between calls: board names are rediscovered from the URLs each
-run, so this adds no company list to maintain.
+No posting is stored between calls. Each board a run reaches is remembered by
+platform, token and name (its own, where the board states one), so it is one
+request away next time; `BJS_LEARNED_BOARDS=off` remembers nothing.
 
 ### What a public dataset can and cannot tell you
 

@@ -6,7 +6,7 @@ local stdio server. The former hosted HTTP proposal is retained only as
 
 ## Setup
 
-Requires Node.js 20+.
+Requires Node.js 20.18.1+.
 
 ```bash
 git clone https://github.com/elearningplugins/briansjobsearch-mcp
@@ -145,6 +145,14 @@ checked, the crawl is credited in `source_dataset`, its progress file is
 deleted, and later runs skip it. If the index cannot be read, the
 refresh carries on without it and retries the next week. Promote a backfill
 with `--credit "Common Crawl <crawl id> URL index"` for each crawl it read.
+
+A board's name is the one it states about itself. `npm run boards:audit -- --out <file> --review <file>`
+reads every shipped Zoho board's own name. `--out` gets a rename for each
+contributed row whose board names a different company; read it, then apply it
+with `npm run catalog:rename -- <file>`. `--review` lists the rows where the
+company dataset and the board disagree. Most are a legal name, a rebrand or a
+parent company, and a row's name is only read when someone looks a company up
+by name, so leave them unless one is plainly another company's board.
 
 `knip.jsonc` names every entry point — both executables, the package's
 public entry, the tests and their helpers, and the maintenance scripts. An

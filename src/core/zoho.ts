@@ -3,6 +3,36 @@
  * Kept out of expandBoards.ts so name-resolve can import them without a cycle.
  */
 import { type JsonRecord, records } from "./json.js";
+import { assertBoardHost } from "./safeUrl.js";
+
+/** Zoho's data centres, longest first so ".com.au" is not read as ".com"; ".com" stays unqualified in a token. */
+export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
+
+/** Splits "acme:in" into its subdomain and region, defaulting to .com. */
+export function splitZohoToken(token: string): [string, string] {
+  const at = token.lastIndexOf(":");
+  if (at < 0) return [token, "com"];
+  const region = token.slice(at + 1);
+  return (ZOHO_REGIONS as readonly string[]).includes(region) ? [token.slice(0, at), region] : [token, "com"];
+}
+
+/** The host a token names: "acme" is .com, "acme:in" the Indian data centre, and "careers.facctum.com" a whole host. */
+export function zohoHost(token: string): string {
+  const [sub, region] = splitZohoToken(token);
+  if (sub.includes(".")) return sub;
+  return `${sub}.zohorecruit.${region}`;
+}
+
+/** Zoho's own career-site domains, which a token's subdomain always stays inside. */
+export const ZOHO_OWN_DOMAIN = new RegExp(
+  `\\.zohorecruit\\.(?:${ZOHO_REGIONS.map((r) => r.replace(".", "\\.")).join("|")})$`,
+  "i",
+);
+
+/** Checks a Zoho host before anything is asked of it: a custom domain a token names must resolve publicly. */
+export function assertZohoHost(host: string): Promise<void> {
+  return assertBoardHost(host, ZOHO_OWN_DOMAIN);
+}
 
 /**
  * Decode the HTML-entity JSON Zoho embeds in hidden Careers inputs.
@@ -50,7 +80,6 @@ export function zohoPublishedJobs(list: JsonRecord[]): JsonRecord[] {
   return list.filter((job) => job?.Publish !== false && Boolean(job?.id));
 }
 
-/** Employer name from Careers HTML (`company_name` or og tags). */
 /**
  * A copy of `value` that holds no reference to the document it came from.
  *
@@ -71,12 +100,23 @@ function detach(value: string): string {
   return value.length < 13 ? value : Buffer.from(value, "utf16le").toString("utf16le");
 }
 
-export function parseZohoCompanyName(html: string, fallbackToken: string): string {
+/** `og:site_name` sits in the page head, about 13KB in, so it can be read without the 1.7MB behind it. */
+export const ZOHO_SITE_NAME = /property="og:site_name"\s+content="([^"]+)"/i;
+
+/** The name a portal states about itself (`company_name`, then `og:site_name`), or "" when it states none. */
+export function zohoStatedName(html: string): string {
   // Non-greedy until the closing &#34; so values may contain &amp; / &lt; / &#39;.
   const embedded = html.match(/&#34;company_name&#34;:&#34;(.*?)&#34;/);
-  if (embedded?.[1]) return detach(decodeZohoEntities(embedded[1]));
-  const og = html.match(/property="og:site_name"\s+content="([^"]+)"/i);
-  if (og?.[1]) return detach(og[1]);
+  if (embedded?.[1]) return detach(decodeZohoEntities(embedded[1]).trim());
+  const og = html.match(ZOHO_SITE_NAME);
+  if (og?.[1]) return detach(decodeZohoEntities(og[1]).trim());
+  return "";
+}
+
+/** Employer name from Careers HTML, or one made from the token when the portal states none. */
+export function parseZohoCompanyName(html: string, fallbackToken: string): string {
+  const stated = zohoStatedName(html);
+  if (stated) return stated;
   return fallbackToken
     .replace(/[-_]+/g, " ")
     .trim()
