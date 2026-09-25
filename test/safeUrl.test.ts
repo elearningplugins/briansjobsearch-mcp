@@ -436,6 +436,7 @@ test("each private range ends exactly where it should", () => {
     ["192.88.100.0", false],
     ["192.87.99.2", false],
     ["192.89.99.2", false],
+    ["193.88.99.2", false],
     ["198.17.0.1", false],
     ["198.18.0.1", true],
     ["198.19.255.1", true],
