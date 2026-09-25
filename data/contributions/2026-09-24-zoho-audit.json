@@ -51,6 +51,11 @@
   },
   {
     "source": "zoho",
+    "token": "edubureau",
+    "name": "EdTech Company"
+  },
+  {
+    "source": "zoho",
     "token": "enovative",
     "name": "Enovative Mechanical"
   },
@@ -173,6 +178,11 @@
     "source": "zoho",
     "token": "talcom:eu",
     "name": "Talcom"
+  },
+  {
+    "source": "zoho",
+    "token": "tandooritwist:eu",
+    "name": "Tinyhus  ApS"
   },
   {
     "source": "zoho",

@@ -95,7 +95,7 @@ test("the shipped catalog carries every Zoho name the board audit corrected", ()
   );
   const catalog = new Map(shippedCatalog().map((item) => [`${item.source}:${item.token}`, item.name]));
 
-  assert.equal(wanted.length, 41);
+  assert.equal(wanted.length, 43);
   for (const rename of wanted) {
     assert.equal(catalog.get(`${rename.source}:${rename.token}`), rename.name, `${rename.source}:${rename.token}`);
   }
