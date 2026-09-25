@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { log } from "../log.js";
@@ -345,6 +345,28 @@ function readProgress(path: string, crawl: string): Set<string> {
     // No file is the normal case: the crawl is new, or it finished last time.
     return new Set();
   }
+}
+
+/** The crawl to read: an unfinished checkpoint first, oldest first, so a newer crawl never strands one; otherwise the one asked for, or the newest. */
+export async function crawlToRead(opts: {
+  asked: string;
+  progressDir: string;
+  /** The catalog's source_dataset, which credits every finished crawl. */
+  recorded: string;
+  newest: () => Promise<string | null>;
+}): Promise<string | null> {
+  if (opts.asked !== "latest") return opts.asked;
+  let files: string[] = [];
+  try {
+    files = readdirSync(opts.progressDir);
+  } catch {
+    // No directory means no crawl has ever been left unfinished.
+  }
+  const unfinished = files
+    .map((file) => /^(CC-MAIN-\d{4}-\d{2})\.json$/.exec(file)?.[1])
+    .filter((crawl): crawl is string => Boolean(crawl) && !opts.recorded.includes(commonCrawlCredit(crawl!)))
+    .sort();
+  return unfinished[0] ?? opts.newest();
 }
 
 interface AdvanceCrawlResult {

@@ -32,6 +32,7 @@ import {
   advanceCrawl,
   commonCrawlBoards,
   commonCrawlCredit,
+  crawlToRead,
   latestCrawl,
 } from "../src/core/commonCrawl.js";
 
@@ -216,9 +217,13 @@ async function main(): Promise<void> {
   const crawlCredits: string[] = [];
   if (process.argv.includes("--common-crawl")) {
     try {
-      const asked = flagValue("--common-crawl") ?? "latest";
-      const crawl =
-        asked === "latest" ? latestCrawl(await fetch(COMMON_CRAWL_COLLINFO).then((r) => r.json() as unknown)) : asked;
+      const progressDir = resolve("data", "common-crawl");
+      const crawl = await crawlToRead({
+        asked: flagValue("--common-crawl") ?? "latest",
+        progressDir,
+        recorded: currentEncoded?.source_dataset ?? "",
+        newest: async () => latestCrawl(await fetch(COMMON_CRAWL_COLLINFO).then((r) => r.json() as unknown)),
+      });
       if (!crawl) throw new Error("collinfo.json named no crawl");
       const credited = commonCrawlCredit(crawl);
       if ((currentEncoded?.source_dataset ?? "").includes(credited)) {
@@ -231,7 +236,7 @@ async function main(): Promise<void> {
           crawl,
           found,
           known,
-          progressDir: resolve("data", "common-crawl"),
+          progressDir,
           budgetMs: Number(flagValue("--common-crawl-budget") ?? 25) * 60_000,
         });
         console.error(

@@ -2,7 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,8 @@ import {
   advanceCrawl,
   blocksForPrefix,
   boardLiveness,
+  commonCrawlCredit,
+  crawlToRead,
   boardsFromCdx,
   commonCrawlBoards,
   fallbackBoardName,
@@ -276,4 +278,34 @@ test("progress kept for one crawl is never read as another's", async () => {
     check: dead,
   });
   assert.equal(other.candidates, 2);
+});
+
+test("an unfinished crawl is resumed before a newer one collinfo lists, so its checkpoint is never stranded", async () => {
+  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const checkpoint = join(progressDir, "CC-MAIN-2026-43.json");
+  writeFileSync(checkpoint, JSON.stringify({ crawl: "CC-MAIN-2026-43", not_answering: ["lever:gone"] }));
+  let askedCollinfo = 0;
+  const newest = async () => {
+    askedCollinfo++;
+    return "CC-MAIN-2026-47";
+  };
+  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded: "", newest }), "CC-MAIN-2026-43");
+  assert.equal(askedCollinfo, 0, "a waiting checkpoint does not depend on the collinfo host at all");
+  // Once finished, the crawl is credited and its checkpoint deleted, and the newer crawl is next.
+  rmSync(checkpoint);
+  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded: "", newest }), "CC-MAIN-2026-47");
+});
+
+test("a checkpoint for a crawl already credited does not hold back newer crawls, and a named crawl is read as asked", async () => {
+  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  writeFileSync(join(progressDir, "CC-MAIN-2026-39.json"), "{}");
+  writeFileSync(join(progressDir, "notes.json"), "{}");
+  const recorded = `Invicto69 dataset; ${commonCrawlCredit("CC-MAIN-2026-39")}`;
+  const newest = async () => "CC-MAIN-2026-47";
+  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded, newest }), "CC-MAIN-2026-47");
+  assert.equal(await crawlToRead({ asked: "CC-MAIN-2024-51", progressDir, recorded, newest }), "CC-MAIN-2024-51");
+  assert.equal(
+    await crawlToRead({ asked: "latest", progressDir: join(progressDir, "missing"), recorded, newest }),
+    "CC-MAIN-2026-47",
+  );
 });

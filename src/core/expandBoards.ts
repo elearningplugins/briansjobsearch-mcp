@@ -320,13 +320,6 @@ export interface ExpandBoardsResult {
   };
 }
 
-/**
- * Pulls the board token out of a posting URL.
- *
- * A stale search result is still a perfectly good pointer to a company, which
- * is the whole point of this: search is bad at ranking new postings but fine at
- * telling you who is hiring on which ATS.
- */
 /** A URL path's segments, decoded, or null when one carries a malformed percent escape. */
 function decodedSegments(pathname: string): string[] | null {
   try {
@@ -339,6 +332,13 @@ function decodedSegments(pathname: string): string[] | null {
   }
 }
 
+/**
+ * Pulls the board token out of a posting URL.
+ *
+ * A stale search result is still a perfectly good pointer to a company, which
+ * is the whole point of this: search is bad at ranking new postings but fine at
+ * telling you who is hiring on which ATS.
+ */
 export function boardFromUrl(url: string): BoardRef | null {
   let parsed: URL;
   try {
