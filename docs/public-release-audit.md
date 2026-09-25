@@ -86,6 +86,59 @@ repeated against the exact candidate commit.
   Neither this document nor `.gitleaksignore` reproduces a detected
   credential-shaped value.
 
+## Pre-publication gate
+
+Gate date: 2026-09-24. Candidate commit: `main` =
+`10319296e2638d423e2f6ccc8ad119ce4c572791`. The repository is still private.
+This records every gate item that can be checked before visibility changes.
+Merging this record moves `main`, and that commit is covered by its own
+required `gitleaks` check. If anything else lands before publication, rerun
+these checks against the new tip.
+
+- Required checks: `gitleaks` is required on `main`, alongside `lint` and the
+  Node 20 and 24 tests, and branches must be up to date. The push scan of the
+  candidate passed.
+- Full history on GitHub: the manual `secret-scan` run 36077013585 on the
+  candidate passed with 0 findings. It scanned 352 commits, including merge
+  resolutions, and all 17 catalog versions decompressed. All 9 self-test
+  cases passed.
+- Fresh clone including `refs/pull/*/head` (81 refs, 434 commits, 72 merges,
+  no octopus merge): `npm run check:secrets` scanned 359 commits and 17
+  catalog versions with 0 unreviewed findings, and `npm run test:secrets`
+  passed.
+- Pin: Gitleaks 8.30.1 is still the latest release, and each pinned checksum
+  matches GitHub's asset digest.
+- Exceptions: `.gitleaksignore` holds the 22 reviewed fingerprints, and
+  `scripts/gitleaks-compressed.toml` holds the 2 reviewed exact values.
+  Neither file has changed since its review.
+- Clean clone on Node 24.11.0: `npm ci`, `npm run check` and `npm test` all
+  passed; the tests ran 1,301 with 0 failures. `npm audit --omit=dev` found
+  0 vulnerabilities across 95 production dependencies.
+- Other text that becomes public was scanned with the same rules: 55 issues,
+  67 pull requests, their comments and reviews, 3 releases, and commit
+  comments. There were 4 findings, all in the bodies of issues #84 and #87,
+  the board suggestions later promoted as
+  `data/contributions/2026-09-04-issue-87.json`. They are the same public
+  board tokens already reviewed in that file: an ADP UUID and a Workable
+  slug. Nothing else was found.
+- Actions: there are no repository, environment, or Dependabot secrets and no
+  variables, so no registered secret can appear in a public workflow log.
+  There are no artifacts, and the releases carry no assets. The repository
+  has no wiki content and no Pages site.
+- Access: the owner is the only collaborator. There are no teams, deploy
+  keys, webhooks, or pending invitations. The default workflow token is
+  read-only. The owner is a personal account, not an organization.
+
+Remaining after visibility changes:
+
+- Confirm secret scanning is on and enable push protection. Enable validity
+  checks and generic detection if they are offered. Check that alerts reach
+  the owner and that the secret-scanning alerts API responds. Resolve each
+  initial alert against this audit with a reason, including any alert for
+  the board tokens in issues #84 and #87.
+- Require approval for fork pull request workflows from all outside
+  contributors. GitHub does not offer this setting on private repositories.
+
 ## License, attribution, and provenance
 
 - Code remains MIT under `LICENSE`.
