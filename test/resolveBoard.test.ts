@@ -374,3 +374,41 @@ test("a board turned away corrects the name an earlier run learned for it, and a
     "a stranger's board is not learned",
   );
 });
+
+test("a regional Zoho row is weighed by its subdomain, so a first-word token stays a guess in any data centre", () => {
+  const row = (token: string): CatalogRow => ({ source: "zoho", token, name: "Summit One", industry: "", country: "" });
+  for (const token of ["summit:eu", "summit:in", "summit:com.au"]) {
+    assert.equal(probeCandidates("Summit One", ["zoho"], [row(token)])[0]?.basis, "first word", token);
+  }
+  assert.equal(probeCandidates("Summit One", ["zoho"], [row("summitone:eu")])[0]?.basis, "catalog");
+});
+
+test("a regional Zoho row is probed at its own data centre, and a stranger's portal there is turned away", async () => {
+  recordLearnedBoards([{ source: "zoho", token: "zzfixturesum:eu", name: "Zzfixturesum One" }]);
+  stubBoards({ "https://zzfixturesum.zohorecruit.eu/jobs/Careers": zohoPortal("Zzfixturesum Energy") });
+  const resolved = await resolveBoards(["Zzfixturesum One"], ["zoho"]);
+  assert.deepEqual(resolved.unresolved, ["Zzfixturesum One"]);
+  assert.deepEqual(resolved.rejected, [
+    { source: "zoho", token: "zzfixturesum:eu", company: "Zzfixturesum One", name: "Zzfixturesum Energy" },
+  ]);
+});
+
+test("regional Zoho rows resolve at .in and .com.au when the portal names the company", async () => {
+  recordLearnedBoards([
+    { source: "zoho", token: "zzfixtureindia:in", name: "Zzfixtureindia" },
+    { source: "zoho", token: "zzfixtureau:com.au", name: "Zzfixtureau Group" },
+  ]);
+  stubBoards({
+    "https://zzfixtureindia.zohorecruit.in/jobs/Careers": zohoPortal("Zzfixtureindia"),
+    "https://zzfixtureau.zohorecruit.com.au/jobs/Careers": zohoPortal("Zzfixtureau Group Pty Ltd"),
+  });
+  const resolved = await resolveBoards(["Zzfixtureindia", "Zzfixtureau Group"], ["zoho"]);
+  assert.deepEqual(resolved.unresolved, []);
+  assert.deepEqual(
+    resolved.boards.map((b) => [b.token, b.name]),
+    [
+      ["zzfixtureindia:in", "Zzfixtureindia"],
+      ["zzfixtureau:com.au", "Zzfixtureau Group Pty Ltd"],
+    ],
+  );
+});

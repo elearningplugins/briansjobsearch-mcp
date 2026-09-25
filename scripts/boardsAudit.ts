@@ -7,9 +7,8 @@ import { fileURLToPath } from "node:url";
 import { decodeCatalog, CATALOG_FILE, type CatalogRow, type EncodedCatalog } from "../src/core/catalog.js";
 import { relatedCompany, sameCompany } from "../src/core/boardIdentity.js";
 import { httpTextPrefix, mapLimit } from "../src/core/http.js";
-import { splitZohoToken, zohoHost } from "../src/core/expandBoards.js";
 import { firstWordToken } from "../src/core/resolveBoard.js";
-import { ZOHO_SITE_NAME, zohoStatedName } from "../src/core/zoho.js";
+import { splitZohoToken, ZOHO_SITE_NAME, zohoHost, zohoStatedName } from "../src/core/zoho.js";
 
 /** "wrong" rows are renamed; "disputed" rows are the dataset's word against the board's, for a person to settle. */
 export type AuditVerdict = "agrees" | "related" | "wrong" | "disputed" | "unnamed" | "unreachable";

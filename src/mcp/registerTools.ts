@@ -209,9 +209,9 @@ const EXPAND_BOARDS_DESCRIPTION = [
   "",
   "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for platforms that still have no board expansion.",
   "",
-  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in. Name resolve probes Greenhouse, Lever, Ashby, Workable, BambooHR and Zoho Recruit, and uses a board only when the name it states is the company's.",
+  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in. Name resolve probes Greenhouse, Lever, Ashby, Workable, BambooHR and Zoho Recruit and reads the name each board states. A guessed token is used only when that name is the company's or, if the board states none, when the token spells the whole name — never the first word alone. A board the shipped list pairs with the company needs a related name (\"AIB\"); one from the company dataset is used even under a legal name. A board naming another company is reported in warnings instead.",
   "",
-  'Results from time-stamped ATS APIs carry freshness_confidence "high"; day-resolution boards (including Zoho\'s Date_Opened) are "medium". Nothing is stored between calls; board names are rediscovered from the URLs each time.',
+  'Results from time-stamped ATS APIs carry freshness_confidence "high"; day-resolution boards (including Zoho\'s Date_Opened) are "medium". No posting is stored between calls. Each board reached is remembered on disk (platform, token, name), so it is one request away next time; BJS_LEARNED_BOARDS=off turns that off.',
 ].join("\n");
 
 const CATALOG_BOARDS_DESCRIPTION = [
@@ -581,7 +581,7 @@ export function registerTools(server: McpServer): void {
           .array(z.string())
           .optional()
           .describe(
-            'Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped, and so is a board that answers to the name but states a different company\'s — pass it in `boards` if it is the one you meant.',
+            'Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped, and so is a board turned away for naming a different company — pass it in `boards` if it is the one you meant.',
           ),
         freshness_hours: z
           .number()

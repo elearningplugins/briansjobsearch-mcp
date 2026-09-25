@@ -26,13 +26,16 @@ import {
   parseZohoCompanyName,
   parseZohoDateOpened,
   parseZohoJobsList,
+  splitZohoToken,
+  ZOHO_REGIONS,
+  zohoHost,
   zohoPublishedJobs,
   zohoTitleSlug,
 } from "./zoho.js";
 import type { Job, Workplace } from "./types.js";
 
-// Re-exported so the readers that already import it from here keep working.
-export { decodeEntities };
+// Re-exported so the readers that already import these from here keep working.
+export { decodeEntities, splitZohoToken, ZOHO_REGIONS, zohoHost };
 
 /**
  * The ATS platforms that publish a whole board *with a publish timestamp*. The
@@ -62,15 +65,6 @@ async function cachedJson<T>(url: string, init?: Parameters<typeof httpFetch>[1]
     return null;
   }
 }
-
-/**
- * Zoho's data centres. `.com` is the default and stays unqualified in a token,
- * so every board token already in use keeps working unchanged.
- *
- * Ordered longest-first: `.com.au` has to be tested before `.com`, or an
- * Australian board reads as a `.com` one named "acme.zohorecruit".
- */
-export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
 
 /**
  * First path segments that are a platform talking about itself.
@@ -106,27 +100,6 @@ const RESERVED_PATHS = new Set([
   "robots.txt",
   "sitemap.xml",
 ]);
-
-/**
- * The host a Zoho token names.
- *
- * Three shapes, and a dot is what tells them apart: "acme" is a .com board,
- * "acme:in" is the Indian data centre, and "careers.facctum.com" is a career
- * site Zoho serves on the company's own domain — a whole host, used as it is.
- */
-export function zohoHost(token: string): string {
-  const [sub, region] = splitZohoToken(token);
-  if (sub.includes(".")) return sub;
-  return `${sub}.zohorecruit.${region}`;
-}
-
-/** Splits "acme:in" into its subdomain and region, defaulting to .com. */
-export function splitZohoToken(token: string): [string, string] {
-  const at = token.lastIndexOf(":");
-  if (at < 0) return [token, "com"];
-  const region = token.slice(at + 1);
-  return (ZOHO_REGIONS as readonly string[]).includes(region) ? [token.slice(0, at), region] : [token, "com"];
-}
 
 /** join.com serves five jobs a page; cap the paging so one board cannot run away. */
 const MAX_JOIN_PAGES = 20;

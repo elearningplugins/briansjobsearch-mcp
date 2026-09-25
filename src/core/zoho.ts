@@ -4,6 +4,24 @@
  */
 import { type JsonRecord, records } from "./json.js";
 
+/** Zoho's data centres, longest first so ".com.au" is not read as ".com"; ".com" stays unqualified in a token. */
+export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
+
+/** Splits "acme:in" into its subdomain and region, defaulting to .com. */
+export function splitZohoToken(token: string): [string, string] {
+  const at = token.lastIndexOf(":");
+  if (at < 0) return [token, "com"];
+  const region = token.slice(at + 1);
+  return (ZOHO_REGIONS as readonly string[]).includes(region) ? [token.slice(0, at), region] : [token, "com"];
+}
+
+/** The host a token names: "acme" is .com, "acme:in" the Indian data centre, and "careers.facctum.com" a whole host. */
+export function zohoHost(token: string): string {
+  const [sub, region] = splitZohoToken(token);
+  if (sub.includes(".")) return sub;
+  return `${sub}.zohorecruit.${region}`;
+}
+
 /**
  * Decode the HTML-entity JSON Zoho embeds in hidden Careers inputs.
  * `&amp;` is decoded *last*: doing it first would turn a literal `&amp;lt;`

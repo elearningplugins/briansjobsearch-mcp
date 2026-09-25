@@ -564,8 +564,9 @@ consumer credit", "$30M Series A". A looser pattern would have reported a
 funding round as a salary.
 
 Every result is `freshness_confidence: "high"` — the timestamp is the ATS's own.
-Nothing is stored between calls: board names are rediscovered from the URLs each
-run, so this adds no company list to maintain.
+No posting is stored between calls. Each board a run reaches is remembered by
+platform, token and name (its own, where the board states one), so it is one
+request away next time; `BJS_LEARNED_BOARDS=off` remembers nothing.
 
 ### What a public dataset can and cannot tell you
 

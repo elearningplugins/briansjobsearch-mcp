@@ -3,7 +3,14 @@ import { list, rec, records, text } from "./json.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
-import { isZohoCareersPortal, parseZohoJobsList, zohoPublishedJobs, zohoStatedName } from "./zoho.js";
+import {
+  isZohoCareersPortal,
+  parseZohoJobsList,
+  splitZohoToken,
+  zohoHost,
+  zohoPublishedJobs,
+  zohoStatedName,
+} from "./zoho.js";
 import { lookupByName, loadCatalog } from "./catalog.js";
 import { recordLearnedBoards, type BoardSighting } from "./learnedBoards.js";
 import type { CatalogRow } from "./catalog.js";
@@ -127,10 +134,15 @@ export function probeCandidates(
   // The catalog only reorders: every blind guess is still tried behind it, because the catalog is a partial list.
   for (const row of lookupByName(company, catalog)) {
     if (!probeable.has(row.source)) continue;
+    const source = row.source as ProbeableSource;
     // Only the company dataset gives a row an industry or country, and it pairs companies with boards independently.
-    if (row.industry || row.country) push(row.source as ProbeableSource, row.token, "dataset");
-    // A contributed row whose token is the name's first word is how guesses got promoted (#95).
-    else push(row.source as ProbeableSource, row.token, row.token === firstWord ? "first word" : "catalog");
+    if (row.industry || row.country) {
+      push(source, row.token, "dataset");
+      continue;
+    }
+    // A contributed row whose token is the name's first word is a promoted guess (#95); "summit:eu" is "summit".
+    const base = source === "zoho" ? splitZohoToken(row.token)[0] : row.token;
+    push(source, row.token, base === firstWord ? "first word" : "catalog");
   }
   for (const { token, whole } of tokenGuesses(company)) {
     for (const source of sources) push(source, token, whole ? "whole name" : "first word");
@@ -145,7 +157,7 @@ async function probeBoard(
 ): Promise<{ postings: number; answer: unknown } | null> {
   if (source === "zoho") {
     // `#jobs` ends the page, so it is read whole; an unknown subdomain gets a ~2.6KB catch-all, a portal ~1.8MB.
-    const url = `https://${encodeURIComponent(token)}.zohorecruit.com/jobs/Careers`;
+    const url = `https://${zohoHost(token)}/jobs/Careers`;
     const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
     if (!page.ok || !isZohoCareersPortal(page.text)) return null;
     return { postings: zohoPublishedJobs(parseZohoJobsList(page.text)).length, answer: page.text };
