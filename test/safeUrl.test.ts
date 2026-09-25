@@ -395,6 +395,12 @@ test("an IPv4-mapped address is read only when it is exactly that form", () => {
   assert.equal(isPrivateIp("2606:4700::ffff:a00:1"), false, "ffff inside a public address is not a mapping");
   assert.equal(isPrivateIp("::ffff:1:2:a00:1"), true, "more than two groups after ffff is IPv6 outside public space");
   assert.equal(isPrivateIp("::ffff:a00:1:5"), true);
+  // A public IPv4 address stays public in every mapped form, and nothing longer is read as one.
+  assert.equal(isPrivateIp("0000:0000:0000:0000:0000:ffff:8.8.8.8"), false);
+  assert.equal(isPrivateIp("0:0:0:0:0:ffff:808:808"), false);
+  assert.equal(isPrivateIp("::ffff:1:808:808"), true);
+  assert.equal(isPrivateIp("::ffff:808:808:1"), true);
+  assert.equal(isPrivateIp("zz:zz"), true, "text with a colon that is not an address");
 });
 
 test("each private range ends exactly where it should", () => {
@@ -417,7 +423,42 @@ test("each private range ends exactly where it should", () => {
     ["11.0.0.0", false],
     ["126.255.255.255", false],
     ["128.0.0.0", false],
+    ["192.0.0.9", true],
+    ["192.0.1.9", false],
+    ["192.0.2.9", true],
+    ["192.0.3.9", false],
+    ["192.1.0.9", false],
+    ["198.17.0.1", false],
+    ["198.18.0.1", true],
+    ["198.19.255.1", true],
+    ["198.20.0.1", false],
+    ["198.51.99.1", false],
+    ["198.51.100.1", true],
+    ["198.51.101.1", false],
+    ["198.52.100.1", false],
+    ["197.51.100.1", false],
+    ["203.0.112.1", false],
+    ["203.0.113.1", true],
+    ["203.0.114.1", false],
+    ["203.1.113.1", false],
+    ["202.0.113.1", false],
+    ["223.255.255.255", false],
+    ["224.0.0.1", true],
+    ["255.255.255.255", true],
   ];
+  for (const [address, expected] of [
+    ["3fff::1", true],
+    ["3fff:fff::1", true],
+    ["3fff:1000::1", false],
+    ["2001:1ff::1", true],
+    ["2001:200::1", false],
+    ["2001:db7::1", false],
+    ["2003::1", false],
+    ["1fff::1", true],
+    ["4000::1", true],
+  ] as Array<[string, boolean]>) {
+    assert.equal(isPrivateIp(address), expected, address);
+  }
   for (const [address, expected] of edges) assert.equal(isPrivateIp(address), expected, address);
 });
 

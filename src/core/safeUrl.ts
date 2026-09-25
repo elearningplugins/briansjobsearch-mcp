@@ -41,28 +41,20 @@ function normalizeIpv4Mapped(address: string): string {
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
-/** An IPv6 address as its eight 16-bit groups, with any IPv4 tail folded in; null when it is not IPv6. */
-function ipv6Groups(address: string): number[] | null {
-  let text = address.toLowerCase().split("%")[0];
+/** The first two 16-bit groups of an IPv6 address, all that decides whether it is public; null when it is not IPv6. */
+function leadingGroups(address: string): [number, number] | null {
+  const text = address.toLowerCase().split("%")[0];
   if (isIP(text) !== 6) return null;
-  const tail = text.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (tail) {
-    const [a, b, c, d] = tail.slice(1).map(Number);
-    text = `${text.slice(0, tail.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const [head, rest] = text.split("::");
-  const parse = (part: string | undefined) => (part ? part.split(":").map((group) => parseInt(group, 16)) : []);
-  const before = parse(head);
-  const after = parse(rest);
-  const gap = rest === undefined ? [] : new Array<number>(8 - before.length - after.length).fill(0);
-  return [...before, ...gap, ...after];
+  const head = text.split("::")[0];
+  const groups = head ? head.split(":").map((group) => parseInt(group, 16)) : [];
+  return [groups[0] ?? 0, groups[1] ?? 0];
 }
 
 /** True for any address that is not public unicast: loopback, private, link-local, reserved, documentation. */
 export function isPrivateIp(address: string): boolean {
   const ip = normalizeIpv4Mapped(address);
   if (ip.includes(":")) {
-    const groups = ipv6Groups(ip);
+    const groups = leadingGroups(ip);
     if (!groups) return true;
     const [first, second] = groups;
     // Only global unicast, 2000::/3, is public; "::", loopback, fc00::/7, fe80::/10 and ff00::/8 fall outside.
