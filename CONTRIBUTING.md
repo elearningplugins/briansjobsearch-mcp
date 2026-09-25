@@ -183,7 +183,6 @@ path traversal, and tool error semantics).
 - Describe the user-visible behavior change and link the issue.
 - Note test evidence (`npm test` output or targeted suite).
 - For MCP tool changes, mention whether `outputSchema` / descriptions changed.
-- Maintainers may ask for a CHANGELOG entry under `[Unreleased]`.
 
 ## Releases
 
