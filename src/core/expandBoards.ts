@@ -332,13 +332,7 @@ function decodedSegments(pathname: string): string[] | null {
   }
 }
 
-/**
- * Pulls the board token out of a posting URL.
- *
- * A stale search result is still a perfectly good pointer to a company, which
- * is the whole point of this: search is bad at ranking new postings but fine at
- * telling you who is hiring on which ATS.
- */
+/** Pulls the board token out of a posting URL: a stale search result still points to a company, since search ranks new postings badly but shows who hires on which ATS. */
 export function boardFromUrl(url: string): BoardRef | null {
   let parsed: URL;
   try {
