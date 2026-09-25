@@ -37,7 +37,8 @@ import { parseZohoCompanyName, parseZohoDateOpened, parseZohoJobsList } from "..
 import { extractSalary } from "../src/enrich/salary.js";
 import { isExcludedBoard, excludedBoardReason } from "../src/core/sources.js";
 import { EMBRACE_DATE_OPENED, stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
-import { readLearned } from "../src/core/learnedBoards.js";
+import { readLearned, recordLearnedBoards } from "../src/core/learnedBoards.js";
+import { setDnsLookupForTests } from "../src/core/safeUrl.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -3470,11 +3471,143 @@ test("a named company whose only board belongs to someone else is reported, neve
 });
 
 test("a board reached by URL is remembered under the name it states, not one made from its token", async () => {
+  // An earlier run guessed a name; the board's own statement replaces it.
+  recordLearnedBoards([{ source: "greenhouse", token: "zzfixture-sighted", name: "Zzfixture Guess" }]);
   globalThis.fetch = (async (input: RequestInfo | URL) =>
     urlOf(input).startsWith("https://boards-api.greenhouse.io/v1/boards/zzfixture-sighted/jobs")
-      ? Response.json({ jobs: [{ title: "QA Engineer", company_name: "Brightmoor Tutoring", absolute_url: "" }] })
+      ? Response.json({
+          jobs: [
+            { title: "Sales", company_name: "  ", absolute_url: "" },
+            { title: "QA Engineer", company_name: " Brightmoor Tutoring ", absolute_url: "" },
+          ],
+        })
       : new Response("", { status: 404 })) as typeof fetch;
-  await expandBoards({ urls: ["https://boards.greenhouse.io/zzfixture-sighted"], defer_salary: true });
-  const learned = readLearned().find((b) => b.source === "greenhouse" && b.token === "zzfixture-sighted");
-  assert.equal(learned?.name, "Brightmoor Tutoring");
+  const result = await expandBoards({
+    urls: ["https://boards.greenhouse.io/zzfixture-sighted", "https://boards.greenhouse.io/zzfixture-gone"],
+    defer_salary: true,
+  });
+  const learned = readLearned();
+  assert.equal(learned.find((b) => b.token === "zzfixture-sighted")?.name, "Brightmoor Tutoring");
+  assert.equal(
+    learned.some((b) => b.token === "zzfixture-gone"),
+    false,
+    "a board that did not answer is not remembered",
+  );
+  assert.equal(
+    result.warnings.some((w) => w.startsWith("Skipped") || w.startsWith("Not used")),
+    false,
+    result.warnings.join("\n"),
+  );
+});
+
+test("each board turned away for a named company is listed with why, and a company found elsewhere is not", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    if (url === "https://api.ashbyhq.com/posting-api/job-board/zzfixtureaka") return Response.json({ jobs: [] });
+    if (url === "https://amazon.zohorecruit.com/jobs/Careers") {
+      return new Response('<meta property="og:site_name" content="AudioTronix"><input value="[]" id="jobs">', {
+        status: 200,
+      });
+    }
+    // Greenhouse is probed first and names someone else; Zoho, probed later, is the company's own.
+    if (url.startsWith("https://boards-api.greenhouse.io/v1/boards/zzfixturefound/jobs")) {
+      return Response.json({ jobs: [{ title: "QA", company_name: "Hitch", absolute_url: "" }] });
+    }
+    if (url === "https://zzfixturefound.zohorecruit.com/jobs/Careers") {
+      return new Response('<meta property="og:site_name" content="Zzfixturefound"><input value="[]" id="jobs">', {
+        status: 200,
+      });
+    }
+    return new Response("", { status: 404 });
+  }) as typeof fetch;
+  const result = await expandBoards({
+    companies: ["Amazon", "Zzfixtureaka Case Management", "Zzfixturefound"],
+    roles: ["QA"],
+  });
+  const refused = result.warnings.filter((w) => w.startsWith("Not used"));
+  assert.deepEqual(refused, [
+    "Not used, because nothing shows the board is that company's: " +
+      'zoho:amazon names itself "AudioTronix"; ' +
+      'ashby:zzfixtureaka names no company, and "zzfixtureaka" is only the first word of "Zzfixtureaka Case Management". ' +
+      "Pass one in `boards` to read it anyway.",
+  ]);
+  const clean = await expandBoards({ companies: ["Zzfixturefound"], roles: ["QA"] });
+  assert.equal(
+    clean.warnings.some((w) => w.startsWith("Not used")),
+    false,
+    "nothing turned away for a company that resolved",
+  );
+});
+
+/** The address test/helpers/noNetwork.ts gives every name, restored after a test that changes it. */
+const publicDns = async () => ({ address: "93.184.216.34" });
+
+test("a board whose token names a private or malformed host is skipped before anything is asked of it", async () => {
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked.push(urlOf(input));
+    return new Response("", { status: 404 });
+  }) as typeof fetch;
+  setDnsLookupForTests(async (host) => ({
+    address: host.endsWith("private.example") ? "10.0.0.7" : "93.184.216.34",
+  }));
+  try {
+    const result = await expandBoards({
+      boards: [
+        { source: "zoho", token: "169.254.169.254" },
+        { source: "zoho", token: "careers.private.example" },
+        { source: "oracle", token: "10.0.0.1:CX_1" },
+        { source: "workday", token: "a@127.0.0.1#/site" },
+        // A host that only begins like Oracle's own domain is someone else's.
+        { source: "oracle", token: "acme.fa.oraclecloud.com.private.example:CX_1" },
+        { source: "oracle", token: "acme.fa.us2.oraclecloud.com:CX_1" },
+      ],
+      roles: ["QA Engineer"],
+    });
+    assert.deepEqual(
+      asked.map((url) => new URL(url).hostname),
+      ["acme.fa.us2.oraclecloud.com"],
+      "only Oracle's own host is asked",
+    );
+    assert.ok(
+      result.warnings.includes(
+        "Skipped 5 board(s) whose host could not be confirmed as a public web address: " +
+          "zoho:169.254.169.254, zoho:careers.private.example, oracle:10.0.0.1:CX_1, " +
+          "workday:a@127.0.0.1#/site, oracle:acme.fa.oraclecloud.com.private.example:CX_1.",
+      ),
+      result.warnings.join("\n"),
+    );
+  } finally {
+    setDnsLookupForTests(publicDns);
+  }
+});
+
+test("a Zoho detail page is not asked for once its host resolves privately", async () => {
+  const asked: string[] = [];
+  const portal =
+    '<meta property="og:site_name" content="Zzfixture Rebind">' +
+    '<input value="[{&#34;id&#34;:&#34;9&#34;,&#34;Posting_Title&#34;:&#34;QA Engineer&#34;}]" id="jobs">';
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    asked.push(url);
+    return url === "https://careers.zzfixture-rebind.example/jobs/Careers"
+      ? new Response(portal, { status: 200 })
+      : new Response("", { status: 404 });
+  }) as typeof fetch;
+  let lookups = 0;
+  setDnsLookupForTests(async () => ({ address: ++lookups === 1 ? "93.184.216.34" : "10.0.0.8" }));
+  try {
+    await expandBoards({
+      boards: [{ source: "zoho", token: "careers.zzfixture-rebind.example" }],
+      roles: ["QA Engineer"],
+      freshness_hours: 24 * 30,
+    });
+    assert.deepEqual(
+      asked,
+      ["https://careers.zzfixture-rebind.example/jobs/Careers"],
+      "the portal, and no detail page",
+    );
+  } finally {
+    setDnsLookupForTests(publicDns);
+  }
 });

@@ -41,6 +41,50 @@ test("a rename can clear metadata that described the company the row wrongly nam
   assert.throws(() => parseCatalogRenames([{ source: "zoho", token: "x", name: "X", country: 1 }]), /country/);
 });
 
+test("rename input is trimmed, and a bad row is named by its position", () => {
+  assert.deepEqual(
+    parseCatalogRenames([
+      { source: " zoho ", token: " amazon ", name: " AudioTronix ", industry: " ", country: " uk " },
+    ]),
+    [{ source: "zoho", token: "amazon", name: "AudioTronix", industry: "", country: "uk" }],
+  );
+  const good = { source: "zoho", token: "a", name: "A" };
+  assert.throws(() => parseCatalogRenames([good, { source: " ", token: "b", name: "B" }]), /row 2 has no source/);
+  assert.throws(() => parseCatalogRenames([good, { source: "zoho", token: " ", name: "B" }]), /row 2 has no token/);
+  assert.throws(() => parseCatalogRenames([good, { source: "zoho", token: "b" }]), /row 2 has no string name/);
+  assert.throws(
+    () => parseCatalogRenames([good, { source: "zoho", token: "b", name: "B", industry: 1 }]),
+    /row 2 has a industry that is not a string/,
+  );
+});
+
+test("a rename that changes only one of industry or country is a change, and says what it cleared", () => {
+  const result = renameCatalogRows(
+    [row("a", "A"), row("b", "B"), row("c", "C")],
+    [
+      { source: "zoho", token: "a", name: "A", industry: "" },
+      { source: "zoho", token: "b", name: "B", country: "" },
+      { source: "zoho", token: "c", name: "C", country: "canada" },
+    ],
+  );
+  assert.deepEqual(result.changed, [
+    { key: "zoho:a", before: "A", after: "A", cleared: true },
+    { key: "zoho:b", before: "B", after: "B", cleared: true },
+    { key: "zoho:c", before: "C", after: "C" },
+  ]);
+  assert.throws(
+    () =>
+      renameCatalogRows(
+        [row("a", "A")],
+        [
+          { source: "zoho", token: "x", name: "X" },
+          { source: "zoho", token: "y", name: "Y" },
+        ],
+      ),
+    /absent from the catalog: zoho:x, zoho:y/,
+  );
+});
+
 test("an empty offered name does not blank the catalog", () => {
   const result = renameCatalogRows(
     [row("skewahead", "Skew Ahead")],

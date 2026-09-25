@@ -102,6 +102,17 @@ export async function assertPublicHttpUrl(raw: string): Promise<URL> {
   return url;
 }
 
+/** Letters, digits, hyphens and dots only, so nothing in a token can move a request elsewhere with "@", "/" or "#". */
+const PLAIN_HOSTNAME =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+/** A token's host must be a plain hostname, and resolve publicly unless it is inside the platform's own domain. */
+export async function assertBoardHost(host: string, ownDomain: RegExp): Promise<void> {
+  if (!PLAIN_HOSTNAME.test(host)) throw new UnsafeUrlError(`Not a plain hostname: ${host}`);
+  if (ownDomain.test(host)) return;
+  await assertPublicHttpUrl(`https://${host}/`);
+}
+
 /** Re-validates a redirect target before following it. */
 export async function assertPublicRedirectUrl(raw: string): Promise<URL> {
   return assertPublicHttpUrl(raw);

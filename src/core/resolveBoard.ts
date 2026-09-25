@@ -4,6 +4,7 @@ import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
 import {
+  assertZohoHost,
   isZohoCareersPortal,
   parseZohoJobsList,
   splitZohoToken,
@@ -157,8 +158,10 @@ async function probeBoard(
 ): Promise<{ postings: number; answer: unknown } | null> {
   if (source === "zoho") {
     // `#jobs` ends the page, so it is read whole; an unknown subdomain gets a ~2.6KB catch-all, a portal ~1.8MB.
-    const url = `https://${zohoHost(token)}/jobs/Careers`;
-    const page = await httpText(url, { timeoutMs: 10_000, retries: 0 });
+    const host = zohoHost(token);
+    // A catalog or learned row can carry a custom domain, which must resolve publicly before it is asked anything.
+    await assertZohoHost(host);
+    const page = await httpText(`https://${host}/jobs/Careers`, { timeoutMs: 10_000, retries: 0 });
     if (!page.ok || !isZohoCareersPortal(page.text)) return null;
     return { postings: zohoPublishedJobs(parseZohoJobsList(page.text)).length, answer: page.text };
   }

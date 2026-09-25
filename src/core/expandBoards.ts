@@ -22,16 +22,19 @@ import {
   rememberUnreachable,
 } from "./boardCache.js";
 import {
+  assertZohoHost,
   isZohoCareersPortal,
   parseZohoCompanyName,
   parseZohoDateOpened,
   parseZohoJobsList,
   splitZohoToken,
+  ZOHO_OWN_DOMAIN,
   ZOHO_REGIONS,
   zohoHost,
   zohoPublishedJobs,
   zohoTitleSlug,
 } from "./zoho.js";
+import { assertBoardHost } from "./safeUrl.js";
 import type { Job, Workplace } from "./types.js";
 
 // Re-exported so the readers that already import these from here keep working.
@@ -2151,6 +2154,12 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
 async function attachZohoDates(postings: RawPosting[]): Promise<void> {
   const need = postings.filter((p) => p.apply_url && !p.posted_at).slice(0, MAX_ZOHO_DATE_LOOKUPS);
   await mapLimit(need, 8, async (posting) => {
+    // Checked like its board, since a host can resolve somewhere else by the time its detail pages are asked for.
+    try {
+      await assertZohoHost(new URL(posting.apply_url).hostname);
+    } catch {
+      return;
+    }
     const res = await boardCache.run(posting.apply_url, () =>
       httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0 }),
     );
@@ -2158,6 +2167,27 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
     const opened = parseZohoDateOpened(res.text);
     if (opened) posting.posted_at = opened;
   });
+}
+
+/** Where a platform lets a token name a host, that host and the platform's own domain; null where a token cannot. */
+function tokenHost(ref: BoardRef): { host: string; own: RegExp } | null {
+  if (ref.source === "zoho") return { host: zohoHost(ref.token), own: ZOHO_OWN_DOMAIN };
+  if (ref.source === "oracle") return { host: ref.token.split(":")[0] ?? "", own: /\.oraclecloud\.com$/i };
+  if (ref.source === "workday")
+    return { host: `${ref.token.split("/")[0] ?? ""}.myworkdayjobs.com`, own: /\.myworkdayjobs\.com$/i };
+  return null;
+}
+
+/** Whether a token's host fails the rule a caller's URL is held to (SECURITY.md); a check that errors refuses. */
+async function unsafeTokenHost(ref: BoardRef): Promise<boolean> {
+  const named = tokenHost(ref);
+  if (!named) return false;
+  try {
+    await assertBoardHost(named.host, named.own);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -2453,6 +2483,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(
       `Skipped ${excluded.length} board(s) whose postings are not distinct openings: ` +
         `${excluded.join("; ")}. Expand the hiring company's own board instead.`,
+    );
+  }
+  // A token that names a host is held to the rule a caller's URL is: a plain hostname that resolves publicly.
+  const checked = await Promise.all([...byKey].map(async ([key, ref]) => ((await unsafeTokenHost(ref)) ? key : null)));
+  const unsafe = checked.filter((key): key is string => key !== null);
+  for (const key of unsafe) byKey.delete(key);
+  if (unsafe.length) {
+    warnings.push(
+      `Skipped ${unsafe.length} board(s) whose host could not be confirmed as a public web address: ${unsafe.join(", ")}.`,
     );
   }
 

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
+import fc from "fast-check";
+
 import {
   httpFetch,
   httpText,
@@ -1286,11 +1288,116 @@ test("a prefix read stops once it has what it came for, and lets the rest of the
 
   pulled = 0;
   const capped = await httpTextPrefix("https://example.com/", { maxBytes: 100_000, enough: () => false });
-  assert.ok(capped.text.length >= 100_000 && capped.text.length < 200_000, `read ${capped.text.length} characters`);
+  assert.equal(Buffer.byteLength(capped.text), 100_000, "the cap, not the chunk that crossed it");
+});
+
+test("a prefix read never returns more than its byte cap, whatever size the chunks arrive in", async (t) => {
+  t.after(restore);
+  const streamOf = (...chunks: Uint8Array[]) =>
+    (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+        { status: 200 },
+      )) as typeof fetch;
+
+  globalThis.fetch = streamOf(new Uint8Array(1024 * 1024).fill(0x78));
+  assert.equal(Buffer.byteLength((await httpTextPrefix("https://example.com/", { maxBytes: 100 })).text), 100);
+
+  // A two-byte character cut in half by the cap is dropped, never replaced by a longer U+FFFD.
+  globalThis.fetch = streamOf(new TextEncoder().encode("é".repeat(100)));
+  assert.equal((await httpTextPrefix("https://example.com/", { maxBytes: 101 })).text, "é".repeat(50));
+
+  // A character split across chunks inside the cap is flushed whole when the body ends.
+  globalThis.fetch = streamOf(new Uint8Array([0xc3]), new Uint8Array([0xa9]));
+  assert.equal((await httpTextPrefix("https://example.com/")).text, "é");
+
+  // A stubbed response with no stream is held to the same byte cap.
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    text: async () => "é".repeat(100),
+  })) as unknown as typeof fetch;
+  assert.deepEqual(await httpTextPrefix("https://example.com/", { maxBytes: 101 }), {
+    ok: true,
+    status: 200,
+    text: "é".repeat(50),
+  });
 });
 
 test("a prefix read of a missing page reports the status and reads nothing", async (t) => {
   t.after(restore);
   globalThis.fetch = (async () => new Response("not here", { status: 404 })) as typeof fetch;
   assert.deepEqual(await httpTextPrefix("https://example.com/"), { ok: false, status: 404, text: "" });
+});
+
+test("property: a prefix read is a prefix of the body, within its byte cap, however the body is chunked", async (t) => {
+  t.after(restore);
+  await fc.assert(
+    fc.asyncProperty(
+      fc.string({ unit: "grapheme", maxLength: 40 }),
+      fc.array(fc.integer({ min: 1, max: 9 }), { maxLength: 20 }),
+      fc.integer({ min: 0, max: 120 }),
+      async (body, sizes, maxBytes) => {
+        const bytes = new TextEncoder().encode(body);
+        const chunks: Uint8Array[] = [];
+        for (let at = 0, i = 0; at < bytes.length; i++) {
+          const size = sizes.length ? sizes[i % sizes.length] : bytes.length;
+          chunks.push(bytes.subarray(at, at + size));
+          at += size;
+        }
+        globalThis.fetch = (async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                for (const chunk of chunks) controller.enqueue(chunk);
+                controller.close();
+              },
+            }),
+            { status: 200 },
+          )) as typeof fetch;
+        const { text } = await httpTextPrefix("https://example.com/", { maxBytes });
+        assert.ok(Buffer.byteLength(text) <= maxBytes, `${Buffer.byteLength(text)} bytes over a cap of ${maxBytes}`);
+        assert.ok(body.startsWith(text), "a prefix of the body, with nothing replaced");
+        if (bytes.length <= maxBytes) assert.equal(text, body, "a body inside the cap comes back whole");
+      },
+    ),
+    { numRuns: 300 },
+  );
+});
+
+test("a prefix read obeys its caller's signal, before the request and while the body arrives", async (t) => {
+  t.after(restore);
+  const reason = new Error("deadline");
+  const aborted = new AbortController();
+  aborted.abort(reason);
+  globalThis.fetch = (async () => new Response("never read", { status: 200 })) as typeof fetch;
+  await assert.rejects(httpTextPrefix("https://example.com/", { signal: aborted.signal }), /deadline/);
+
+  // A body that sends one chunk and then nothing: only the abort can end the read.
+  const live = new AbortController();
+  globalThis.fetch = (async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("<html>"));
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+  const read = httpTextPrefix("https://example.com/", { signal: live.signal, enough: () => false });
+  setTimeout(() => live.abort(reason), 20);
+  await assert.rejects(read, /deadline/);
+});
+
+test("a prefix read leaves no listener behind on a signal that outlives it", async (t) => {
+  t.after(restore);
+  const live = new AbortController();
+  globalThis.fetch = (async () => new Response("<title>x</title>", { status: 200 })) as typeof fetch;
+  await httpTextPrefix("https://example.com/", { signal: live.signal });
+  assert.equal(getEventListeners(live.signal, "abort").length, 0);
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Lists shipped Zoho rows named for another company (#95): boardsAudit [--out f] [--review f] [--limit N]. */
+/** Lists shipped Zoho rows named for another company (#95); see USAGE for the arguments. */
 import { gunzipSync } from "node:zlib";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -8,7 +8,7 @@ import { decodeCatalog, CATALOG_FILE, type CatalogRow, type EncodedCatalog } fro
 import { relatedCompany, sameCompany } from "../src/core/boardIdentity.js";
 import { httpTextPrefix, mapLimit } from "../src/core/http.js";
 import { firstWordToken } from "../src/core/resolveBoard.js";
-import { splitZohoToken, ZOHO_SITE_NAME, zohoHost, zohoStatedName } from "../src/core/zoho.js";
+import { assertZohoHost, splitZohoToken, ZOHO_SITE_NAME, zohoHost, zohoStatedName } from "../src/core/zoho.js";
 
 /** "wrong" rows are renamed; "disputed" rows are the dataset's word against the board's, for a person to settle. */
 export type AuditVerdict = "agrees" | "related" | "wrong" | "disputed" | "unnamed" | "unreachable";
@@ -56,7 +56,9 @@ export function auditRenames(audited: AuditedRow[], verdict: AuditVerdict): Audi
 /** Reads the head of a Zoho Careers page, where `og:site_name` sits, rather than the 1.7MB portal behind it. */
 async function zohoName(token: string): Promise<{ ok: boolean; stated: string }> {
   try {
-    const page = await httpTextPrefix(`https://${zohoHost(token)}/jobs/Careers`, {
+    const host = zohoHost(token);
+    await assertZohoHost(host);
+    const page = await httpTextPrefix(`https://${host}/jobs/Careers`, {
       timeoutMs: 20_000,
       retries: 1,
       maxBytes: 256 * 1024,
@@ -68,18 +70,51 @@ async function zohoName(token: string): Promise<{ ok: boolean; stated: string }>
   }
 }
 
-function flag(args: string[], name: string): string | undefined {
-  const at = args.indexOf(name);
-  return at >= 0 ? args[at + 1] : undefined;
+export interface AuditArgs {
+  out?: string;
+  review?: string;
+  limit: number;
+  concurrency: number;
+}
+
+const USAGE = "usage: boardsAudit [--out <file>] [--review <file>] [--limit <n>] [--concurrency <n>]";
+
+/** The audit's arguments, or why they cannot be used: a bad value must stop the run, not audit nothing and succeed. */
+export function parseAuditArgs(args: string[]): AuditArgs | string {
+  const values = new Map<string, string>();
+  for (let at = 0; at < args.length; at += 2) {
+    const name = args[at];
+    if (!["--out", "--review", "--limit", "--concurrency"].includes(name))
+      return `unknown argument ${JSON.stringify(name)}`;
+    const value = args[at + 1];
+    if (value === undefined || value.startsWith("--")) return `${name} needs a value`;
+    values.set(name, value);
+  }
+  const count = (name: string, fallback: number): number | string => {
+    const raw = values.get(name);
+    if (raw === undefined) return fallback;
+    const value = Number(raw);
+    return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(value)
+      ? value
+      : `${name} must be a positive whole number, not ${JSON.stringify(raw)}`;
+  };
+  const limit = count("--limit", Number.POSITIVE_INFINITY);
+  if (typeof limit === "string") return limit;
+  const concurrency = count("--concurrency", 6);
+  if (typeof concurrency === "string") return concurrency;
+  return { out: values.get("--out"), review: values.get("--review"), limit, concurrency };
 }
 
 export async function runBoardsAudit(args = process.argv.slice(2)): Promise<number> {
+  const parsed = parseAuditArgs(args);
+  if (typeof parsed === "string") {
+    console.error(`boardsAudit: ${parsed}`);
+    console.error(USAGE);
+    return 2;
+  }
+  const { out, review, limit, concurrency } = parsed;
   const here = dirname(fileURLToPath(import.meta.url));
   const catalogPath = resolve(here, "../../data/catalog", CATALOG_FILE);
-  const out = flag(args, "--out");
-  const review = flag(args, "--review");
-  const limit = Number(flag(args, "--limit") ?? Number.POSITIVE_INFINITY);
-  const concurrency = Math.max(1, Number(flag(args, "--concurrency") ?? 6));
 
   const decoded = decodeCatalog(JSON.parse(gunzipSync(readFileSync(catalogPath)).toString()) as EncodedCatalog);
   const rows = decoded.rows.filter((row) => row.source === "zoho").slice(0, limit);

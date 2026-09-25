@@ -3,6 +3,7 @@
  * Kept out of expandBoards.ts so name-resolve can import them without a cycle.
  */
 import { type JsonRecord, records } from "./json.js";
+import { assertBoardHost } from "./safeUrl.js";
 
 /** Zoho's data centres, longest first so ".com.au" is not read as ".com"; ".com" stays unqualified in a token. */
 export const ZOHO_REGIONS = ["com.au", "com", "eu", "in"] as const;
@@ -20,6 +21,17 @@ export function zohoHost(token: string): string {
   const [sub, region] = splitZohoToken(token);
   if (sub.includes(".")) return sub;
   return `${sub}.zohorecruit.${region}`;
+}
+
+/** Zoho's own career-site domains, which a token's subdomain always stays inside. */
+export const ZOHO_OWN_DOMAIN = new RegExp(
+  `\\.zohorecruit\\.(?:${ZOHO_REGIONS.map((r) => r.replace(".", "\\.")).join("|")})$`,
+  "i",
+);
+
+/** Checks a Zoho host before anything is asked of it: a custom domain a token names must resolve publicly. */
+export function assertZohoHost(host: string): Promise<void> {
+  return assertBoardHost(host, ZOHO_OWN_DOMAIN);
 }
 
 /**

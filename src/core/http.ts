@@ -808,8 +808,15 @@ export async function httpTextPrefix(
     return { ok: false, status: response.status, text: "" };
   }
   const reader = response.body?.getReader();
-  // A stubbed response in a test may have no stream behind it.
-  if (!reader) return { ok: true, status: response.status, text: (await response.text()).slice(0, maxBytes) };
+  // A stubbed response in a test may have no stream behind it; a character cut in half at the cap is dropped.
+  if (!reader) {
+    const whole = new TextEncoder().encode(await response.text());
+    return {
+      ok: true,
+      status: response.status,
+      text: new TextDecoder().decode(whole.subarray(0, maxBytes), { stream: true }),
+    };
+  }
   // Cancelling the reader settles a read in flight, so a deadline ends the loop rather than waiting on the socket.
   const onAbort = () => void reader.cancel(signal?.reason).catch(() => {});
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -819,9 +826,15 @@ export async function httpTextPrefix(
   try {
     while (bytes < maxBytes && !enough?.(text)) {
       const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      text += decoder.decode(value, { stream: true });
+      if (done) {
+        // The body ended inside the cap, so whatever the decoder held back is a whole character.
+        text += decoder.decode();
+        break;
+      }
+      // One chunk can be far larger than what is left, so it is cut to fit before it is decoded.
+      const chunk = value.subarray(0, maxBytes - bytes);
+      bytes += chunk.byteLength;
+      text += decoder.decode(chunk, { stream: true });
     }
   } finally {
     signal?.removeEventListener("abort", onAbort);

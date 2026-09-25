@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import fc from "fast-check";
+
 import type { CatalogRow } from "../src/core/catalog.js";
-import { auditRenames, judgeRow } from "../scripts/boardsAudit.js";
+import { auditRenames, judgeRow, parseAuditArgs, runBoardsAudit } from "../scripts/boardsAudit.js";
 
 const row = (token: string, name: string, industry = "", country = ""): CatalogRow => ({
   source: "zoho",
@@ -56,4 +58,58 @@ test("renames carry the board's own name and clear the metadata of the company t
   assert.deepEqual(auditRenames(audited, "disputed"), [
     { source: "zoho", token: "vets2pm", name: "Vets2PM", industry: "", country: "" },
   ]);
+});
+
+test("the audit refuses a missing or malformed argument instead of auditing nothing and succeeding", async () => {
+  assert.deepEqual(parseAuditArgs([]), {
+    out: undefined,
+    review: undefined,
+    limit: Number.POSITIVE_INFINITY,
+    concurrency: 6,
+  });
+  assert.deepEqual(parseAuditArgs(["--limit", "40", "--concurrency", "3", "--out", "w.json"]), {
+    out: "w.json",
+    review: undefined,
+    limit: 40,
+    concurrency: 3,
+  });
+  for (const args of [
+    ["--limit", "abc"],
+    ["--limit", "0"],
+    ["--limit", "-3"],
+    ["--limit", "1.5"],
+    ["--limit", "Infinity"],
+    ["--concurrency", "NaN"],
+    ["--limit"],
+    ["--out", "--limit", "5"],
+    ["--related"],
+  ]) {
+    assert.equal(typeof parseAuditArgs(args), "string", args.join(" "));
+  }
+  assert.equal(await runBoardsAudit(["--limit", "abc"]), 2);
+  assert.equal(parseAuditArgs(["--related"]), 'unknown argument "--related"');
+  assert.equal(parseAuditArgs(["--out"]), "--out needs a value");
+  assert.equal(parseAuditArgs(["--limit", "1.5"]), '--limit must be a positive whole number, not "1.5"');
+  assert.deepEqual(parseAuditArgs(["--out", "report--", "--review", "r.json"]), {
+    out: "report--",
+    review: "r.json",
+    limit: Number.POSITIVE_INFINITY,
+    concurrency: 6,
+  });
+});
+
+test("property: --limit takes a positive whole number and nothing else", () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), (n) => {
+      assert.equal((parseAuditArgs(["--limit", String(n)]) as { limit: number }).limit, n);
+    }),
+  );
+  fc.assert(
+    fc.property(
+      fc.string({ maxLength: 12 }).filter((raw) => !/^[1-9]\d*$/.test(raw) && !raw.startsWith("--")),
+      (raw) => {
+        assert.equal(typeof parseAuditArgs(["--limit", raw]), "string", JSON.stringify(raw));
+      },
+    ),
+  );
 });

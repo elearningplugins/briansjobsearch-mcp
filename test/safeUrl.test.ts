@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import fc from "fast-check";
+
 import {
+  assertBoardHost,
   assertPublicHttpUrl,
   assertPublicRedirectUrl,
   isIpLiteralHost,
@@ -98,4 +101,58 @@ test("isPrivateIp catches common ranges", () => {
   assert.equal(isPrivateIp("not-an-ip"), true);
   assert.equal(isPrivateIp("1.2.3"), true);
   assert.equal(isPrivateIp("1.2.3.256"), true);
+});
+
+test("a board token's host must be a plain hostname, and resolve publicly unless it is the platform's own", async () => {
+  const own = /\.zohorecruit\.com$/i;
+  for (const host of [
+    "169.254.169.254",
+    "10.0.0.1",
+    "localhost",
+    "a@b.example",
+    "x.example#.zohorecruit.com",
+    "x.example/",
+    "[::1]",
+    "",
+  ]) {
+    await assert.rejects(assertBoardHost(host, own), UnsafeUrlError, JSON.stringify(host));
+  }
+  await assert.rejects(assertBoardHost("x.example/", own), /Not a plain hostname: x\.example\//);
+  // 254 characters of well-formed labels is still longer than any hostname may be.
+  await assert.rejects(assertBoardHost(Array(5).fill("a".repeat(50)).join("."), /\.a+$/), UnsafeUrlError);
+  await assertBoardHost("go.x.zohorecruit.com", own);
+  setDnsLookupForTests(async () => ({ address: "10.1.2.3" }));
+  await assert.rejects(
+    assertBoardHost("careers.private.example", own),
+    UnsafeUrlError,
+    "a name that resolves privately",
+  );
+  await assertBoardHost("acme.zohorecruit.com", own);
+  setDnsLookupForTests(async () => ({ address: "93.184.216.34" }));
+  await assertBoardHost("careers.facctum.com", own);
+});
+
+test("property: a host with anything but letters, digits, dots and hyphens is refused before any lookup", async () => {
+  setDnsLookupForTests(async () => {
+    throw new Error("looked up");
+  });
+  await fc.assert(
+    fc.asyncProperty(
+      fc.string({ maxLength: 30 }).filter((host) => /[^a-z0-9.-]/i.test(host)),
+      async (host) => {
+        await assert.rejects(assertBoardHost(host, /\.zohorecruit\.com$/i), UnsafeUrlError);
+      },
+    ),
+  );
+});
+
+test("property: a plain subdomain of the platform's own domain is accepted without a lookup", async () => {
+  setDnsLookupForTests(async () => {
+    throw new Error("looked up");
+  });
+  await fc.assert(
+    fc.asyncProperty(fc.stringMatching(/^[a-z0-9](?:[a-z0-9-]{0,20}[a-z0-9])?$/), async (sub) => {
+      await assertBoardHost(`${sub}.zohorecruit.com`, /\.zohorecruit\.com$/i);
+    }),
+  );
 });

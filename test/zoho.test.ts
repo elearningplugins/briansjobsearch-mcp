@@ -8,6 +8,8 @@ import {
   parseZohoCompanyName,
   parseZohoDateOpened,
   zohoStatedName,
+  splitZohoToken,
+  ZOHO_OWN_DOMAIN,
   parseZohoJobsList,
   zohoPublishedJobs,
   zohoTitleSlug,
@@ -106,6 +108,33 @@ test("zohoStatedName says nothing rather than make a name from the token", () =>
     "People's Television",
   );
   assert.equal(parseZohoCompanyName("<html></html>", "embrace"), "Embrace", "the display name still falls back");
+});
+
+test("zohoStatedName trims the name a portal states", () => {
+  assert.equal(zohoStatedName("&#34;company_name&#34;:&#34; Acme Labs &#34;"), "Acme Labs");
+  assert.equal(zohoStatedName('<meta property="og:site_name" content=" Acme Labs ">'), "Acme Labs");
+});
+
+test("a token with an unknown region suffix is a .com board named as written", () => {
+  assert.deepEqual(splitZohoToken("acme:xx"), ["acme:xx", "com"]);
+  assert.deepEqual(splitZohoToken("acme:com.au"), ["acme", "com.au"]);
+});
+
+test("property: Zoho's own domain is every data centre's zohorecruit host, in any case, and nothing else", () => {
+  fc.assert(
+    fc.property(
+      fc.stringMatching(/^[a-z0-9]{1,12}$/),
+      fc.constantFrom("com", "com.au", "eu", "in"),
+      fc.boolean(),
+      (sub, region, upper) => {
+        const host = `${sub}.zohorecruit.${region}`;
+        assert.ok(ZOHO_OWN_DOMAIN.test(upper ? host.toUpperCase() : host), host);
+        assert.equal(ZOHO_OWN_DOMAIN.test(`${host}.evil.example`), false);
+        assert.equal(ZOHO_OWN_DOMAIN.test(`${sub}.zohorecruit${region.replace(".", "")}`), false);
+      },
+    ),
+  );
+  assert.equal(ZOHO_OWN_DOMAIN.test("careers.facctum.com"), false);
 });
 
 test("parseZohoCompanyName trims and collapses token separators", () => {
