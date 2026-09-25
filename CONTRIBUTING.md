@@ -134,6 +134,18 @@ workflow labels both `boards`. Maintainers save its `boards.json` block, or
 the file `bjs catalog --export-learned` writes, under `data/contributions/` and
 fold it in with `npm run catalog:promote -- <file>`.
 
+The weekly `refresh catalog` workflow also reads Common Crawl's URL index
+(`npm run catalog:export -- --common-crawl latest`). It reads the static
+`cluster.idx` and byte ranges of the index shards for each ATS host, never
+the overloaded query server, and adds only boards that answer one list
+request. A crawl too large for one run records the boards it found not
+answering in `data/common-crawl/<crawl>.json`, so the next run resumes past
+them, before it turns to any newer crawl. Once every board it named has been
+checked, the crawl is credited in `source_dataset`, its progress file is
+deleted, and later runs skip it. If the index cannot be read, the
+refresh carries on without it and retries the next week. Promote a backfill
+with `--credit "Common Crawl <crawl id> URL index"` for each crawl it read.
+
 A board's name is the one it states about itself. `npm run boards:audit -- --out <file> --review <file>`
 reads every shipped Zoho board's own name. `--out` gets a rename for each
 contributed row whose board names a different company; read it, then apply it
@@ -181,7 +193,6 @@ path traversal, and tool error semantics).
 - Describe the user-visible behavior change and link the issue.
 - Note test evidence (`npm test` output or targeted suite).
 - For MCP tool changes, mention whether `outputSchema` / descriptions changed.
-- Maintainers may ask for a CHANGELOG entry under `[Unreleased]`.
 
 ## Releases
 

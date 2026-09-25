@@ -16,7 +16,8 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Common Crawl publishes about monthly, and the run that reads a new crawl spends up to 25 minutes checking its boards answer.
+    timeout-minutes: 45
     env:
       JOBSEEK: https://raw.githubusercontent.com/colophon-group/jobseek/main/apps/crawler/data
     steps:
@@ -26,7 +27,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      # Same template as `bjs catalog --file-issue` (src/core/catalogReport.ts), so both are reviewed alike.
+      # Same template as `bjs catalog --file-issue` (src/core/catalogReport.ts); a crawl already credited in source_dataset is skipped.
       - name: Import maintained board registries
         run: >-
           npm run catalog:export --
@@ -34,6 +35,8 @@ jobs:
           --ats-scrapers
           --boards-csv "$JOBSEEK/boards.csv"
           --companies-csv "$JOBSEEK/companies.csv"
+          --common-crawl latest
+          --common-crawl-budget 25
           --report "$RUNNER_TEMP/boards-report.md"
           --report-title "$RUNNER_TEMP/boards-report-title.txt"
       # README.md states the shipped board count, and CI fails the PR when it disagrees with the file.

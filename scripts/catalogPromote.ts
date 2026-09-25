@@ -1,20 +1,5 @@
 #!/usr/bin/env node
-/**
- * Promotes learned boards into the shipped catalog, without a full re-export.
- *
- * `catalog:export` rebuilds boards-v1.json.gz from the Hugging Face parquet and
- * the ats-scrapers lists. That is the right thing when the dataset moves, but
- * it is the wrong tool for adding the handful of boards a run discovered: it
- * needs the parquet and pyarrow, and it rewrites all 126k rows to add 77.
- *
- * This reads the shipped file, merges a contribution list through the same
- * mergeContributions and gateCatalog the export uses, and writes it back. The
- * result differs from the export in provenance only, and that provenance is
- * recorded in source_dataset so a later export does not silently drop it.
- *
- *   npm run catalog:promote -- test-runs/2026-08-26/catalog/contribution-running.json
- *   npm run catalog:promote -- <file> --dry-run
- */
+/** Promotes contributed boards into the shipped catalog through the export's own merge and gate, without a full re-export: <file> [--dry-run] [--credit <source>]... */
 import { gzipSync, gunzipSync } from "node:zlib";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -25,6 +10,7 @@ import {
   gateCatalog,
   countCatalog,
   CATALOG_FILE,
+  mergeAttribution,
   type CatalogRow,
   type EncodedCatalog,
 } from "../src/core/catalog.js";
@@ -35,6 +21,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const catalogPath = resolve(here, "../../data/catalog", CATALOG_FILE);
 const file = process.argv[2];
 const dryRun = process.argv.includes("--dry-run");
+// Repeatable: each names a source the contribution was read from, so a later export can credit it and skip what was already read.
+const credits = process.argv.flatMap((arg, i) =>
+  arg === "--credit" && process.argv[i + 1] ? [process.argv[i + 1]!] : [],
+);
 if (!file) {
   console.error("usage: catalogPromote <contributions.json> [--dry-run]");
   process.exit(2);
@@ -73,7 +63,7 @@ const encoded = encodeCatalog(gated.kept, {
   generated_at: new Date().toISOString(),
   // Keep the original provenance and name this step, so the next full export
   // can see that promoted boards are not in the upstream dataset.
-  source_dataset: [decoded.source_dataset, `promoted contributions (${added})`].filter(Boolean).join("; "),
+  source_dataset: mergeAttribution(decoded.source_dataset, [`promoted contributions (${added})`, ...credits]),
 });
 writeFileSync(catalogPath, gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 }));
 console.error(`wrote ${catalogPath}`);

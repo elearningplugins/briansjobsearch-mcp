@@ -311,13 +311,19 @@ export interface ExpandBoardsResult {
   };
 }
 
-/**
- * Pulls the board token out of a posting URL.
- *
- * A stale search result is still a perfectly good pointer to a company, which
- * is the whole point of this: search is bad at ranking new postings but fine at
- * telling you who is hiring on which ATS.
- */
+/** A URL path's segments, decoded, or null when one carries a malformed percent escape. */
+function decodedSegments(pathname: string): string[] | null {
+  try {
+    return pathname
+      .split("/")
+      .filter(Boolean)
+      .map((s) => decodeURIComponent(s));
+  } catch {
+    return null;
+  }
+}
+
+/** Pulls the board token out of a posting URL: a stale search result still points to a company, since search ranks new postings badly but shows who hires on which ATS. */
 export function boardFromUrl(url: string): BoardRef | null {
   let parsed: URL;
   try {
@@ -326,10 +332,9 @@ export function boardFromUrl(url: string): BoardRef | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-  const segments = parsed.pathname
-    .split("/")
-    .filter(Boolean)
-    .map((s) => decodeURIComponent(s));
+  const segments = decodedSegments(parsed.pathname);
+  // A path with a malformed escape (jobs.lever.co/%) names no board we could trust, and must not throw out of a crawl or a search.
+  if (!segments) return null;
   // Only meaningful where the company *is* the first path segment. Elsewhere
   // — BambooHR's /careers, JobScore's /careers/<token> — the path is the
   // platform's own routing and says nothing about the company.
@@ -432,11 +437,17 @@ export function boardFromUrl(url: string): BoardRef | null {
   if (host.endsWith("myworkdayjobs.com")) {
     // .../en-US/<site>/job/... — the tenant lives in the hostname.
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
-    // The site is the first segment that is neither a locale nor the literal
-    // "job" path that precedes a posting. Skipping anything *starting* with
-    // "job" also skipped 44 boards whose site is itself named "jobs".
-    const site = segments.find((s2) => !/^[a-z]{2}-[A-Z]{2}$/.test(s2) && s2 !== "job" && s2 !== "en-US");
-    return site ? { source: "workday", token: `${tenantHost}/${site}` } : null;
+    // The API path /wday/cxs/<tenant>/<site>/... names the site fourth.
+    if (segments[0] === "wday" && segments[1] === "cxs") {
+      return segments[3] ? { source: "workday", token: `${tenantHost}/${segments[3]}` } : null;
+    }
+    // A leading locale (en-US, en-us, es, ar) precedes the site, but a two-letter site such as /aa or /co/job/... is itself the board.
+    const leadingLocale = /^[a-z]{2}(-[a-z]{2})?$/i.test(segments[0] ?? "") && segments[1] && segments[1] !== "job";
+    const path = leadingLocale ? segments.slice(1) : segments;
+    // Skipping only the literal "job", not anything starting with it, keeps the 44 boards whose site is named "jobs".
+    const site = path.find((s2) => !/^[a-z]{2}-[a-z]{2}$/i.test(s2) && s2 !== "job");
+    // A dotted segment is a crawled file (robots.txt, llms.txt) or a truncated "..." display URL, never a site.
+    return site && !site.includes(".") ? { source: "workday", token: `${tenantHost}/${site}` } : null;
   }
   // JobDiva hosts every client portal on its own numbered hosts, and keys the
   // board on an opaque "a" token that the portal URL carries in the open. So
@@ -2317,7 +2328,7 @@ export function workableSearchCompany(raw: string): string | null {
     return null;
   }
   if (url.hostname.replace(/^www\./, "").toLowerCase() !== "jobs.workable.com") return null;
-  const slug = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");
+  const slug = decodedSegments(url.pathname)?.pop() ?? "";
   // "...-in-<place>-at-<company>": the last "-at-" wins, because a place can
   // contain one and the company is always last.
   const at = slug.toLowerCase().lastIndexOf("-at-");

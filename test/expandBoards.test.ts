@@ -1665,6 +1665,27 @@ test("a Workday site may itself be called jobs", () => {
   });
 });
 
+test("a Workday URL's leading locale, API path and crawled files are never read as its site", () => {
+  const site = (url: string) => boardFromUrl(url)?.token ?? null;
+  // Lowercase and bare locales were read as the site: 3m.wd1/en, repsol.wd3/es, asmglobal.wd1/en-us.
+  assert.equal(site("https://3m.wd1.myworkdayjobs.com/en/Search"), "3m.wd1/Search");
+  assert.equal(site("https://aes.wd1.myworkdayjobs.com/es/AES_MCAC/jobs"), "aes.wd1/AES_MCAC");
+  assert.equal(site("https://asmglobal.wd1.myworkdayjobs.com/en-us/careers/job/manager_r1"), "asmglobal.wd1/careers");
+  assert.equal(site("https://wmg.wd1.myworkdayjobs.com/de-de/WMGGERMANY"), "wmg.wd1/WMGGERMANY");
+  // A two-letter site standing alone is a real board, such as the NZ Automobile Association's.
+  assert.equal(site("https://aa.wd105.myworkdayjobs.com/aa"), "aa.wd105/aa");
+  assert.equal(site("https://careoregon.wd12.myworkdayjobs.com/co/job/Portland/Nurse_R1"), "careoregon.wd12/co");
+  assert.equal(
+    site("https://greystar.wd1.myworkdayjobs.com/wday/cxs/greystar/External/job/SC/Tech_R1"),
+    "greystar.wd1/External",
+  );
+  assert.equal(site("https://acme.wd1.myworkdayjobs.com/wday/cxs/acme"), null);
+  // Common Crawl records robots.txt and llms.txt fetches, and search results truncate paths to "...".
+  assert.equal(site("https://randstad.wd5.myworkdayjobs.com/robots.txt"), null);
+  assert.equal(site("https://acme.wd1.myworkdayjobs.com/llms.txt"), null);
+  assert.equal(site("https://asu.wd1.myworkdayjobs.com/.../Research-Technician"), null);
+});
+
 test("a platform's own pages are not company boards", () => {
   // These turn up wherever links are read from text: Hacker News comments
   // yielded jobs.ashbyhq.com/blog and /careers, which are Ashby writing about
