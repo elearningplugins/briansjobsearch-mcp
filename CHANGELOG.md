@@ -18,8 +18,6 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
 ## [0.4.0] - 2026-09-14
 
 ### Added
@@ -364,6 +362,5 @@ All notable changes to this project are documented here. The format follows
 - README and server instructions no longer claim the process stores nothing;
   document sweep memory, report files, and learned boards.
 
-[Unreleased]: https://github.com/elearningplugins/briansjobsearch-mcp/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/elearningplugins/briansjobsearch-mcp/compare/v0.2.0...v0.4.0
 [0.2.0]: https://github.com/elearningplugins/briansjobsearch-mcp/releases/tag/v0.2.0
