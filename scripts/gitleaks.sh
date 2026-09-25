@@ -21,7 +21,7 @@ fi
 # Only the pinned built-in rules apply, so a local environment variable or a committed .gitleaks.toml cannot quietly replace them.
 unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
 if [ -e .gitleaks.toml ]; then
-  echo ".gitleaks.toml would replace the built-in rules this script pins; review it with scripts/gitleaks.sh and docs/secret-scanning-plan.md" >&2
+  echo ".gitleaks.toml would replace the built-in rules this script pins; remove it, or change how scripts/gitleaks.sh chooses rules" >&2
   exit 1
 fi
 

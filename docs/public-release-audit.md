@@ -32,9 +32,9 @@ still be run immediately before publication because history may change.
 
 ## Secret-scan baseline
 
-Baseline date: 2026-09-24. This is Phase 1 of
-[the secret-scanning plan](secret-scanning-plan.md). It is not the final
-publication-gate scan, which must be repeated against the exact candidate commit.
+Baseline date: 2026-09-24. This is the reviewed starting point for the
+`secret-scan` workflow. It is not the pre-publication scan, which must be
+repeated against the exact candidate commit.
 
 - Scanner: Gitleaks 8.30.1 with its built-in rules, run through
   `scripts/gitleaks.sh`. The release checksums file matches GitHub's asset
@@ -138,8 +138,14 @@ publication-gate scan, which must be repeated against the exact candidate commit
 Changing repository visibility, publishing to npm, and publishing to the MCP
 Registry are separate external actions. The release workflow keeps public
 distribution disabled unless `BJS_PUBLISH_NPM=true` and the `release`
-environment gate are both configured. Before publication, rerun the secret
-scan (the plan's final publication gate, including `refs/pull/*`) and
-clean-clone checks against the exact commit, review GitHub repository
-metadata and access, and confirm that retaining the documented validation data
-is still the desired decision.
+environment gate are both configured. Before publication:
+
+- Rerun the secret scan against the exact commit, in a fresh clone that has
+  also fetched `refs/pull/*/head`. Those refs become public with the
+  repository.
+- Confirm that `.gitleaksignore` and `scripts/gitleaks-compressed.toml` hold
+  only reviewed entries.
+- Rerun the clean-clone checks against the exact commit.
+- Review GitHub repository metadata and access.
+- Confirm that retaining the documented validation data is still the desired
+  decision.

@@ -95,9 +95,9 @@ each pull request or push to `main` adds, and all history weekly and on manual
 dispatch. Findings are printed with the value redacted.
 
 If `gitleaks` fails, treat the finding as real, and never paste the value into
-an issue, comment, or chat. Follow the finding response in
-[the secret-scanning plan](docs/secret-scanning-plan.md#finding-response). If
-review shows a false positive in history, add its fingerprint to
+an issue, comment, or chat. If it is a credential, rotate or revoke it first.
+Deleting it from `HEAD` does not remove it from history. If review shows a
+false positive in history, add its fingerprint to
 `.gitleaksignore` exactly as printed, under a one-line comment giving the
 reason. Merge that pull request with a merge commit: a fingerprint names a
 commit, and squashing or rebasing gives the commit a new SHA. A decompressed
