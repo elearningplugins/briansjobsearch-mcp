@@ -74,6 +74,7 @@ export function isPrivateIp(address: string): boolean {
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
   if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF assignments and TEST-NET-1
   if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a === 192 && b === 88 && c === 99) return true; // deprecated 6to4 relay anycast, not globally reachable
   return (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113); // TEST-NET-2 and -3
 }
 

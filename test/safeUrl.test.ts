@@ -235,6 +235,7 @@ function privateV4(a: number, b: number, c: number): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 198 && (b === 18 || b === 19)) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 198 && b === 51 && c === 100) ||
     (a === 203 && b === 0 && c === 113)
   );
@@ -247,7 +248,7 @@ test("property: an IPv4 address is private exactly when it falls in a blocked ra
     octet,
     fc.constantFrom(0, 9, 10, 11, 99, 100, 101, 126, 127, 128, 168, 169, 170, 171, 172, 173, 191, 192, 193),
   );
-  const second = fc.oneof(octet, fc.constantFrom(15, 16, 31, 32, 63, 64, 127, 128, 167, 168, 169, 253, 254, 255));
+  const second = fc.oneof(octet, fc.constantFrom(15, 16, 31, 32, 63, 64, 88, 127, 128, 167, 168, 169, 253, 254, 255));
   fc.assert(
     fc.property(first, second, octet, octet, (a, b, c, d) => {
       const address = `${a}.${b}.${c}.${d}`;
@@ -428,6 +429,13 @@ test("each private range ends exactly where it should", () => {
     ["192.0.2.9", true],
     ["192.0.3.9", false],
     ["192.1.0.9", false],
+    ["192.88.98.255", false],
+    ["192.88.99.0", true],
+    ["192.88.99.2", true],
+    ["192.88.99.255", true],
+    ["192.88.100.0", false],
+    ["192.87.99.2", false],
+    ["192.89.99.2", false],
     ["198.17.0.1", false],
     ["198.18.0.1", true],
     ["198.19.255.1", true],
@@ -501,4 +509,12 @@ test("the guarded dispatcher refuses a service bound to the unspecified address,
     setAllowedPortsForTests(null);
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("the deprecated 6to4 relay anycast range is refused as a literal and as a name's answer", async () => {
+  await assert.rejects(assertPublicHttpUrl("http://192.88.99.2/"), UnsafeUrlError);
+  setDnsLookupForTests(async () => [{ address: "93.184.216.34" }, { address: "192.88.99.2" }]);
+  await assert.rejects(assertPublicHttpUrl("https://relay.example/"), /Blocked IP for relay\.example: 192\.88\.99\.2/);
+  setDnsLookupForTests(async () => ({ address: "192.88.100.1" }));
+  assert.equal((await assertPublicHttpUrl("https://neighbour.example/")).hostname, "neighbour.example");
 });
