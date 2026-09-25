@@ -11,6 +11,7 @@ import {
   countCatalog,
   gateCatalog,
   mergeAttribution,
+  catalogUnchanged,
   CATALOG_FILE,
 } from "../src/core/catalog.js";
 import type { EncodedCatalog, CatalogRow, DatasetRow } from "../src/core/catalog.js";
@@ -26,6 +27,14 @@ import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 import { isExcludedBoard } from "../src/core/sources.js";
 import { renderCatalogChange } from "../src/core/catalogReport.js";
+import {
+  COMMON_CRAWL_COLLINFO,
+  advanceCrawl,
+  commonCrawlBoards,
+  commonCrawlCredit,
+  crawlToRead,
+  latestCrawl,
+} from "../src/core/commonCrawl.js";
 
 const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet";
 
@@ -204,6 +213,45 @@ async function main(): Promise<void> {
     }
   }
 
+  // Common Crawl's URL index: an unfinished crawl resumes past the boards data/common-crawl/<crawl>.json rules out, and is credited once every board is checked.
+  const crawlCredits: string[] = [];
+  if (process.argv.includes("--common-crawl")) {
+    try {
+      const progressDir = resolve("data", "common-crawl");
+      const crawl = await crawlToRead({
+        asked: flagValue("--common-crawl") ?? "latest",
+        progressDir,
+        recorded: currentEncoded?.source_dataset ?? "",
+        newest: async () => latestCrawl(await fetch(COMMON_CRAWL_COLLINFO).then((r) => r.json() as unknown)),
+      });
+      if (!crawl) throw new Error("collinfo.json named no crawl");
+      const credited = commonCrawlCredit(crawl);
+      if ((currentEncoded?.source_dataset ?? "").includes(credited)) {
+        console.error(`  ${credited}: already read, skipped`);
+      } else {
+        const found = await commonCrawlBoards(crawl);
+        // Case-insensitive, so a crawled "Acme" is not checked or added beside a known "acme".
+        const known = new Set([...rows, ...imports.flatMap((i) => i.rows)].map((r) => keyOf(r).toLowerCase()));
+        const checked = await advanceCrawl({
+          crawl,
+          found,
+          known,
+          progressDir,
+          budgetMs: Number(flagValue("--common-crawl-budget") ?? 25) * 60_000,
+        });
+        console.error(
+          `  ${credited}: ${found.size} board(s), ${checked.candidates} left to check, ` +
+            `${checked.rows.length} live, ${checked.dead} not answering, ${checked.unchecked} left for a later run`,
+        );
+        imports.push({ credit: credited, rows: checked.rows });
+        if (checked.finished) crawlCredits.push(credited);
+      }
+    } catch (error) {
+      // The index host is often overloaded; an uncredited crawl is simply read again next week, so this never fails the refresh.
+      console.error(`  Common Crawl could not be read, so it is left for the next run: ${String(error)}`);
+    }
+  }
+
   const mergeFlag = process.argv.indexOf("--merge");
   let contributed: BoardContribution[] = [];
   let withContributions = rows;
@@ -258,6 +306,7 @@ async function main(): Promise<void> {
     scrapersFlag >= 0 ? ATS_SCRAPERS_CREDIT : "",
     ...csvSources.map(credit),
     ...nameSources.map(credit),
+    ...crawlCredits,
   ].filter(Boolean);
   const previous = currentEncoded?.source_dataset;
   const sourceDataset = fromParquet ? credits.join("; ") : mergeAttribution(previous, credits);
@@ -280,8 +329,8 @@ async function main(): Promise<void> {
     source_dataset: sourceDataset,
   });
 
-  // Only row changes rewrite the file, so a source that changed no row isn't credited until it does.
-  const unchanged = currentEncoded !== null && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows);
+  // Only row changes rewrite the file, so a registry that changed no row isn't credited until it does; a finished crawl is credited regardless.
+  const unchanged = catalogUnchanged(currentEncoded, encoded, crawlCredits);
   const gz = unchanged ? null : gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
 
   // The review report, measured against the shipped file whichever baseline built the rows.

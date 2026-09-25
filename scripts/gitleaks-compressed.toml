@@ -13,3 +13,9 @@ regexes = ['''^primary/secondary$''']
 description = "Catalog company name ETABLISSEMENTS"
 targetRules = ["linkedin-client-id"]
 regexes = ['''^ETABLISSEMENTS$''']
+
+# A Workday board's stand-in name, its tenant subdomain, which the LinkedIn client ID rule reads after a site token ending in "linkedin"; reviewed 2026-09-25.
+[[allowlists]]
+description = "Catalog Workday tenant name after a linkedin site token"
+targetRules = ["linkedin-client-id"]
+regexes = ['''^Hastingsdirect$''']

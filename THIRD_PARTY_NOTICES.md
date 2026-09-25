@@ -77,3 +77,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Common Crawl
+
+Source: <https://commoncrawl.org>, URL index at
+<https://data.commoncrawl.org/cc-index/collections/>
+
+Used for board URLs on ATS hosts in `data/catalog/boards-v1.json.gz`. Only the
+URL index is read, never crawled page content, and only the board identity each
+URL names (platform and token) is kept. Common Crawl data is provided under the
+Common Crawl Terms of Use: <https://commoncrawl.org/terms-of-use>. Each crawl
+read is credited in the catalog's `source_dataset` field.
