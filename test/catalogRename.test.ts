@@ -88,3 +88,15 @@ test("the shipped catalog carries every reviewed Zoho name", () => {
     assert.equal(catalog.get(`${rename.source}:${rename.token}`), rename.name, `${rename.source}:${rename.token}`);
   }
 });
+
+test("the shipped catalog carries every Zoho name the board audit corrected", () => {
+  const wanted = parseCatalogRenames(
+    JSON.parse(readFileSync("data/contributions/2026-09-24-zoho-audit.json", "utf8")) as unknown,
+  );
+  const catalog = new Map(shippedCatalog().map((item) => [`${item.source}:${item.token}`, item.name]));
+
+  assert.equal(wanted.length, 41);
+  for (const rename of wanted) {
+    assert.equal(catalog.get(`${rename.source}:${rename.token}`), rename.name, `${rename.source}:${rename.token}`);
+  }
+});
