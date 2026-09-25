@@ -11,6 +11,7 @@ import {
   countCatalog,
   gateCatalog,
   mergeAttribution,
+  catalogUnchanged,
   CATALOG_FILE,
 } from "../src/core/catalog.js";
 import type { EncodedCatalog, CatalogRow, DatasetRow } from "../src/core/catalog.js";
@@ -319,8 +320,8 @@ async function main(): Promise<void> {
     source_dataset: sourceDataset,
   });
 
-  // Only row changes rewrite the file, so a source that changed no row isn't credited until it does.
-  const unchanged = currentEncoded !== null && JSON.stringify(currentEncoded.rows) === JSON.stringify(encoded.rows);
+  // Only row changes rewrite the file, so a registry that changed no row isn't credited until it does; a finished crawl is credited regardless.
+  const unchanged = catalogUnchanged(currentEncoded, encoded, crawlCredits);
   const gz = unchanged ? null : gzipSync(Buffer.from(JSON.stringify(encoded)), { level: 9 });
 
   // The review report, measured against the shipped file whichever baseline built the rows.

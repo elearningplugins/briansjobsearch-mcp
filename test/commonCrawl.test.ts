@@ -11,6 +11,9 @@ import {
   latestCrawl,
   liveBoards,
 } from "../src/core/commonCrawl.js";
+import { catalogUnchanged } from "../src/core/catalog.js";
+import type { EncodedCatalog } from "../src/core/catalog.js";
+import { boardFromUrl, workableSearchCompany } from "../src/core/expandBoards.js";
 import type { BoardRef } from "../src/core/expandBoards.js";
 import { urlOf } from "./helpers/urlOf.js";
 
@@ -147,4 +150,52 @@ test("a crawl is read through cluster.idx and byte ranges of the shards, never t
   const boards = await commonCrawlBoards("CC-MAIN-2026-39", { fetchImpl, gapMs: 0 });
   assert.deepEqual([...boards.values()], [{ source: "greenhouse", token: "acme" }]);
   assert.ok(requested.every((u) => u.startsWith("https://data.commoncrawl.org/cc-index/collections/CC-MAIN-2026-39/")));
+});
+
+test("a malformed percent escape in one indexed URL is skipped, not thrown out of the whole crawl", () => {
+  assert.equal(boardFromUrl("https://jobs.lever.co/%"), null);
+  assert.equal(boardFromUrl("https://job-boards.greenhouse.io/%zz/jobs/1"), null);
+  assert.equal(workableSearchCompany("https://jobs.workable.com/view/1/qa-in-x-at-%E0%A4%A"), null);
+  const text = [
+    cdx("co,lever,jobs)/%", "https://jobs.lever.co/%"),
+    cdx("co,lever,jobs)/acme", "https://jobs.lever.co/acme"),
+  ].join("\n");
+  assert.deepEqual([...boardsFromCdx(text, "co,lever,jobs)").keys()], ["lever:acme"]);
+});
+
+test("a board that is not there has its response body cancelled, not left holding a socket", async () => {
+  let cancelled = 0;
+  globalThis.fetch = (async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode("not found"));
+        },
+        cancel() {
+          cancelled++;
+        },
+      }),
+      { status: 404 },
+    )) as typeof fetch;
+  assert.equal((await boardLiveness({ source: "ashby", token: "missing" })).live, false);
+  assert.equal(cancelled, 1);
+});
+
+test("an export that only credits a finished crawl still writes, so the crawl is not read again next week", () => {
+  const encoded = (source_dataset: string): EncodedCatalog => ({
+    version: "v1",
+    source_dataset,
+    fields: ["source", "token"],
+    rows: [["lever", "acme"]],
+  });
+  const before = encoded("Invicto69 dataset");
+  const credit = "Common Crawl CC-MAIN-2026-43 URL index";
+  assert.equal(catalogUnchanged(before, encoded(`Invicto69 dataset; ${credit}`), [credit]), false);
+  assert.equal(
+    catalogUnchanged(encoded(`Invicto69 dataset; ${credit}`), encoded(`Invicto69 dataset; ${credit}`), [credit]),
+    true,
+  );
+  // A registry that changed no row is still not credited on its own, as before.
+  assert.equal(catalogUnchanged(before, encoded("Invicto69 dataset; some registry"), []), true);
+  assert.equal(catalogUnchanged(null, before, []), false);
 });

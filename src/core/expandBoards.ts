@@ -327,6 +327,18 @@ export interface ExpandBoardsResult {
  * is the whole point of this: search is bad at ranking new postings but fine at
  * telling you who is hiring on which ATS.
  */
+/** A URL path's segments, decoded, or null when one carries a malformed percent escape. */
+function decodedSegments(pathname: string): string[] | null {
+  try {
+    return pathname
+      .split("/")
+      .filter(Boolean)
+      .map((s) => decodeURIComponent(s));
+  } catch {
+    return null;
+  }
+}
+
 export function boardFromUrl(url: string): BoardRef | null {
   let parsed: URL;
   try {
@@ -335,10 +347,9 @@ export function boardFromUrl(url: string): BoardRef | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-  const segments = parsed.pathname
-    .split("/")
-    .filter(Boolean)
-    .map((s) => decodeURIComponent(s));
+  const segments = decodedSegments(parsed.pathname);
+  // A path with a malformed escape (jobs.lever.co/%) names no board we could trust, and must not throw out of a crawl or a search.
+  if (!segments) return null;
   // Only meaningful where the company *is* the first path segment. Elsewhere
   // — BambooHR's /careers, JobScore's /careers/<token> — the path is the
   // platform's own routing and says nothing about the company.
@@ -2336,7 +2347,7 @@ export function workableSearchCompany(raw: string): string | null {
     return null;
   }
   if (url.hostname.replace(/^www\./, "").toLowerCase() !== "jobs.workable.com") return null;
-  const slug = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");
+  const slug = decodedSegments(url.pathname)?.pop() ?? "";
   // "...-in-<place>-at-<company>": the last "-at-" wins, because a place can
   // contain one and the company is always last.
   const at = slug.toLowerCase().lastIndexOf("-at-");

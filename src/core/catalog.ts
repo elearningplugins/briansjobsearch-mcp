@@ -348,6 +348,17 @@ export function mergeAttribution(previous: string | undefined, entries: readonly
   return kept.join("; ");
 }
 
+/** Whether an export can skip its write: only when no row changed and no crawl was newly credited, since a crawl that added nothing must still be recorded as read. */
+export function catalogUnchanged(
+  current: EncodedCatalog | null,
+  next: EncodedCatalog,
+  newCredits: readonly string[],
+): boolean {
+  if (current === null || JSON.stringify(current.rows) !== JSON.stringify(next.rows)) return false;
+  const recorded = (current.source_dataset ?? "").split(";").map((e) => e.trim());
+  return newCredits.every((credit) => recorded.includes(credit));
+}
+
 /**
  * Encodes rows as arrays rather than objects. Ninety thousand rows of repeated
  * keys is the difference between a 19 MB file and a 7.7 MB one, and the whole

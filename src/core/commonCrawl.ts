@@ -150,7 +150,11 @@ async function getJson(url: string, init: { method?: string; body?: string } = {
     retries: 1,
     headers: { accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) },
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    // Tens of thousands of these are 404s, and an unread body holds its socket and buffer until collected.
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
   try {
     return (await response.json()) as unknown;
   } catch {
