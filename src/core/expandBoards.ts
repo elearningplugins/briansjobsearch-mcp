@@ -944,6 +944,7 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ limit: 20, offset, searchText: "" }),
+      publicOnly: true,
       timeoutMs: 25_000,
       retries: 1,
     });
@@ -1374,7 +1375,7 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
   const url =
     `https://${host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions` +
     `?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${encodeURIComponent(site)},limit=200`;
-  const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1 });
+  const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1, publicOnly: true });
   if (!response.ok) return null;
 
   const payload = rec(await response.json());
@@ -2128,7 +2129,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
  */
 async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   const url = `https://${zohoHost(token)}/jobs/Careers`;
-  const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
+  const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1, publicOnly: true }));
   if (!page.ok) return null;
   // A catch-all or marketing response without the Careers embed is not a board.
   if (!isZohoCareersPortal(page.text)) return null;
@@ -2161,7 +2162,7 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
       return;
     }
     const res = await boardCache.run(posting.apply_url, () =>
-      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0 }),
+      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0, publicOnly: true }),
     );
     if (!res.ok) return;
     const opened = parseZohoDateOpened(res.text);

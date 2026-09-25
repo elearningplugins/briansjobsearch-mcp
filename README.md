@@ -291,7 +291,7 @@ the whole pipeline server-side. It searches server-side and so does need a
 
 ## Install
 
-Requires Node.js 20 or newer. Runs on macOS, Linux, and Windows.
+Requires Node.js 20.18.1 or newer. Runs on macOS, Linux, and Windows.
 
 > **The repository is private and not on npm yet.** Until both change, the only
 > working install is **clone + build** on a machine that can reach the repo.

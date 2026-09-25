@@ -203,7 +203,7 @@ export async function scanSite(input: string, deps: SiteScanDeps = {}): Promise<
   const fetchPage =
     deps.fetch ??
     (async (url: string) => {
-      const res = await httpText(url, { timeoutMs: 20_000, retries: 1 });
+      const res = await httpText(url, { timeoutMs: 20_000, retries: 1, publicOnly: true });
       // A bundle can be several megabytes and the board reference, when there
       // is one, is a hostname — scanning the whole thing buys nothing.
       return { ok: res.ok, status: res.status, text: res.text.slice(0, MAX_BODY_BYTES) };

@@ -161,7 +161,7 @@ async function probeBoard(
     const host = zohoHost(token);
     // A catalog or learned row can carry a custom domain, which must resolve publicly before it is asked anything.
     await assertZohoHost(host);
-    const page = await httpText(`https://${host}/jobs/Careers`, { timeoutMs: 10_000, retries: 0 });
+    const page = await httpText(`https://${host}/jobs/Careers`, { timeoutMs: 10_000, retries: 0, publicOnly: true });
     if (!page.ok || !isZohoCareersPortal(page.text)) return null;
     return { postings: zohoPublishedJobs(parseZohoJobsList(page.text)).length, answer: page.text };
   }

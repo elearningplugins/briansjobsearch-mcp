@@ -23,6 +23,7 @@ import {
   noteHostOk,
 } from "../src/core/http.js";
 import { currentDeadline, withDeadline } from "../src/core/deadline.js";
+import { publicOnlyDispatcher } from "../src/core/safeUrl.js";
 import { urlOf } from "./helpers/urlOf.js";
 
 /**
@@ -1400,4 +1401,57 @@ test("a prefix read leaves no listener behind on a signal that outlives it", asy
   globalThis.fetch = (async () => new Response("<title>x</title>", { status: 200 })) as typeof fetch;
   await httpTextPrefix("https://example.com/", { signal: live.signal });
   assert.equal(getEventListeners(live.signal, "abort").length, 0);
+});
+
+test("a request for a destination from outside connects through the guarded dispatcher, and only that request", async (t) => {
+  t.after(restore);
+  const seen: unknown[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+    seen.push(init?.dispatcher);
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  await httpFetch("https://example.com/", { publicOnly: true, retries: 0 });
+  await httpText("https://example.com/", { publicOnly: true, retries: 0 });
+  await httpTextPrefix("https://example.com/", { publicOnly: true });
+  await httpFetch("https://example.com/", { retries: 0 });
+  assert.deepEqual(seen, [publicOnlyDispatcher, publicOnlyDispatcher, publicOnlyDispatcher, undefined]);
+});
+
+test("a malformed byte decodes to a three-byte character, so the cap is held after decoding", async (t) => {
+  t.after(restore);
+  globalThis.fetch = (async () => new Response(new Uint8Array([0xff]), { status: 200 })) as typeof fetch;
+  assert.equal((await httpTextPrefix("https://example.com/", { maxBytes: 1 })).text, "");
+  assert.equal((await httpTextPrefix("https://example.com/", { maxBytes: 3 })).text, "�");
+});
+
+test("property: whatever bytes arrive, in whatever chunks, the text returned fits the byte cap", async (t) => {
+  t.after(restore);
+  await fc.assert(
+    fc.asyncProperty(
+      fc.uint8Array({ maxLength: 60 }),
+      fc.array(fc.integer({ min: 1, max: 9 }), { maxLength: 20 }),
+      fc.integer({ min: 0, max: 80 }),
+      async (bytes, sizes, maxBytes) => {
+        const chunks: Uint8Array[] = [];
+        for (let at = 0, i = 0; at < bytes.length; i++) {
+          const size = sizes.length ? sizes[i % sizes.length] : bytes.length;
+          chunks.push(bytes.subarray(at, at + size));
+          at += size;
+        }
+        globalThis.fetch = (async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                for (const chunk of chunks) controller.enqueue(chunk);
+                controller.close();
+              },
+            }),
+            { status: 200 },
+          )) as typeof fetch;
+        const { text } = await httpTextPrefix("https://example.com/", { maxBytes });
+        assert.ok(Buffer.byteLength(text) <= maxBytes, `${Buffer.byteLength(text)} bytes over a cap of ${maxBytes}`);
+      },
+    ),
+    { numRuns: 300 },
+  );
 });

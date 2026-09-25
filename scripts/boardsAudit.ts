@@ -61,6 +61,7 @@ async function zohoName(token: string): Promise<{ ok: boolean; stated: string }>
     const page = await httpTextPrefix(`https://${host}/jobs/Careers`, {
       timeoutMs: 20_000,
       retries: 1,
+      publicOnly: true,
       maxBytes: 256 * 1024,
       enough: (html) => ZOHO_SITE_NAME.test(html),
     });

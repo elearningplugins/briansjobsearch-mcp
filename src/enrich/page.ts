@@ -135,6 +135,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     headers: { accept: "text/html" },
     timeoutMs: 15_000,
     retries: 1,
+    publicOnly: true,
   });
   if (response.status === 404 || response.status === 410) {
     return { ...fallback(hit), closed: "gone", closedDetail: `HTTP ${response.status}` };

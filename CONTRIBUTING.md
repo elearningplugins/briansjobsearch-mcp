@@ -6,7 +6,7 @@ local stdio server. The former hosted HTTP proposal is retained only as
 
 ## Setup
 
-Requires Node.js 20+.
+Requires Node.js 20.18.1+.
 
 ```bash
 git clone https://github.com/elearningplugins/briansjobsearch-mcp

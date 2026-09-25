@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
-import { assertPublicRedirectUrl } from "./safeUrl.js";
+import { assertPublicRedirectUrl, publicOnlyDispatcher } from "./safeUrl.js";
 import { packageVersion } from "../version.js";
 
 export const USER_AGENT =
@@ -29,6 +29,8 @@ export interface FetchOptions {
    * between bounding what we ask for and bounding what we spend.
    */
   signal?: AbortSignal;
+  /** The destination came from a caller's URL or a board token, so every socket must reach a public address. */
+  publicOnly?: boolean;
 }
 
 /** The host refused to serve the page at all, which says nothing about whether the posting is open. */
@@ -674,7 +676,14 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
   // An explicit signal wins; otherwise a request inherits whatever deadline the
   // work around it is running under. See deadline.ts for why the sweep's
   // budget cannot be passed by hand.
-  const { timeoutMs = 15_000, retries = 2, signal = currentDeadline(), redirect = "manual", ...rest } = options;
+  const {
+    timeoutMs = 15_000,
+    retries = 2,
+    signal = currentDeadline(),
+    redirect = "manual",
+    publicOnly = false,
+    ...rest
+  } = options;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -703,7 +712,8 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             redirect,
             headers: { "user-agent": USER_AGENT, ...(rest.headers ?? {}) },
             signal: controller.signal,
-          });
+            ...(publicOnly ? { dispatcher: publicOnlyDispatcher } : {}),
+          } as RequestInit);
           log.debug("fetch", { url: nextUrl, status: response.status, ms: Date.now() - started });
           if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get("location");
@@ -808,15 +818,8 @@ export async function httpTextPrefix(
     return { ok: false, status: response.status, text: "" };
   }
   const reader = response.body?.getReader();
-  // A stubbed response in a test may have no stream behind it; a character cut in half at the cap is dropped.
-  if (!reader) {
-    const whole = new TextEncoder().encode(await response.text());
-    return {
-      ok: true,
-      status: response.status,
-      text: new TextDecoder().decode(whole.subarray(0, maxBytes), { stream: true }),
-    };
-  }
+  // A stubbed response in a test may have no stream behind it.
+  if (!reader) return { ok: true, status: response.status, text: withinBytes(await response.text(), maxBytes) };
   // Cancelling the reader settles a read in flight, so a deadline ends the loop rather than waiting on the socket.
   const onAbort = () => void reader.cancel(signal?.reason).catch(() => {});
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -841,7 +844,19 @@ export async function httpTextPrefix(
     await reader.cancel().catch(() => {});
   }
   if (signal?.aborted) throw signal.reason;
-  return { ok: true, status: response.status, text };
+  return { ok: true, status: response.status, text: withinBytes(text, maxBytes) };
+}
+
+/** The longest run of whole characters within `maxBytes`; a malformed byte decodes to a three-byte U+FFFD. */
+function withinBytes(text: string, maxBytes: number): string {
+  let bytes = 0;
+  let end = 0;
+  for (const character of text) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > maxBytes) return text.slice(0, end);
+    end += character.length;
+  }
+  return text;
 }
 
 /** Runs tasks with bounded concurrency so we never hammer a host. */
