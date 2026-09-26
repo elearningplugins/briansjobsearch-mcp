@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.2.x   | Yes       |
-| < 0.2   | No        |
+| 0.4.x   | Yes       |
+| < 0.4   | No        |
 
 ## Reporting a vulnerability
 
@@ -15,7 +15,7 @@ if enabled) with:
 
 - A description of the issue and the impact you believe it has
 - Steps to reproduce, including MCP tool names and example arguments if relevant
-- Whether you believe it affects local stdio only, or a future hosted deployment
+- Which local MCP host or CLI command you tested, and whether the issue affects local stdio use
 
 Please do not open public issues for exploitable security bugs.
 
@@ -40,13 +40,13 @@ Claude Desktop, etc.). It is **not** a hardened multi-tenant hosted service.
 - Sweep state, request caches, and rate-limit buckets live in **process memory**
   only (not encrypted, not shared across users).
 
-**Out of scope until a hosted Tier 2 product ships**
+**Out of scope for this local-only project**
 
 - OAuth, tenant isolation, quotas, audit logs, and SOC2-style controls
 - Protection against a malicious local user with shell access to the same machine
 
-See [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) for the planned
-hosted deployment requirements.
+The cancelled hosted-service proposal is retained only as
+[historical design](docs/tier2-hosted-server.md); no hosted service is planned.
 
 ## Dependency hygiene
 

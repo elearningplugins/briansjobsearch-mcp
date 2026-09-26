@@ -194,7 +194,7 @@ order:
 | Tool                 | What it costs           | What it gives                                                                                                                                            |
 | -------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vendor_search`      | one request per title   | every company on SmartRecruiters and Workable — the two platforms that publish a cross-company index — with their own timestamps, and their board tokens |
-| `catalog_boards`     | none                    | 126,000 board tokens, filtered by platform, country and industry                                                                                         |
+| `catalog_boards`     | none                    | every shipped board token, filtered by platform, country and industry                                                                                    |
 | `scan_site`          | one or two requests     | a company domain → its ATS board, read from the company's own site                                                                                       |
 | `discover_bluesky`   | ~20 requests            | boards named in Bluesky's curated jobs feeds — 7 the catalog lacked, on one run                                                                          |
 | `expand_career_page` | one request, or a dozen | employers with no ATS at all, from their own schema.org markup                                                                                           |
@@ -212,6 +212,15 @@ back what is new since a cursor, so an assistant shows each job as it arrives
 rather than nothing for an hour and then everything. `bjs sweep --roles "…"
 --all` does the same in a terminal.
 
+The assistant's delegated web searches use its own search service, not the
+user's browser. The separate background sweep contacts ATS sites from the
+machine running the MCP server. If an ATS throttles that activity, other visits
+from the same network may briefly be slowed or refused. The sweep does not
+automate or send requests through the user's browser. The adaptive limiter
+backs off and reports throttled platforms, but it cannot prevent every
+provider-level block. Start a full sweep only with the operator's knowledge,
+and narrow it by source, country or industry when practical.
+
 A second catalog sweep can reuse whole-board postings fetched within thirty
 minutes by default (`max_age_ms: 1800000`). This is the bounded, compressed
 in-memory posting cache, separate from the HTTP request cache controlled by
@@ -221,9 +230,10 @@ can filter postings already in memory. Measured over one slice of
 `expand_boards` fetches live by default (`max_age_ms: 0`); callers can explicitly
 opt into posting-cache reuse. Neither cache persists across process restarts.
 
-**The order boards are read in is a permutation, never a filter.** A sweep is
-126,000 boards, almost none of which will ever carry the role being looked for,
-so the order decides whether results arrive over the first minute or the ninth.
+**The order boards are read in is a permutation, never a filter.** A sweep reads
+every board in the shipped catalog, almost none of which will ever carry the
+role being looked for, so the order decides whether results arrive over the
+first minute or the ninth.
 Two signals reorder the slice: boards a past sweep actually matched for this
 kind of role, and boards whose catalogued industry is one the role concentrates
 in. Both cover every role family the search asked about, so a sweep for a
@@ -293,17 +303,15 @@ the whole pipeline server-side. It searches server-side and so does need a
 
 Requires Node.js 20.18.1 or newer. Runs on macOS, Linux, and Windows.
 
-> **The repository is private and not on npm yet.** Until both change, the only
-> working install is **clone + build** on a machine that can reach the repo.
+> **The npm package is not published yet.** Until public package distribution is
+> enabled, install by cloning this repository and building it locally.
 >
 > - **`dist/` is not in git.** After clone, run `npm install` (the `prepare`
 >   script runs `npm run build` automatically) or `npm install && npm run build`
 >   explicitly before starting the server.
-> - **`npx github:elearningplugins/briansjobsearch-mcp`** and
->   **`npx briansjobsearch-mcp`** do not work today — the repo is private and
->   the npm package is unpublished (`npm view briansjobsearch-mcp` returns 404).
->   [server.json](server.json) describes the planned npm/registry entry for
->   release; it is not an install source yet.
+> - **`npx briansjobsearch-mcp`** does not work until the npm package is
+>   published. [server.json](server.json) describes future npm and MCP Registry
+>   distribution; it is not an install source.
 
 ### Clone and build
 
@@ -1134,8 +1142,8 @@ tripped a limit has _sampled_ that platform rather than read it.
 
 Backing off hard is right; blocking on it is not. Consecutive refusals double
 the wait toward a minute, and a sweep holds several slots per host — so one
-platform having a bad day would take workers out of a run that has 126,000
-other boards to read. Past `BJS_HOST_MAX_WAIT_MS` a request stops waiting and is
+platform having a bad day would take workers out of a run that has the rest of
+the catalog to read. Past `BJS_HOST_MAX_WAIT_MS` a request stops waiting and is
 reported as throttled instead, and a refusal long after the previous cooloff
 expired starts the backoff again rather than continuing an old burst.
 
@@ -1181,7 +1189,7 @@ npm test
 
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 - [SECURITY.md](SECURITY.md) — vulnerability reporting and local threat model
-- [server.json](server.json) — MCP Registry metadata for the planned npm package (unpublished until release)
+- [server.json](server.json) — metadata for future npm and MCP Registry distribution
 - [docs/tier2-hosted-server.md](docs/tier2-hosted-server.md) — historical hosted-service proposal (cancelled)
 - [docs/oauth-scopes.md](docs/oauth-scopes.md) — historical OAuth scope sketch
 - [docs/data-retention.md](docs/data-retention.md) — what the server stores and for how long

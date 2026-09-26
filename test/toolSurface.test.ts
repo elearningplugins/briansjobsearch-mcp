@@ -147,6 +147,9 @@ test("a long search is reachable without the tools that were hidden", async () =
     const listed = (await client.listTools()).tools;
     const planSearch = listed.find((t) => t.name === "plan_search")!;
     assert.match(planSearch.description ?? "", /sweep/i, "plan_search says it starts the sweep");
+    assert.match(planSearch.description ?? "", /assistant's service/i, "plan_search identifies delegated search");
+    assert.match(planSearch.description ?? "", /not your browser/i, "plan_search says it does not drive the browser");
+    assert.match(planSearch.description ?? "", /MCP-server sweep/i, "plan_search identifies the sweep origin");
     const sweepResults = listed.find((t) => t.name === "sweep_results")!;
     assert.ok(sweepResults, "and polling it is offered");
   } finally {

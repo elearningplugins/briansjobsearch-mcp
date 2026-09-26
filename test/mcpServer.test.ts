@@ -18,6 +18,7 @@ import { packageVersion } from "../src/version.js";
 import { rec, text } from "../src/core/json.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
 import { resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+import { SOURCES } from "../src/core/sources.js";
 
 test.afterEach(() => {
   resetRateLimits();
@@ -239,6 +240,41 @@ test("the server's instructions tell a host the catalog sweep starts with plan_s
     const instructions = client.getInstructions() ?? "";
     assert.match(instructions, /plan_search starts a full catalog sweep/i);
     assert.match(instructions, /sweep_results/i);
+    assert.match(instructions, /assistant's service/i);
+    assert.match(instructions, /not your browser/i);
+    assert.match(instructions, /MCP-server sweep/i);
+  } finally {
+    await close();
+  }
+});
+
+test("every full-sweep entry point distinguishes delegated search from server-side requests", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    for (const name of ["plan_search", "deep_sweep"]) {
+      const description = tools.find((tool) => tool.name === name)!.description ?? "";
+      assert.match(description, /assistant's service/i, `${name} identifies the delegated search path`);
+      assert.match(description, /not your browser/i, `${name} says the sweep does not drive the browser`);
+      assert.match(description, /MCP-server sweep/i, `${name} identifies where sweep requests originate`);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("expand_boards reports the current dated and undated source counts", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const expand = tools.find((tool) => tool.name === "expand_boards")!.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
+    const undated = SOURCES.filter((source) => !source.structured).length;
+    assert.match(
+      expand.properties.include_undated!.description ?? "",
+      new RegExp(`${undated} of the ${SOURCES.length}`),
+    );
   } finally {
     await close();
   }
