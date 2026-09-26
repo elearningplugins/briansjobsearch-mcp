@@ -1,6 +1,6 @@
 {
   "name": "briansjobsearch-mcp",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "MCP server that finds fresh, live job postings straight from company ATS platforms, using the Brian's Job Search methodology.",
   "mcpName": "io.github.elearningplugins/briansjobsearch-mcp",
   "license": "MIT AND CC-BY-4.0",

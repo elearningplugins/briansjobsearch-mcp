@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+### Patch Changes
+
+- [#127](https://github.com/elearningplugins/briansjobsearch-mcp/pull/127) [`5add950`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/5add950bb15faea952e149f5240aeffdea406415) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Public install and security guidance now matches the local-only project and its current release. Full-sweep help and MCP descriptions disclose that requests use the operator's public IP and can temporarily affect ordinary browser access when an ATS rate-limits that network.
+
 ## 0.4.3
 
 ### Patch Changes
