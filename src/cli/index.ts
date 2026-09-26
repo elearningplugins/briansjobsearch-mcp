@@ -62,8 +62,10 @@ Options for \`find\`:
 Options for \`sweep\`:
   --roles <a,b>          Required. Titles to match, all words of one term.
   --all                  Read every board in the slice, ignoring any budget.
-                         126k boards is roughly an hour; results stream as
-                         they are found. Without it, a bounded sample.
+                         The full catalog can take over an hour; results stream
+                         as they are found. Without it, a bounded sample.
+                         Requests use your public IP and can temporarily limit
+                         ordinary browser access to the same ATS.
   --sources <a,b>        Limit to these platforms.
   --country <t>          e.g. "united states".
   --industry <t>         e.g. "computer software".

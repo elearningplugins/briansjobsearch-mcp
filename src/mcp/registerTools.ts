@@ -58,6 +58,11 @@ import {
   verifyJobsOutputSchema,
 } from "./outputSchemas.js";
 
+const FULL_SWEEP_NETWORK_WARNING =
+  "Full sweeps use the operator's public IP and may temporarily rate-limit ordinary browser access to the same ATS. Tell the user before starting one.";
+const SOURCE_COUNT = SOURCES.length;
+const UNDATED_SOURCE_COUNT = SOURCES.filter((source) => !source.structured).length;
+
 const findJobsShape = {
   roles: z
     .array(z.string())
@@ -161,9 +166,11 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id plus sweep_filter_contract. Poll sweep_results every few seconds while you run the web searches — you get index and catalog jobs without calling deep_sweep yourself. Pass full_sweep: false for a plan only. Pass use_catalog: false for search-only (no sweep).",
   "",
+  FULL_SWEEP_NETWORK_WARNING,
+  "",
   "The background sweep honors roles (widened broadly — QA includes SDET, Test Engineer, etc.), freshness_hours, sources, catalog_country, catalog_industry, remote, and exclude. It does not apply keywords, location, or seniority — use the web-search queries for those refinements. sweep_filter_contract says exactly which is which.",
   "",
-  "Prefer this over find_jobs whenever you have web search available. It is faster and far more reliable, because your own search tool is not rate-limited or CAPTCHA-challenged the way a scraper is. find_jobs is the fallback for hosts with no web search of their own.",
+  "Prefer this over find_jobs when you have web search: the host's search is more reliable than a scraper. find_jobs is the fallback when no web search is available.",
   "",
   "Each search comes with `allowed_domains`. If your web search tool accepts a domain filter, pass `query` plus `allowed_domains` rather than the `site:`-style `site_query` — it returns about twice as many usable results with far less noise, because the filter is applied before ranking instead of matched as text.",
   "",
@@ -267,7 +274,9 @@ const VENDOR_SEARCH_DESCRIPTION = [
 const DEEP_SWEEP_DESCRIPTION = [
   'Start a sweep of the whole catalog and watch it as it runs. For when the question is "find this job wherever it is" rather than "what went up today".',
   "",
-  "126,000 boards is the better part of an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Call sweep_results with that id every few seconds and print what is new: results arrive throughout, not in a lump at the end.",
+  "The full shipped catalog takes over an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Call sweep_results with that id every few seconds and print what is new: results arrive throughout, not in a lump at the end.",
+  "",
+  FULL_SWEEP_NETWORK_WARNING,
   "",
   "It begins with the two cross-company indexes, which cover thousands of boards in one request each, and then reads the catalog board by board.",
   "",
@@ -438,6 +447,8 @@ export const SERVER_INSTRUCTIONS = [
   "  plan_search -> (poll sweep_results; run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
   "",
   "**plan_search starts a full catalog sweep by default** and returns `sweep_id`. Poll sweep_results every few seconds while you run web searches — the cross-company indexes answer in seconds, the catalog takes longer. You do not need to call deep_sweep yourself unless you want a second sweep. Pass full_sweep: false for a plan only.",
+  "",
+  FULL_SWEEP_NETWORK_WARNING,
   "",
   "**Start with catalog_boards only when plan_search did not run.** When you called plan_search, the catalog leg is already underway.",
   "",
@@ -633,7 +644,7 @@ export function registerTools(server: McpServer): void {
           .boolean()
           .optional()
           .describe(
-            "Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: 26 of the 54 sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.",
+            `Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: ${UNDATED_SOURCE_COUNT} of the ${SOURCE_COUNT} sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.`,
           ),
       },
     },

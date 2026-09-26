@@ -18,6 +18,7 @@ import { packageVersion } from "../src/version.js";
 import { rec, text } from "../src/core/json.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
 import { resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+import { SOURCES } from "../src/core/sources.js";
 
 test.afterEach(() => {
   resetRateLimits();
@@ -239,6 +240,39 @@ test("the server's instructions tell a host the catalog sweep starts with plan_s
     const instructions = client.getInstructions() ?? "";
     assert.match(instructions, /plan_search starts a full catalog sweep/i);
     assert.match(instructions, /sweep_results/i);
+    assert.match(instructions, /operator's public IP/i);
+    assert.match(instructions, /ordinary browser access/i);
+  } finally {
+    await close();
+  }
+});
+
+test("every full-sweep entry point discloses the operator-IP rate-limit risk", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    for (const name of ["plan_search", "deep_sweep"]) {
+      const description = tools.find((tool) => tool.name === name)!.description ?? "";
+      assert.match(description, /operator's public IP/i, `${name} names whose IP sends requests`);
+      assert.match(description, /ordinary browser access/i, `${name} names the browser-access risk`);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("expand_boards reports the current dated and undated source counts", async () => {
+  const { client, close } = await connect();
+  try {
+    const { tools } = await client.listTools();
+    const expand = tools.find((tool) => tool.name === "expand_boards")!.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
+    const undated = SOURCES.filter((source) => !source.structured).length;
+    assert.match(
+      expand.properties.include_undated!.description ?? "",
+      new RegExp(`${undated} of the ${SOURCES.length}`),
+    );
   } finally {
     await close();
   }

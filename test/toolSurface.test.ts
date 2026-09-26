@@ -147,6 +147,8 @@ test("a long search is reachable without the tools that were hidden", async () =
     const listed = (await client.listTools()).tools;
     const planSearch = listed.find((t) => t.name === "plan_search")!;
     assert.match(planSearch.description ?? "", /sweep/i, "plan_search says it starts the sweep");
+    assert.match(planSearch.description ?? "", /operator's public IP/i, "plan_search discloses who sends requests");
+    assert.match(planSearch.description ?? "", /ordinary browser access/i, "plan_search discloses the rate-limit risk");
     const sweepResults = listed.find((t) => t.name === "sweep_results")!;
     assert.ok(sweepResults, "and polling it is offered");
   } finally {
