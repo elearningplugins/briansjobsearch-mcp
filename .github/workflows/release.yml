@@ -49,6 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     outputs:
@@ -71,6 +72,15 @@ jobs:
           create-github-releases: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run required checks on the generated release branch
+        if: steps.changesets.outputs['has-changesets'] == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_BRANCH: changeset-release/main
+        run: |
+          gh workflow run static-checks.yml --ref "$RELEASE_BRANCH"
+          gh workflow run test.yml --ref "$RELEASE_BRANCH"
+          gh workflow run secret-scan.yml --ref "$RELEASE_BRANCH"
 
   publish:
     needs: release
