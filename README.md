@@ -212,9 +212,11 @@ back what is new since a cursor, so an assistant shows each job as it arrives
 rather than nothing for an hour and then everything. `bjs sweep --roles "…"
 --all` does the same in a terminal.
 
-Every sweep request leaves from the machine running the server and uses the
-operator's public IP. An ATS can apply a host-wide rate limit that temporarily
-affects ordinary browser access from the same network. The adaptive limiter
+The assistant's delegated web searches use its own search service, not the
+user's browser. The separate background sweep contacts ATS sites from the
+machine running the MCP server. If an ATS throttles that activity, other visits
+from the same network may briefly be slowed or refused. The sweep does not
+automate or send requests through the user's browser. The adaptive limiter
 backs off and reports throttled platforms, but it cannot prevent every
 provider-level block. Start a full sweep only with the operator's knowledge,
 and narrow it by source, country or industry when practical.

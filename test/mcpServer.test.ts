@@ -240,21 +240,23 @@ test("the server's instructions tell a host the catalog sweep starts with plan_s
     const instructions = client.getInstructions() ?? "";
     assert.match(instructions, /plan_search starts a full catalog sweep/i);
     assert.match(instructions, /sweep_results/i);
-    assert.match(instructions, /operator's public IP/i);
-    assert.match(instructions, /ordinary browser access/i);
+    assert.match(instructions, /assistant's service/i);
+    assert.match(instructions, /not your browser/i);
+    assert.match(instructions, /MCP-server sweep/i);
   } finally {
     await close();
   }
 });
 
-test("every full-sweep entry point discloses the operator-IP rate-limit risk", async () => {
+test("every full-sweep entry point distinguishes delegated search from server-side requests", async () => {
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
     for (const name of ["plan_search", "deep_sweep"]) {
       const description = tools.find((tool) => tool.name === name)!.description ?? "";
-      assert.match(description, /operator's public IP/i, `${name} names whose IP sends requests`);
-      assert.match(description, /ordinary browser access/i, `${name} names the browser-access risk`);
+      assert.match(description, /assistant's service/i, `${name} identifies the delegated search path`);
+      assert.match(description, /not your browser/i, `${name} says the sweep does not drive the browser`);
+      assert.match(description, /MCP-server sweep/i, `${name} identifies where sweep requests originate`);
     }
   } finally {
     await close();

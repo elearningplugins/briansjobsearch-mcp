@@ -59,7 +59,7 @@ import {
 } from "./outputSchemas.js";
 
 const FULL_SWEEP_NETWORK_WARNING =
-  "Full sweeps use the operator's public IP and may temporarily rate-limit ordinary browser access to the same ATS. Tell the user before starting one.";
+  "Web search uses the assistant's service, not your browser. A separate MCP-server sweep contacts ATS sites; throttling may briefly affect other visits from its network. Tell the user first.";
 const SOURCE_COUNT = SOURCES.length;
 const UNDATED_SOURCE_COUNT = SOURCES.filter((source) => !source.structured).length;
 
