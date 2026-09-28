@@ -34,6 +34,7 @@ npm run format      # Prettier over everything it does not ignore
 npm run format:check  # read-only; the same command CI runs
 npm run lint:workflows  # actionlint (+ ShellCheck if installed) over .github/workflows
 npm run docs:check  # the README platform table still matches src/core/platformFacts.ts
+npm run check:public-copy  # stale public wording, including hidden .changeset files
 npm run check:unused  # Knip: dependency hygiene fails, unused exports are listed for review
 npm run check       # every read-only check; the full test suite is `npm test`
 npm run check:secrets  # Gitleaks over every local ref; add `-- origin/main HEAD` for just your branch
