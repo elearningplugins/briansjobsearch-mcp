@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
+import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
 import { rec } from "../src/core/json.js";
 
@@ -19,7 +19,7 @@ const T1 = Date.parse("2026-08-01T00:00:00Z");
 const T2 = Date.parse("2026-08-26T00:00:00Z");
 
 function fresh() {
-  const path = join(mkdtempSync(join(tmpdir(), "bjs-family-")), "matched.jsonl");
+  const path = join(tempDir("bjs-family-"), "matched.jsonl");
   resetFamilyMemory();
   return path;
 }
@@ -130,7 +130,7 @@ test("the memory is bounded, dropping what matched longest ago", () => {
 
 test("an unwritable path costs a caller nothing", () => {
   resetFamilyMemory();
-  const blocker = join(mkdtempSync(join(tmpdir(), "bjs-family-blocked-")), "file");
+  const blocker = join(tempDir("bjs-family-blocked-"), "file");
   writeFileSync(blocker, "not a directory");
   assert.doesNotThrow(() =>
     recordFamilyMatches([{ source: "ashby", token: "acme" }], "qa", { path: join(blocker, "x.jsonl"), now: T1 }),

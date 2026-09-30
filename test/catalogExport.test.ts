@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tempDir } from "./helpers/tempDir.js";
 import { join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -11,7 +11,7 @@ import type { EncodedCatalog } from "../src/core/catalog.js";
 import { CATALOG_CHANGE_MARKER } from "../src/core/catalogReport.js";
 
 test("catalog export refreshes a release-sized shipped catalog when parquet is absent", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "bjs-catalog-export-"));
+  const cwd = tempDir("bjs-catalog-export-");
   const catalogDir = join(cwd, "data", "catalog");
   mkdirSync(catalogDir, { recursive: true });
   const rows = Array.from({ length: 130_000 }, (_, index) => ({
@@ -62,7 +62,7 @@ test("attribution keeps every entry already recorded and adds each new one once"
 });
 
 test("a refresh keeps the shipped attribution, names registry boards, and writes its pull request", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "bjs-catalog-refresh-"));
+  const cwd = tempDir("bjs-catalog-refresh-");
   const catalogDir = join(cwd, "data", "catalog");
   mkdirSync(catalogDir, { recursive: true });
   const previous =

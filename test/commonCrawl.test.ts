@@ -2,8 +2,8 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
 
 import {
@@ -208,7 +208,7 @@ test("an export that only credits a finished crawl still writes, so the crawl is
 });
 
 test("a crawl too big for one run resumes past the boards earlier runs found not answering, and is finished once all are checked", async () => {
-  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const progressDir = tempDir("bjs-cc-progress-");
   const found = new Map<string, BoardRef>(
     Array.from({ length: 20 }, (_, i): [string, BoardRef] => [`lever:b${i}`, { source: "lever", token: `b${i}` }]),
   );
@@ -250,7 +250,7 @@ test("a crawl too big for one run resumes past the boards earlier runs found not
 });
 
 test("progress kept for one crawl is never read as another's", async () => {
-  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const progressDir = tempDir("bjs-cc-progress-");
   const found = new Map<string, BoardRef>([
     ["lever:a", { source: "lever", token: "a" }],
     ["lever:b", { source: "lever", token: "b" }],
@@ -281,7 +281,7 @@ test("progress kept for one crawl is never read as another's", async () => {
 });
 
 test("an unfinished crawl is resumed before a newer one collinfo lists, so its checkpoint is never stranded", async () => {
-  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const progressDir = tempDir("bjs-cc-progress-");
   const checkpoint = join(progressDir, "CC-MAIN-2026-43.json");
   writeFileSync(checkpoint, JSON.stringify({ crawl: "CC-MAIN-2026-43", not_answering: ["lever:gone"] }));
   let askedCollinfo = 0;
@@ -297,7 +297,7 @@ test("an unfinished crawl is resumed before a newer one collinfo lists, so its c
 });
 
 test("a checkpoint for a crawl already credited does not hold back newer crawls, and a named crawl is read as asked", async () => {
-  const progressDir = mkdtempSync(join(tmpdir(), "bjs-cc-progress-"));
+  const progressDir = tempDir("bjs-cc-progress-");
   writeFileSync(join(progressDir, "CC-MAIN-2026-39.json"), "{}");
   writeFileSync(join(progressDir, "notes.json"), "{}");
   const recorded = `Invicto69 dataset; ${commonCrawlCredit("CC-MAIN-2026-39")}`;
