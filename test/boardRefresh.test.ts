@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
+import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
 
 import {
@@ -19,7 +19,7 @@ import {
 delete process.env.BJS_BOARD_REFRESH;
 
 function statePath(): string {
-  return join(mkdtempSync(join(tmpdir(), "bjs-refresh-")), "board-refresh.json");
+  return join(tempDir("bjs-refresh-"), "board-refresh.json");
 }
 
 const hnResult =

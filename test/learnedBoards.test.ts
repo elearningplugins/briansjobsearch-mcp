@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rec } from "../src/core/json.js";
 import fc from "fast-check";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from "node:fs";
+import { writeFileSync, readFileSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
 
 import {
@@ -154,7 +155,7 @@ test("a learned board is filtered out by an industry filter, never falsely into 
 // ---------------------------------------------------------------------------
 
 test("recording a board makes it readable by the next run", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }], { path, now: T2 });
   const read = readLearned(path);
@@ -164,7 +165,7 @@ test("recording a board makes it readable by the next run", () => {
 });
 
 test("recording is additive across runs, and a repeat does not duplicate", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   // Both tokens are absent from the shipped export, which is now the only kind
   // of board the store keeps — `ashby:second-nature` used to stand here and is
@@ -180,7 +181,7 @@ test("recording is additive across runs, and a repeat does not duplicate", () =>
 });
 
 test("a name the board states replaces a guessed one, and the correction survives a re-read", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   const shipped = () => false;
   recordLearnedBoards([{ source: "zoho", token: "zzfixture-hello", name: "Hello Starling" }], {
@@ -204,7 +205,7 @@ test("a name the board states replaces a guessed one, and the correction survive
 });
 
 test("a stated name that is already the known name writes nothing, and a nameless board is filled in without a write", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   const shipped = () => false;
   recordLearnedBoards([{ source: "zoho", token: "zzfixture-same", name: "Same Co" }], { path, now: T1, shipped });
@@ -227,7 +228,7 @@ test("a board the shipped catalog already holds is not learned again", () => {
   // reads the export, so without this it re-learned every board it read — one
   // run left 19,991 redundant entries against 6 novel ones, and the LRU then
   // evicted 67 of that run's 69 discoveries. The cap was spent on redundancy.
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   const shipped = (key: string) => key === "ashby:second-nature";
 
@@ -247,7 +248,7 @@ test("a board the shipped catalog already holds is not learned again", () => {
 });
 
 test("a run that learns only boards the catalog has writes no file at all", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   recordLearnedBoards([{ source: "ashby", token: "second-nature" }], {
     path,
@@ -258,12 +259,12 @@ test("a run that learns only boards the catalog has writes no file at all", () =
 });
 
 test("reading a file that does not exist yields nothing rather than throwing", () => {
-  assert.deepEqual(readLearned(join(mkdtempSync(join(tmpdir(), "bjs-learned-")), "absent.jsonl")), []);
+  assert.deepEqual(readLearned(join(tempDir("bjs-learned-"), "absent.jsonl")), []);
 });
 
 test("an unwritable path is not an error a run should ever see", () => {
   // Learning is a side benefit; a read-only install must still work.
-  const blocker = join(mkdtempSync(join(tmpdir(), "bjs-learned-blocked-")), "file");
+  const blocker = join(tempDir("bjs-learned-blocked-"), "file");
   writeFileSync(blocker, "not a directory");
   assert.doesNotThrow(() =>
     recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], {
@@ -274,7 +275,7 @@ test("an unwritable path is not an error a run should ever see", () => {
 });
 
 test("a corrupt file on disk does not stop new boards being learned", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   writeFileSync(path, "{garbage\n");
   recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T2 });
@@ -285,14 +286,14 @@ test("a corrupt file on disk does not stop new boards being learned", () => {
 });
 
 test("recording nothing does not create a file", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   recordLearnedBoards([], { path, now: T2 });
   assert.equal(existsSync(path), false);
 });
 
 test("the file stays bounded no matter how many boards a run reaches", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned-boards.jsonl");
   const many = Array.from({ length: LEARNED_BOARDS_MAX + 500 }, (_, i) => ({ source: "zoho", token: `t${i}` }));
   recordLearnedBoards(many, { path, now: T2 });
@@ -397,7 +398,7 @@ test("a board learned under two names is offered once, under the store's name fo
 
 test("a fresh read of a file holding a board twice returns it once", () => {
   // A process that hadn't loaded the index read raw lines, so a board appended twice came back twice.
-  const path = join(mkdtempSync(join(tmpdir(), "bjs-learned-dup-")), "learned.jsonl");
+  const path = join(tempDir("bjs-learned-dup-"), "learned.jsonl");
   writeFileSync(
     path,
     serializeLearned([
@@ -467,7 +468,7 @@ test("recording a board already known does not rewrite the file", () => {
   // The regression this guards: every expand_boards call re-read, merged and
   // rewrote a three-megabyte file, which cost about a second per fifty boards
   // and grew worse as the file did.
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned.jsonl");
   resetLearnedCache();
   recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha" }], { path, now: T1 });
@@ -480,7 +481,7 @@ test("recording a board already known does not rewrite the file", () => {
 });
 
 test("a new board is appended, not written out with everything before it", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned.jsonl");
   resetLearnedCache();
   recordLearnedBoards(
@@ -495,7 +496,7 @@ test("a new board is appended, not written out with everything before it", () =>
 });
 
 test("what is learned in one call is visible to the next without re-reading disk", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned.jsonl");
   resetLearnedCache();
   recordLearnedBoards([{ source: "zoho", token: "bjs-fixture-alpha", name: "Fixture Alpha" }], { path, now: T1 });
@@ -505,7 +506,7 @@ test("what is learned in one call is visible to the next without re-reading disk
 });
 
 test("an appended file that has grown past the cap is compacted, not left to grow", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-learned-"));
+  const dir = tempDir("bjs-learned-");
   const path = join(dir, "learned.jsonl");
   resetLearnedCache();
   // Append-only means repeats accumulate on disk even though the set is bounded.
@@ -581,7 +582,7 @@ test("an explicit path records even when the off switch is set", () => {
   // explicit path is ignored whenever the env switch is off, which would make
   // the test suite's own isolation silently record nothing.
   const original = process.env.BJS_LEARNED_BOARDS;
-  const dir = mkdtempSync(join(tmpdir(), "bjs-off-"));
+  const dir = tempDir("bjs-off-");
   const path = join(dir, "learned.jsonl");
   try {
     process.env.BJS_LEARNED_BOARDS = "off";
@@ -600,7 +601,7 @@ test("an explicit path records even when the off switch is set", () => {
 test("a sighting missing either half of its identity is skipped", () => {
   // Kills `!token || !sighting.source` -> `&&`, which would record a board with
   // no source — unaddressable, and poison in a contribution file.
-  const dir = mkdtempSync(join(tmpdir(), "bjs-half-"));
+  const dir = tempDir("bjs-half-");
   const path = join(dir, "learned.jsonl");
   recordLearnedBoards(
     [
@@ -619,7 +620,7 @@ test("a sighting missing either half of its identity is skipped", () => {
 
 test("the file is compacted past the cap, not at it", () => {
   // Kills `index.size > max` -> `>=`.
-  const dir = mkdtempSync(join(tmpdir(), "bjs-cap-"));
+  const dir = tempDir("bjs-cap-");
   const path = join(dir, "learned.jsonl");
   const three = [0, 1, 2].map((i) => ({ source: "zoho" as const, token: `cap${i}` }));
   recordLearnedBoards(three, { path, now: T1, max: 3, shipped: () => false });

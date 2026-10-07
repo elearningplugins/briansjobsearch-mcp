@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, symlinkSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, symlinkSync, realpathSync } from "node:fs";
+import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
 
 import { ReportPathError, resolveReportPath } from "../src/core/reportPath.js";
 
 test("defaults under report directory", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-report-")));
+  const dir = realpathSync(tempDir("bjs-report-"));
   const prev = process.env.BJS_REPORT_DIR;
   process.env.BJS_REPORT_DIR = dir;
   try {
@@ -21,7 +21,7 @@ test("defaults under report directory", () => {
 });
 
 test("rejects traversal from report root", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-report-"));
+  const dir = tempDir("bjs-report-");
   const prev = process.env.BJS_REPORT_DIR;
   process.env.BJS_REPORT_DIR = dir;
   delete process.env.BJS_REPORT_ALLOW_ARBITRARY;
@@ -34,8 +34,8 @@ test("rejects traversal from report root", () => {
 });
 
 test("rejects symlink escape from report root", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bjs-report-"));
-  const outside = mkdtempSync(join(tmpdir(), "bjs-out-"));
+  const dir = tempDir("bjs-report-");
+  const outside = tempDir("bjs-out-");
   const target = join(outside, "evil.html");
   writeFileSync(target, "<html></html>");
   symlinkSync(target, join(dir, "escape.html"));
@@ -51,7 +51,7 @@ test("rejects symlink escape from report root", () => {
 });
 
 test("allows a relative path under the report root", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-report-")));
+  const dir = realpathSync(tempDir("bjs-report-"));
   const prev = process.env.BJS_REPORT_DIR;
   process.env.BJS_REPORT_DIR = dir;
   delete process.env.BJS_REPORT_ALLOW_ARBITRARY;
@@ -67,7 +67,7 @@ test("allows a relative path under the report root", () => {
 });
 
 test("slugifies empty titles to jobs", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-report-")));
+  const dir = realpathSync(tempDir("bjs-report-"));
   const prev = process.env.BJS_REPORT_DIR;
   process.env.BJS_REPORT_DIR = dir;
   try {
@@ -80,7 +80,7 @@ test("slugifies empty titles to jobs", () => {
 });
 
 test("allows arbitrary paths when opted in", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "bjs-arb-")));
+  const dir = realpathSync(tempDir("bjs-arb-"));
   const prevAllow = process.env.BJS_REPORT_ALLOW_ARBITRARY;
   const prevCwd = process.cwd();
   process.env.BJS_REPORT_ALLOW_ARBITRARY = "1";

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
 import { recordLearnedBoards, resetLearnedCache } from "../src/core/learnedBoards.js";
 import fc from "fast-check";
@@ -1095,7 +1094,7 @@ test("a board learned after the catalog was loaded is still in the catalog", () 
   // catalog_boards in the same session cannot see them, because the catalog
   // merged the learned list once at load and memoised the result. Every
   // discovery tool is worthless to the run that used it.
-  const path = join(mkdtempSync(join(tmpdir(), "bjs-live-")), "learned.jsonl");
+  const path = join(tempDir("bjs-live-"), "learned.jsonl");
   resetLearnedCache();
   resetCatalogCache();
   const priorLearned = process.env.BJS_LEARNED_BOARDS;
@@ -1121,7 +1120,7 @@ test("a board learned after the catalog was loaded is still in the catalog", () 
 });
 
 test("learning a board already in the catalog does not duplicate it", () => {
-  const path = join(mkdtempSync(join(tmpdir(), "bjs-live-")), "learned.jsonl");
+  const path = join(tempDir("bjs-live-"), "learned.jsonl");
   resetLearnedCache();
   resetCatalogCache();
   const priorLearned = process.env.BJS_LEARNED_BOARDS;
@@ -1143,7 +1142,7 @@ test("the shipped catalog is readable apart from what this run has learned", () 
   // Contributing means offering boards the *export* lacks. Comparing against
   // the merged catalog compares the learned boards against themselves, and
   // there is never anything to contribute.
-  const path = join(mkdtempSync(join(tmpdir(), "bjs-ship-")), "learned.jsonl");
+  const path = join(tempDir("bjs-ship-"), "learned.jsonl");
   resetLearnedCache();
   resetCatalogCache();
   const priorLearned = process.env.BJS_LEARNED_BOARDS;
