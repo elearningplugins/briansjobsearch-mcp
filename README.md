@@ -428,7 +428,7 @@ works and matches [server.json](server.json).
 
 By default the server may write two JSONL files under
 `~/.local/state/briansjobsearch/` (`learned-boards.jsonl`, `matched-boards.jsonl`)
-and HTML reports under the system temp directory. In a locked-down environment,
+and HTML reports under a `briansjobsearch-reports` folder in the system temp directory. In a locked-down environment,
 set **`BJS_LEARNED_BOARDS=off`** and **`BJS_FAMILY_MEMORY=off`** (independent
 switches — turning off one does not disable the other), and set **`BJS_REPORT_DIR`**
 to a dedicated folder. No elevated permissions are required.
@@ -1222,7 +1222,7 @@ npm test
   not every matching posting. This finds fresh jobs; it does not enumerate them.
 - **Local disk use is limited and configurable.** Sweep handles live in process
   memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
-  HTML under `BJS_REPORT_DIR` (default: system temp). Learned board tokens append
+  HTML under `BJS_REPORT_DIR` (default: a `briansjobsearch-reports` folder in system temp). Learned board tokens append
   to `BJS_LEARNED_BOARDS` unless set to `off`; `BJS_FAMILY_MEMORY` independently
   controls local associations between boards and searched role families. These
   files can reveal search interests. There are no server accounts, and the

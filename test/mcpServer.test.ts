@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { z } from "zod";
-import { createServer } from "../src/mcp/index.js";
+import { createServer } from "../src/mcp/server.js";
 import {
   catalogBoardsOutputSchema,
   listSourcesOutputSchema,

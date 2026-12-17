@@ -554,3 +554,37 @@ test("a report phones nobody", () => {
   assert.doesNotMatch(html, /simpleanalytics/i);
   assert.doesNotMatch(html, /<script[^>]+src=/i, "no third-party script of any kind");
 });
+
+test("a job whose apply link is not an absolute http(s) URL is refused, not rendered", () => {
+  for (const apply_url of [
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "file:///etc/passwd",
+    "/jobs/1",
+    "",
+    "vbscript:x",
+  ]) {
+    assert.throws(
+      () => renderReport({ jobs: [job({ apply_url })], now: NOW }),
+      /apply link/,
+      `apply_url ${JSON.stringify(apply_url)}`,
+    );
+  }
+});
+
+test("a sponsor link that is not an absolute http(s) URL is refused", () => {
+  const sponsors = [{ campaign: "a", copy: "x", linktext: "A", url: "javascript:alert(1)" }];
+  assert.throws(() => renderReport({ jobs: [job()], sponsors, now: NOW }), /sponsor link/);
+});
+
+test("http and https apply links still render", () => {
+  const html = renderReport({
+    jobs: [
+      job({ id: "a", apply_url: "http://jobs.example.com/1" }),
+      job({ id: "b", apply_url: "https://jobs.example.com/2" }),
+    ],
+    now: NOW,
+  });
+  assert.match(html, /href="http:\/\/jobs\.example\.com\/1"/);
+  assert.match(html, /href="https:\/\/jobs\.example\.com\/2"/);
+});

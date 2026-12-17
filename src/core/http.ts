@@ -29,7 +29,7 @@ export interface FetchOptions {
    * between bounding what we ask for and bounding what we spend.
    */
   signal?: AbortSignal;
-  /** The destination came from a caller's URL or a board token, so every socket must reach a public address. */
+  /** Every socket must reach a public address; on by default, and only a caller's own local integration passes false. */
   publicOnly?: boolean;
 }
 
@@ -41,6 +41,48 @@ export class BlockedError extends Error {
   ) {
     super(`blocked ${status}: ${url}`);
     this.name = "BlockedError";
+  }
+}
+
+/** A redirect was not followed because following it would leak credentials or downgrade to plain HTTP. */
+export class RedirectRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RedirectRefusedError";
+  }
+}
+
+/** Headers that carry nothing secret; a request sending any other header is treated as credentialed. */
+const PLAIN_HEADERS = new Set(["accept", "accept-language", "accept-encoding", "content-type", "user-agent"]);
+
+/** True when a request carries a header outside PLAIN_HEADERS, such as an API key, cookie or CSRF token. */
+function carriesCredentials(headers: Record<string, string>): boolean {
+  return Object.keys(headers).some((name) => !PLAIN_HEADERS.has(name.toLowerCase()));
+}
+
+/** The request to send after a redirect: 303, and 301/302 after a POST, become a GET with no body, as the Fetch standard says. */
+function redirectedRequest(
+  status: number,
+  request: { method: string; body?: string; headers: Record<string, string> },
+): { method: string; body?: string; headers: Record<string, string> } {
+  const method = request.method.toUpperCase();
+  const toGet =
+    (status === 303 && method !== "GET" && method !== "HEAD") ||
+    ((status === 301 || status === 302) && method === "POST");
+  if (!toGet) return request;
+  const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => !/^content-/i.test(name)));
+  return { method: "GET", headers };
+}
+
+/** Refuses a redirect that downgrades HTTPS to HTTP, or that carries credentials to another origin. */
+function assertRedirectAllowed(from: URL, to: URL, headers: Record<string, string>): void {
+  if (from.protocol === "https:" && to.protocol !== "https:") {
+    throw new RedirectRefusedError(`refused redirect downgrade from ${from.origin} to ${to.origin}`);
+  }
+  if (from.origin !== to.origin && carriesCredentials(headers)) {
+    throw new RedirectRefusedError(
+      `refused cross-origin redirect with credentials from ${from.origin} to ${to.origin}`,
+    );
   }
 }
 
@@ -698,7 +740,10 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
     retries = 2,
     signal = currentDeadline(),
     redirect = "manual",
-    publicOnly = false,
+    publicOnly = true,
+    method: firstMethod = "GET",
+    body: firstBody,
+    headers: firstHeaders = {},
     ...rest
   } = options;
   let lastError: unknown;
@@ -708,6 +753,11 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
     let nextUrl = url;
     let hops = 0;
+    let request: { method: string; body?: string; headers: Record<string, string> } = {
+      method: firstMethod,
+      body: firstBody,
+      headers: firstHeaders,
+    };
     try {
       while (hops < 8) {
         // Per host, and around the request itself: a redirect can cross hosts,
@@ -726,8 +776,10 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         try {
           const response = await fetch(nextUrl, {
             ...rest,
+            method: request.method,
+            ...(request.body === undefined ? {} : { body: request.body }),
             redirect,
-            headers: { "user-agent": USER_AGENT, ...(rest.headers ?? {}) },
+            headers: { "user-agent": USER_AGENT, ...request.headers },
             signal: controller.signal,
             ...(publicOnly ? { dispatcher: publicOnlyDispatcher } : {}),
           } as RequestInit);
@@ -735,9 +787,13 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
           if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get("location");
             if (!location) return guardBody(response, signal);
-            const target = new URL(location, nextUrl).toString();
-            await assertPublicRedirectUrl(target);
-            nextUrl = target;
+            // Not read, so cancelled: an unread redirect body holds its socket until collected.
+            await response.body?.cancel().catch(() => undefined);
+            const target = new URL(location, nextUrl);
+            assertRedirectAllowed(new URL(nextUrl), target, request.headers);
+            await assertPublicRedirectUrl(target.toString());
+            request = redirectedRequest(response.status, request);
+            nextUrl = target.toString();
             hops++;
             continue;
           }
@@ -764,6 +820,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
       throw new Error(`too many redirects: ${url}`);
     } catch (error) {
       if (error instanceof RateLimitedError || error instanceof TransientError) throw error;
+      if (error instanceof RedirectRefusedError) throw error;
       if (signal?.aborted) throw signal.reason;
       lastError = error;
       log.debug("fetch failed", { url: nextUrl, error: String(error) });
@@ -808,6 +865,8 @@ export async function httpText(
       // A rate limit is a decision about us and retrying it here would spend
       // the caller's budget arguing with a host that already said no.
       if (error instanceof RateLimitedError) throw error;
+      // A refused redirect is refused again on every attempt.
+      if (error instanceof RedirectRefusedError) throw error;
       if (signal?.aborted) throw signal.reason;
       // A server error is worth another attempt, and this loop is where the
       // attempts live: the inner call was given retries: 0 precisely so that

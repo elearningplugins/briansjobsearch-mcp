@@ -86,6 +86,8 @@ export class SearxngProvider implements SearchProvider {
       headers: { accept: "application/json" },
       timeoutMs: 30_000,
       retries: 1,
+      // The operator's own SearXNG, usually on localhost, is the one destination allowed to be private.
+      publicOnly: false,
     });
 
     if (response.status === 403) {
