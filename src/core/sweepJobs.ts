@@ -21,7 +21,12 @@ export interface SweepRunner {
     /** A leg reporting on itself, so a run of five legs is not described by the catalog's board count alone. */
     onLeg?: (leg: string, label: string, update: LegUpdate) => void;
     signal?: AbortSignal;
-  }): Promise<{ boards_read: number; slice_total: number; throttled?: Record<string, number> }>;
+  }): Promise<{
+    boards_read: number;
+    slice_total: number;
+    throttled?: Record<string, number>;
+    throttle_recovered?: Record<string, number>;
+  }>;
 }
 
 export interface SweepHandle {
@@ -58,6 +63,8 @@ export interface SweepView {
     legs: LegStatus[];
     /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */
     throttled?: Record<string, number>;
+    /** Boards refused with HTTP 429 that answered when the sweep read them again, per platform. */
+    throttle_recovered?: Record<string, number>;
     filter_contract?: SweepFilterContract;
   };
 }

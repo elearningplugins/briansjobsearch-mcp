@@ -381,6 +381,7 @@ const sweepViewMetaShape = {
     }),
   ),
   throttled: z.record(z.number()).optional(),
+  throttle_recovered: z.record(z.number()).optional(),
   filter_contract: z.record(z.unknown()).optional(),
 };
 

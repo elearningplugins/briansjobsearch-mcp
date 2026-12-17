@@ -184,15 +184,15 @@ const PLAN_SEARCH_DESCRIPTION = [
 ].join("\n");
 
 const SWEEP_RESULTS_DESCRIPTION = [
-  "What a running or finished sweep has found. This only reads — it starts nothing.",
+  "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` counts jobs with a better copy found later. `meta.duplicates` counts repeat postings.",
   "",
-  "Pass the `since` cursor from the previous call to get only what is new, so each job is shown to the user exactly once. A posting is published once however many legs found it; `meta.superseded` counts those a better copy arrived for after you were handed the first, and `meta.duplicates` those that were the same posting again.",
+  "Report `boards_read` of `slice_total` as progress. Results are partial while running. After retries, `meta.throttle_recovered` counts boards that answered and `meta.throttled` counts boards still rate-limited, by platform.",
   "",
-  '`meta.legs` is the per-leg lifecycle: pending, running, complete, capped, failed or skipped. Read `capped` carefully — the leg finished against its own bound, so its coverage is partial rather than whole, and "complete" is the only state that means it read everything it was going to. `skipped` means not searched, never searched and empty. One leg failing does not fail the run.',
+  "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete means the leg finished its intended search. Capped means partial coverage. Skipped means no search. One leg can fail while others continue.",
   "",
-  "`boards_read` of `slice_total` is the catalog coverage — report it, because a sweep in progress is a sample. `meta.filter_contract` says what the sweep honored (roles, freshness, sources, catalog filters) against the plan fields left to web searches (keywords, location, seniority); its `legs` says which leg applied which, because they differ.",
+  "`meta.filter_contract` lists filters applied by each leg (roles, freshness, sources, catalog filters) and those left to web searches (keywords, location, seniority).",
   "",
-  "To start a sweep rather than read one, call plan_search — it starts one by default and returns `sweep_id`. `search_id` is returned beside `id` for callers using the comprehensive-run vocabulary. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
+  "Use plan_search to start a sweep by default and get `sweep_id`. Results include `search_id` as an alias for `id`. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
 ].join("\n");
 
 const LIST_SOURCES_DESCRIPTION = [

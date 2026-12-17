@@ -280,6 +280,20 @@ test("a sweep that was throttled says so in its meta, not only in prose", async 
   assert.deepEqual(view.meta.throttled, { workable: 421 });
 });
 
+test("boards the sweep recovered by reading them again are counted in its meta", async () => {
+  resetSweeps();
+  const handle = startSweep({ roles: ["QA"] }, async () => ({
+    boards_read: 500,
+    slice_total: 500,
+    throttled: { workable: 12 },
+    throttle_recovered: { workable: 409 },
+  }));
+  await new Promise((r) => setTimeout(r, 5));
+  const view = getSweep(handle.id)!;
+  assert.deepEqual(view.meta.throttled, { workable: 12 });
+  assert.deepEqual(view.meta.throttle_recovered, { workable: 409 });
+});
+
 test("a clean sweep carries no throttle field at all", async () => {
   resetSweeps();
   const handle = startSweep({ roles: ["QA"] }, async () => ({ boards_read: 10, slice_total: 10 }));

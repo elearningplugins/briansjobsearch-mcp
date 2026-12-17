@@ -387,7 +387,8 @@ function recyclingDisabled(): boolean {
 /** Counts an origin, and recycles once too many are being held. */
 function noteOrigin(url: string): void {
   noteFirstRequest();
-  const host = hostOf(url);
+  // The real hostname: each subdomain is its own connection pool, whatever limit its platform shares.
+  const host = hostnameOf(url);
   if (originsHeld.has(host)) return;
   originsHeld.add(host);
   if (originsHeld.size >= recycleAfterOrigins()) recycleConnectionPools();
@@ -399,15 +400,31 @@ export function resetHostCooloff(): void {
 }
 
 export function hostCooloffState(host: string): { until: number; strikes: number; at: number } | undefined {
-  return hostCooloff.get(host);
+  return hostCooloff.get(throttleScope(host.toLowerCase()));
 }
 
-function hostOf(url: string): string {
+function hostnameOf(url: string): string {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
     return url;
   }
+}
+
+/** The key a URL's host is throttled under; see `throttleScope`. */
+function hostOf(url: string): string {
+  return throttleScope(hostnameOf(url));
+}
+
+/** Platforms that serve every board from its own subdomain but enforce one rate limit across all of them, so their subdomains share a cool-off and a concurrency gate. */
+const PLATFORM_WIDE_LIMITS = ["recruitee.com", "jobs.personio.de", "jobs.personio.com"];
+
+/** The key a host is throttled under: the platform for those listed above, the hostname for everything else. */
+function throttleScope(host: string): string {
+  for (const platform of PLATFORM_WIDE_LIMITS) {
+    if (host === platform || host.endsWith(`.${platform}`)) return platform;
+  }
+  return host;
 }
 
 /** Each consecutive 429 doubles the wait; the first success clears it. */
