@@ -48,8 +48,9 @@ an individual is officially representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the maintainers via
-[GitHub issues](https://github.com/elearningplugins/briansjobsearch-mcp/issues)
-(for non-sensitive reports) or the contact in [SECURITY.md](SECURITY.md).
+[GitHub issues](https://github.com/elearningplugins/briansjobsearch-mcp/issues).
+For sensitive reports, request private follow-up without including sensitive
+details in the public issue.
 
 All complaints will be reviewed and investigated promptly and fairly.
 
