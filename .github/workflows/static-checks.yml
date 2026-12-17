@@ -18,6 +18,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Weekly, so an advisory published against an unchanged lockfile still fails a run someone sees.
+  schedule:
+    - cron: "17 13 * * 1"
   workflow_dispatch:
 
 jobs:
@@ -41,3 +44,5 @@ jobs:
       - run: node dist/scripts/platformTable.js --check
       # Fails on unlisted, unused or unresolved dependencies and unused files; unused exports are printed for review only.
       - run: npm run check:unused
+      # Any advisory against a production dependency fails the job; development-only advisories are reviewed by hand.
+      - run: npm run check:audit

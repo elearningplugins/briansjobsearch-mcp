@@ -525,7 +525,8 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
     boards: rows.map(({ source, token }) => ({ source, token })),
     rows,
     total,
-    limit,
+    // 0 means no limit, as the caller asked; Infinity is not JSON and Zod 4 refuses it in structured output.
+    limit: Number.isFinite(limit) ? limit : 0,
     offset,
     next_offset: next,
     complete,

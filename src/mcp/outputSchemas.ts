@@ -135,7 +135,7 @@ export const planSearchOutputSchema = {
   sweep_status: z.string().optional(),
   sweep_rejection_reason: z.string().optional(),
   active_sweeps: z.array(z.string()).optional(),
-  sweep_filter_contract: z.record(z.unknown()).optional(),
+  sweep_filter_contract: z.record(z.string(), z.unknown()).optional(),
 };
 
 export const verifyJobsOutputSchema = {
@@ -186,14 +186,14 @@ export const expandBoardsOutputSchema = {
 export const catalogBoardsOutputSchema = {
   boards: z.array(z.object({ source: z.string(), token: z.string() })),
   catalog_exported: z.string().optional(),
-  rows: z.array(z.record(z.unknown())).optional(),
+  rows: z.array(z.record(z.string(), z.unknown())).optional(),
   total: z.number(),
   limit: z.number().nullable().optional(),
   offset: z.number().nullable().optional(),
   next_offset: z.number().nullable().optional(),
   warnings: z.array(z.string()).optional(),
   industries: z.array(z.object({ industry: z.string(), boards: z.number() })).optional(),
-  catalog: z.record(z.unknown()).optional(),
+  catalog: z.record(z.string(), z.unknown()).optional(),
   complete: z.boolean().optional(),
   catalog_version: z.string().optional(),
   next_step: z.string().optional(),
@@ -380,9 +380,9 @@ const sweepViewMetaShape = {
       elapsed_ms: z.number().optional(),
     }),
   ),
-  throttled: z.record(z.number()).optional(),
-  throttle_recovered: z.record(z.number()).optional(),
-  filter_contract: z.record(z.unknown()).optional(),
+  throttled: z.record(z.string(), z.number()).optional(),
+  throttle_recovered: z.record(z.string(), z.number()).optional(),
+  filter_contract: z.record(z.string(), z.unknown()).optional(),
 };
 
 export const sweepResultsOutputSchema = {
@@ -428,7 +428,7 @@ export const discoverBlueskyOutputSchema = {
 };
 
 export const refineSearchOutputSchema = {
-  input: z.record(z.unknown()),
+  input: z.record(z.string(), z.unknown()),
   changes: z.array(z.string()),
   next_step: z.string(),
 };
