@@ -9,9 +9,11 @@
 
 ## Reporting a vulnerability
 
-Email **security@briansjobsearch.com** (or open a private
-[GitHub security advisory](https://github.com/elearningplugins/briansjobsearch-mcp/security/advisories/new)
-if enabled) with:
+Submit the report through GitHub's
+[private vulnerability reporting form](https://github.com/elearningplugins/briansjobsearch-mcp/security/advisories/new).
+If the form is unavailable, open a minimal GitHub issue requesting a private
+reporting channel, without including vulnerability details. Include the
+following in the private report:
 
 - A description of the issue and the impact you believe it has
 - Steps to reproduce, including MCP tool names and example arguments if relevant
