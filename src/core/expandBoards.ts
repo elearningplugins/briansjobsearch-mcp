@@ -269,6 +269,8 @@ export interface ExpandBoardsInput {
    * `attachSalaries` pass of its own; the sweep does exactly that at the end.
    */
   defer_salary?: boolean;
+  /** Let a sweep collect refused boards and report any remaining gaps after retries. */
+  onThrottled?: (board: BoardRef) => void;
   /**
    * How stale a board's postings may be before it is fetched again.
    *
@@ -2633,7 +2635,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // the session, so one burst of 429s would blacklist a large slice of a
       // working platform for every later call in the same run.
       if (error instanceof RateLimitedError) {
-        throttled.add(`${board.source}:${board.token}`);
+        throttled.add(baseKey);
+        input.onThrottled?.(board);
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // A server that failed says nothing about whether the board exists. Both
@@ -2832,7 +2835,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // Also ours. Naming the platform matters more than naming the boards: a
   // throttle is per-host, so the fix is to slow down or split the sweep, not to
   // go looking at individual tokens.
-  if (throttled.size) {
+  if (throttled.size && !input.onThrottled) {
     const platforms = [...new Set([...throttled].map((k) => k.split(":")[0]))].sort();
     warnings.push(
       `${throttled.size} board(s) were rate-limited (HTTP 429) by ${platforms.join(", ")} and could not be read. ` +

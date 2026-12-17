@@ -1122,6 +1122,7 @@ bjs queries --roles "Product Manager"   # print the searches without running the
 | `BJS_HOST_COOLOFF_MS`       | `1500`              | How long a host that answered 429 is left alone, doubling per consecutive refusal up to `BJS_HOST_COOLOFF_MAX_MS`.                                                                                                 |
 | `BJS_HOST_COOLOFF_MAX_MS`   | `60000`             | Ceiling on that wait.                                                                                                                                                                                              |
 | `BJS_HOST_MAX_WAIT_MS`      | `10000`             | The longest a request waits out a cooloff before giving up on it. Past this it is reported as throttled and the sweep moves on, rather than holding a slot.                                                        |
+| `BJS_SWEEP_RETRY_PAUSE_MS`  | `60000`             | The pause before an exhaustive sweep reads its refused boards again, multiplied by the round (two rounds). `0` retries without pausing.                                                                            |
 | `BJS_POOL_RECYCLE_ORIGINS`  | `1000`              | Distinct hosts held before connection pools are recycled. Node keeps a pool per origin and never evicts an idle one; a sweep reads tens of thousands of per-employer hostnames, which grew the heap ~15KB a board. |
 | `BJS_POOL_RECYCLE`          | —                   | `off` disables pool recycling. It is already skipped when a dispatcher was installed before this server's first request, so an application's proxy or TLS configuration is never replaced.                         |
 | `BJS_MCP_STDIO`             | unset               | Set automatically by the MCP server. While `1`, `find_jobs` cannot use Chrome CDP or OpenSERP (browser search); use `plan_search` or an API backend. `render_report` may still open the HTML report.               |
@@ -1146,6 +1147,16 @@ platform having a bad day would take workers out of a run that has the rest of
 the catalog to read. Past `BJS_HOST_MAX_WAIT_MS` a request stops waiting and is
 reported as throttled instead, and a refusal long after the previous cooloff
 expired starts the backoff again rather than continuing an old burst.
+
+After the main pass, an exhaustive sweep retries rate-limited boards one page
+at a time. It waits for `BJS_SWEEP_RETRY_PAUSE_MS` before the first retry and
+twice that long before a second try for boards still rate-limited. For each
+platform, `meta.throttle_recovered` counts boards that answered on retry and
+`meta.throttled` counts boards still rate-limited. Budgeted sweeps skip retries.
+
+Recruitee and Personio use a separate subdomain for each board. Boards under
+the same service domain share a cooldown and concurrency limit, so a refusal
+from one board slows requests to the others.
 
 ## Validating coverage
 

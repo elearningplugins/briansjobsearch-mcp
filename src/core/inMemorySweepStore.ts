@@ -27,6 +27,7 @@ interface SweepRecord {
   boards_read: number;
   slice_total: number;
   throttled?: Record<string, number>;
+  throttle_recovered?: Record<string, number>;
   abort: AbortController;
 }
 
@@ -102,6 +103,7 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
       throttled: record.throttled,
+      throttle_recovered: record.throttle_recovered,
       filter_contract: record.input.filter_contract,
     },
   };
@@ -203,6 +205,7 @@ export class InMemorySweepStore {
           record.boards_read = meta.boards_read;
           record.slice_total = meta.slice_total;
           record.throttled = meta.throttled;
+          record.throttle_recovered = meta.throttle_recovered;
         }
         record.finished_at = Date.now();
         log.info("sweep finished", {

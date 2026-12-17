@@ -436,6 +436,53 @@ test("being throttled by one host does not slow down another", async () => {
   }
 });
 
+test("a 429 from one Recruitee board slows the next board on the platform, not just that subdomain", async () => {
+  // Every Recruitee and Personio board is its own subdomain, so a per-hostname cool-off never applied twice; a sweep then logged 1,031 Recruitee refusals in one run.
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  process.env.BJS_HOST_COOLOFF_MS = "120";
+  resetHostCooloff();
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    urlOf(input).includes("first.recruitee.com")
+      ? new Response("slow down", { status: 429 })
+      : new Response("ok", { status: 200 })) as typeof fetch;
+  try {
+    await httpFetch("https://first.recruitee.com/api/offers/", { retries: 0 }).catch(() => {});
+    assert.ok(hostCooloffState("second.recruitee.com"), "the platform, not the subdomain, is cooling off");
+    const started = Date.now();
+    await httpFetch("https://second.recruitee.com/api/offers/", { retries: 0 });
+    assert.ok(Date.now() - started >= 60, `the next board on the platform waited (${Date.now() - started}ms)`);
+  } finally {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  }
+});
+
+test("Personio subdomains share one cool-off, and unrelated subdomain platforms keep their own", async () => {
+  const original = globalThis.fetch;
+  const prev = process.env.BJS_HOST_COOLOFF_MS;
+  process.env.BJS_HOST_COOLOFF_MS = "5000";
+  resetHostCooloff();
+  globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as typeof fetch;
+  try {
+    await httpFetch("https://acme.jobs.personio.de/xml", { retries: 0 }).catch(() => {});
+    assert.ok(hostCooloffState("other.jobs.personio.de"), "another Personio board inherits the cool-off");
+    await httpFetch("https://acme.bamboohr.com/careers/list", { retries: 0 }).catch(() => {});
+    assert.equal(
+      hostCooloffState("other.bamboohr.com"),
+      undefined,
+      "a platform with no evidence of a shared limit is still throttled per subdomain",
+    );
+  } finally {
+    globalThis.fetch = original;
+    if (prev === undefined) delete process.env.BJS_HOST_COOLOFF_MS;
+    else process.env.BJS_HOST_COOLOFF_MS = prev;
+    resetHostCooloff();
+  }
+});
+
 test("a successful response clears the host's cool-off", async () => {
   const original = globalThis.fetch;
   const prev = process.env.BJS_HOST_COOLOFF_MS;

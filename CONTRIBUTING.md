@@ -265,5 +265,5 @@ version, and has a GitHub release.
 ## Code of conduct
 
 This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). Report
-conduct concerns to the maintainers via GitHub or the security contact in
-SECURITY.md.
+conduct concerns to the maintainers through GitHub. For sensitive concerns,
+request private follow-up without including sensitive details publicly.
