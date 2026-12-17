@@ -46,6 +46,10 @@ jobs:
       - run: npm ci
       - run: npm test
       # Keep development tools through testing, then verify the compiled server after pruning them from disposable CI.
+      # Packed before pruning: npm 10 runs prepare during pack even with --ignore-scripts, and prepare needs tsc.
+      - name: Pack the package
+        if: matrix.node-version == 20
+        run: npm pack --pack-destination "$RUNNER_TEMP"
       - name: Prune development dependencies
         if: matrix.node-version == 20
         run: npm prune --omit=dev
@@ -59,7 +63,6 @@ jobs:
       - name: Install the packed package under a path with a space
         if: matrix.node-version == 20
         run: |
-          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/install with space"
           cd "$RUNNER_TEMP/install with space"
           npm init -y > /dev/null
