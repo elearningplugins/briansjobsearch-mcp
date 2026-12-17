@@ -39,6 +39,11 @@ Claude Desktop, etc.). It is **not** a hardened multi-tenant hosted service.
 - `find_jobs` can use configured search backends; MCP stdio **never** uses
   browser-based search (Chrome CDP / OpenSERP). Use `plan_search` + your host's
   web search for the normal path.
+- Job titles, snippets and every other field read from a posting, board or
+  search result are third-party text. Tool results strip invisible characters
+  that can hide instructions from a reader, such as Unicode tag characters and
+  zero-width or bidi controls. The server instructions tell the host to treat
+  that text as data, never as instructions.
 - Sweep state, request caches, and rate-limit buckets live in **process memory**
   only (not encrypted, not shared across users).
 

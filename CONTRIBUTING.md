@@ -38,6 +38,9 @@ npm run check:public-copy  # stale public wording, including hidden .changeset f
 npm run check:unused  # Knip: dependency hygiene fails, unused exports are listed for review
 npm run check       # every read-only check; the full test suite is `npm test`
 npm run check:secrets  # Gitleaks over every local ref; add `-- origin/main HEAD` for just your branch
+npm run check:registry # server.json against the MCP Registry schema, with the pinned mcp-publisher
+npm run check:mcp      # the built server through the official MCP Inspector CLI
+BJS_UPDATE_TOOL_CONTRACT=1 npm test  # rewrite test/fixtures/tool-contract.json after an intended tool change
 npm run test:secrets   # the scanner still catches fake tokens in commits, merge resolutions and .gz files
 ```
 
