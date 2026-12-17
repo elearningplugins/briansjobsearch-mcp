@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
 import { expandBoards, attachSalaries, boardFromUrl } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
@@ -94,11 +95,16 @@ export interface CatalogSweepInput {
 
 /** Injected so the budget loop can be tested without a network or a clock. */
 export interface CatalogSweepDeps {
-  expand?: (input: {
-    boards: Array<{ source: string; token: string }>;
-    roles: string[];
-  }) => Promise<{ jobs: Job[]; warnings: string[]; throttled?: Record<string, number> }>;
+  expand?: (input: { boards: Array<{ source: string; token: string }>; roles: string[] }) => Promise<{
+    jobs: Job[];
+    warnings: string[];
+    throttled?: Record<string, number>;
+    throttled_boards?: Array<{ source: string; token: string }>;
+    boards?: Array<{ source: string; token: string; reachable: boolean }>;
+  }>;
   now?: () => number;
+  /** Waits out the pause before refused boards are read again. Injected for tests. */
+  sleep?: (ms: number) => Promise<void>;
   /** Called as each job is found, so a long sweep can be watched. */
   onJob?: (job: Job) => void;
   /** Called after each page, for progress. */
@@ -144,8 +150,19 @@ export interface CatalogSweepResult {
      * the one thing this tool must not do.
      */
     throttled?: Record<string, number>;
+    /** Boards that were refused with HTTP 429, then answered when read again after a pause, per platform. */
+    throttle_recovered?: Record<string, number>;
     elapsed_ms: number;
   };
+}
+
+/** How many times an exhaustive sweep goes back for boards a platform refused. */
+const SWEEP_RETRY_ROUNDS = 2;
+
+/** The pause before each retry round, long enough for a platform's rate window to roll over. */
+function retryPauseMs(): number {
+  const raw = Number(process.env.BJS_SWEEP_RETRY_PAUSE_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 60_000;
 }
 
 export async function catalogSweep(
@@ -173,7 +190,9 @@ export async function catalogSweep(
   const expand =
     deps.expand ??
     (async ({ boards, roles }) => {
+      const refusedBoards: BoardRef[] = [];
       const result = await expandBoards({
+        onThrottled: (board) => refusedBoards.push(board),
         boards: boards as Array<{ source: never; token: string }>,
         max_age_ms: input.max_age_ms ?? 30 * 60_000,
         // Raw, not widened. expand_boards widens for itself, and widening twice
@@ -194,7 +213,13 @@ export async function catalogSweep(
         // nobody sees. The survivors are enriched below, once.
         defer_salary: true,
       });
-      return { jobs: result.jobs, warnings: result.warnings, throttled: result.meta.boards_throttled };
+      return {
+        jobs: result.jobs,
+        warnings: result.warnings,
+        throttled: result.meta.boards_throttled,
+        throttled_boards: refusedBoards,
+        boards: result.meta.boards,
+      };
     });
 
   // Widening is off by default here, unlike expand_boards: a sweep already
@@ -219,6 +244,9 @@ export async function catalogSweep(
   let boardsRead = 0;
   let dropped = 0;
   const throttled: Record<string, number> = {};
+  /** The refused boards by key, so an exhaustive sweep can go back for them once the platform has had a pause. */
+  const refused = new Map<string, BoardRef>();
+  const recovered: Record<string, number> = {};
   /** How long a page has taken, so the budget can stop before overrunning. */
   let slowestPage = 0;
   let exhausted = false;
@@ -289,6 +317,38 @@ export async function catalogSweep(
     pages.push(sweepOrder.slice(at, at + CATALOG_SWEEP_PAGE));
   }
 
+  /** Keeps a page's jobs and warnings, and remembers which boards carried a match. */
+  const absorb = (result: { jobs: Job[]; warnings: string[] }, ordered: BoardRef[]) => {
+    // A board that carried this kind of role is worth reading first next time: the board, the family and the date, nothing about the posting.
+    const inPage = new Set(ordered.map((b) => `${b.source}:${b.token}`));
+    // Grouped by the matched posting's family, not the sweep's, or a multi-family sweep tells a later nurse search that a software company carries nursing roles.
+    const matched = new Map<string | null, Map<string, BoardRef>>();
+    for (const job of result.jobs) {
+      // Read the board back out of the apply URL; matching a token as a substring credited one board with the whole platform's postings ("ashby" is in every ashbyhq.com URL).
+      const ref = boardFromUrl(job.apply_url);
+      if (!ref || !inPage.has(`${ref.source}:${ref.token}`)) continue;
+      // The posting names the family better than the query; an unrecognised title falls back to a single-family sweep's family, and a multi-family sweep records nothing rather than guessing.
+      const jobFamily = roleFamily(job.title) ?? (families.length === 1 ? families[0]! : null);
+      const forFamily = matched.get(jobFamily) ?? new Map<string, BoardRef>();
+      forFamily.set(`${ref.source}:${ref.token}`, ref);
+      matched.set(jobFamily, forFamily);
+    }
+    for (const [jobFamily, boards] of matched) {
+      if (boards.size) record([...boards.values()], jobFamily);
+    }
+    for (const job of result.jobs) {
+      jobs.push(job);
+      deps.onJob?.(job);
+    }
+    for (const warning of result.warnings) {
+      if (warnings.length >= MAX_SWEEP_WARNINGS) {
+        dropped++;
+        continue;
+      }
+      emit(warning);
+    }
+  };
+
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
@@ -312,45 +372,8 @@ export async function catalogSweep(
         for (const [source, count] of Object.entries(result.throttled ?? {})) {
           throttled[source] = (throttled[source] ?? 0) + count;
         }
-        // A board that carried this kind of role is worth reading first next
-        // time. The board, the family and the date — nothing about the posting.
-        const inPage = new Set(ordered.map((b) => `${b.source}:${b.token}`));
-        // Grouped by the family of the posting that matched, not the family of
-        // the sweep. With one family those are the same thing; with several,
-        // filing every board under the first would tell a later nurse search
-        // that a software company carries nursing roles.
-        const matched = new Map<string | null, Map<string, BoardRef>>();
-        for (const job of result.jobs) {
-          // Read the board back out of the apply URL rather than looking for a
-          // token inside it: "ashby" is a substring of every ashbyhq.com URL,
-          // and matching that way credited one board with the whole platform's
-          // postings.
-          const ref = boardFromUrl(job.apply_url);
-          if (!ref || !inPage.has(`${ref.source}:${ref.token}`)) continue;
-          // A widened sweep matches titles from its own family, so the posting
-          // names the family better than the query does. When the title is
-          // unrecognised a single-family sweep can still say which family it
-          // was looking for; a multi-family one cannot, and records nothing
-          // rather than guessing.
-          const jobFamily = roleFamily(job.title) ?? (families.length === 1 ? families[0]! : null);
-          const forFamily = matched.get(jobFamily) ?? new Map<string, BoardRef>();
-          forFamily.set(`${ref.source}:${ref.token}`, ref);
-          matched.set(jobFamily, forFamily);
-        }
-        for (const [jobFamily, boards] of matched) {
-          if (boards.size) record([...boards.values()], jobFamily);
-        }
-        for (const job of result.jobs) {
-          jobs.push(job);
-          deps.onJob?.(job);
-        }
-        for (const warning of result.warnings) {
-          if (warnings.length >= MAX_SWEEP_WARNINGS) {
-            dropped++;
-            continue;
-          }
-          emit(warning);
-        }
+        for (const ref of result.throttled_boards ?? []) refused.set(`${ref.source}:${ref.token}`, ref as BoardRef);
+        absorb(result, ordered);
       } catch (error) {
         if (deps.signal?.aborted) throw deps.signal.reason;
         // One bad page is not a reason to abandon the pages behind it.
@@ -387,6 +410,47 @@ export async function catalogSweep(
     ),
   );
   if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
+
+  // An exhaustive sweep goes back for refused boards after a pause; a budgeted one is a sample under the caller's clock and does not.
+  let retryRounds = 0;
+  if (input.exhaustive && refused.size && !deps.signal?.aborted) {
+    const wait = deps.sleep ?? ((ms: number) => delay(ms, undefined, { signal: deps.signal }));
+    await withAbortSignal(deps.signal, async () => {
+      for (let round = 1; round <= SWEEP_RETRY_ROUNDS && refused.size; round++) {
+        retryRounds = round;
+        await wait(retryPauseMs() * round);
+        const batch = [...refused.values()];
+        refused.clear();
+        // One page at a time: these are exactly the platforms that refused concurrency.
+        for (let at = 0; at < batch.length; at += CATALOG_SWEEP_PAGE) {
+          if (deps.signal?.aborted) return;
+          const ordered = batch.slice(at, at + CATALOG_SWEEP_PAGE);
+          try {
+            const result = await expand({ boards: ordered, roles: sweepRoles });
+            const again = new Set((result.throttled_boards ?? []).map((ref) => `${ref.source}:${ref.token}`));
+            const answered = result.boards?.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`);
+            for (const ref of ordered) {
+              const key = `${ref.source}:${ref.token}`;
+              if (again.has(key)) {
+                refused.set(key, ref);
+                continue;
+              }
+              if (!answered || answered.includes(key)) {
+                recovered[ref.source] = (recovered[ref.source] ?? 0) + 1;
+              }
+              throttled[ref.source] = (throttled[ref.source] ?? 1) - 1;
+              if (throttled[ref.source]! <= 0) delete throttled[ref.source];
+            }
+            absorb(result, ordered);
+          } catch (error) {
+            if (deps.signal?.aborted) throw deps.signal.reason;
+            for (const ref of ordered) refused.set(`${ref.source}:${ref.token}`, ref);
+            emit(`A retry of ${ordered.length} refused board(s) could not be expanded: ${String(error)}`);
+          }
+        }
+      }
+    });
+  }
 
   if (!total) {
     emit(
@@ -426,9 +490,21 @@ export async function catalogSweep(
       .map(([source, count]) => `${source} ${count}`)
       .join(", ");
     emit(
-      `${refusedTotal} board(s) were refused with HTTP 429 during this sweep (${byPlatform}). ` +
-        "Those boards are fine — this run asked too fast — but their postings are missing here. " +
+      `${refusedTotal} board(s) were refused with HTTP 429 during this sweep (${byPlatform})` +
+        (retryRounds ? `, even after ${retryRounds} retry round(s) with a pause before each` : "") +
+        ". Those boards are fine — this run asked too fast — but their postings are missing here. " +
         "Treat those platforms as sampled rather than read, and sweep them again after a pause.",
+    );
+  }
+  const recoveredTotal = Object.values(recovered).reduce((a, b) => a + b, 0);
+  if (recoveredTotal) {
+    const byPlatform = Object.entries(recovered)
+      .sort((a, b) => b[1] - a[1])
+      .map(([source, count]) => `${source} ${count}`)
+      .join(", ");
+    emit(
+      `${recoveredTotal} board(s) refused with HTTP 429 were read again after a pause, and answered (${byPlatform}). ` +
+        "Their postings are included.",
     );
   }
 
@@ -484,6 +560,7 @@ export async function catalogSweep(
       pages: pagesRead,
       exhausted,
       ...(refusedTotal ? { throttled } : {}),
+      ...(recoveredTotal ? { throttle_recovered: recovered } : {}),
       elapsed_ms: elapsed,
     },
   };

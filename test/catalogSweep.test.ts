@@ -609,6 +609,134 @@ test("refusals from several platforms are reported per platform, worst first", a
   assert.match(result.warnings.join(" "), /ashby 40, lever 3/);
 });
 
+/** An expander whose named boards answer 429 for their first `refusals` reads, then return one job each. */
+function refusingExpander(refusing: Set<string>, refusals: number) {
+  const reads = new Map<string, number>();
+  const calls: string[][] = [];
+  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => {
+    calls.push(refs.map((r) => r.token));
+    const throttledBoards: Array<{ source: string; token: string }> = [];
+    const jobs: Job[] = [];
+    for (const ref of refs) {
+      const n = (reads.get(ref.token) ?? 0) + 1;
+      reads.set(ref.token, n);
+      if (refusing.has(ref.token) && n <= refusals) throttledBoards.push(ref);
+      else if (refusing.has(ref.token)) jobs.push(job(ref.token));
+    }
+    const throttled: Record<string, number> = {};
+    for (const ref of throttledBoards) throttled[ref.source] = (throttled[ref.source] ?? 0) + 1;
+    return { jobs, warnings: [], throttled, throttled_boards: throttledBoards };
+  };
+  return { expand, reads, calls };
+}
+
+test("boards refused with 429 are read again after a pause, and their postings are returned", async () => {
+  // The run-level warning has always said "sweep them again after a pause"; nothing did, so every refused board's postings were simply missing.
+  const refusing = new Set(["board-3", "board-70"]);
+  const { expand, reads } = refusingExpander(refusing, 1);
+  const pauses: number[] = [];
+  const result = await catalogSweep({ roles: ["QA Engineer"], exhaustive: true }, boards(100), {
+    expand,
+    sleep: async (ms: number) => {
+      pauses.push(ms);
+    },
+    ...noMemory,
+  });
+  assert.deepEqual(
+    result.jobs.map((j) => j.id).sort(),
+    ["board-3", "board-70"],
+    "the postings behind the refusal are found on the retry",
+  );
+  assert.equal(reads.get("board-3"), 2, "a refused board is read exactly once more");
+  assert.equal(reads.get("board-4"), 1, "a board that answered is not read again");
+  assert.ok(pauses.length >= 1 && pauses[0]! > 0, "the retry waits before asking the platform again");
+  assert.equal(result.meta.throttled, undefined, "nothing is left refused once the retry recovered it");
+  assert.deepEqual(result.meta.throttle_recovered, { ashby: 2 });
+  assert.match(result.warnings.join(" "), /2 board\(s\) refused with HTTP 429 were read again after a pause/);
+  assert.equal(/were refused with HTTP 429 during this sweep/.test(result.warnings.join(" ")), false);
+});
+
+test("boards still refused after every retry are reported as refused, with what the retries recovered", async () => {
+  const refusing = new Set(["board-1", "board-2", "board-3"]);
+  // board-1 and board-2 recover on the second retry; board-3 never does within the rounds allowed.
+  const { expand, reads } = refusingExpander(refusing, 2);
+  const stubborn = async (args: { boards: Array<{ source: string; token: string }>; roles: string[] }) => {
+    const out = await expand(args);
+    const still = args.boards.filter((b) => b.token === "board-3");
+    const jobs = out.jobs.filter((j) => j.id !== "board-3");
+    const throttledBoards = [...out.throttled_boards.filter((b) => b.token !== "board-3"), ...still];
+    const throttled: Record<string, number> = {};
+    for (const ref of throttledBoards) throttled[ref.source] = (throttled[ref.source] ?? 0) + 1;
+    return { jobs, warnings: [], throttled, throttled_boards: throttledBoards };
+  };
+  const result = await catalogSweep({ roles: ["QA Engineer"], exhaustive: true }, boards(10), {
+    expand: stubborn,
+    sleep: async () => {},
+    ...noMemory,
+  });
+  assert.deepEqual(result.jobs.map((j) => j.id).sort(), ["board-1", "board-2"]);
+  assert.deepEqual(result.meta.throttled, { ashby: 1 }, "only what is still refused counts as refused");
+  assert.deepEqual(result.meta.throttle_recovered, { ashby: 2 });
+  assert.ok((reads.get("board-3") ?? 0) <= 3, "the retries are bounded");
+  const text = result.warnings.join(" ");
+  assert.match(text, /1 board\(s\) were refused with HTTP 429 during this sweep \(ashby 1\)/);
+  assert.match(text, /2 board\(s\) refused with HTTP 429 were read again after a pause/);
+});
+
+test("a retry that fails for another reason does not count as a recovery", async () => {
+  let requests = 0;
+  globalThis.fetch = (async () => new Response("", { status: ++requests === 1 ? 429 : 404 })) as typeof fetch;
+  const catalog = [{ ...boards(1)[0]!, token: "retry-unreachable" }];
+  const result = await catalogSweep({ roles: ["QA Engineer"], exhaustive: true }, catalog, {
+    sleep: async () => {},
+    ...noMemory,
+  });
+  assert.equal(requests, 2);
+  assert.equal(result.meta.throttle_recovered, undefined);
+  assert.equal(result.meta.throttled, undefined);
+  assert.match(result.warnings.join(" "), /could not be read.*retry-unreachable/);
+  assert.doesNotMatch(result.warnings.join(" "), /were rate-limited/);
+});
+
+test("a budgeted sweep does not stop to retry refused boards", async () => {
+  // A budgeted sweep is a sample under a caller's clock; pausing for a minute to retry would spend a deadline that is not ours.
+  const clock = { now: 0 };
+  const { expand, reads } = refusingExpander(new Set(["board-0"]), 1);
+  let slept = false;
+  const result = await catalogSweep({ roles: ["QA Engineer"], limit: 1000 }, boards(50), {
+    expand,
+    now: () => clock.now,
+    sleep: async () => {
+      slept = true;
+    },
+    ...noMemory,
+  });
+  assert.equal(slept, false);
+  assert.equal(reads.get("board-0"), 1);
+  assert.deepEqual(result.meta.throttled, { ashby: 1 });
+});
+
+test("an expander that names no refused boards is never retried", async () => {
+  // Counts alone say how many were refused but not which, and guessing would re-read boards that answered.
+  const clock = { now: 0 };
+  let calls = 0;
+  const expand = async ({ boards: refs }: { boards: Array<{ source: string; token: string }> }) => {
+    calls++;
+    clock.now += 10;
+    return { jobs: [], warnings: [], throttled: { ashby: refs.length } };
+  };
+  const result = await catalogSweep({ roles: ["QA Engineer"], exhaustive: true }, boards(60), {
+    expand,
+    now: () => clock.now,
+    sleep: async () => {
+      throw new Error("must not pause when there is nothing to retry");
+    },
+    ...noMemory,
+  });
+  assert.equal(calls, 2, "two pages, read once each");
+  assert.deepEqual(result.meta.throttled, { ashby: 60 });
+});
+
 test("every family the caller asked about is read early, not just the first", async () => {
   // Keying the ordering on roles[0] ordered a whole sweep towards one role at
   // the expense of the others. Measured on the shipped catalog, a Software
