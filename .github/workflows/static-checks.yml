@@ -29,8 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -42,8 +42,12 @@ jobs:
       - run: npm run check:public-copy
       # `npm ci` already built dist through `prepare`; the checker only reads README.md and the shipped facts, no network.
       - run: node dist/scripts/platformTable.js --check
+      # Versions, environment defaults and in-page links the docs state, checked against the code.
+      - run: node dist/scripts/checkDocsFacts.js
       # Fails on unlisted, unused or unresolved dependencies and unused files; unused exports are printed for review only.
       - run: npm run check:unused
+      # The tarball must hold the runtime, catalog data and notices, and nothing from tests or maintenance scripts.
+      - run: node scripts/check-package.mjs
       # Any advisory against a production dependency fails the job; development-only advisories are reviewed by hand.
       - run: npm run check:audit
       # The registry manifest is validated on every PR, not first at release time, with the same pinned publisher the release job uses.

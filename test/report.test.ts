@@ -588,3 +588,9 @@ test("http and https apply links still render", () => {
   assert.match(html, /href="http:\/\/jobs\.example\.com\/1"/);
   assert.match(html, /href="https:\/\/jobs\.example\.com\/2"/);
 });
+
+test("the search that produced a report is shown on it, escaped", () => {
+  const html = renderReport({ jobs: [job()], now: NOW, query: "QA <remote> & US" });
+  assert.match(html, /id="query">Search: QA &lt;remote&gt; &amp; US</);
+  assert.doesNotMatch(renderReport({ jobs: [job()], now: NOW }), /id="query"/);
+});
