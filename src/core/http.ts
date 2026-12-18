@@ -789,10 +789,14 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         // Per host, and around the request itself: a redirect can cross hosts,
         // and the slot that matters is the one being asked right now.
         const release = await acquireHost(nextUrl, signal);
-        // Checked again after the wait: a request queued behind a slot must not start once the host has gone away.
+        // Checked again after the wait: a request queued behind a slot must not start once the host has gone away or its caller was cancelled.
         if (shutdownSignal.aborted) {
           release();
           throw shutdownSignal.reason;
+        }
+        if (signal?.aborted) {
+          release();
+          throw signal.reason;
         }
         const controller = new AbortController();
         // Set once the response goes back to the caller: from then on the timer bounds the body read, and its expiry cancels a body nobody reads.

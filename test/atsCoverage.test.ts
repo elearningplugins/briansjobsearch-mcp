@@ -204,6 +204,7 @@ test("a misspelt only source starts no sweep and names the typo", () => {
   );
   assert.equal(started, 0);
   assert.equal(plan.full_sweep, false);
+  assert.equal(plan.searches.length, 0, "no searches on platforms nobody named");
   assert.ok(plan.guidance.some((g) => g.includes("ghreenhouse")));
 });
 

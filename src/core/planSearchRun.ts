@@ -57,7 +57,8 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   const sourceNotes = named ? sourceSelectionWarnings(named, resolved, selectRoutes(named)) : [];
   const normalized = { ...input, roles, ...(named ? { sources: resolved.map((s) => s.slug) } : {}) };
   if (named && !resolved.length) {
-    const plan = buildSearchPlan({ ...normalized, roles });
+    // Planned from the names as given, so nothing searchable plans no searches rather than falling back to every platform.
+    const plan = buildSearchPlan({ ...input, roles });
     return {
       ...plan,
       full_sweep: false,

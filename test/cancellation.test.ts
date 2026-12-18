@@ -167,3 +167,21 @@ test("plan_search starts nothing when even a minimal answer would not fit", () =
   assert.equal(plan.sweep_id, undefined);
   assert.equal(listSweeps().length, 0);
 });
+
+test("requests already waiting for their turn at a host do not start once their caller is cancelled", async () => {
+  const ctrl = new AbortController();
+  const calls: Array<{ afterAbort: boolean }> = [];
+  globalThis.fetch = (async () => {
+    calls.push({ afterAbort: ctrl.signal.aborted });
+    // The first request's own handling cancels the run, as cancel_sweep does while lookups are in flight.
+    if (calls.length === 1) ctrl.abort();
+    await delay(10);
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  await withAbortSignal(ctrl.signal, () =>
+    Promise.allSettled(
+      Array.from({ length: 6 }, (_, i) => httpFetch(`https://queued.example.org/${i}`, { retries: 0 })),
+    ),
+  );
+  assert.equal(calls.filter((c) => c.afterAbort).length, 0, "no request starts after cancellation");
+});
