@@ -294,6 +294,8 @@ export interface ExpandBoardsResult {
   warnings: string[];
   meta: {
     boards: Array<{ source: BoardSource; token: string; postings: number; fresh: number; reachable: boolean }>;
+    /** Boards that answered but could be read only in part, with why, so a sweep and its report can say the coverage is short. */
+    boards_partial?: Array<{ source: BoardSource; token: string; reason: string }>;
     /**
      * Titles actually matched against, after widening. Reported so the caller
      * can see that asking for "QA" also matched "Software Engineer in Test",
@@ -1065,7 +1067,12 @@ export function parseRipplingCreatedOn(html: string): string | null {
  * fetched for its `createdOn` — one request per job rather than per board.
  * Capped, because a large board would otherwise cost hundreds of requests.
  */
-async function fetchRippling(token: string, roles?: string[]): Promise<RawPosting[] | null> {
+async function fetchRippling(
+  token: string,
+  roles?: string[],
+  _wantText?: boolean,
+  keywords?: string[],
+): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.rippling.com/platform/api/ats/v1/board/${encodeURIComponent(token)}/jobs`,
     { timeoutMs: 20_000, retries: 1 },
@@ -1080,9 +1087,12 @@ async function fetchRippling(token: string, roles?: string[]): Promise<RawPostin
   }>;
   if (!Array.isArray(body)) return [];
 
-  // Every listing is kept; only the detail budget is bounded, and it is spent on the caller's titles first.
+  // Every listing is kept; only the detail budget is bounded, and it is spent first on listings the search accepts, by title or by keyword, as the filter does.
   const listed = body.filter((job) => job.url && job.name);
-  const wanted = roles?.length ? listed.filter((job) => titleMatches(job.name!, roles)) : listed;
+  const terms = (keywords ?? []).map((k) => k.toLowerCase());
+  const accepted = (name: string) =>
+    (roles?.length ? titleMatches(name, roles) : false) || terms.some((k) => name.toLowerCase().includes(k));
+  const wanted = roles?.length || terms.length ? listed.filter((job) => accepted(job.name!)) : listed;
   const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
   const dates = await datesFromDetailPages(toDate, (job) => job.url!, parseRipplingCreatedOn);
   const dateOf = new Map(toDate.map((job, index) => [job, dates[index]!]));
@@ -1256,11 +1266,19 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
 
   for (let page = 1; page <= Math.min(pageCount, MAX_JOIN_PAGES); page++) {
     const suffix = page === 1 ? "" : `?page=${page}`;
-    const response = await httpFetch(`https://join.com/companies/${encodeURIComponent(token)}${suffix}`, {
-      headers: { accept: "text/html" },
-      timeoutMs: 20_000,
-      retries: 1,
-    });
+    let response: Response;
+    try {
+      response = await httpFetch(`https://join.com/companies/${encodeURIComponent(token)}${suffix}`, {
+        headers: { accept: "text/html" },
+        timeoutMs: 20_000,
+        retries: 1,
+      });
+    } catch (error) {
+      // A later page that failed after its retries leaves the earlier pages standing; the caller's own cancellation still ends the read.
+      if (page === 1 || currentDeadline()?.aborted) throw error;
+      shortRead = `page ${page} of ${pageCount} could not be fetched (${error instanceof Error ? error.message : String(error)})`;
+      break;
+    }
     if (!response.ok) {
       if (page === 1) return null;
       shortRead = `page ${page} of ${pageCount} answered HTTP ${response.status}`;
@@ -1273,7 +1291,11 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
       shortRead = `page ${page} of ${pageCount} was in a format this version cannot read`;
       break;
     }
-    if (!listing.items.length) break;
+    if (!listing.items.length) {
+      // An empty page before the stated last one is a gap in the read, not the end of the board.
+      if (page > 1 && page < pageCount) shortRead = `page ${page} of ${pageCount} came back empty`;
+      break;
+    }
     items.push(...listing.items);
     pageCount = listing.pageCount;
   }
@@ -1284,7 +1306,9 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
   const urlOfJob = (job: JsonRecord) => `https://join.com/companies/${token}/${text(job.idParam)}`;
   const listed = items.filter((job) => text(job.idParam) && text(job.title));
   // The current listing carries no dates, so each posting's own page is read for one, within the same cap as other detail-dated readers.
-  const undated = listed.filter((job) => !job.createdAt).slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+  const undated = listed
+    .filter((job) => Number.isNaN(Date.parse(text(job.createdAt))))
+    .slice(0, MAX_RIPPLING_DATE_LOOKUPS);
   const looked = await datesFromDetailPages(undated, urlOfJob, parseJoinPostedAt);
   const detailDates = new Map(undated.map((job, i) => [job, looked[i]!]));
 
@@ -1293,7 +1317,9 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
     const country = text(rec(job.city).countryName) || text(rec(job.country).iso3166);
     const location = [city, country].filter(Boolean).join(", ");
     const looked = detailDates.get(job);
-    const posted = job.createdAt ? new Date(text(job.createdAt)).toISOString() : (looked?.date ?? null);
+    // Validated per posting, so one malformed stamp costs that posting its date rather than the whole board.
+    const stamp = job.createdAt ? Date.parse(text(job.createdAt)) : Number.NaN;
+    const posted = Number.isNaN(stamp) ? (looked?.date ?? null) : new Date(stamp).toISOString();
     // workplaceType is the current field and remoteType the one boards still carry; either stating REMOTE is enough.
     const arrangement = text(job.workplaceType) || text(job.remoteType);
     const remote = [job.workplaceType, job.remoteType].some((v) => text(v).toUpperCase() === "REMOTE");
@@ -1303,7 +1329,7 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
       location,
       posted_at: posted,
       ...(looked?.refused ? { date_refused: true } : {}),
-      ...(!job.createdAt && !looked ? { date_skipped: true } : {}),
+      ...(Number.isNaN(stamp) && !looked ? { date_skipped: true } : {}),
       apply_url: urlOfJob(job),
       snippet: "",
       remote,
@@ -2359,7 +2385,7 @@ async function unsafeTokenHost(ref: BoardRef): Promise<boolean> {
  */
 const FETCHERS: Record<
   BoardSource,
-  (token: string, roles?: string[], wantText?: boolean) => Promise<RawPosting[] | null>
+  (token: string, roles?: string[], wantText?: boolean, keywords?: string[]) => Promise<RawPosting[] | null>
 > = {
   greenhouse: fetchGreenhouse,
   lever: fetchLever,
@@ -2731,7 +2757,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     const baseKey = `${board.source}:${board.token}`;
     // A reader that spends its requests on the caller's titles returns a different read for different titles, so the titles are part of what it cached.
     const readKey =
-      ROLE_SHAPED_READS.has(board.source) && roles.length ? `${baseKey}:roles=${[...roles].sort().join("|")}` : baseKey;
+      ROLE_SHAPED_READS.has(board.source) && (roles.length || keywords.length)
+        ? `${baseKey}:roles=${[...roles].sort().join("|")}${keywords.length ? `:keywords=${[...keywords].sort().join("|")}` : ""}`
+        : baseKey;
     const cacheKey = wantText ? `${readKey}:text` : readKey;
     // A caller that does not need text is still served by an entry that has it:
     // richer than asked for is not wrong, and it saves a second read of the
@@ -2751,7 +2779,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const read = await FETCHERS[board.source](board.token, roles, fetchText);
+      const read = await FETCHERS[board.source](board.token, roles, fetchText, keywords);
       const shortBy = read ? partialReads.get(read) : undefined;
       if (shortBy) partlyRead.set(baseKey, shortBy);
       // Checked per record, so one posting with a number where a name belongs cannot throw away its whole board.
@@ -2903,7 +2931,16 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             (!roles.length && !keywords.length) ||
             (roles.length > 0 && titleMatches(posting.title, roles)) ||
             (keywords.length > 0 && mentionsAny(posting, keywords));
-          if (wanted) unreadDatesDropped[posting.date_refused ? "refused" : "skipped"]++;
+          // Counted only when the date was all that kept it out, so an excluded or wrong-arrangement posting is never reported as lost to the date limit.
+          const lowered = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
+          const excluded = excludes.some((term) => lowered.includes(term.toLowerCase()));
+          const remote = remoteForWorkplace(
+            posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`),
+            posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`),
+          );
+          const wrongPlace =
+            board.source !== "workday" && ((input.remote === false && remote) || (input.remote === true && !remote));
+          if (wanted && !excluded && !wrongPlace) unreadDatesDropped[posting.date_refused ? "refused" : "skipped"]++;
         }
         continue;
       }
@@ -3198,6 +3235,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings,
     meta: {
       boards: boardStats,
+      ...(partlyRead.size
+        ? {
+            boards_partial: [...partlyRead].map(([key, reason]) => {
+              const [source, ...rest] = key.split(":");
+              return { source: source as BoardSource, token: rest.join(":"), reason };
+            }),
+          }
+        : {}),
       ...(roles.length ? { roles_matched: roles } : {}),
       boards_cached: servedFromCache || undefined,
       boards_throttled: throttledBySource(throttled),

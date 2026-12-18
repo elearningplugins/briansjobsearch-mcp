@@ -44,7 +44,20 @@ function changeCuts(changes: Change[]): number[] {
   return [...new Set(cuts)];
 }
 
-/** Job counts to try, all of them first, halving down to none. */
+/** The view with only its first `count` warnings, the rest summarised in one line, so a warning-heavy sweep still fits a page. */
+function warningsShown(view: SweepView, count: number): SweepView {
+  if (count >= view.warnings.length) return view;
+  const hidden = view.warnings.length - count;
+  return {
+    ...view,
+    warnings: [
+      ...view.warnings.slice(0, count),
+      `… and ${hidden} more warning(s) not shown, to keep this page under the response size limit.`,
+    ],
+  };
+}
+
+/** Counts to try, all of them first, halving down to none. */
 function jobCuts(total: number): number[] {
   const cuts: number[] = [];
   for (let n = total; n > 0; n = Math.floor(n / 2)) cuts.push(n);
@@ -112,14 +125,26 @@ function buildPayload(
 export function sweepResultsStructured(view: SweepView, opts: SweepResultsStructuredOptions) {
   const limit = opts.max_bytes ?? Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
   const changes = changesOf(view);
-  for (const changeCount of changeCuts(changes)) {
-    for (const jobCount of jobCuts(view.jobs.length)) {
-      // A page that moves the client nowhere is no page, unless there was nothing to move.
-      const progress = jobCount + changeCount > 0 || (!view.jobs.length && !changes.length);
-      if (!progress) continue;
-      const payload = buildPayload(view, jobCount, changes, changeCount, opts);
-      if (jsonByteSize(payload) <= limit) return structuredResult(payload as unknown as Record<string, unknown>);
+  // Warnings are metadata, so they give way before any job does: all of them, then halves, then a count alone.
+  for (const warningCount of jobCuts(view.warnings.length)) {
+    const shown = warningsShown(view, warningCount);
+    for (const changeCount of changeCuts(changes)) {
+      for (const jobCount of jobCuts(view.jobs.length)) {
+        // A page that moves the client nowhere is no page, unless there was nothing to move.
+        const progress = jobCount + changeCount > 0 || (!view.jobs.length && !changes.length);
+        if (!progress) continue;
+        const payload = buildPayload(shown, jobCount, changes, changeCount, opts);
+        if (jsonByteSize(payload) <= limit) return structuredResult(payload as unknown as Record<string, unknown>);
+      }
     }
+  }
+
+  // The fixed part of the answer, with no jobs, changes or warnings: when that alone is over the cap, no job is at fault and none should be skipped.
+  const bare = buildPayload(warningsShown(view, 0), 0, changes, 0, opts);
+  if (jsonByteSize(bare) > limit) {
+    return errorResult(
+      `The sweep's status and metadata alone exceed ${limit} bytes, before any job is included. Raise BJS_MAX_TOOL_RESULT_BYTES; no job needs to be skipped.`,
+    );
   }
 
   // Nothing that moves the client fits, so nothing is returned and no cursor moves.
