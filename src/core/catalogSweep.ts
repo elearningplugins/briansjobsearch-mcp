@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
-import { expandBoards, attachSalaries, boardFromUrl } from "./expandBoards.js";
+import { expandBoards, attachSalaries, boardFromUrl, enrichableCopy } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
 import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
@@ -573,21 +573,31 @@ export async function catalogSweep(
     // own failure, so a deadline reached mid-pass costs the pay of the jobs not
     // yet reached, never the jobs themselves.
     const remaining = input.exhaustive ? undefined : Math.max(0, started + budget - now());
-    if (remaining === 0) {
+    if (deps.signal?.aborted) {
+      // Cancelled: no pay lookups at all, and nothing already published changes.
+    } else if (remaining === 0) {
       emit(
         "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
       );
     } else {
-      const payBefore = jobs.map((job) => job.salary);
-      const enrichmentTimedOut = await withDeadline(remaining, async () => {
-        await attachSalaries(jobs);
-        return currentDeadline()?.aborted === true;
-      }).catch(() => true);
-      // Pay found now changes jobs a poller may already hold, so each one is announced as a revision rather than left for the final snapshot alone.
-      jobs.forEach((job, i) => {
-        if (job.salary !== payBefore[i]) deps.onRevise?.(job);
-      });
-      if (enrichmentTimedOut) {
+      // Copies, because the originals are the very objects a poller already holds; a change reaches it only as a revision, which a cancelled sweep refuses.
+      const copies = jobs.map(enrichableCopy);
+      const enrichmentTimedOut = await withAbortSignal(deps.signal, () =>
+        withDeadline(remaining, async () => {
+          await attachSalaries(copies);
+          return currentDeadline()?.aborted === true;
+        }),
+      ).catch(() => true);
+      if (!deps.signal?.aborted) {
+        // Pay found now changes jobs a poller may already hold, so each one is announced as a revision rather than left for the final snapshot alone.
+        copies.forEach((copy, i) => {
+          const original = jobs[i]!;
+          if (copy.salary === original.salary && copy.company === original.company) return;
+          jobs[i] = copy;
+          deps.onRevise?.(copy);
+        });
+      }
+      if (enrichmentTimedOut && !deps.signal?.aborted) {
         emit(
           "The time budget ended during salary enrichment. Returned postings were kept, but salary may not have been checked for every posting.",
         );

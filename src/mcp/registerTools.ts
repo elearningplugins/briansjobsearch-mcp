@@ -36,7 +36,7 @@ import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
 import { TOOL_ANNOTATIONS } from "./annotations.js";
 import { guarded } from "./guard.js";
-import { errorResult, structuredResult } from "./toolResult.js";
+import { errorResult, maxToolResultBytes, structuredResult } from "./toolResult.js";
 import { sweepResultsStructured } from "./sweepResultsResponse.js";
 import { reconcileWithSweep } from "../core/sweepReconcile.js";
 import {
@@ -527,7 +527,10 @@ export function registerTools(server: McpServer): void {
       inputSchema: findJobsShape,
       outputSchema: planSearchOutputSchema,
     },
-    async (args) => guarded("plan_search", undefined, () => runPlanSearch(args), { structured: true }),
+    async (args) =>
+      guarded("plan_search", undefined, () => runPlanSearch(args, { maxBytes: maxToolResultBytes() }), {
+        structured: true,
+      }),
   );
 
   server.registerTool(

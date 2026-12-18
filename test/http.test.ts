@@ -242,16 +242,22 @@ test("the deadline follows an await chain and concurrent work alike", async (t) 
   assert.equal(calls, 3, "every branch of the concurrency was under the same clock");
 });
 
-test("an explicit signal wins over the ambient one, which is a floor not an override", async (t) => {
+test("an explicit signal combines with the ambient one, so a request cannot outlive the deadline around it", async (t) => {
   t.after(restore);
-  globalThis.fetch = okFetch(() => {});
+  let calls = 0;
+  globalThis.fetch = okFetch(() => calls++);
   const mine = new AbortController();
-  // The ambient deadline would abort at 20ms; the explicit signal never does.
-  const result = await withDeadline(20, async () => {
-    await new Promise((r) => setTimeout(r, 60));
-    return httpText("https://example.test/a", { signal: mine.signal });
-  });
-  assert.equal(result.ok, true);
+  // The ambient deadline aborts at 20ms; the explicit signal never does, and must not let the request escape it.
+  await assert.rejects(
+    withDeadline(20, async () => {
+      await new Promise((r) => setTimeout(r, 60));
+      return httpText("https://example.test/a", { signal: mine.signal });
+    }),
+  );
+  assert.equal(calls, 0);
+  // Outside any deadline the explicit signal alone governs.
+  const free = await httpText("https://example.test/a", { signal: mine.signal });
+  assert.equal(free.ok, true);
 });
 
 test("no deadline in scope leaves requests exactly as they were", async (t) => {
