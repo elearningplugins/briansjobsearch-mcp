@@ -311,3 +311,42 @@ export function selectRoutes(sources?: string[]): RouteSelection {
   );
   return { routes, unknown, cadence_only: cadenceOnly, caller_directed: callerDirected, internal, everything: false };
 }
+
+/** What a caller should hear about a `sources` list: tokens that name nothing, and tokens that name something `sources` cannot select, with what to call instead. */
+export function sourceSelectionWarnings(
+  requested: string[] | undefined,
+  resolved: Array<{ slug: string }>,
+  selection: RouteSelection,
+): string[] {
+  const warnings: string[] = [];
+  if (requested?.length && resolved.length !== requested.length) {
+    const known = new Set(resolved.map((s) => s.slug));
+    // A token the registry recognises is never "unknown", even when it names a stage or a cadence rather than a platform; those are explained below.
+    const recognised = new Set([...selection.cadence_only, ...selection.caller_directed, ...selection.internal]);
+    const unknown = requested.filter((s) => !known.has(s) && !recognised.has(s.trim().toLowerCase()));
+    if (unknown.length)
+      warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
+  }
+  // Naming a refresh route looked like it enabled something; it never could, so say so rather than silently ignoring it.
+  if (selection.cadence_only.length) {
+    warnings.push(
+      `${selection.cadence_only.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
+        "a search neither starts nor suppresses them. See board_refresh in list_sources.",
+    );
+  }
+  // Naming one of these looked selectable and then failed as "unknown", because the URL or domain it needs cannot travel in a `sources` array.
+  if (selection.caller_directed.length) {
+    const tools = selection.caller_directed.map((t) => (t === "career-page" ? "expand_career_page" : "scan_site"));
+    warnings.push(
+      `${selection.caller_directed.join(" and ")} cannot be selected through \`sources\`: each needs a URL or domain to point at. ` +
+        `Call ${tools.join(" and ")} instead.`,
+    );
+  }
+  if (selection.internal.length) {
+    warnings.push(
+      `${selection.internal.join(" and ")} run as stages of a search rather than as platforms you name; ` +
+        "`sources` selects platforms, and every selected platform goes through them.",
+    );
+  }
+  return warnings;
+}
