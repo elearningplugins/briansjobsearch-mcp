@@ -307,8 +307,8 @@ function jobRow(job: Job, now: number): string {
   // A link the host would not let verify_jobs check, or one never checked, must not read as confirmed.
   const link =
     job.link_status === "unconfirmed"
-      ? '<span class="badge medium" title="The host refused the liveness check. The posting may still be open; the link is unconfirmed.">link unconfirmed</span>'
-      : job.link_status !== "confirmed"
+      ? '<span class="badge medium" title="The link could not be confirmed: the host refused the check, or it redirected to a page that shows the title but not this posting. The posting may still be open.">link unconfirmed</span>'
+      : linkUnsure(job)
         ? '<span class="badge medium" title="This link has not been confirmed to still work: liveness checking was off, or the job never went through verify_jobs.">link not checked</span>'
         : "";
   const salary = job.salary
@@ -346,10 +346,15 @@ function jobRow(job: Job, now: number): string {
 }
 
 /** One sentence on links that were refused a check or never checked, or nothing when every link was confirmed or carries no status. */
+/** True for every job whose link lacks an explicit confirmation, the one rule both the cards and the summary count by. */
+function linkUnsure(job: { link_status?: string }): boolean {
+  return job.link_status !== "confirmed";
+}
+
 function linkNote(jobs: ReportInput["jobs"]): string {
-  const unsure = jobs.filter((job) => job.link_status === "unconfirmed" || job.link_status === "unchecked").length;
+  const unsure = jobs.filter(linkUnsure).length;
   if (!unsure) return "";
-  return `${unsure} of the ${jobs.length} postings have links that were not confirmed live: their hosts refused the check, or no check ran. They are marked below.`;
+  return `${unsure} of the ${jobs.length} postings have links that were not confirmed live: the host refused the check, a redirect showed only the title, or no check ran. They are marked below.`;
 }
 
 /** Drops any alternate that is already a row of its own, so no link appears twice; rows are shown as passed, grouping having happened where each link was checked. */

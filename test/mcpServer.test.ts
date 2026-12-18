@@ -561,7 +561,8 @@ function startStalledSweep(boards_read = 24_400, slice_total = 93_308) {
   });
 }
 
-const ONE_JOB = [{ title: "QA", company: "Acme", apply_url: "https://example.com/jobs/1" }];
+// Confirmed, so the coverage section below speaks only to the sweep's state, not to an unchecked link.
+const ONE_JOB = [{ title: "QA", company: "Acme", apply_url: "https://example.com/jobs/1", link_status: "confirmed" }];
 
 test("render_report refuses to render while a sweep is still running", async () => {
   const { client, close } = await connect();

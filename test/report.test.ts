@@ -300,7 +300,7 @@ test("a divider separates the sponsor from the window buttons", () => {
 });
 
 test("no divider is left behind when there is no sponsor", () => {
-  const html = renderReport({ jobs: [job()], now: NOW });
+  const html = renderReport({ jobs: [job({ link_status: "confirmed" })], now: NOW });
   assert.doesNotMatch(html, /<hr>/);
 });
 

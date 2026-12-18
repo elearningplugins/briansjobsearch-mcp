@@ -2,11 +2,13 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
+import { randomBytes } from "node:crypto";
 
 import { discoverHackerNewsBoards } from "./hackerNews.js";
 import { discoverBlueskyBoards } from "./bluesky.js";
 import { learnedEnabled } from "./learnedBoards.js";
 import { log } from "../log.js";
+import { withFileLock } from "./compactFile.js";
 
 export type BoardSourceId = "hacker-news" | "bluesky";
 
@@ -14,6 +16,9 @@ export const BOARD_SOURCE_IDS: BoardSourceId[] = ["hacker-news", "bluesky"];
 
 /** How long a board source stays current. */
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** How long a refresh waits for another session to finish writing the schedule; the write is a few hundred bytes. */
+const REFRESH_LOCK_WAIT_MS = 1_000;
 
 /** Validated once: a non-finite or non-positive TTL would make every source permanently stale. */
 function configuredTtlMs(raw = process.env.BJS_BOARD_REFRESH_TTL_MS): number {
@@ -95,8 +100,31 @@ export function readRefreshState(path = refreshStatePath()): RefreshState {
   }
 }
 
+/** Merges this run's records into the schedule on disk under the shared lock, keeping the newest record per source, so two sessions refreshing at once never erase each other's runs. */
+export function mergeRefreshState(state: RefreshState, path = refreshStatePath()): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+  } catch {
+    /* the write below reports the failure */
+  }
+  const merged = withFileLock(path, REFRESH_LOCK_WAIT_MS, () => {
+    const onDisk = readRefreshState(path);
+    const next: RefreshState = { ...onDisk };
+    for (const source of BOARD_SOURCE_IDS) {
+      const mine = state[source];
+      const theirs = onDisk[source];
+      if (mine && (!theirs || mine.last_run_at >= theirs.last_run_at)) next[source] = mine;
+    }
+    writeRefreshState(next, path);
+    return true;
+  });
+  // Losing the schedule costs an extra refresh, not a search.
+  if (!merged)
+    log.info("board refresh schedule is locked by another session; this run's record was not saved", { path });
+}
+
 export function writeRefreshState(state: RefreshState, path = refreshStatePath()): void {
-  const temp = `${path}.${process.pid}.tmp`;
+  const temp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     mkdirSync(dirname(path), { recursive: true });
     // Written beside the file and renamed over it, so a crash mid-write leaves the old schedule rather than a half-written one.
@@ -246,7 +274,7 @@ export async function refreshStaleBoardSources(deps: RefreshDeps = {}): Promise<
       refreshed.push(source);
     }
 
-    if (refreshed.length) writeRefreshState(state, path);
+    if (refreshed.length) mergeRefreshState(state, path);
     log.info("board refresh", { refreshed, skipped });
     return { refreshed, skipped, records: state };
   })();
