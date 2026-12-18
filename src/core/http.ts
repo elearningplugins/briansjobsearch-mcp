@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { shutdownSignal } from "./shutdown.js";
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
 import { assertPublicRedirectUrl, publicOnlyDispatcher } from "./safeUrl.js";
@@ -642,6 +643,13 @@ export function hostGateState(host: string): { active: number; queued: number } 
   return gate ? { active: gate.active, queued: gate.queue.filter((w) => !w.cancelled).length } : undefined;
 }
 
+/** Wakes the first waiter still waiting; one that gave up while queued is skipped, or the slot would sit idle behind a live queue. */
+function wakeNext(gate: HostGate): void {
+  let next = gate.queue.shift();
+  while (next?.cancelled) next = gate.queue.shift();
+  next?.resolve();
+}
+
 /**
  * Takes a slot on this host, waiting for one if they are all busy.
  *
@@ -659,13 +667,26 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
   // Re-read each loop: a 429 from a request already in flight can lower the
   // limit while this one is queued, and it should honour the new one.
   while (gate.active >= limitFor(host).limit) {
-    const waiter: Waiter = { resolve: () => {}, cancelled: false };
-    await new Promise<void>((resolve) => {
-      waiter.resolve = resolve;
+    if (signal?.aborted) throw signal.reason;
+    await new Promise<void>((resolve, reject) => {
+      const waiter: Waiter = { resolve: () => {}, cancelled: false };
+      // Left the queue the moment it is aborted, so a later release can never be spent waking a request that already gave up.
+      const onAbort = () => {
+        waiter.cancelled = true;
+        const at = gate!.queue.indexOf(waiter);
+        if (at >= 0) gate!.queue.splice(at, 1);
+        reject(signal!.reason);
+      };
+      waiter.resolve = () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      };
       gate!.queue.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
+    // Woken and aborted in the same tick: the wakeup belongs to the next live waiter, not to this request.
     if (signal?.aborted) {
-      waiter.cancelled = true;
+      wakeNext(gate);
       throw signal.reason;
     }
   }
@@ -673,11 +694,7 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
 
   const release = () => {
     gate!.active--;
-    // Skip waiters that gave up while queued, or a release wakes nobody and
-    // the slot sits idle behind a queue that is still waiting for it.
-    let next = gate!.queue.shift();
-    while (next?.cancelled) next = gate!.queue.shift();
-    next?.resolve();
+    wakeNext(gate!);
   };
 
   try {
@@ -758,6 +775,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (shutdownSignal.aborted) throw shutdownSignal.reason;
     if (signal?.aborted) throw signal.reason;
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1), signal);
     let nextUrl = url;
@@ -772,11 +790,20 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         // Per host, and around the request itself: a redirect can cross hosts,
         // and the slot that matters is the one being asked right now.
         const release = await acquireHost(nextUrl, signal);
+        // Checked again after the wait: a request queued behind a slot must not start once the host has gone away.
+        if (shutdownSignal.aborted) {
+          release();
+          throw shutdownSignal.reason;
+        }
         const controller = new AbortController();
         // Set once the response goes back to the caller: from then on the timer bounds the body read, and its expiry cancels a body nobody reads.
         let handedOff = false;
         const onAbort = () => controller.abort(signal!.reason);
-        const detach = () => signal?.removeEventListener("abort", onAbort);
+        const onShutdown = () => controller.abort(shutdownSignal.reason);
+        const detach = () => {
+          signal?.removeEventListener("abort", onAbort);
+          shutdownSignal.removeEventListener("abort", onShutdown);
+        };
         const requestUrl = nextUrl;
         const timer = setTimeout(() => {
           // A TimeoutError, not an AbortError: callers read an AbortError as their own deadline, and a slow body is a broken read worth retrying.
@@ -788,6 +815,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
           if (handedOff) detach();
         }, timeoutMs);
         signal?.addEventListener("abort", onAbort, { once: true });
+        shutdownSignal.addEventListener("abort", onShutdown, { once: true });
         const handOff = (response: Response): Response => {
           handedOff = true;
           // Bounded by the timer either way, so a CLI exit is never held up by a body it stopped caring about.
@@ -856,6 +884,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
     } catch (error) {
       if (error instanceof RateLimitedError || error instanceof TransientError) throw error;
       if (error instanceof RedirectRefusedError) throw error;
+      if (shutdownSignal.aborted) throw shutdownSignal.reason;
       if (signal?.aborted) throw signal.reason;
       lastError = error;
       log.debug("fetch failed", { url: nextUrl, error: String(error) });
@@ -902,6 +931,7 @@ export async function httpText(
       if (error instanceof RateLimitedError) throw error;
       // A refused redirect is refused again on every attempt.
       if (error instanceof RedirectRefusedError) throw error;
+      if (shutdownSignal.aborted) throw shutdownSignal.reason;
       if (signal?.aborted) throw signal.reason;
       // A server error is worth another attempt, and this loop is where the
       // attempts live: the inner call was given retries: 0 precisely so that

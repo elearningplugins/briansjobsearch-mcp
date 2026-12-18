@@ -62,6 +62,8 @@ function sweepInputKey(input: CatalogSweepInput): string {
     role_breadth: input.role_breadth ?? null,
     widen_roles: input.widen_roles ?? false,
     exhaustive: input.exhaustive ?? false,
+    // Resolved to its default, as the slice does, so an omitted flag reuses an explicit true and never a strict sweep.
+    include_unclassified: input.include_unclassified ?? true,
   });
 }
 
@@ -299,6 +301,17 @@ export class InMemorySweepStore {
   list(): SweepView[] {
     purgeExpired(this.sweeps);
     return [...this.sweeps.values()].sort((a, b) => b.started_at - a.started_at).map((r) => toView(r));
+  }
+
+  cancel(id: string): "cancelled" | "not_running" | "missing" {
+    const record = this.sweeps.get(id);
+    if (!record) return "missing";
+    if (record.status !== "running") return "not_running";
+    record.abort.abort();
+    // Marked now rather than when the runner next checks, so a poll straight after the call already says so.
+    record.status = "cancelled";
+    record.finished_at = Date.now();
+    return "cancelled";
   }
 
   reset(): void {

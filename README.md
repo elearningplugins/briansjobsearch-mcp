@@ -134,7 +134,7 @@ support local lookups and planning. `sweep_results` reads a sweep in the same se
 `find_jobs`, `expand_boards`, `verify_jobs`, `scan_site` and `expand_career_page` can contact
 external sites. `render_report` writes a file and can open it in a browser.
 
-Set `BJS_ADVANCED_TOOLS=1` to also list `deep_sweep`, `discover_bluesky`,
+Set `BJS_ADVANCED_TOOLS=1` to also list `cancel_sweep`, `deep_sweep`, `discover_bluesky`,
 `discover_hacker_news`, `discover_wellfound`, `refine_search` and `vendor_search`.
 The server accepts calls to these tools by name even when hidden. Clients that restrict
 calls to listed tools may need this setting.
@@ -197,6 +197,9 @@ narrower slice **and starts network activity**.
   location term. Recheck location and eligibility before recommending a job.
 - A successful start returns `sweep_id`. If `sweep_status` is `"rejected"`, the plan is still
   usable. Read `sweep_rejection_reason` and any `active_sweeps` before trying again.
+- When the client disconnects (stdin closes) or the process receives `SIGINT`, `SIGTERM` or
+  `SIGHUP`, the server stops every sweep, aborts requests in flight and exits within two
+  seconds. A host that keeps one server alive can stop a single sweep with `cancel_sweep`.
 
 ### `sweep_results`
 

@@ -446,3 +446,9 @@ export const refineSearchOutputSchema = {
   changes: z.array(z.string()),
   next_step: z.string(),
 };
+
+/** cancel_sweep: what happened to the named sweep. */
+export const cancelSweepOutputSchema = {
+  sweep_id: z.string(),
+  outcome: z.enum(["cancelled", "not_running", "missing"]),
+};

@@ -4661,6 +4661,43 @@
     },
     {
       "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "sweep_id": {
+            "type": "string"
+          }
+        },
+        "required": ["sweep_id"],
+        "type": "object"
+      },
+      "name": "cancel_sweep",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": ["cancelled", "not_running", "missing"],
+            "type": "string"
+          },
+          "sweep_id": {
+            "type": "string"
+          }
+        },
+        "required": ["sweep_id", "outcome"],
+        "type": "object"
+      },
+      "title": "Stop a running sweep"
+    },
+    {
+      "annotations": {
         "openWorldHint": false,
         "readOnlyHint": true
       },

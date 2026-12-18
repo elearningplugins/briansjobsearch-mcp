@@ -1704,3 +1704,114 @@ test("httpText retries a body that stalls past the timeout", async (t) => {
   assert.equal(result.text, "fine");
   assert.equal(calls, 2);
 });
+
+// Staff review finding 4: a waiter aborted while queued kept its place, took the next release, threw, and stranded the request behind it.
+
+/** A fetch stub whose responses are released by hand, one per call, so a test controls exactly when a slot frees. */
+function heldFetch() {
+  const releases: Array<() => void> = [];
+  const stub = (async () => {
+    await new Promise<void>((resolve) => releases.push(resolve));
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  return { stub, releases };
+}
+
+const settledWithin = (promise: Promise<unknown>, ms: number) =>
+  Promise.race([
+    promise.then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((r) => setTimeout(() => r(false), ms)),
+  ]);
+
+test(
+  "a waiter aborted while queued gives up its place, and the next request still runs",
+  { timeout: 3000 },
+  async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = original;
+    });
+    const { stub, releases } = heldFetch();
+    globalThis.fetch = stub;
+    await withHostLimit("1", async () => {
+      const a = httpFetch("https://one-slot.example/a", { retries: 0 });
+      await new Promise((r) => setTimeout(r, 5));
+      const abortB = new AbortController();
+      const b = httpFetch("https://one-slot.example/b", { retries: 0, signal: abortB.signal });
+      const c = httpFetch("https://one-slot.example/c", { retries: 0 });
+      await new Promise((r) => setTimeout(r, 5));
+      abortB.abort(new Error("cancelled B"));
+      assert.ok(await settledWithin(b, 50), "B rejects as soon as it is aborted, not when a slot frees");
+      await assert.rejects(b, /cancelled B/);
+      assert.equal(hostGateState("one-slot.example")?.queued, 1, "only C is still queued");
+      releases.shift()!();
+      await a;
+      await new Promise((r) => setTimeout(r, 5));
+      assert.equal(releases.length, 1, "C reached the network after A released");
+      releases.shift()!();
+      assert.ok(await settledWithin(c, 100), "C finished without a reset or a new request");
+    });
+  },
+);
+
+test("many aborted waiters cannot swallow every release when several slots are free", { timeout: 3000 }, async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const { stub, releases } = heldFetch();
+  globalThis.fetch = stub;
+  await withHostLimit("2", async () => {
+    const running = [
+      httpFetch("https://two-slot.example/1", { retries: 0 }),
+      httpFetch("https://two-slot.example/2", { retries: 0 }),
+    ];
+    await new Promise((r) => setTimeout(r, 5));
+    const aborts = Array.from({ length: 4 }, () => new AbortController());
+    const cancelled = aborts.map((controller, i) =>
+      httpFetch(`https://two-slot.example/x${i}`, { retries: 0, signal: controller.signal }).catch(() => "aborted"),
+    );
+    const live = [
+      httpFetch("https://two-slot.example/live1", { retries: 0 }),
+      httpFetch("https://two-slot.example/live2", { retries: 0 }),
+    ];
+    await new Promise((r) => setTimeout(r, 5));
+    for (const controller of aborts) controller.abort();
+    await Promise.all(cancelled);
+    releases.splice(0).forEach((release) => release());
+    await Promise.all(running);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(releases.length, 2, "both live waiters got the two freed slots");
+    releases.splice(0).forEach((release) => release());
+    assert.ok(await settledWithin(Promise.all(live), 100));
+  });
+});
+
+test("an abort that lands just after a slot is granted passes the slot on", { timeout: 3000 }, async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const { stub, releases } = heldFetch();
+  globalThis.fetch = stub;
+  await withHostLimit("1", async () => {
+    const a = httpFetch("https://grant-race.example/a", { retries: 0 });
+    await new Promise((r) => setTimeout(r, 5));
+    const abortB = new AbortController();
+    const b = httpFetch("https://grant-race.example/b", { retries: 0, signal: abortB.signal }).catch(() => "aborted");
+    const c = httpFetch("https://grant-race.example/c", { retries: 0 });
+    await new Promise((r) => setTimeout(r, 5));
+    // Released and aborted in the same tick: B is woken, then sees its abort before it can start.
+    releases.shift()!();
+    abortB.abort();
+    await a;
+    await b;
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(releases.length, 1, "C got the slot B was granted");
+    releases.shift()!();
+    assert.ok(await settledWithin(c, 100));
+  });
+});
