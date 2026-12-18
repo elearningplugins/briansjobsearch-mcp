@@ -60,6 +60,7 @@ The cancelled hosted-service proposal is retained only as
 
 ## Dependency hygiene
 
-Run `npm audit --omit=dev` before releases. CI runs the unit suite on every PR;
-release maintainers should review audit output manually until an audit gate is
-added to CI.
+CI runs `npm run check:audit` (`npm audit --omit=dev`) on every pull request,
+every push to main and weekly, and fails on any advisory against a production
+dependency. Advisories that affect only development tools are reviewed by hand
+before releases.

@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { z } from "zod";
-import { createServer } from "../src/mcp/server.js";
+import { createServer, MAX_TOOL_INPUT_ELEMENTS } from "../src/mcp/server.js";
 import {
   catalogBoardsOutputSchema,
   listSourcesOutputSchema,
@@ -62,7 +62,7 @@ async function callJson<N extends keyof typeof OUTPUT>(client: Client, name: N, 
   };
   assert.notEqual(result.isError, true, `${name} returned an error: ${result.content?.[0]?.text}`);
   assert.equal(result.content[0]?.type, "text");
-  return z.object(OUTPUT[name]).passthrough().parse(JSON.parse(result.content[0]!.text)) as z.infer<
+  return z.object(OUTPUT[name]).passthrough().parse(JSON.parse(result.content[0]!.text)) as unknown as z.infer<
     z.ZodObject<(typeof OUTPUT)[N]>
   >;
 }
@@ -659,6 +659,21 @@ test("naming a sweep that has finished stamps nothing and refuses nothing", asyn
     });
     assert.ok(body.path);
     assert.doesNotMatch(readFileSync(body.path, "utf8"), /Partial results/);
+  } finally {
+    await close();
+  }
+});
+
+test("a tool call with more argument elements than the server accepts is refused before validation", async () => {
+  const { client, close } = await connect();
+  try {
+    const urls = Array.from({ length: MAX_TOOL_INPUT_ELEMENTS + 1 }, (_, i) => `https://example.com/${i}`);
+    const result = (await client.callTool({ name: "verify_jobs", arguments: { urls } })) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]?.text ?? "", new RegExp(String(MAX_TOOL_INPUT_ELEMENTS)));
   } finally {
     await close();
   }

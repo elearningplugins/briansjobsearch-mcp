@@ -563,7 +563,10 @@ test("property: a page never exceeds the cap, and total is never below what was 
     fc.property(fc.array(rowArb, { maxLength: 60 }), fc.integer({ min: -5, max: 300 }), (rows, limit) => {
       const out = catalogBoards({ limit, allow_unfiltered: true }, rows);
       assert.ok(out.boards.length <= CATALOG_LIMIT_MAX);
-      assert.ok(out.boards.length <= out.limit);
+      // A reported limit of 0 means no limit, as it does on the way in; it is always a finite number, so it survives JSON.
+      assert.ok(Number.isFinite(out.limit));
+      if (out.limit > 0) assert.ok(out.boards.length <= out.limit);
+      else assert.equal(out.boards.length, out.total);
       assert.ok(out.total >= out.boards.length);
     }),
   );
