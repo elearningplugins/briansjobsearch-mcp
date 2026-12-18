@@ -1,7 +1,7 @@
 import { dedupe, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
-import { httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
+import { BlockedError, httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { decodeEntities } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
@@ -576,6 +576,48 @@ interface RawPosting {
    * difference between a 40 KB board response and a 2 MB one.
    */
   text?: string;
+  /** True when the page that states this posting's date refused the read (a 403, a 429, a challenge), so the date is unknown here rather than absent upstream. */
+  date_refused?: boolean;
+}
+
+/** The board answered, but in markup this version cannot read: a parser gap, never evidence that the board is empty. */
+export class UnparseableBoardError extends Error {
+  constructor(source: string, token: string) {
+    super(`${source}:${token} answered in a page format this version cannot read`);
+    this.name = "UnparseableBoardError";
+  }
+}
+
+/** Detail reads refused in a row, with none answered, before a reader stops asking that host. */
+const DETAIL_REFUSALS_BEFORE_STOP = 3;
+
+/** Reads each posting's own page for its date, marking refused reads as refused and stopping once the host has refused several in a row without ever answering. */
+async function datesFromDetailPages<T>(
+  items: T[],
+  urlOf: (item: T) => string,
+  parse: (html: string) => string | null,
+): Promise<Array<{ date: string | null; refused: boolean }>> {
+  let refusals = 0;
+  let answered = 0;
+  return mapLimit(items, 4, async (item) => {
+    if (!answered && refusals >= DETAIL_REFUSALS_BEFORE_STOP) return { date: null, refused: true };
+    try {
+      const page = await httpFetch(urlOf(item), { timeoutMs: 15_000, retries: 0 });
+      if (page.status === 401 || page.status === 403 || page.status === 429) {
+        refusals++;
+        return { date: null, refused: true };
+      }
+      if (!page.ok) return { date: null, refused: false };
+      answered++;
+      return { date: parse((await page.text()).slice(0, 400_000)), refused: false };
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      // A rate limit or a block is the host refusing; anything else says nothing about the posting's date either way.
+      const refused = error instanceof RateLimitedError || error instanceof BlockedError;
+      if (refused) refusals++;
+      return { date: null, refused };
+    }
+  });
 }
 
 interface DayforcePosting {
@@ -1022,20 +1064,14 @@ async function fetchRippling(token: string): Promise<RawPosting[] | null> {
   if (!Array.isArray(body)) return [];
 
   const listed = body.filter((job) => job.url && job.name).slice(0, MAX_RIPPLING_DATE_LOOKUPS);
-  const dates = await mapLimit(listed, 4, async (job) => {
-    try {
-      const page = await httpFetch(job.url!, { timeoutMs: 15_000, retries: 0 });
-      return page.ok ? parseRipplingCreatedOn((await page.text()).slice(0, 400_000)) : null;
-    } catch {
-      return null;
-    }
-  });
+  const dates = await datesFromDetailPages(listed, (job) => job.url!, parseRipplingCreatedOn);
 
   return listed.map((job, index) => ({
     title: job.name ?? "",
     company: companyFromToken(token),
     location: job.workLocation?.label ?? "",
-    posted_at: dates[index],
+    posted_at: dates[index]!.date,
+    ...(dates[index]!.refused ? { date_refused: true } : {}),
     apply_url: job.url ?? "",
     snippet: "",
     remote: /remote/i.test(job.workLocation?.label ?? ""),
@@ -1130,9 +1166,38 @@ export function parseNextData(html: string): JsonRecord | null {
   }
 }
 
+/** A JOIN listing page's jobs and page count, from the island payload it serves now or the __NEXT_DATA__ it served before; null when neither is there. */
+export function parseJoinListing(html: string): { items: JsonRecord[]; pageCount: number } | null {
+  const island = html.match(/<script[^>]*id="island-page-data"[^>]*>([\s\S]*?)<\/script>/);
+  let jobs: JsonRecord | null = null;
+  if (island) {
+    try {
+      const parsed: unknown = JSON.parse(island[1]!);
+      const found = rec(rec(parsed).pageData).jobs;
+      if (isRecord(found)) jobs = found;
+    } catch {
+      // Malformed island payload: fall through to the older markup.
+    }
+  }
+  if (!jobs) {
+    const found = rec(rec(rec(parseNextData(html)?.props).pageProps).initialState).jobs;
+    if (isRecord(found)) jobs = found;
+  }
+  // A listing object with no item array is markup we do not understand, not an empty board.
+  if (!jobs || !Array.isArray(jobs.items)) return null;
+  return { items: records(jobs.items), pageCount: Number(rec(jobs.pagination).pageCount ?? 1) || 1 };
+}
+
+/** A JOIN posting page's own creation date, from its island payload or its JobPosting markup. */
+export function parseJoinPostedAt(html: string): string | null {
+  const stated =
+    html.match(/"createdAt"\s*:\s*"([^"]+)"/)?.[1] ?? html.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1] ?? null;
+  const stamp = stated ? Date.parse(stated) : Number.NaN;
+  return Number.isNaN(stamp) ? null : new Date(stamp).toISOString();
+}
+
 async function fetchJoin(token: string): Promise<RawPosting[] | null> {
-  // join.com serves five jobs a page and states the page count, so follow it —
-  // a single page would silently miss four fifths of a busy board.
+  // join.com serves five jobs a page and states the page count, so follow it; a single page would silently miss four fifths of a busy board.
   const items: JsonRecord[] = [];
   let pageCount = 1;
 
@@ -1143,26 +1208,41 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
       timeoutMs: 20_000,
       retries: 1,
     });
-    if (!response.ok) break;
-
-    const data = parseNextData((await response.text()).slice(0, 600_000));
-    const jobs = rec(rec(rec(rec(data?.props).pageProps).initialState).jobs);
-    const batch = records(jobs.items);
-    if (!batch.length) break;
-    items.push(...batch);
-    pageCount = Number(rec(jobs.pagination).pageCount ?? 1);
+    if (!response.ok) {
+      if (page === 1) return null;
+      break;
+    }
+    const listing = parseJoinListing((await response.text()).slice(0, 600_000));
+    // The first page decides what the board is; a later page that fails to parse only ends the paging.
+    if (!listing) {
+      if (page === 1) throw new UnparseableBoardError("join", token);
+      break;
+    }
+    if (!listing.items.length) break;
+    items.push(...listing.items);
+    pageCount = listing.pageCount;
   }
 
-  return items.map((job) => {
+  const urlOfJob = (job: JsonRecord) => `https://join.com/companies/${token}/${text(job.idParam)}`;
+  const listed = items.filter((job) => text(job.idParam) && text(job.title));
+  // The current listing carries no dates, so each posting's own page is read for one, within the same cap as other detail-dated readers.
+  const undated = listed.filter((job) => !job.createdAt).slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+  const looked = await datesFromDetailPages(undated, urlOfJob, parseJoinPostedAt);
+  const detailDates = new Map(undated.map((job, i) => [job, looked[i]!]));
+
+  return listed.map((job) => {
     const city = text(rec(job.city).cityName);
     const country = text(rec(job.city).countryName) || text(rec(job.country).iso3166);
     const location = [city, country].filter(Boolean).join(", ");
+    const looked = detailDates.get(job);
+    const posted = job.createdAt ? new Date(text(job.createdAt)).toISOString() : (looked?.date ?? null);
     return {
       title: text(job.title),
       company: companyFromToken(token),
       location,
-      posted_at: job.createdAt ? new Date(text(job.createdAt)).toISOString() : null,
-      apply_url: job.idParam ? `https://join.com/companies/${token}/${text(job.idParam)}` : "",
+      posted_at: posted,
+      ...(looked?.refused ? { date_refused: true } : {}),
+      apply_url: urlOfJob(job),
       snippet: "",
       remote: text(job.workplaceType).toUpperCase() === "REMOTE",
       workplace: classifyWorkplace(text(job.workplaceType), location),
@@ -2555,6 +2635,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
    * blacklisted and the warning does not accuse the employer of hiding it.
    */
   const failed = new Set<string>();
+  // Boards that answered in markup this version cannot parse: a gap in the reader, said as such rather than as an empty or private board.
+  const unparseable = new Set<string>();
+  // Postings whose date page refused the read, so their missing date is this network's, not the employer's.
+  const dateRefused = new Set<string>();
 
   /** Records dropped because a required field was not text; reported, never silent. */
   let malformed = 0;
@@ -2657,6 +2741,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (error instanceof TransientError) {
         failed.add(`${board.source}:${board.token}`);
         log.debug("board fetch failed transiently", { ...board, error: String(error) });
+        return { board, postings: [] as RawPosting[], reachable: false };
+      }
+      if (error instanceof UnparseableBoardError) {
+        unparseable.add(`${board.source}:${board.token}`);
+        log.warn("board answered in an unreadable format", { ...board });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       log.debug("board fetch failed", { ...board, error: String(error) });
@@ -2804,6 +2893,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         salary: posting.salary || extractSalary(posting.snippet) || null,
       };
       boardForJob.set(resultJob, board);
+      if (undated && posting.date_refused) dateRefused.add(resultJob.apply_url);
       jobs.push(resultJob);
     }
     boardStats.push({ ...board, postings: postings.length, fresh, reachable });
@@ -2828,7 +2918,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       !b.reachable &&
       !unread.has(`${b.source}:${b.token}`) &&
       !throttled.has(`${b.source}:${b.token}`) &&
-      !failed.has(`${b.source}:${b.token}`),
+      !failed.has(`${b.source}:${b.token}`) &&
+      !unparseable.has(`${b.source}:${b.token}`),
   );
   if (unreachable.length) {
     warnings.push(
@@ -2861,6 +2952,13 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       `${failed.size} board(s) could not be read because ${platforms.join(", ")} returned a server error (5xx) ` +
         "after every retry. Nothing is known about those boards either way — they are not missing or private, " +
         "and their postings are absent from these results. Retry them before treating this as the full contents.",
+    );
+  }
+  if (unparseable.size) {
+    const platforms = [...new Set([...unparseable].map((k) => k.split(":")[0]))].sort();
+    warnings.push(
+      `${unparseable.size} board(s) on ${platforms.join(", ")} answered, but in a page format this version could not parse: ` +
+        `${[...unparseable].map((k) => k.split(":").slice(1).join(":")).join(", ")}. That is a gap in this reader, not an empty board; their postings are missing here.`,
     );
   }
   const empties = boardStats.filter((b) => b.reachable && b.postings === 0);
@@ -2948,7 +3046,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
   log.info("expanded boards", { boards: boards.length, seen, fresh: jobs.length });
 
-  const undatedCount = returned.filter((job) => !job.posted_at).length;
+  const refusedDates = returned.filter((job) => !job.posted_at && dateRefused.has(job.apply_url));
+  const undatedCount = returned.filter((job) => !job.posted_at).length - refusedDates.length;
+  if (refusedDates.length) {
+    const platforms = [...new Set(refusedDates.map((job) => job.source))].sort();
+    warnings.push(
+      `${refusedDates.length} posting(s) on ${platforms.join(", ")} are undated because the page that states their date refused this network (HTTP 403, 429 or a challenge). ` +
+        "The employer may well publish a date; this run could not read it. Do not describe them as new, and do not treat the refusal as a change on that platform.",
+    );
+  }
   if (undatedCount) {
     warnings.push(
       `${undatedCount} posting(s) carry no date from their platform. They are real openings, ` +
