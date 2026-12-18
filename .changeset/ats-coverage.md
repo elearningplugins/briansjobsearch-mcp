@@ -1,5 +1,0 @@
----
-"briansjobsearch-mcp": patch
----
-
-Readers keep what they cannot finish, and a plan says what it will really read. Rippling keeps every listing instead of the first 40, spends its 40 date lookups on the caller's titles first, and states when listings were left undated by that limit. With `include_undated: false`, matching postings dropped only because their date could not be read are now counted in a warning, refused and budget-limited separately. JOIN reports a board as partly read when a later page fails or the 20-page limit stops it, dates a posting only from its JobPosting markup or its own job object, never the company's, and reads the stated `salaryAmountFrom/To` range and `remoteType`. `plan_search` resolves `sources` the way `find_jobs` does: a list that names no searchable platform starts no sweep and says why, and unknown tokens in a mixed list are ignored and named. While a sweep is running the plan no longer adds a manual `catalog_boards` step; without one, the step says when it is narrower than a sweep and when its paging stops.
