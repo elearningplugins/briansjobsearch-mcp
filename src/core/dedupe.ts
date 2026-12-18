@@ -109,10 +109,11 @@ export function collapseLocationSpread(
 
 /** True when two records can be the same posting: one link, or at least one of them a mirror or repost rather than its own requisition on the employer's ATS. */
 export function sameRequisition(a: Job, b: Job): boolean {
+  // A mirror or repost carries no requisition of its own, so it folds into the posting it copies; its URL numbers are the employer's, not the ATS's.
   if (normalizeUrl(a.apply_url) === normalizeUrl(b.apply_url) || !(firstParty(a) && firstParty(b))) return true;
-  // One posting is often served at two first-party addresses, a board URL and the employer's page with gh_jid, so only two stated ids that differ prove two requisitions.
+  // Two first-party links are one posting only when both state the same id, as a board URL and the employer's gh_jid page do.
   const [first, second] = [postingIdOf(a.apply_url), postingIdOf(b.apply_url)];
-  return !first || !second || first === second;
+  return Boolean(first && second && first === second);
 }
 
 /** Merges only records of one posting: the same link, or a mirror or repost of an ATS posting. Separate requisitions with one label stay separate rows, so each can be checked on its own. */

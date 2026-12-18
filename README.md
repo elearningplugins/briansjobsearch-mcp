@@ -335,8 +335,11 @@ Each returned job also carries `link_status`: `"confirmed"` when the link answer
 check, `"unconfirmed"` when the host refused it, and `"unchecked"` when `require_live` was
 `false`. `render_report` marks every job that is not confirmed. Each requisition is checked
 for date, exclusions and liveness on its own before same-label postings are grouped, and
-only postings with the same `link_status` share a row. A link that redirects to a page that
-no longer names its posting id (for example `?gh_jid=`) counts as closed.
+only postings with the same `link_status` share a row. Two links on the employer's ATS are
+treated as one posting only when both state the same posting id. A link that redirects to
+a different posting id (for example `?gh_jid=`) counts as closed. A link that redirects to
+a page without its posting id counts as closed, or as unconfirmed when that page still
+shows the job title.
 A date from a search snippet alone is insufficient evidence for a strict freshness claim.
 
 ### `find_jobs`
@@ -523,10 +526,12 @@ posting to test report generation without opening a browser.
 
 For real reports, supply the original job records so dates, locations, pay and
 `link_status` are preserved. The tool renders the supplied selection. It does not search
-for additional jobs or verify links, but it marks links that `verify_jobs` could not confirm.
+for additional jobs or verify links. It marks every link that is not confirmed, including
+jobs submitted without `link_status`.
 
-- Pass `sweep_id` when reporting on a sweep. The server reconciles each submitted job with
-  the sweep's latest copy of the same link, so pay found later reaches the report. A job
+- Pass `sweep_id` when reporting on a sweep. When a submitted job has no pay and the
+  sweep's latest copy of the same link found some, the report uses that pay. Everything
+  else, including links, `alternate_urls` and `link_status`, stays as submitted. A job
   matched only by company, title and location is a different requisition and is left as
   submitted. If that sweep is running, the tool refuses
   by default. `allow_partial: true` adds a partial coverage notice. A finished sweep that

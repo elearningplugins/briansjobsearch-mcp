@@ -239,6 +239,8 @@ export async function catalogSweep(
         // the next one's ranking, so buying its pay would answer for jobs
         // nobody sees. The survivors are enriched below, once.
         defer_salary: true,
+        // The stream and find_jobs check each requisition, so the reader must not fold them under one label first.
+        group_requisitions: false,
       });
       return {
         jobs: result.jobs,

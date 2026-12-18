@@ -308,8 +308,8 @@ function jobRow(job: Job, now: number): string {
   const link =
     job.link_status === "unconfirmed"
       ? '<span class="badge medium" title="The host refused the liveness check. The posting may still be open; the link is unconfirmed.">link unconfirmed</span>'
-      : job.link_status === "unchecked"
-        ? '<span class="badge medium" title="Liveness checking was turned off for this run, so the link has not been confirmed to still work.">link not checked</span>'
+      : job.link_status !== "confirmed"
+        ? '<span class="badge medium" title="This link has not been confirmed to still work: liveness checking was off, or the job never went through verify_jobs.">link not checked</span>'
         : "";
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`

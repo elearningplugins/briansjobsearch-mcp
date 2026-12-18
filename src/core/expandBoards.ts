@@ -1,4 +1,4 @@
-import { dedupe, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
+import { dedupe, dedupeExact, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { BlockedError, httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
@@ -269,6 +269,8 @@ export interface ExpandBoardsInput {
    * `attachSalaries` pass of its own; the sweep does exactly that at the end.
    */
   defer_salary?: boolean;
+  /** False for internal callers that check each posting themselves: same-labelled requisitions stay separate rows until those checks have run. */
+  group_requisitions?: boolean;
   /** Let a sweep collect refused boards and report any remaining gaps after retries. */
   onThrottled?: (board: BoardRef) => void;
   /**
@@ -2970,7 +2972,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   // A board commonly carries one role several times, once per location, each
   // with its own posting id — so URL equality is not enough to collapse them.
-  const unique = dedupe(jobs);
+  const unique = input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs);
   const collapsed = jobs.length - unique.length;
   if (collapsed > 0) {
     warnings.push(`Collapsed ${collapsed} duplicate posting(s) of the same role.`);
