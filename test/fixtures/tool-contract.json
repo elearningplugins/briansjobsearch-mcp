@@ -166,6 +166,9 @@
               "catalog": {
                 "additionalProperties": false,
                 "properties": {
+                  "boards_failed": {
+                    "type": "number"
+                  },
                   "boards_read": {
                     "type": "number"
                   },
@@ -678,7 +681,6 @@
         "required": [
           "searches",
           "board_discovery",
-          "catalog",
           "next_step",
           "suggested_adjacent_roles",
           "instructions",
@@ -2326,6 +2328,9 @@
               "catalog": {
                 "additionalProperties": false,
                 "properties": {
+                  "boards_failed": {
+                    "type": "number"
+                  },
                   "boards_read": {
                     "type": "number"
                   },
@@ -2838,7 +2843,6 @@
         "required": [
           "searches",
           "board_discovery",
-          "catalog",
           "next_step",
           "suggested_adjacent_roles",
           "instructions",
