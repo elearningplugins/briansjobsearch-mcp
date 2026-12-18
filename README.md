@@ -357,13 +357,17 @@ confirmed, a missing `link_status` included, and its summary counts the same job
 for date, exclusions and liveness on its own before same-label postings are grouped, and
 only postings with the same `link_status` share a row. Two links on the employer's ATS are
 treated as one posting only when both state the same posting id from the same issuer: a
-Workday requisition such as `QA-Engineer_2026-101` is compared whole, ids on different
-providers never match, and a Greenhouse board link matches an employer page only through
-the same `gh_jid`. A mirror or repost folds into the posting it copies unless both links
-state conflicting ids. A link that redirects to a different posting id, in its path or a
-parameter such as `?gh_jid=`, counts as closed. A link that keeps its id through a
-canonical rewrite stays live. A redirect that drops the posting id counts as closed
-unless the landing page shows that id, or is unconfirmed when it shows only the job title.
+Workday reference such as `QA-Engineer_JR-0042` is compared whole, a path id belongs to
+its tenant (two Dayforce tenants can share a number), a JOIN id is the number its slug
+starts with, ids on different providers never match, and a Greenhouse board link matches
+an employer page only through the same `gh_jid`. Two employer pages whose ids come from
+different issuers stay separate. An aggregator repost folds into the posting it copies,
+and so does any mirror that states no id. A link that redirects to a different posting
+id, in its path or a parameter such as `?gh_jid=`, counts as closed. A link that keeps its
+id through a canonical rewrite or a renamed slug stays live. A redirect that drops the
+posting id counts as closed unless the landing page shows that id. When it shows only the
+job title, a closure notice near the title (such as "this position has been filled") makes
+it closed, and otherwise it is unconfirmed.
 A date from a search snippet alone is insufficient evidence for a strict freshness claim.
 
 ### `find_jobs`
