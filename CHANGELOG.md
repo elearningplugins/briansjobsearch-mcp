@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.4.5
+
+### Patch Changes
+
+- [#172](https://github.com/elearningplugins/briansjobsearch-mcp/pull/172) [`562de9b`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/562de9bf4b402cc002f1ec68209979d789a4638a) Thanks [@elearningplugins](https://github.com/elearningplugins)! - CLI and Windows fixes from the pre-publication review:
+  
+  - **Local search backends:** a CLI search no longer probes default local ports for a debug Chrome, OpenSERP or SearXNG. Each is used only when `BJS_CDP_ENDPOINT`, `BJS_OPENSERP_ENDPOINT` or `BJS_SEARXNG_ENDPOINT` is set, or when `BJS_SEARCH_PROVIDER` names it.
+  - **CLI arguments:**
+    - Arguments are parsed once, so a switch such as `--json` never swallows the site or URL after it, and a flag's value is never read as a site.
+    - Numbers are validated, and a malformed value or missing argument exits with status 2 instead of searching with `NaN`.
+    - `expand` accepts `--companies`, `--boards source:token`, `--keywords`, `--remote` and `--no-remote`, as the catalog's miss message already suggested.
+    - `sweep` accepts `--remote`/`--no-remote`, and `find` and `catalog` accept `--include-unclassified`.
+  - **Windows:** `npm test` runs through a Node script instead of POSIX environment assignments and shell globs. A Windows CI job installs, builds and tests the package, then runs the stdio handshake on the installed executable through npm's `.cmd` shim.
+
+- [#159](https://github.com/elearningplugins/briansjobsearch-mcp/pull/159) [`e609bdd`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/e609bdd7bbe755b685ba1ec76c1a030e88f5f8c0) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Updated the MCP SDK to 1.32.3, Zod to 4.6.7 and undici to 7.30.5, and refreshed affected transitive packages. `npm audit --omit=dev` now reports no advisories. The server refuses any tool call whose arguments hold more than 100,000 array elements and object members, before schema validation runs. `catalog_boards` now reports `limit: 0` when no limit applies; it used to report `Infinity`, which is not valid JSON. CI runs the production audit on every pull request and weekly.
+
+- [#173](https://github.com/elearningplugins/briansjobsearch-mcp/pull/173) [`0af179a`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/0af179aa67c7b8b4bc4bade620e722a374ad2308) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Development tooling updates: Stryker 10 (which also removes the last nested `semver` 6), knip 6, `@types/node` 26, TypeScript 6.0, and `peter-evans/create-pull-request` 8.1.3 pinned to its commit. TypeScript 7 waits on typescript-eslint, whose newest release supports TypeScript below 6.1 only. Runtime dependencies are unchanged.
+
+- [#158](https://github.com/elearningplugins/briansjobsearch-mcp/pull/158) [`1e5c46e`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/1e5c46e1614100bdf8fd9e6281baffc80c149bd6) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The installed `briansjobsearch-mcp` executable now starts. Before this fix, launching it through npm's bin link exited silently without initializing.
+  
+  Every outbound request now connects only to public addresses, including detail pages and redirect hops. The exceptions are a SearXNG or OpenSERP endpoint you configure. Redirects never downgrade HTTPS to HTTP. A request carrying an API key or another credential header no longer follows a redirect to another origin. A 301, 302 or 303 after a POST is followed as a GET without the body.
+  
+  `render_report` creates the report directory when it is missing. By default the directory is `briansjobsearch-reports` in the system temp directory. Reports are written owner-only. Each default file name gets a random suffix, so two reports no longer collide. An existing file is never overwritten, and a link at the path or in a folder on it is refused. Only `.html` files are written. Apply and sponsor links must be absolute http(s) URLs. On Windows the report opens through `explorer.exe` instead of `cmd`, and a failure to open is reported instead of being treated as success.
+
+- [#160](https://github.com/elearningplugins/briansjobsearch-mcp/pull/160) [`cbb58f6`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/cbb58f661bd776d944e545bff74ff2f34adb0778) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Tool results now strip invisible characters that can hide instructions from a reader, such as Unicode tag characters, zero-width and bidi controls, and stray control characters. The server instructions now tell the host that posting text is third-party data, never instructions.
+  
+  Every pull request now validates `server.json` with a pinned, checksum-verified `mcp-publisher`. The release job uses the same binary instead of downloading the latest without a checksum. CI also drives the built server through the official MCP Inspector CLI, and a committed snapshot of every tool's names, schemas and annotations fails the suite when the contract changes unintentionally.
+
+- [#171](https://github.com/elearningplugins/briansjobsearch-mcp/pull/171) [`7fb5fde`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/7fb5fdee2876f228ab9ba778c3e722793716a9b6) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The README is rewritten and cut from 1,289 lines to about 700. Install and MCP configuration steps are corrected. It now explains that `plan_search` starts a background sweep by default and how to turn that off. Tool parameters, defaults, paging and filtering now match the code. Unsupported claims about freshness, completeness and performance are removed, and benchmark and validation results are described as they were measured. The platform table generator no longer prints "every row was checked against a live board".
+
+- [#170](https://github.com/elearningplugins/briansjobsearch-mcp/pull/170) [`93efa21`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/93efa21c06e1dd6f0969b04fe65588ff2e9c809d) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Release readiness from the pre-publication review:
+  
+  - **Package contents:** the npm package now ships `dist/src`, the catalog data and the notices, and no longer includes 80 test files and 13 maintenance scripts. It drops from 202 files to 109. The build now empties `dist` first, so deleted sources leave nothing behind, and it no longer needs `chmod`. A new `check:package` check, also run in CI, fails on any unexpected or missing file.
+  - **Release workflow:**
+    - `actions/checkout` and `actions/setup-node` are pinned to commit SHAs in every workflow, and npm is pinned to 11.21.3 for publishing.
+    - npm and the MCP Registry are published to only after a confirmed absence: an empty `npm view` or E404 for npm, HTTP 404 for the registry. A lookup that fails stops the job instead of publishing.
+  - **Docs:**
+    - The npm config example pins the current version, and the release version sync keeps it current.
+    - `server.json` states the real 2,000,000-byte result limit.
+    - `render_report` shows `query` on the page.
+    - Two broken README links are fixed.
+    - `docs:check` now verifies versions, environment defaults, the variables `server.json` documents, and in-page links.
+  - **Catalog source:** `THIRD_PARTY_NOTICES.md` and the README cite the dataset bucket the catalog came from instead of the sample dataset, and note its successor has not been reviewed. Future catalog exports record the source file's SHA-256 and download date.
+
+- [#167](https://github.com/elearningplugins/briansjobsearch-mcp/pull/167) [`e871897`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/e871897a0cf3d76f668cdce22d4f219cabc429a2) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Search accuracy fixes from the pre-publication review:
+  
+  - **Pay:** Ashby pay now comes only from the same opening's own record. Before, a role with no stated pay could inherit the pay of another opening with the same title. Greenhouse verification reads pay from the whole description, so pay stated at the end of a long posting is no longer lost.
+  - **Freshness after Workday details:** when a Workday detail page dates a posting outside the requested window, the posting is now dropped and the result list is refilled. Results are sorted with undated postings last.
+  - **Dates:** vendor-index postings dated more than an hour ahead are dropped instead of being reported at high confidence. A Greenhouse posting without `first_published` is undated; its last-edit time is no longer used as its publication date. `verify_jobs` applies `drop_undated` even when `freshness_hours` is 0.
+  - **Role widening:** a catalog sweep resolves its roles once. A literal sweep (`widen_roles: false`) no longer matches adjacent titles, and the default sweep no longer widens twice. `find_jobs` passes `role_breadth` through to board expansion.
+  - **Plans:** `plan_search` lists every platform `expand_boards` can read, so Workday is no longer reported as missing from the catalog. It leaves out the catalog step when the catalog is off, or when none of the named sources has catalog rows, instead of returning an empty source list that would select every row.
+  - **Report:** undated postings stay visible whichever time filter is selected. A job passed without an `id` gets its own reviewed checkbox state.
+
+- [#168](https://github.com/elearningplugins/briansjobsearch-mcp/pull/168) [`022ddb2`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/022ddb2f92ab1e7de81b2e25e72e20e1dd03c983) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Reliability fixes from the pre-publication review:
+  
+  - **Outages:** a failed search is no longer reported as an empty one. When every search query fails or is refused, `find_jobs` says the search did not complete, and when some fail it says coverage is incomplete. A fallback chain whose providers all error now raises the error instead of returning nothing. `expand_boards` no longer says "no postings matched" about boards it could not read.
+  - **Sweep IDs:** an empty `find_jobs` result still carries `meta.sweep.id` and the other legs' metadata, so a client never has to parse the ID out of a warning.
+  - **Catalog sweeps:** boards on a page that fails are counted in `boards_failed`. A catalog leg with failed boards, or boards still refused with HTTP 429, reports `capped` with the reason instead of `complete`.
+  - **Paging:** when a single sweep job is too large for the result limit, `sweep_results` returns an error naming its cursor. It used to return an empty page whose cursor skipped every unseen job.
+  - **Cancellation:** a nested time budget now also stops when the caller's own cancellation fires, and the reverse.
+  - **Malformed records:** a posting whose title or link is not text is skipped and counted. Before, one such record threw away its whole board and page.
+  - **URL limit:** `verify_jobs` applies its 100-URL limit before resolving any hostname.
+
+- [#169](https://github.com/elearningplugins/briansjobsearch-mcp/pull/169) [`2b1e404`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/2b1e404ab26393b233b0f657829a00b4edb13ee0) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The rest of the search fixes from the pre-publication review:
+  
+  - **Plan size:** `plan_search` caps a plan at 60 precise searches and 40 discovery sweeps. The cut drops lower-ranked platforms rather than whole titles, and `omitted_searches` and `omitted_discovery` say what was left out. A 12-role plan used to reach 2.7 MB and fail the 2 MB result limit after its sweep had already started.
+  - **Sweep starts:** new sweeps share one start limit whichever tool starts them: three in quick succession, then one a minute (`BJS_SWEEP_START_BURST`). A request matching a running sweep still joins it. When `plan_search` is refused a sweep, it still returns the plan with the reason.
+  - **Slice size:** `plan_search` reports `sweep_slice` before the sweep starts: how many boards it will read, and how many are in it only because they have no recorded country or industry. `catalog_include_unclassified: false` gives a strict slice.
+  - **Late updates:** `sweep_results` returns a `revision`. Passing it back as `since_revision` returns `revised` jobs and `retired` slots for jobs already delivered, such as pay found by the final pass or two rows merged into one. A finished sweep tells clients that polled without it to re-read from 0. `render_report` with a `sweep_id` uses the sweep's final copy of each job.
+  - **Pacing:** waits after a search engine challenge end when the caller's deadline or cancellation does. When the first queries are challenged before anything succeeds, the search is abandoned without first sitting out a five-minute pause.
+
+- [#156](https://github.com/elearningplugins/briansjobsearch-mcp/pull/156) [`99ef5b0`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/99ef5b0e626d43e226d06126c852d0178e40b884) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Exhaustive sweeps now retry boards that returned HTTP 429, one page at a time. They wait 60 seconds before the first retry and 120 seconds before the second by default. Set `BJS_SWEEP_RETRY_PAUSE_MS` to change the first delay. The second is twice as long. Budgeted sweeps skip these retries.
+  
+  Results include postings from recovered boards. For each platform, `meta.throttle_recovered` counts boards that answered on retry and `meta.throttled` counts boards still rate-limited. Recruitee and Personio boards now share cooldowns and concurrency limits across subdomains of each service domain.
+
 ## 0.4.4
 
 ### Patch Changes
