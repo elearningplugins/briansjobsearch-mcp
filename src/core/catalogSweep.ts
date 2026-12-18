@@ -195,10 +195,9 @@ export async function catalogSweep(
         onThrottled: (board) => refusedBoards.push(board),
         boards: boards as Array<{ source: never; token: string }>,
         max_age_ms: input.max_age_ms ?? 30 * 60_000,
-        // Raw, not widened. expand_boards widens for itself, and widening twice
-        // is not idempotent — a second pass turns "QA Engineer" into "Software
-        // Engineer" and the sweep comes back full of SRE and platform roles.
+        // Already resolved once below, so expand_boards must not widen again: a second pass turned "QA Engineer" into general software titles, and a literal sweep matched SDET.
         roles,
+        widen_roles: false,
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
         remote: input.remote,
@@ -225,7 +224,7 @@ export async function catalogSweep(
   // Widening is off by default here, unlike expand_boards: a sweep already
   // costs thousands of requests, and a widened role multiplies what counts as
   // a match rather than what is fetched.
-  const sweepRoles = input.widen_roles ? widenRoles(input.roles) : input.roles;
+  const sweepRoles = input.widen_roles ? widenRoles(input.roles, input.role_breadth ?? "broad") : input.roles;
 
   const jobs: Job[] = [];
   const warnings: string[] = [];

@@ -126,29 +126,37 @@ test("asking for ages is distinguished from constraining by date", () => {
 
 test("the plan proposes a catalog slice to run alongside the searches", () => {
   const plan = buildSearchPlan({ roles: ["QA Engineer"] });
-  assert.equal(plan.catalog.tool, "catalog_boards");
-  assert.equal(plan.catalog.filter.limit, 50);
-  assert.equal(plan.catalog.filter.offset, 0);
+  assert.equal(plan.catalog!.tool, "catalog_boards");
+  assert.equal(plan.catalog!.filter.limit, 50);
+  assert.equal(plan.catalog!.filter.offset, 0);
   // The platforms the catalog actually holds, in the order they are worth
   // reading: the timestamped three first, then Zoho.
-  assert.deepEqual(plan.catalog.filter.sources, ["ashby", "greenhouse", "lever", "zoho"]);
-  assert.match(plan.catalog.why, /no global/i);
-  assert.match(plan.catalog.then, /expand_boards/);
+  assert.deepEqual(plan.catalog!.filter.sources, ["ashby", "greenhouse", "lever", "zoho"]);
+  assert.match(plan.catalog!.why, /no global/i);
+  assert.match(plan.catalog!.then, /expand_boards/);
 });
 
 test("the proposed slice narrows to the sources the caller asked for", () => {
   const plan = buildSearchPlan({ roles: ["QA Engineer"], sources: ["ashby", "indeed"] });
-  assert.deepEqual(plan.catalog.filter.sources, ["ashby"], "indeed is not a board the catalog holds");
+  assert.deepEqual(plan.catalog!.filter.sources, ["ashby"], "indeed is not a board the catalog holds");
 });
 
-test("a caller asking only for sources the catalog cannot serve gets no slice", () => {
+test("a caller asking only for sources the catalog cannot serve gets no catalog step, never an empty source list", () => {
   const plan = buildSearchPlan({ roles: ["QA Engineer"], sources: ["indeed"] });
-  assert.equal(plan.catalog.filter.sources.length, 0);
-  assert.match(plan.catalog.why, /search/i);
+  assert.equal(plan.catalog, undefined, "an empty sources array would select every row in the catalog");
+});
+
+test("a caller who turned the catalog off gets no catalog step", () => {
+  assert.equal(buildSearchPlan({ roles: ["QA Engineer"], use_catalog: false }).catalog, undefined);
+});
+
+test("every platform expand_boards reads can be planned from the catalog, Workday included", () => {
+  const plan = buildSearchPlan({ roles: ["QA Engineer"], sources: ["workday", "icims", "smartrecruiters"] });
+  assert.ok(plan.catalog?.filter.sources.includes("workday"));
 });
 
 test("the plan says the catalog is partial, wherever a caller reads it", () => {
   const plan = buildSearchPlan({ roles: ["QA Engineer"] });
-  const text = [plan.catalog.why, plan.catalog.then, ...plan.guidance].join(" ");
+  const text = [plan.catalog!.why, plan.catalog!.then, ...plan.guidance].join(" ");
   assert.match(text, /partial|does not know|incomplete/i);
 });

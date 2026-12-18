@@ -103,16 +103,18 @@ const plannedSearchShape = {
 export const planSearchOutputSchema = {
   searches: z.array(z.object(plannedSearchShape)),
   board_discovery: z.array(z.object(plannedSearchShape)),
-  catalog: z.object({
-    tool: z.string(),
-    filter: z.object({
-      sources: z.array(z.string()),
-      limit: z.number(),
-      offset: z.number(),
-    }),
-    why: z.string(),
-    then: z.string(),
-  }),
+  catalog: z
+    .object({
+      tool: z.string(),
+      filter: z.object({
+        sources: z.array(z.string()),
+        limit: z.number(),
+        offset: z.number(),
+      }),
+      why: z.string(),
+      then: z.string(),
+    })
+    .optional(),
   next_step: z.object({
     tool: z.string(),
     first: z.string(),

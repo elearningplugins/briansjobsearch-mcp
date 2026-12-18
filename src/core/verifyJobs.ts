@@ -210,27 +210,25 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   });
 
   // --- freshness ----------------------------------------------------------
-  let fresh = deduped;
-  if (freshnessHours > 0) {
-    const outcome = filterFreshness(deduped, freshnessHours);
-    for (const stale of outcome.droppedStale) {
-      rejected.push({ url: stale.apply_url, reason: `posted before the ${freshnessHours}h window` });
-    }
-    fresh = outcome.kept;
+  // Run with no age cutoff too: drop_undated and the future-date check are separate from the window, and skipping this whole pass ignored both.
+  const outcome = filterFreshness(deduped, freshnessHours > 0 ? freshnessHours : Number.POSITIVE_INFINITY);
+  for (const stale of outcome.droppedStale) {
+    rejected.push({ url: stale.apply_url, reason: `posted before the ${freshnessHours}h window` });
+  }
+  let fresh = outcome.kept;
 
-    if (input.drop_undated) {
-      const undated = new Set(outcome.unknown.map((job) => job.apply_url));
-      fresh = fresh.filter((job) => {
-        if (!undated.has(job.apply_url)) return true;
-        rejected.push({ url: job.apply_url, reason: "no trustworthy posted date" });
-        return false;
-      });
-    } else if (outcome.unknown.length) {
-      warnings.push(
-        `${outcome.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
-          `posted_at: null and freshness_confidence: "low". Say the date is unknown rather than implying they are fresh.`,
-      );
-    }
+  if (input.drop_undated) {
+    const undated = new Set(outcome.unknown.map((job) => job.apply_url));
+    fresh = fresh.filter((job) => {
+      if (!undated.has(job.apply_url)) return true;
+      rejected.push({ url: job.apply_url, reason: "no trustworthy posted date" });
+      return false;
+    });
+  } else if (outcome.unknown.length) {
+    warnings.push(
+      `${outcome.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
+        `posted_at: null and freshness_confidence: "low". Say the date is unknown rather than implying they are fresh.`,
+    );
   }
 
   // --- liveness -----------------------------------------------------------
