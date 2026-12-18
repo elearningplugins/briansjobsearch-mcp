@@ -62,7 +62,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: "salaryRange, salaryDescriptionPlain",
     remote: null,
-    notes: "Pay also hides in a titled `lists[]` section.",
+    notes: "A titled `lists[]` section can also contain pay information.",
   },
   ashby: {
     label: "Ashby",
@@ -85,7 +85,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: null,
     remote: "location.remote",
-    notes: "`compensation` appears on 14–16% but its shape is unverified, so it is not read.",
+    notes: "The board reader skips the unverified `compensation` field.",
   },
   breezy: {
     label: "Breezy HR",
@@ -108,7 +108,8 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "day",
     pay: null,
     remote: "remoteType (detail)",
-    notes: 'The listing says only "Posted 30+ Days Ago"; the exact date needs the detail endpoint.',
+    notes:
+      "The listing can give a relative age. The reader looks for `startDate` in the job details for a calendar date.",
   },
   rippling: {
     label: "Rippling",
@@ -131,12 +132,11 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: 'posting page ("Salary Description")',
     remote: "IsRemote",
-    notes:
-      "The token is a UUID; the readable name in the URL is decorative. The board carries neither pay nor an employer name — Description is truncated to ~110 characters and the token is not readable — so both are read from the posting page.",
+    notes: "The board token is a UUID. The posting page can supply the employer name and pay.",
   },
   join: {
     label: "join.com",
-    how: "__NEXT_DATA__ in the page",
+    how: "`__NEXT_DATA__` in the page",
     endpoint: "join.com/companies/<token>",
     keyless: true,
     perPosting: false,
@@ -210,7 +210,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: null,
     remote: null,
-    notes: "The public dataset records 0% of 145,000 postings as dated; every posting page states one.",
+    notes: "The reader checks each posting page for a structured publication date.",
   },
   isolved: {
     label: "isolved",
@@ -233,7 +233,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "day",
     pay: "formatted_public_compensation",
     remote: null,
-    notes: "The field is `opened_date`, not the `posted_at` that was guessed at first.",
+    notes: "The reader uses `opened_date` for the posting date.",
   },
   gohire: {
     label: "GoHire",
@@ -256,8 +256,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "day",
     pay: "compensation",
     remote: null,
-    notes:
-      "The listing dates nothing; the detail endpoint dates everything. `isRemote` is null on every posting seen and is not read.",
+    notes: "The reader obtains dates from job details and ignores the unreliable listing field `isRemote`.",
   },
   applicantpro: {
     label: "ApplicantPro",
@@ -269,7 +268,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "day",
     pay: "minSalary/maxSalary/payTypeFrame",
     remote: "workplaceType",
-    notes: "An isolved product, sharing its field names. Omitting `getParams` returns a PHP error, not a 400.",
+    notes: "The reader extracts the site ID from the page and sends `getParams` with the feed request.",
   },
   trakstar: {
     label: "Trakstar Hire",
@@ -281,7 +280,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "day",
     pay: null,
     remote: null,
-    notes: "Formerly Recruiterbox; its feeds still link the old domain.",
+    notes: "Feeds can still link to the former Recruiterbox domain.",
   },
   pinpoint: {
     label: "Pinpoint",
@@ -293,7 +292,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: "compensation_minimum/maximum",
     remote: "workplace_type",
-    notes: "The board states no date at all, only `deadline_at`. `compensation_visible: false` is honoured.",
+    notes: "The reader looks for the posting date on the detail page and respects `compensation_visible: false`.",
   },
   teamtailor: {
     label: "Teamtailor",
@@ -317,7 +316,8 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: "salary.{min,max,period,currency}",
     remote: "remote",
-    notes: "The only platform here that states currency as its own field. `created_at` can be days earlier.",
+    notes:
+      "Salary data can include a currency. The posting date uses `published_at`, which can be later than `created_at`.",
   },
   workable: {
     label: "Workable",
@@ -329,7 +329,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "day",
     pay: null,
     remote: "telecommuting",
-    notes: "Repeats a job once per location under one `shortcode`; rows are collapsed.",
+    notes: "For rows sharing a `shortcode`, the reader keeps the most specific location.",
   },
   jobdiva: {
     label: "JobDiva",
@@ -342,7 +342,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     pay: "ratemin/ratemax/rateper",
     remote: "onsiteflexibility",
     notes:
-      "The finest timestamp here — to the minute. `onsiteflexibility` is a share of flexibility, not of attendance: 100 is fully remote.",
+      "The reader treats an `onsiteflexibility` value of 50 or higher as a remote signal. Check for hybrid requirements.",
   },
   zoho: {
     label: "Zoho Recruit",
@@ -355,7 +355,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     pay: null,
     remote: "Remote_Job",
     notes:
-      "The Careers page embeds every open role in `input#jobs` but no dates; `Date_Opened` is only on the detail page. Dates are fetched only for role matches so a portal sweep stays cheap.",
+      "The Careers page embeds roles in `input#jobs`. The reader looks up `Date_Opened` on detail pages for matching roles.",
   },
   dayforce: {
     label: "Dayforce",
@@ -368,11 +368,11 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     pay: "MinHiringRate/MaxHiringRate/HiringRate",
     remote: "IsVirtualLocation",
     notes:
-      "`DatePosted` has no offset or documented timezone, so only its calendar day is retained. Anonymous feed access is tenant-configurable; numeric pay fields do not state a currency.",
+      "The reader keeps only the calendar day from `DatePosted`. Anonymous feed access depends on the tenant. Pay fields can lack currency.",
   },
   apple: {
     label: "Apple",
-    how: "Apple's own careers API: a CSRF token and its cookies, then a paged search",
+    how: "paged careers API",
     endpoint: "jobs.apple.com/api/v1/search (POST, newest first)",
     keyless: true,
     perPosting: false,
@@ -381,6 +381,6 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     pay: null,
     remote: "homeOffice",
     notes:
-      "One employer, not a platform, and the only route to roughly six thousand roles: Apple publishes no schema.org markup even on a job page, and its listing renders entirely from JavaScript. The token comes back as a header on the request that sets the session cookie, and the search needs both.",
+      "The search requires a CSRF token and session cookies from the same session. This reader covers one employer.",
   },
 };
