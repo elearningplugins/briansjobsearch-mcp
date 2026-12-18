@@ -1,5 +1,0 @@
----
-"briansjobsearch-mcp": patch
----
-
-Sweeps now say what they did not read, and `sweep_results` pages can be followed exactly. A catalog leg whose boards all refused the read is `failed`, and one with any board still unreadable after retries, a `403` or a `429` later refused, is `capped`, so the report's coverage notice names the gap instead of calling it complete. The SmartRecruiters and Workable index reports `matched`, `returned` and `truncated`, warns when its limit cut postings, and marks a cut leg `capped`. A byte-capped `sweep_results` page builds all of its continuation text from the cursor it actually ends at, returns each job's slot in `cursors`, and bounds changes to earlier jobs on their own: the oldest go first and `revision` stops at the last one delivered, so a client that follows the pages rebuilds the final snapshot. `plan_search`'s catalog step carries the country, industry and inclusion policy the background sweep uses, and is left out when a strict filter matches no board.
