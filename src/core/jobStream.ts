@@ -1,6 +1,6 @@
 /** One logical posting, published once, whichever leg found it. */
 import { authority, sameRequisition, withAlternates } from "./dedupe.js";
-import { fuzzyKey, normalizeUrl } from "./normalize.js";
+import { fuzzyKeyOrNull, normalizeUrl } from "./normalize.js";
 import type { Job } from "./types.js";
 
 /** Ties break toward a real timestamp, then a longer snippet — as dedupe does. */
@@ -16,7 +16,8 @@ function better(candidate: Job, incumbent: Job): boolean {
 /** The keys under which a job is the same logical posting. */
 export function jobKeys(job: Job): string[] {
   const keys = [`url:${normalizeUrl(job.apply_url)}`];
-  if (job.company && job.title) keys.push(`job:${fuzzyKey(job.company, job.title, job.location)}`);
+  const identity = fuzzyKeyOrNull(job.company, job.title, job.location);
+  if (identity) keys.push(`job:${identity}`);
   return keys;
 }
 
@@ -31,6 +32,8 @@ export class JobStream {
   // A retired slot becomes null rather than being spliced out, because a cursor is an index into this array and removing an element would shift every job behind it into a position some caller has already read past.
   private readonly slots: Array<Job | null> = [];
   private readonly index = new Map<string, number>();
+  /** The keys pointing at each slot, so a merge repoints only the merged slots' keys rather than walking the whole index. */
+  private readonly slotKeys = new Map<number, Set<string>>();
   private supersededCount = 0;
   private duplicateCount = 0;
   private mergedCount = 0;
@@ -65,6 +68,17 @@ export class JobStream {
       if (job) entries.push({ index: at, job });
     }
     return entries;
+  }
+
+  /** Points a key at a slot, keeping the reverse map in step. */
+  private point(key: string, at: number): void {
+    const before = this.index.get(key);
+    if (before === at) return;
+    if (before !== undefined) this.slotKeys.get(before)?.delete(key);
+    this.index.set(key, at);
+    const keys = this.slotKeys.get(at) ?? new Set<string>();
+    keys.add(key);
+    this.slotKeys.set(at, keys);
   }
 
   /** The current revision; pass it back as since_revision to receive only later changes. */
@@ -146,7 +160,7 @@ export class JobStream {
       const at = this.slots.length;
       this.slots.push(job);
       // Both keys point at the slot, so the next arrival matches by whichever road it came in on; a label already held by a separate requisition keeps pointing there.
-      for (const key of keys) if (!this.index.has(key)) this.index.set(key, at);
+      for (const key of keys) if (!this.index.has(key)) this.point(key, at);
       return { outcome: "added", index: at };
     }
 
@@ -180,9 +194,12 @@ export class JobStream {
       this.changedAt.delete(at);
       this.retiredAt.set(at, this.revisionSeq);
     }
-    // Every key of every merged slot now points at the survivor, or a later arrival would reopen a slot that has been retired.
-    for (const [key, at] of this.index) if (matched.includes(at)) this.index.set(key, surviving);
-    for (const key of keys) this.index.set(key, surviving);
+    // Every key of every merged slot now points at the survivor, or a later arrival would reopen a slot that has been retired; a plain duplicate retires nothing and moves no key.
+    for (const at of matched.slice(1)) {
+      for (const key of [...(this.slotKeys.get(at) ?? [])]) this.point(key, surviving);
+      this.slotKeys.delete(at);
+    }
+    for (const key of keys) this.point(key, surviving);
 
     this.slots[surviving] = winner;
     if (changed) this.changedAt.set(surviving, this.revisionSeq);

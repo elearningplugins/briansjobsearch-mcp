@@ -1,6 +1,6 @@
 import { mapLimit, RateLimitedError } from "../core/http.js";
 import { pacerFor } from "../core/pacer.js";
-import { normalizeUrl, fuzzyKey, cleanTitle } from "../core/normalize.js";
+import { cleanTitle, fuzzyKeyOrNull, normalizeUrl } from "../core/normalize.js";
 import { SOURCES, sourceForUrl } from "../core/sources.js";
 import { companyFromHost } from "../enrich/index.js";
 import { log } from "../log.js";
@@ -97,6 +97,7 @@ export async function fetchOracleSet(
 /** Matches on normalized apply URL first, then on fuzzy company+title. */
 export function matchKeys(job: { apply_url: string; company: string; title: string }): string[] {
   const keys = [`url:${normalizeUrl(job.apply_url)}`];
-  if (job.company && job.title) keys.push(`ct:${fuzzyKey(job.company, job.title)}`);
+  const identity = fuzzyKeyOrNull(job.company, job.title);
+  if (identity) keys.push(`ct:${identity}`);
   return keys;
 }

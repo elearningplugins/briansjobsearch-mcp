@@ -96,6 +96,12 @@ export function fuzzyKey(company: string, title: string, location?: string): str
   return `${slugWords(company)}|${slugWords(canonicalTitle(title))}|${where}`;
 }
 
+/** The fuzzy key, or null when the company or title normalizes to nothing, since an empty identity would group unrelated postings. */
+export function fuzzyKeyOrNull(company: string, title: string, location?: string): string | null {
+  if (!company || !title || !slugWords(company) || !slugWords(canonicalTitle(title))) return null;
+  return fuzzyKey(company, title, location);
+}
+
 /**
  * Words employers use interchangeably in a job title, mapped to one spelling.
  *
@@ -140,15 +146,19 @@ function canonicalTitle(title: string): string {
 }
 
 function slugWords(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(NOISE_WORDS, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .sort()
-    .join("-");
+  return (
+    value
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(NOISE_WORDS, " ")
+      // Letters, numbers and combining marks in any script: an ASCII-only class erased Japanese text entirely, and every such posting shared one empty key.
+      .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .sort()
+      .join("-")
+  );
 }
 
 /** Trim and drop blank role strings — shared by find_jobs, plan_search, and sweeps. */

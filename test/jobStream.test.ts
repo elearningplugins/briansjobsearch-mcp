@@ -359,3 +359,80 @@ test("a careers-page mirror still folds into the ATS posting it copies", () => {
   assert.notEqual(mirror.outcome, "added");
   assert.equal(stream.jobs.length, 1);
 });
+
+// Staff review finding 12 in the stream: an identity that normalizes to nothing is no identity, so it must not be a key.
+test("the stream keeps non-Latin postings at different employers in their own slots", () => {
+  const stream = new JobStream();
+  stream.add(
+    job({
+      company: "株式会社サンプル",
+      title: "ソフトウェア開発者",
+      location: "東京",
+      apply_url: "https://jobs.lever.co/s/1",
+    }),
+  );
+  stream.add(
+    job({ company: "医療法人さくら", title: "看護師", location: "大阪", apply_url: "https://jobs.lever.co/k/2" }),
+  );
+  stream.add(job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/3" }));
+  stream.add(job({ company: "***", title: "???", apply_url: "https://jobs.lever.co/b/4" }));
+  assert.equal(stream.jobs.length, 4);
+  assert.deepEqual(jobKeys(job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/3" })), [
+    "url:https://jobs.lever.co/a/3",
+  ]);
+});
+
+// Staff review finding 17: every duplicate walked the whole key index, so 4,000 duplicates against 4,000 jobs took most of a second and 8,000 took over three.
+class CountingMap<K, V> extends Map<K, V> {
+  walked = 0;
+  override *[Symbol.iterator](): MapIterator<[K, V]> {
+    for (const entry of super.entries()) {
+      this.walked++;
+      yield entry;
+    }
+  }
+  override *entries(): MapIterator<[K, V]> {
+    yield* this[Symbol.iterator]();
+  }
+}
+
+test("duplicates and merges never walk the whole key index", () => {
+  const stream = new JobStream();
+  const counting = new CountingMap<string, number>();
+  Object.assign(stream as never, { index: counting });
+  const held = Array.from({ length: 2000 }, (_, i) =>
+    job({ company: `Company ${i}`, title: "Engineer", apply_url: `https://boards.greenhouse.io/c${i}/jobs/${i}` }),
+  );
+  for (const posting of held) stream.add(posting);
+  for (const posting of held) assert.equal(stream.add({ ...posting }).outcome, "duplicate");
+  // A careers-page copy at slot 2000, then the record proving it is slot 0's posting.
+  stream.add(
+    job({
+      company: "",
+      title: "",
+      apply_url: "https://company0.example/careers/eng",
+      source: "careers-pages",
+      freshness_confidence: "low",
+    }),
+  );
+  const merged = stream.add({
+    ...held[0]!,
+    apply_url: "https://company0.example/careers/eng",
+    source: "careers-pages",
+  });
+  assert.equal(merged.outcome, "merged");
+  assert.equal(counting.walked, 0, "no operation visited the index as a whole");
+  // The retired slot's keys now lead to the survivor.
+  assert.equal(
+    stream.add(
+      job({
+        company: "",
+        title: "",
+        apply_url: "https://company0.example/careers/eng",
+        source: "careers-pages",
+        freshness_confidence: "low",
+      }),
+    ).index,
+    0,
+  );
+});
