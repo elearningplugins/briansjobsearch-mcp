@@ -284,3 +284,45 @@ test("the posting id is read from an identity parameter or the path", () => {
   );
   assert.equal(postingIdOf("https://acme.com/careers/qa"), null, "no id means identity cannot be told apart");
 });
+
+// Staff review finding 12: ASCII-only normalization reduced two Japanese postings at different employers to one empty key, and they folded into one job.
+const tokyoDeveloper = job({
+  company: "株式会社サンプル",
+  title: "ソフトウェア開発者",
+  location: "東京",
+  apply_url: "https://jobs.lever.co/sample/1",
+});
+const osakaNurse = job({
+  company: "医療法人さくら",
+  title: "看護師",
+  location: "大阪",
+  apply_url: "https://jobs.lever.co/sakura/2",
+});
+
+test("postings in non-Latin scripts at different employers stay separate", () => {
+  assert.notEqual(
+    fuzzyKey(tokyoDeveloper.company, tokyoDeveloper.title),
+    fuzzyKey(osakaNurse.company, osakaNurse.title),
+  );
+  assert.equal(dedupe([tokyoDeveloper, osakaNurse]).length, 2);
+  assert.equal(groupRequisitions([tokyoDeveloper, osakaNurse]).length, 2);
+});
+
+test("letters with accents survive normalization", () => {
+  // ASCII-only normalization read "Café" as "caf", the same company as "Caf".
+  assert.notEqual(fuzzyKey("Café", "Développeur"), fuzzyKey("Caf", "Développeur"));
+});
+
+test("an identity that normalizes to nothing never groups two postings", () => {
+  const a = job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/1" });
+  const b = job({ company: "***", title: "???", apply_url: "https://jobs.lever.co/b/2" });
+  assert.equal(dedupe([a, b]).length, 2);
+  assert.equal(groupRequisitions([a, b]).length, 2);
+});
+
+test("postings with empty normalized identities are not collapsed as one role's location spread", () => {
+  const spread = Array.from({ length: 12 }, (_, i) =>
+    job({ company: "★", title: "☆", location: `Place ${i}`, apply_url: `https://jobs.lever.co/x${i}/${i}` }),
+  );
+  assert.equal(collapseLocationSpread(spread).collapsed, 0);
+});

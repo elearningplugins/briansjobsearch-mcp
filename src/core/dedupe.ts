@@ -1,5 +1,5 @@
 import { getSource } from "./sources.js";
-import { fuzzyKey, normalizeUrl, postingIdOf } from "./normalize.js";
+import { fuzzyKey, fuzzyKeyOrNull, normalizeUrl, postingIdOf } from "./normalize.js";
 import type { Job } from "./types.js";
 
 /**
@@ -85,7 +85,7 @@ export function collapseLocationSpread(
   const named = namedCompanies.map((name) => fuzzyKey(name, "").split("|")[0]!).filter(Boolean);
   const groups = new Map<string, Job[]>();
   for (const job of jobs) {
-    if (!job.company || !job.title) continue;
+    if (!fuzzyKeyOrNull(job.company, job.title)) continue;
     const company = fuzzyKey(job.company, "").split("|")[0]!;
     if (named.some((name) => company === name || company.includes(name) || name.includes(company))) continue;
     const key = fuzzyKey(job.company, job.title);
@@ -126,9 +126,8 @@ export function dedupeExact(jobs: Job[]): Job[] {
 
   const groups = new Map<string, Job[]>();
   for (const job of byUrl.values()) {
-    // Without both fields a fuzzy key would collapse unrelated postings.
-    const key =
-      job.company && job.title ? fuzzyKey(job.company, job.title, job.location) : `url:${normalizeUrl(job.apply_url)}`;
+    // Without a real identity a fuzzy key would collapse unrelated postings.
+    const key = fuzzyKeyOrNull(job.company, job.title, job.location) ?? `url:${normalizeUrl(job.apply_url)}`;
     const held = groups.get(key) ?? [];
     groups.set(key, held);
     const at = held.findIndex((other) => sameRequisition(other, job));
@@ -146,10 +145,8 @@ export function dedupeExact(jobs: Job[]): Job[] {
 export function groupRequisitions(jobs: Job[]): Job[] {
   const byLabel = new Map<string, Job>();
   for (const job of jobs) {
-    const key =
-      job.company && job.title
-        ? `${fuzzyKey(job.company, job.title, job.location)}|${job.link_status ?? ""}`
-        : `url:${normalizeUrl(job.apply_url)}`;
+    const identity = fuzzyKeyOrNull(job.company, job.title, job.location);
+    const key = identity ? `${identity}|${job.link_status ?? ""}` : `url:${normalizeUrl(job.apply_url)}`;
     const existing = byLabel.get(key);
     if (!existing) {
       byLabel.set(key, job);
