@@ -347,8 +347,9 @@ query cross-company indexes and read a sample of the catalog. Try this bounded s
 
 See [search backends](docs/search-backends.md). MCP stdio disables Chrome CDP and OpenSERP.
 It can use Brave Search API, SearXNG, Serper or an HTML search fallback that may be challenged.
-Outside MCP, automatic selection can also detect an available OpenSERP service or a
-debug-enabled Chrome instance. Set `BJS_SEARCH_PROVIDER` to select a specific backend.
+Local backends are used only when configured: set `BJS_SEARXNG_ENDPOINT`,
+`BJS_OPENSERP_ENDPOINT` or `BJS_CDP_ENDPOINT` (the last two outside MCP only), or select one
+with `BJS_SEARCH_PROVIDER`. A default search never probes local ports.
 
 ### Wellfound
 
@@ -531,7 +532,9 @@ node dist/src/cli/index.js catalog --company "Harvey" --json
 
 CLI `plan` prints the plan without starting the MCP background sweep. Use `sweep` for
 a catalog sample and add `--all` only if you intend to read the entire selected slice.
-`find`, `expand`, `verify`, `scan` and `page` also make network requests.
+`find`, `expand`, `verify`, `scan` and `page` also make network requests. `expand` takes
+`--urls`, `--boards source:token` or `--companies`, with the same filters as `expand_boards`,
+including `--remote` and `--no-remote`. Malformed numbers and missing values stop with exit status 2.
 
 ### `bjs report` (CLI)
 
