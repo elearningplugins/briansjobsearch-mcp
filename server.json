@@ -82,7 +82,7 @@
         },
         {
           "name": "BJS_MAX_TOOL_RESULT_BYTES",
-          "description": "Maximum JSON size for a single MCP tool result (default 2097152)",
+          "description": "Maximum JSON size for a single MCP tool result (default 2000000)",
           "isRequired": false,
           "format": "number",
           "isSecret": false

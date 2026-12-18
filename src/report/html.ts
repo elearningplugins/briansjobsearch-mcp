@@ -376,6 +376,8 @@ export function renderReport(input: ReportInput): string {
   const coverageHtml = input.coverage_note
     ? `  <p class="notice" id="coverage">${esc(input.coverage_note)}</p>\n  <hr>\n`
     : "";
+  // Accepted for years and never shown: the search that produced the page is context a reader returning to the file needs.
+  const queryHtml = input.query?.trim() ? `  <p class="meta" id="query">Search: ${esc(input.query.trim())}</p>\n` : "";
 
   // One heading, in the site's shape: "<search> - <selected window>".
   // The site builds these headings as h3 — its own h2 rule forces left-align.
@@ -421,7 +423,7 @@ ${undated.map((job) => jobRow(job, now)).join("\n")}
 <body>
 <main>
 <h1>Brian&#39;s Job Search</h1>
-${coverageHtml}${sponsorHtml}${sections}
+${queryHtml}${coverageHtml}${sponsorHtml}${sections}
 </main>
 <footer>
   <p>Methodology from <a href="https://briansjobsearch.com" target="_blank" rel="noopener">Brian&#39;s Job Search</a></p>

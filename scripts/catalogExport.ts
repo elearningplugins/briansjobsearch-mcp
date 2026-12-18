@@ -2,7 +2,8 @@
 /** Rebuilds boards-v1.json.gz offline from the shipped file (or a BJS_PARQUET export) plus the board registries. */
 import { spawnSync } from "node:child_process";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import {
   decodeCatalog,
@@ -301,8 +302,12 @@ async function main(): Promise<void> {
   }
 
   // Keep every credit already in the shipped file; a parquet export rebuilds every row, so it credits only its inputs.
+  // The parquet is credited with its digest and download date, so the exact upstream file behind a release can be named later; past exports never recorded either.
+  const datasetCredit = fromParquet
+    ? `${DATASET} (sha256 ${createHash("sha256").update(readFileSync(parquet)).digest("hex")}, retrieved ${statSync(parquet).mtime.toISOString().slice(0, 10)})`
+    : DATASET;
   const credits = [
-    DATASET,
+    datasetCredit,
     scrapersFlag >= 0 ? ATS_SCRAPERS_CREDIT : "",
     ...csvSources.map(credit),
     ...nameSources.map(credit),

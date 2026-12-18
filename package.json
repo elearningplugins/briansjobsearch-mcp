@@ -24,7 +24,7 @@
   },
   "main": "dist/src/core/findJobs.js",
   "files": [
-    "dist",
+    "dist/src",
     "data/catalog",
     "server.json",
     "README.md",
@@ -39,7 +39,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && chmod +x dist/src/cli/index.js dist/src/mcp/index.js",
+    "build": "node scripts/build.mjs",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "lint:workflows": "bash scripts/actionlint.sh",
@@ -49,11 +49,12 @@
     "check:unused": "knip --no-progress",
     "check:secrets": "bash scripts/gitleaks.sh",
     "check:audit": "npm audit --omit=dev",
+    "check:package": "npm run build && node scripts/check-package.mjs",
     "check:registry": "bash scripts/mcp-publisher.sh validate server.json",
     "check:mcp": "npm run build && bash scripts/inspector-smoke.sh",
     "test:secrets": "bash scripts/gitleaks-selftest.sh",
-    "docs:check": "npm run build && node dist/scripts/platformTable.js --check",
-    "check": "npm run lint && npm run format:check && npm run lint:workflows && npm run docs:check && npm run check:public-copy && npm run check:unused",
+    "docs:check": "npm run build && node dist/scripts/platformTable.js --check && node dist/scripts/checkDocsFacts.js",
+    "check": "npm run lint && npm run format:check && npm run lint:workflows && npm run docs:check && npm run check:public-copy && npm run check:unused && npm run check:package",
     "prepare": "npm run build",
     "start": "node dist/src/mcp/index.js",
     "cli": "node dist/src/cli/index.js",

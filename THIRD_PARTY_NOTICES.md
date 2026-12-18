@@ -9,14 +9,22 @@ rights in the compiled catalog are CC-BY-4.0 under
 upstream MIT grants or claim ownership of individual public board identities.
 See [NOTICE](NOTICE) for project attribution.
 
-## Invicto69/Job-dataset-samples
+## Invicto69/Jobs-Dataset-bucket
 
-Source: <https://huggingface.co/datasets/Invicto69/Job-dataset-samples>
+Source: `data/companies/companies.parquet` in
+<https://huggingface.co/buckets/Invicto69/Jobs-Dataset-bucket>, first imported on
+2026-08-25 (commit 85573d3).
 
 Used for company profile metadata in `data/catalog/boards-v1.json.gz`.
-The dataset card identifies the dataset's license as MIT. The source does not
+The bucket's README identifies its license as MIT. The source does not
 publish a separate copyright or permission notice, so there is no additional
 notice to reproduce here.
+
+The imports so far did not record the file's revision or digest. From now on,
+`npm run catalog:export` records the parquet's SHA-256 and download date in the
+catalog's `source_dataset` field. The bucket's `NOTICE.md` now marks it as
+legacy and points to a successor, `scholarweave/Jobs-Dataset-v2`. That successor
+has not been reviewed or imported.
 
 ## kalil0321/ats-scrapers
 
