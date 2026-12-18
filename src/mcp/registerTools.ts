@@ -173,7 +173,7 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "The background sweep honors roles (widened broadly, so QA includes SDET), freshness_hours, sources, catalog_country, catalog_industry, remote, and exclude. Keywords, location and seniority are left to your web searches; sweep_filter_contract says which is which.",
   "",
-  "Prefer this over find_jobs when you have web search: the host's search is more reliable than a scraper. find_jobs is the fallback when no web search is available.",
+  "Prefer this to find_jobs whenever you have web search of your own.",
   "",
   "Each search comes with `allowed_domains`. If your web search tool accepts a domain filter, pass `query` plus `allowed_domains` rather than the `site:`-style `site_query` — it returns about twice as many usable results with far less noise, because the filter is applied before ranking instead of matched as text.",
   "",
@@ -183,7 +183,7 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open, which is the part you cannot do from search results alone.",
   "",
-  "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank what you find against the resume and present the best few with a one-line fit rationale and the apply URL on its own line so it is trivial to copy.",
+  "Resume workflow: read the resume yourself, derive target titles (adjacent ones too), seniority, skills and location, call this with freshness_hours: 24, then present the best few with a one-line fit rationale and the apply URL on its own line.",
 ].join("\n");
 
 const SWEEP_RESULTS_DESCRIPTION = [
@@ -1313,9 +1313,9 @@ export function registerTools(server: McpServer): void {
         }
         const shown = lookup.view;
         return sweepResultsStructured(shown, {
-          next_step:
+          next_step: (cursor) =>
             shown.status === "running"
-              ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
+              ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
               : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.${staleNote(shown, since, since_revision)}`,
         });
       }
@@ -1333,9 +1333,9 @@ export function registerTools(server: McpServer): void {
         );
       }
       return sweepResultsStructured(shown.view, {
-        next_step:
+        next_step: (cursor) =>
           shown.view.status === "running"
-            ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.view.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
+            ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
             : `Finished: ${shown.view.meta.found} match(es) across ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards.${staleNote(shown.view, since, since_revision)}`,
       });
     },

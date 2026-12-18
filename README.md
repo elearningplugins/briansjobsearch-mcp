@@ -166,6 +166,9 @@ A plan contains at most 60 entries in `searches` and 40 in `board_discovery`.
 Check `omitted_searches` and `omitted_discovery` for overflow. Split a large request by role
 or source to cover the remaining queries. Follow the returned `next_step` and `guidance`.
 The optional `catalog` section can be absent when no boards match or the catalog is disabled.
+Its `filter` carries `catalog_country`, `catalog_industry` and the sweep's
+`include_unclassified` policy, so passing it to `catalog_boards` reads the same slice the
+background sweep reads.
 
 ### Long searches
 
@@ -206,18 +209,24 @@ narrower slice **and starts network activity**.
 Poll every few seconds with the returned `sweep_id` in the **same server process**.
 The first call can omit `since`. For subsequent calls, pass the previous `next_cursor`
 as `since`. Use the returned cursor even when it differs from the number of jobs shown.
+Each job's slot is in `cursors`, in the same order as `jobs`. A page cut to fit
+`BJS_MAX_TOOL_RESULT_BYTES` names only its own `next_cursor` in `next_step`.
 
 - While `status` is `"running"`, results are partial. Report `meta.boards_read` out of
   `meta.slice_total` for the catalog and inspect `meta.legs` for each source's status.
 - A later match can replace or merge an earlier row, and the final pass can add pay.
   For incremental updates, pass the last `revision` as `since_revision`. Apply `revised`
-  at the matching `revised_cursors` and remove slots listed in `retired`. If you cannot
-  map results to slots reliably after a merge, read the final copies again.
+  at the matching `revised_cursors` and remove slots listed in `retired`. If the changes do
+  not fit in one page, the oldest are sent first and `revision` stops at the last change
+  delivered, so passing it back picks up the rest.
 - The simplest way to obtain final copies is to read again from `since: 0` after completion.
   Follow `next_cursor` until no more jobs are returned. A finished sweep can span multiple pages.
 - Check `status`, `error`, `warnings` and `meta.legs` before reporting coverage. A source may
   be capped or fail even when the overall sweep finishes. `meta.throttled` counts boards
-  still rate-limited and `meta.throttle_recovered` counts successful retries.
+  still rate-limited and `meta.throttle_recovered` counts successful retries. A catalog leg
+  is `failed` when no board answered and `capped` when any board stayed unreadable, such as a
+  `403` or a `429` that was later refused outright. An index leg is `capped` when the
+  sweep's limit cut matching postings.
 
 ### `catalog_boards`
 

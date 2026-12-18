@@ -79,6 +79,8 @@ export interface FindJobsMeta {
     elapsed_ms: number;
     /** False when the budget or the request cap left titles unsearched. */
     exhausted: boolean;
+    /** True when the result limit cut matching postings. */
+    truncated?: boolean;
     jobs_found: number;
   };
   catalog?: {
