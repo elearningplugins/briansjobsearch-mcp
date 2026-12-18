@@ -4,11 +4,13 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 // Staff review finding 5: closing stdin left the server running, and a sweep went on starting requests for a host that had gone.
 
 const ENTRY = resolve("dist", "src", "mcp", "index.js");
-const PRELOAD = resolve("dist", "test", "helpers", "countingFetch.js");
+// A URL, not a path: on Windows --import reads a drive letter as a URL scheme.
+const PRELOAD = pathToFileURL(resolve("dist", "test", "helpers", "countingFetch.js")).href;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -66,16 +68,19 @@ test("ending stdin mid-sweep stops new requests and lets the server exit", { tim
   assert.equal(code, 0);
 });
 
-test("SIGTERM shuts the server down cleanly", { timeout: 20_000 }, async (t) => {
-  const child = spawn(process.execPath, ["--import", PRELOAD, ENTRY], {
-    stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, BJS_FAMILY_MEMORY: "off", BJS_BOARD_REFRESH: "off" },
+// Windows has no catchable SIGTERM (kill there ends the process outright), so this case exists only where the signal can be handled.
+if (process.platform !== "win32") {
+  test("SIGTERM shuts the server down cleanly", { timeout: 20_000 }, async (t) => {
+    const child = spawn(process.execPath, ["--import", PRELOAD, ENTRY], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, BJS_FAMILY_MEMORY: "off", BJS_BOARD_REFRESH: "off" },
+    });
+    t.after(() => void child.kill("SIGKILL"));
+    const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
+    await wait(500);
+    child.kill("SIGTERM");
+    const code = await Promise.race([exited, wait(5_000).then(() => "still running" as const)]);
+    if (code === "still running") child.kill("SIGKILL");
+    assert.equal(code, 0);
   });
-  t.after(() => void child.kill("SIGKILL"));
-  const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
-  await wait(500);
-  child.kill("SIGTERM");
-  const code = await Promise.race([exited, wait(5_000).then(() => "still running" as const)]);
-  if (code === "still running") child.kill("SIGKILL");
-  assert.equal(code, 0);
-});
+}
