@@ -110,6 +110,8 @@ export interface FindJobsMeta {
     id: string;
     status: string;
   };
+  /** Jobs left off the end of this answer to fit the response size limit; absent when none were. */
+  omitted_jobs?: number;
   elapsed_ms: number;
 }
 

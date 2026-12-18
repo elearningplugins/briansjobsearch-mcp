@@ -74,7 +74,9 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
 
   if (!fullSweep) {
-    return { ...plan, full_sweep: false, guidance: [...sourceNotes, ...plan.guidance] };
+    const planOnly: PlanSearchResult = { ...plan, full_sweep: false, guidance: [...sourceNotes, ...plan.guidance] };
+    // A plan-only answer gives way the same way, so a small cap returns a shorter plan rather than a bare size error.
+    return deps.maxBytes === undefined ? planOnly : (fitPlan(planOnly, deps.maxBytes, true) ?? planOnly);
   }
 
   if (!roles.length) {

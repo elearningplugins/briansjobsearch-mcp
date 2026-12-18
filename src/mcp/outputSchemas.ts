@@ -92,6 +92,8 @@ const findJobsMetaShape = {
       status: z.string(),
     })
     .optional(),
+  /** Jobs left off the end of this answer to fit the response size limit; absent when none were. */
+  omitted_jobs: z.number().optional(),
 };
 
 const plannedSearchShape = {
