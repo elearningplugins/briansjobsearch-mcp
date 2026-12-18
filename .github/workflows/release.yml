@@ -118,10 +118,8 @@ jobs:
       # OIDC trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@11
       - run: npm ci
-      - name: Install mcp-publisher
-        run: curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
-      # Validate the registry manifest before anything is published so a bad server.json never strands a version on npm alone.
-      - run: ./mcp-publisher validate server.json
+      # Validate the registry manifest before anything is published so a bad server.json never strands a version on npm alone; the publisher is pinned and checksum-verified.
+      - run: bash scripts/mcp-publisher.sh validate server.json
       - name: Publish to npm unless this version is already there
         run: |
           name=$(node -p "require('./package.json').name")
@@ -138,6 +136,6 @@ jobs:
           if curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$version" >/dev/null 2>&1; then
             echo "$name@$version is already in the MCP Registry; skipping"
           else
-            ./mcp-publisher login github-oidc
-            ./mcp-publisher publish
+            bash scripts/mcp-publisher.sh login github-oidc
+            bash scripts/mcp-publisher.sh publish
           fi

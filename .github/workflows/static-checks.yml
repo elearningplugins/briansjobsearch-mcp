@@ -46,3 +46,7 @@ jobs:
       - run: npm run check:unused
       # Any advisory against a production dependency fails the job; development-only advisories are reviewed by hand.
       - run: npm run check:audit
+      # The registry manifest is validated on every PR, not first at release time, with the same pinned publisher the release job uses.
+      - run: npm run check:registry
+      # The built stdio server, driven through the official MCP Inspector CLI.
+      - run: bash scripts/inspector-smoke.sh

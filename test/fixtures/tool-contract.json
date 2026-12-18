@@ -1,0 +1,5004 @@
+{
+  "default": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "catalog_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          },
+          "catalog_country": {
+            "type": "string"
+          },
+          "catalog_industry": {
+            "type": "string"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "full_sweep": {
+            "type": "boolean"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "maximum": 50,
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "seniority": {
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "use_catalog": {
+            "type": "boolean"
+          },
+          "vendor_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "find_jobs",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": {},
+            "properties": {
+              "catalog": {
+                "additionalProperties": false,
+                "properties": {
+                  "boards_failed": {
+                    "type": "number"
+                  },
+                  "boards_read": {
+                    "type": "number"
+                  },
+                  "elapsed_ms": {
+                    "type": "number"
+                  },
+                  "exhausted": {
+                    "type": "boolean"
+                  },
+                  "jobs_found": {
+                    "type": "number"
+                  },
+                  "pages": {
+                    "type": "number"
+                  },
+                  "slice_total": {
+                    "type": "number"
+                  }
+                },
+                "required": ["boards_read", "slice_total", "pages", "exhausted", "jobs_found", "elapsed_ms"],
+                "type": "object"
+              },
+              "counts": {
+                "additionalProperties": false,
+                "properties": {
+                  "after_dedupe": {
+                    "type": "number"
+                  },
+                  "after_freshness": {
+                    "type": "number"
+                  },
+                  "after_liveness": {
+                    "type": "number"
+                  },
+                  "raw_hits": {
+                    "type": "number"
+                  },
+                  "returned": {
+                    "type": "number"
+                  },
+                  "unverified_live": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "raw_hits",
+                  "after_dedupe",
+                  "after_freshness",
+                  "after_liveness",
+                  "returned",
+                  "unverified_live"
+                ],
+                "type": "object"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "queried_sources": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sweep": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "status"],
+                "type": "object"
+              },
+              "unverified_urls": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "vendor": {
+                "additionalProperties": false,
+                "properties": {
+                  "elapsed_ms": {
+                    "type": "number"
+                  },
+                  "exhausted": {
+                    "type": "boolean"
+                  },
+                  "jobs_found": {
+                    "type": "number"
+                  },
+                  "per_platform": {
+                    "additionalProperties": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "exhausted": {
+                          "type": "boolean"
+                        },
+                        "failed": {
+                          "type": "boolean"
+                        },
+                        "jobs": {
+                          "type": "number"
+                        },
+                        "queries": {
+                          "type": "number"
+                        },
+                        "warnings": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
+                      "type": "object"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "platforms": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "queries": {
+                    "type": "number"
+                  }
+                },
+                "required": ["queries", "platforms", "elapsed_ms", "exhausted", "jobs_found"],
+                "type": "object"
+              },
+              "wellfound": {
+                "additionalProperties": false,
+                "properties": {
+                  "elapsed_ms": {
+                    "type": "number"
+                  },
+                  "jobs_found": {
+                    "type": "number"
+                  },
+                  "pages_read": {
+                    "type": "number"
+                  },
+                  "rate_limited": {
+                    "type": "boolean"
+                  },
+                  "requests": {
+                    "type": "number"
+                  },
+                  "unverified_live": {
+                    "type": "number"
+                  },
+                  "urls_found": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "pages_read",
+                  "urls_found",
+                  "jobs_found",
+                  "rate_limited",
+                  "unverified_live",
+                  "requests",
+                  "elapsed_ms"
+                ],
+                "type": "object"
+              }
+            },
+            "required": ["queried_sources", "provider", "counts", "unverified_urls", "elapsed_ms"],
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "warnings", "meta"],
+        "type": "object"
+      },
+      "title": "Find fresh job postings"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "catalog_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          },
+          "catalog_country": {
+            "type": "string"
+          },
+          "catalog_industry": {
+            "type": "string"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "full_sweep": {
+            "type": "boolean"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "maximum": 50,
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "seniority": {
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "use_catalog": {
+            "type": "boolean"
+          },
+          "vendor_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "plan_search",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "active_sweeps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "board_discovery": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allowed_domains": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "board_discovery": {
+                  "type": "boolean"
+                },
+                "google_url": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "number"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "site_query": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "site_query",
+                "source",
+                "label",
+                "priority",
+                "google_url",
+                "authoritative_timestamp"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "catalog": {
+            "additionalProperties": false,
+            "properties": {
+              "filter": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "type": "number"
+                  },
+                  "offset": {
+                    "type": "number"
+                  },
+                  "sources": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": ["sources", "limit", "offset"],
+                "type": "object"
+              },
+              "then": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": ["tool", "filter", "why", "then"],
+            "type": "object"
+          },
+          "full_sweep": {
+            "type": "boolean"
+          },
+          "guidance": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "instructions": {
+            "additionalProperties": false,
+            "properties": {
+              "deduplicate": {
+                "type": "boolean"
+              },
+              "freshness_hours": {
+                "type": "number"
+              },
+              "ignore_aggregators": {
+                "type": "boolean"
+              },
+              "open_direct_job_pages": {
+                "type": "boolean"
+              },
+              "prefer_employer_ats_over_repost": {
+                "type": "boolean"
+              },
+              "target_results": {
+                "type": "number"
+              },
+              "verify_still_live": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "target_results",
+              "freshness_hours",
+              "deduplicate",
+              "open_direct_job_pages",
+              "ignore_aggregators",
+              "verify_still_live",
+              "prefer_employer_ats_over_repost"
+            ],
+            "type": "object"
+          },
+          "next_step": {
+            "additionalProperties": false,
+            "properties": {
+              "first": {
+                "type": "string"
+              },
+              "then": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": ["tool", "first", "why", "then"],
+            "type": "object"
+          },
+          "searches": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allowed_domains": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "board_discovery": {
+                  "type": "boolean"
+                },
+                "google_url": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "number"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "site_query": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "site_query",
+                "source",
+                "label",
+                "priority",
+                "google_url",
+                "authoritative_timestamp"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "suggested_adjacent_roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sweep_filter_contract": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "sweep_id": {
+            "type": "string"
+          },
+          "sweep_rejection_reason": {
+            "type": "string"
+          },
+          "sweep_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "searches",
+          "board_discovery",
+          "next_step",
+          "suggested_adjacent_roles",
+          "instructions",
+          "guidance",
+          "full_sweep"
+        ],
+        "type": "object"
+      },
+      "title": "Get the search plan to run yourself"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "concurrency": {
+            "exclusiveMinimum": 0,
+            "maximum": 16,
+            "type": "integer"
+          },
+          "drop_undated": {
+            "type": "boolean"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "maximum": 8760,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "maximum": 100,
+            "type": "integer"
+          },
+          "require_live": {
+            "type": "boolean"
+          },
+          "urls": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "snippet": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["url"],
+                  "type": "object"
+                }
+              ]
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["urls"],
+        "type": "object"
+      },
+      "name": "verify_jobs",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "after_dedupe": {
+                "type": "number"
+              },
+              "after_freshness": {
+                "type": "number"
+              },
+              "after_liveness": {
+                "type": "number"
+              },
+              "blocked": {
+                "type": "number"
+              },
+              "blocked_rate_limited": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "requests": {
+                "type": "number"
+              },
+              "returned": {
+                "type": "number"
+              },
+              "submitted": {
+                "type": "number"
+              },
+              "unverified_live": {
+                "type": "number"
+              },
+              "unverified_rate_limited": {
+                "type": "number"
+              },
+              "unverified_urls": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "submitted",
+              "after_dedupe",
+              "after_freshness",
+              "after_liveness",
+              "returned",
+              "blocked",
+              "blocked_rate_limited",
+              "requests",
+              "unverified_live",
+              "unverified_rate_limited",
+              "unverified_urls",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "rejected": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["url", "reason"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "rejected", "warnings", "meta"],
+        "type": "object"
+      },
+      "title": "Verify job postings you found"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "boards": {
+            "items": {
+              "properties": {
+                "source": {
+                  "enum": [
+                    "greenhouse",
+                    "lever",
+                    "ashby",
+                    "smartrecruiters",
+                    "breezy",
+                    "workday",
+                    "rippling",
+                    "paylocity",
+                    "join",
+                    "ultipro",
+                    "personio",
+                    "jobvite",
+                    "adp",
+                    "oracle",
+                    "jazzhr",
+                    "isolved",
+                    "jobscore",
+                    "gohire",
+                    "bamboohr",
+                    "applicantpro",
+                    "trakstar",
+                    "pinpoint",
+                    "teamtailor",
+                    "recruitee",
+                    "workable",
+                    "jobdiva",
+                    "zoho",
+                    "apple",
+                    "dayforce"
+                  ],
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "companies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "include_undated": {
+            "type": "boolean"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "widen_roles": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "expand_boards",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "boards": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fresh": {
+                      "type": "number"
+                    },
+                    "postings": {
+                      "type": "number"
+                    },
+                    "reachable": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["source", "token", "postings", "fresh", "reachable"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "boards_cached": {
+                "type": "number"
+              },
+              "boards_expanded": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "fresh": {
+                "type": "number"
+              },
+              "postings_seen": {
+                "type": "number"
+              },
+              "returned": {
+                "type": "number"
+              },
+              "roles_matched": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["boards", "boards_expanded", "postings_seen", "fresh", "returned", "elapsed_ms"],
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "warnings", "meta"],
+        "type": "object"
+      },
+      "title": "Expand search hits into full ATS boards"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "allow_partial": {
+            "type": "boolean"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["title", "company", "apply_url"],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "sweep_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          }
+        },
+        "required": ["jobs"],
+        "type": "object"
+      },
+      "name": "render_report",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "type": "number"
+          },
+          "note": {
+            "type": "string"
+          },
+          "open_skipped_because": {
+            "type": "string"
+          },
+          "opened": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": ["path", "jobs", "opened", "note"],
+        "type": "object"
+      },
+      "title": "Render and open the HTML job report"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_sources",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "board_refresh": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "sources": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "age_ms": {
+                      "type": ["number", "null"]
+                    },
+                    "boards": {
+                      "type": ["number", "null"]
+                    },
+                    "current": {
+                      "type": "boolean"
+                    },
+                    "last_run_at": {
+                      "type": ["string", "null"]
+                    },
+                    "ok": {
+                      "type": ["boolean", "null"]
+                    },
+                    "requests": {
+                      "type": ["number", "null"]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "succeeded": {
+                      "type": ["number", "null"]
+                    },
+                    "ttl_ms": {
+                      "type": "number"
+                    },
+                    "warnings": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "current",
+                    "last_run_at",
+                    "age_ms",
+                    "ttl_ms",
+                    "ok",
+                    "boards",
+                    "requests",
+                    "succeeded",
+                    "warnings"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "stale": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ttl_ms": {
+                "type": "number"
+              }
+            },
+            "required": ["enabled", "ttl_ms", "stale", "sources", "note"],
+            "type": "object"
+          },
+          "default_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "everything_means": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "aggregator": {
+                  "type": "boolean"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "bounds": {
+                  "type": "string"
+                },
+                "cadence_only": {
+                  "type": "boolean"
+                },
+                "call_instead": {
+                  "type": "string"
+                },
+                "caller_directed": {
+                  "type": "boolean"
+                },
+                "excluded_reason": {
+                  "type": "string"
+                },
+                "filters": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "searched_by_default": {
+                  "type": "boolean"
+                },
+                "selectable": {
+                  "type": "boolean"
+                },
+                "selector": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "kind",
+                "output",
+                "selector",
+                "searched_by_default",
+                "cadence_only",
+                "caller_directed",
+                "selectable",
+                "filters",
+                "bounds",
+                "authoritative_timestamp",
+                "aggregator"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "source_tokens": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "aggregator": {
+                  "type": "boolean"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "searched_by_default": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": ["slug", "label", "searched_by_default", "authoritative_timestamp", "aggregator"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "default_sources",
+          "routes",
+          "default_routes",
+          "source_tokens",
+          "everything_means",
+          "board_refresh",
+          "note"
+        ],
+        "type": "object"
+      },
+      "title": "List every route the server can search"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "allow_unfiltered": {
+            "type": "boolean"
+          },
+          "company": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "include_unclassified": {
+            "type": "boolean"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "offset": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "name": "catalog_boards",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "catalog": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "catalog_exported": {
+            "type": "string"
+          },
+          "catalog_version": {
+            "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "industries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "boards": {
+                  "type": "number"
+                },
+                "industry": {
+                  "type": "string"
+                }
+              },
+              "required": ["industry", "boards"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": ["number", "null"]
+          },
+          "next_offset": {
+            "type": ["number", "null"]
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "offset": {
+            "type": ["number", "null"]
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["boards", "total"],
+        "type": "object"
+      },
+      "title": "List ATS boards to expand, without search"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["sites"],
+        "type": "object"
+      },
+      "name": "scan_site",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "boards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "source": {
+                        "type": "string"
+                      },
+                      "token": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["source", "token"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "elapsed_ms": {
+                  "type": "number"
+                },
+                "pages_read": {
+                  "type": "number"
+                },
+                "scripts_read": {
+                  "type": "number"
+                },
+                "site": {
+                  "type": "string"
+                }
+              },
+              "required": ["site", "boards"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["sites", "boards", "warnings", "next_step"],
+        "type": "object"
+      },
+      "title": "Find a company's ATS from its website"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "follow": {
+            "type": "boolean"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "include_undated": {
+            "type": "boolean"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["urls"],
+        "type": "object"
+      },
+      "name": "expand_career_page",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "elapsed_ms": {
+                  "type": "number"
+                },
+                "pages_followed": {
+                  "type": "number"
+                },
+                "postings_seen": {
+                  "type": "number"
+                },
+                "returned": {
+                  "type": "number"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["url", "postings_seen", "returned", "pages_followed", "elapsed_ms"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "warnings", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Read an employer's own careers page"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "since": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sweep_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "sweep_results",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "boards_read": {
+                "type": "number"
+              },
+              "duplicates": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "exhaustive": {
+                "type": "boolean"
+              },
+              "filter_contract": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "found": {
+                "type": "number"
+              },
+              "legs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "candidates": {
+                      "type": "number"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "elapsed_ms": {
+                      "type": "number"
+                    },
+                    "finished_at": {
+                      "type": "number"
+                    },
+                    "jobs": {
+                      "type": "number"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "leg": {
+                      "type": "string"
+                    },
+                    "rate_limited": {
+                      "type": "boolean"
+                    },
+                    "requests": {
+                      "type": "number"
+                    },
+                    "started_at": {
+                      "type": "number"
+                    },
+                    "state": {
+                      "enum": ["pending", "running", "complete", "capped", "failed", "skipped"],
+                      "type": "string"
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["leg", "label", "state"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "merged": {
+                "type": "number"
+              },
+              "roles": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "slice_total": {
+                "type": "number"
+              },
+              "superseded": {
+                "type": "number"
+              },
+              "throttle_recovered": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "throttled": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "roles",
+              "boards_read",
+              "slice_total",
+              "found",
+              "elapsed_ms",
+              "exhaustive",
+              "superseded",
+              "duplicates",
+              "merged",
+              "legs"
+            ],
+            "type": "object"
+          },
+          "next_cursor": {
+            "type": "number"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "search_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["id", "search_id", "status", "jobs", "warnings", "next_cursor", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Read what a sweep has found so far"
+    }
+  ],
+  "advanced": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "catalog_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          },
+          "catalog_country": {
+            "type": "string"
+          },
+          "catalog_industry": {
+            "type": "string"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "full_sweep": {
+            "type": "boolean"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "maximum": 50,
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "seniority": {
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "use_catalog": {
+            "type": "boolean"
+          },
+          "vendor_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "find_jobs",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": {},
+            "properties": {
+              "catalog": {
+                "additionalProperties": false,
+                "properties": {
+                  "boards_failed": {
+                    "type": "number"
+                  },
+                  "boards_read": {
+                    "type": "number"
+                  },
+                  "elapsed_ms": {
+                    "type": "number"
+                  },
+                  "exhausted": {
+                    "type": "boolean"
+                  },
+                  "jobs_found": {
+                    "type": "number"
+                  },
+                  "pages": {
+                    "type": "number"
+                  },
+                  "slice_total": {
+                    "type": "number"
+                  }
+                },
+                "required": ["boards_read", "slice_total", "pages", "exhausted", "jobs_found", "elapsed_ms"],
+                "type": "object"
+              },
+              "counts": {
+                "additionalProperties": false,
+                "properties": {
+                  "after_dedupe": {
+                    "type": "number"
+                  },
+                  "after_freshness": {
+                    "type": "number"
+                  },
+                  "after_liveness": {
+                    "type": "number"
+                  },
+                  "raw_hits": {
+                    "type": "number"
+                  },
+                  "returned": {
+                    "type": "number"
+                  },
+                  "unverified_live": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "raw_hits",
+                  "after_dedupe",
+                  "after_freshness",
+                  "after_liveness",
+                  "returned",
+                  "unverified_live"
+                ],
+                "type": "object"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "queried_sources": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "sweep": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "status"],
+                "type": "object"
+              },
+              "unverified_urls": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "vendor": {
+                "additionalProperties": false,
+                "properties": {
+                  "elapsed_ms": {
+                    "type": "number"
+                  },
+                  "exhausted": {
+                    "type": "boolean"
+                  },
+                  "jobs_found": {
+                    "type": "number"
+                  },
+                  "per_platform": {
+                    "additionalProperties": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "exhausted": {
+                          "type": "boolean"
+                        },
+                        "failed": {
+                          "type": "boolean"
+                        },
+                        "jobs": {
+                          "type": "number"
+                        },
+                        "queries": {
+                          "type": "number"
+                        },
+                        "warnings": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
+                      "type": "object"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "platforms": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "queries": {
+                    "type": "number"
+                  }
+                },
+                "required": ["queries", "platforms", "elapsed_ms", "exhausted", "jobs_found"],
+                "type": "object"
+              },
+              "wellfound": {
+                "additionalProperties": false,
+                "properties": {
+                  "elapsed_ms": {
+                    "type": "number"
+                  },
+                  "jobs_found": {
+                    "type": "number"
+                  },
+                  "pages_read": {
+                    "type": "number"
+                  },
+                  "rate_limited": {
+                    "type": "boolean"
+                  },
+                  "requests": {
+                    "type": "number"
+                  },
+                  "unverified_live": {
+                    "type": "number"
+                  },
+                  "urls_found": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "pages_read",
+                  "urls_found",
+                  "jobs_found",
+                  "rate_limited",
+                  "unverified_live",
+                  "requests",
+                  "elapsed_ms"
+                ],
+                "type": "object"
+              }
+            },
+            "required": ["queried_sources", "provider", "counts", "unverified_urls", "elapsed_ms"],
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "warnings", "meta"],
+        "type": "object"
+      },
+      "title": "Find fresh job postings"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "catalog_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          },
+          "catalog_country": {
+            "type": "string"
+          },
+          "catalog_industry": {
+            "type": "string"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "full_sweep": {
+            "type": "boolean"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "maximum": 50,
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "seniority": {
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "use_catalog": {
+            "type": "boolean"
+          },
+          "vendor_budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "plan_search",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "active_sweeps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "board_discovery": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allowed_domains": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "board_discovery": {
+                  "type": "boolean"
+                },
+                "google_url": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "number"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "site_query": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "site_query",
+                "source",
+                "label",
+                "priority",
+                "google_url",
+                "authoritative_timestamp"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "catalog": {
+            "additionalProperties": false,
+            "properties": {
+              "filter": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "type": "number"
+                  },
+                  "offset": {
+                    "type": "number"
+                  },
+                  "sources": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": ["sources", "limit", "offset"],
+                "type": "object"
+              },
+              "then": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": ["tool", "filter", "why", "then"],
+            "type": "object"
+          },
+          "full_sweep": {
+            "type": "boolean"
+          },
+          "guidance": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "instructions": {
+            "additionalProperties": false,
+            "properties": {
+              "deduplicate": {
+                "type": "boolean"
+              },
+              "freshness_hours": {
+                "type": "number"
+              },
+              "ignore_aggregators": {
+                "type": "boolean"
+              },
+              "open_direct_job_pages": {
+                "type": "boolean"
+              },
+              "prefer_employer_ats_over_repost": {
+                "type": "boolean"
+              },
+              "target_results": {
+                "type": "number"
+              },
+              "verify_still_live": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "target_results",
+              "freshness_hours",
+              "deduplicate",
+              "open_direct_job_pages",
+              "ignore_aggregators",
+              "verify_still_live",
+              "prefer_employer_ats_over_repost"
+            ],
+            "type": "object"
+          },
+          "next_step": {
+            "additionalProperties": false,
+            "properties": {
+              "first": {
+                "type": "string"
+              },
+              "then": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": ["tool", "first", "why", "then"],
+            "type": "object"
+          },
+          "searches": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allowed_domains": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "board_discovery": {
+                  "type": "boolean"
+                },
+                "google_url": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "number"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "site_query": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "site_query",
+                "source",
+                "label",
+                "priority",
+                "google_url",
+                "authoritative_timestamp"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "suggested_adjacent_roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sweep_filter_contract": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "sweep_id": {
+            "type": "string"
+          },
+          "sweep_rejection_reason": {
+            "type": "string"
+          },
+          "sweep_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "searches",
+          "board_discovery",
+          "next_step",
+          "suggested_adjacent_roles",
+          "instructions",
+          "guidance",
+          "full_sweep"
+        ],
+        "type": "object"
+      },
+      "title": "Get the search plan to run yourself"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "concurrency": {
+            "exclusiveMinimum": 0,
+            "maximum": 16,
+            "type": "integer"
+          },
+          "drop_undated": {
+            "type": "boolean"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "maximum": 8760,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "limit": {
+            "exclusiveMinimum": 0,
+            "maximum": 100,
+            "type": "integer"
+          },
+          "require_live": {
+            "type": "boolean"
+          },
+          "urls": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "properties": {
+                    "snippet": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["url"],
+                  "type": "object"
+                }
+              ]
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["urls"],
+        "type": "object"
+      },
+      "name": "verify_jobs",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "after_dedupe": {
+                "type": "number"
+              },
+              "after_freshness": {
+                "type": "number"
+              },
+              "after_liveness": {
+                "type": "number"
+              },
+              "blocked": {
+                "type": "number"
+              },
+              "blocked_rate_limited": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "requests": {
+                "type": "number"
+              },
+              "returned": {
+                "type": "number"
+              },
+              "submitted": {
+                "type": "number"
+              },
+              "unverified_live": {
+                "type": "number"
+              },
+              "unverified_rate_limited": {
+                "type": "number"
+              },
+              "unverified_urls": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "submitted",
+              "after_dedupe",
+              "after_freshness",
+              "after_liveness",
+              "returned",
+              "blocked",
+              "blocked_rate_limited",
+              "requests",
+              "unverified_live",
+              "unverified_rate_limited",
+              "unverified_urls",
+              "elapsed_ms"
+            ],
+            "type": "object"
+          },
+          "rejected": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["url", "reason"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "rejected", "warnings", "meta"],
+        "type": "object"
+      },
+      "title": "Verify job postings you found"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "boards": {
+            "items": {
+              "properties": {
+                "source": {
+                  "enum": [
+                    "greenhouse",
+                    "lever",
+                    "ashby",
+                    "smartrecruiters",
+                    "breezy",
+                    "workday",
+                    "rippling",
+                    "paylocity",
+                    "join",
+                    "ultipro",
+                    "personio",
+                    "jobvite",
+                    "adp",
+                    "oracle",
+                    "jazzhr",
+                    "isolved",
+                    "jobscore",
+                    "gohire",
+                    "bamboohr",
+                    "applicantpro",
+                    "trakstar",
+                    "pinpoint",
+                    "teamtailor",
+                    "recruitee",
+                    "workable",
+                    "jobdiva",
+                    "zoho",
+                    "apple",
+                    "dayforce"
+                  ],
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "companies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "include_undated": {
+            "type": "boolean"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "widen_roles": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "expand_boards",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "boards": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fresh": {
+                      "type": "number"
+                    },
+                    "postings": {
+                      "type": "number"
+                    },
+                    "reachable": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["source", "token", "postings", "fresh", "reachable"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "boards_cached": {
+                "type": "number"
+              },
+              "boards_expanded": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "fresh": {
+                "type": "number"
+              },
+              "postings_seen": {
+                "type": "number"
+              },
+              "returned": {
+                "type": "number"
+              },
+              "roles_matched": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["boards", "boards_expanded", "postings_seen", "fresh", "returned", "elapsed_ms"],
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "warnings", "meta"],
+        "type": "object"
+      },
+      "title": "Expand search hits into full ATS boards"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "allow_partial": {
+            "type": "boolean"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["title", "company", "apply_url"],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "sweep_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          }
+        },
+        "required": ["jobs"],
+        "type": "object"
+      },
+      "name": "render_report",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "type": "number"
+          },
+          "note": {
+            "type": "string"
+          },
+          "open_skipped_because": {
+            "type": "string"
+          },
+          "opened": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": ["path", "jobs", "opened", "note"],
+        "type": "object"
+      },
+      "title": "Render and open the HTML job report"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "discover_wellfound",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "kept": {
+                  "type": "number"
+                },
+                "postings": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "number"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["url", "status", "postings", "kept"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["urls", "count", "pages", "next_step"],
+        "type": "object"
+      },
+      "title": "Find Wellfound postings"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "list_sources",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "board_refresh": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "sources": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "age_ms": {
+                      "type": ["number", "null"]
+                    },
+                    "boards": {
+                      "type": ["number", "null"]
+                    },
+                    "current": {
+                      "type": "boolean"
+                    },
+                    "last_run_at": {
+                      "type": ["string", "null"]
+                    },
+                    "ok": {
+                      "type": ["boolean", "null"]
+                    },
+                    "requests": {
+                      "type": ["number", "null"]
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "succeeded": {
+                      "type": ["number", "null"]
+                    },
+                    "ttl_ms": {
+                      "type": "number"
+                    },
+                    "warnings": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "current",
+                    "last_run_at",
+                    "age_ms",
+                    "ttl_ms",
+                    "ok",
+                    "boards",
+                    "requests",
+                    "succeeded",
+                    "warnings"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "stale": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ttl_ms": {
+                "type": "number"
+              }
+            },
+            "required": ["enabled", "ttl_ms", "stale", "sources", "note"],
+            "type": "object"
+          },
+          "default_routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "everything_means": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "aggregator": {
+                  "type": "boolean"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "bounds": {
+                  "type": "string"
+                },
+                "cadence_only": {
+                  "type": "boolean"
+                },
+                "call_instead": {
+                  "type": "string"
+                },
+                "caller_directed": {
+                  "type": "boolean"
+                },
+                "excluded_reason": {
+                  "type": "string"
+                },
+                "filters": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "searched_by_default": {
+                  "type": "boolean"
+                },
+                "selectable": {
+                  "type": "boolean"
+                },
+                "selector": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "kind",
+                "output",
+                "selector",
+                "searched_by_default",
+                "cadence_only",
+                "caller_directed",
+                "selectable",
+                "filters",
+                "bounds",
+                "authoritative_timestamp",
+                "aggregator"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "source_tokens": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "aggregator": {
+                  "type": "boolean"
+                },
+                "authoritative_timestamp": {
+                  "type": "boolean"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "searched_by_default": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": ["slug", "label", "searched_by_default", "authoritative_timestamp", "aggregator"],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "default_sources",
+          "routes",
+          "default_routes",
+          "source_tokens",
+          "everything_means",
+          "board_refresh",
+          "note"
+        ],
+        "type": "object"
+      },
+      "title": "List every route the server can search"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "allow_unfiltered": {
+            "type": "boolean"
+          },
+          "company": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "include_unclassified": {
+            "type": "boolean"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "offset": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "name": "catalog_boards",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "catalog": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "catalog_exported": {
+            "type": "string"
+          },
+          "catalog_version": {
+            "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "industries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "boards": {
+                  "type": "number"
+                },
+                "industry": {
+                  "type": "string"
+                }
+              },
+              "required": ["industry", "boards"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": ["number", "null"]
+          },
+          "next_offset": {
+            "type": ["number", "null"]
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "offset": {
+            "type": ["number", "null"]
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["boards", "total"],
+        "type": "object"
+      },
+      "title": "List ATS boards to expand, without search"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["sites"],
+        "type": "object"
+      },
+      "name": "scan_site",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "boards": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "source": {
+                        "type": "string"
+                      },
+                      "token": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["source", "token"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "elapsed_ms": {
+                  "type": "number"
+                },
+                "pages_read": {
+                  "type": "number"
+                },
+                "scripts_read": {
+                  "type": "number"
+                },
+                "site": {
+                  "type": "string"
+                }
+              },
+              "required": ["site", "boards"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["sites", "boards", "warnings", "next_step"],
+        "type": "object"
+      },
+      "title": "Find a company's ATS from its website"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "follow": {
+            "type": "boolean"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "include_undated": {
+            "type": "boolean"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": ["urls"],
+        "type": "object"
+      },
+      "name": "expand_career_page",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "elapsed_ms": {
+                  "type": "number"
+                },
+                "pages_followed": {
+                  "type": "number"
+                },
+                "postings_seen": {
+                  "type": "number"
+                },
+                "returned": {
+                  "type": "number"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["url", "postings_seen", "returned", "pages_followed", "elapsed_ms"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "warnings", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Read an employer's own careers page"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "budget_ms": {
+            "exclusiveMinimum": 0,
+            "maximum": 120000,
+            "type": "integer"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 8760,
+            "type": "integer"
+          },
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "widen_roles": {
+            "type": "boolean"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "vendor_search",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "exhausted": {
+                "type": "boolean"
+              },
+              "per_platform": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "exhausted": {
+                      "type": "boolean"
+                    },
+                    "failed": {
+                      "type": "boolean"
+                    },
+                    "jobs": {
+                      "type": "number"
+                    },
+                    "queries": {
+                      "type": "number"
+                    },
+                    "warnings": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
+                  "type": "object"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "platforms": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "queries": {
+                "type": "number"
+              }
+            },
+            "required": ["queries", "platforms", "elapsed_ms", "exhausted"],
+            "type": "object"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["jobs", "boards", "warnings", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Search whole ATS platforms at once"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "concurrency": {
+            "exclusiveMinimum": 0,
+            "maximum": 16,
+            "type": "integer"
+          },
+          "country": {
+            "type": "string"
+          },
+          "exhaustive": {
+            "type": "boolean"
+          },
+          "freshness_hours": {
+            "exclusiveMinimum": 0,
+            "maximum": 26280,
+            "type": "integer"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "boolean"
+          },
+          "role_breadth": {
+            "enum": ["near", "broad"],
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "widen_roles": {
+            "type": "boolean"
+          }
+        },
+        "required": ["roles"],
+        "type": "object"
+      },
+      "name": "deep_sweep",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "active_sweeps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "call_instead": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "sweep_id": {
+            "type": "string"
+          }
+        },
+        "required": ["status"],
+        "type": "object"
+      },
+      "title": "Sweep every catalogued board (long-running)"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "since": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sweep_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "sweep_results",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "apply_url": {
+                  "type": "string"
+                },
+                "company": {
+                  "type": "string"
+                },
+                "freshness_confidence": {
+                  "enum": ["high", "medium", "low"],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "posted_at": {
+                  "type": ["string", "null"]
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "salary": {
+                  "type": ["string", "null"]
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workplace": {
+                  "anyOf": [
+                    {
+                      "enum": ["remote", "hybrid", "onsite"],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "company",
+                "location",
+                "remote",
+                "workplace",
+                "posted_at",
+                "freshness_confidence",
+                "source",
+                "apply_url",
+                "snippet",
+                "salary"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "boards_read": {
+                "type": "number"
+              },
+              "duplicates": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "exhaustive": {
+                "type": "boolean"
+              },
+              "filter_contract": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "found": {
+                "type": "number"
+              },
+              "legs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "candidates": {
+                      "type": "number"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "elapsed_ms": {
+                      "type": "number"
+                    },
+                    "finished_at": {
+                      "type": "number"
+                    },
+                    "jobs": {
+                      "type": "number"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "leg": {
+                      "type": "string"
+                    },
+                    "rate_limited": {
+                      "type": "boolean"
+                    },
+                    "requests": {
+                      "type": "number"
+                    },
+                    "started_at": {
+                      "type": "number"
+                    },
+                    "state": {
+                      "enum": ["pending", "running", "complete", "capped", "failed", "skipped"],
+                      "type": "string"
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["leg", "label", "state"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "merged": {
+                "type": "number"
+              },
+              "roles": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "slice_total": {
+                "type": "number"
+              },
+              "superseded": {
+                "type": "number"
+              },
+              "throttle_recovered": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "throttled": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "roles",
+              "boards_read",
+              "slice_total",
+              "found",
+              "elapsed_ms",
+              "exhaustive",
+              "superseded",
+              "duplicates",
+              "merged",
+              "legs"
+            ],
+            "type": "object"
+          },
+          "next_cursor": {
+            "type": "number"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "search_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["id", "search_id", "status", "jobs", "warnings", "next_cursor", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Read what a sweep has found so far"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "per_query": {
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "type": "integer"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "validate": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "name": "discover_hacker_news",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "candidates": {
+                "type": "number"
+              },
+              "comments": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "queries": {
+                "type": "number"
+              },
+              "rejected": {
+                "type": "number"
+              },
+              "succeeded": {
+                "type": "number"
+              }
+            },
+            "required": ["queries", "succeeded", "comments", "candidates", "rejected", "elapsed_ms"],
+            "type": "object"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["boards", "warnings", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Find boards named in Hacker News comments"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "feeds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_pages": {
+            "exclusiveMinimum": 0,
+            "maximum": 20,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "discover_bluesky",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "boards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": ["source", "token"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "candidates": {
+                "type": "number"
+              },
+              "elapsed_ms": {
+                "type": "number"
+              },
+              "feeds": {
+                "type": "number"
+              },
+              "posts": {
+                "type": "number"
+              },
+              "rejected": {
+                "type": "number"
+              },
+              "requests": {
+                "type": "number"
+              },
+              "succeeded": {
+                "type": "number"
+              }
+            },
+            "required": ["feeds", "requests", "succeeded", "posts", "candidates", "rejected", "elapsed_ms"],
+            "type": "object"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["boards", "warnings", "meta", "next_step"],
+        "type": "object"
+      },
+      "title": "Find boards people are posting about on Bluesky"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "directive": {
+            "enum": ["broaden", "narrow", "more_recent"],
+            "type": "string"
+          },
+          "previous_input": {
+            "properties": {
+              "catalog_budget_ms": {
+                "exclusiveMinimum": 0,
+                "maximum": 120000,
+                "type": "integer"
+              },
+              "catalog_country": {
+                "type": "string"
+              },
+              "catalog_industry": {
+                "type": "string"
+              },
+              "exclude": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "freshness_hours": {
+                "exclusiveMinimum": 0,
+                "maximum": 8760,
+                "type": "integer"
+              },
+              "full_sweep": {
+                "type": "boolean"
+              },
+              "keywords": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "limit": {
+                "exclusiveMinimum": 0,
+                "maximum": 50,
+                "type": "integer"
+              },
+              "location": {
+                "type": "string"
+              },
+              "remote": {
+                "type": "boolean"
+              },
+              "role_breadth": {
+                "enum": ["near", "broad"],
+                "type": "string"
+              },
+              "roles": {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "seniority": {
+                "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
+                "type": "string"
+              },
+              "sources": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "use_catalog": {
+                "type": "boolean"
+              },
+              "vendor_budget_ms": {
+                "exclusiveMinimum": 0,
+                "maximum": 120000,
+                "type": "integer"
+              }
+            },
+            "required": ["roles"],
+            "type": "object"
+          }
+        },
+        "required": ["previous_input", "directive"],
+        "type": "object"
+      },
+      "name": "refine_search",
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "input": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "next_step": {
+            "type": "string"
+          }
+        },
+        "required": ["input", "changes", "next_step"],
+        "type": "object"
+      },
+      "title": "Adjust a previous search"
+    }
+  ]
+}
