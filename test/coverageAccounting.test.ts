@@ -29,6 +29,8 @@ async function catalogLeg(outcomes: Record<string, Outcome[]>): Promise<LegStatu
   const handle = store.start(
     input,
     createSweepRunner(input, {
+      // No real board refresh in the background: it would outlive the test and touch shared state.
+      boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
       catalog: rows,
       expand: async ({ boards }: { boards: Array<{ source: string; token: string }> }) => {
         const report = boards.map((board) => {
@@ -96,6 +98,7 @@ for (const [truncated, state] of [
     const handle = store.start(
       input,
       createSweepRunner(input, {
+        boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
         catalog: [],
         vendorSearch: (async () => ({
           jobs: [],

@@ -901,6 +901,8 @@ test("a report from a sweep whose boards all refused the read carries the covera
     const handle = startSweep(
       input as never,
       createSweepRunner(input as never, {
+        // No real board refresh in the background: it would outlive the test and touch shared state.
+        boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
         catalog: ["one", "two"].map((token) => ({
           name: token,
           source: "greenhouse",
