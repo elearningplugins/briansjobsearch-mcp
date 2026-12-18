@@ -1,18 +1,10 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
-  // Every way the code is run: the two executables, the package's public entry, tests and their preload/stub helpers, and the maintenance scripts that npm scripts invoke.
-  "entry": [
-    "src/mcp/index.ts",
-    "src/cli/index.ts",
-    "src/core/findJobs.ts",
-    "scripts/*.ts",
-    "scripts/*.mjs",
-    "test/**/*.test.ts",
-    "test/helpers/*.ts",
-  ],
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // The two executables and the public entry come from package.json; these are the rest: tests, their preload and stub helpers, and the maintenance scripts npm scripts invoke.
+  "entry": ["scripts/*.ts", "scripts/*.mjs", "test/**/*.test.ts", "test/helpers/*.ts"],
   "project": ["src/**/*.ts", "scripts/**/*.{ts,mjs}", "test/**/*.ts"],
-  // Stryker's command runner ships inside @stryker-mutator/core; it is not a package to list. The two @emnapi packages are peers of the resolver's optional WASM fallback that npm ci on Linux demands in the lockfile but a macOS install never records.
-  "ignoreDependencies": ["@stryker-mutator/command-runner", "@emnapi/core", "@emnapi/runtime"],
+  // The two @emnapi packages are peers of the resolver's optional WASM fallback that npm ci on Linux demands in the lockfile but a macOS install never records.
+  "ignoreDependencies": ["@emnapi/core", "@emnapi/runtime"],
   // Dependency and file hygiene fails the check; unused exports are reported for review until the public surface is documented (issue #109, phase 5).
   "rules": {
     "exports": "warn",
