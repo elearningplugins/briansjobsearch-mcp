@@ -238,6 +238,9 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       throttled
         ? `${throttled} of ${result.meta.slice_total} catalogued boards were still refused with HTTP 429`
         : undefined,
+      result.meta.boards_partial
+        ? `${result.meta.boards_partial} of ${result.meta.slice_total} catalogued boards were read only in part`
+        : undefined,
     ].filter((gap): gap is string => Boolean(gap));
     const detail = gaps.length ? gaps.join("; ") : undefined;
     // Failed when boards were attempted and not one answered: a leg that learned nothing is not a partial read.
