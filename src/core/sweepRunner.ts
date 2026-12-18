@@ -104,6 +104,8 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
             remote: input.remote,
             widen_roles: input.widen_roles ?? false,
             limit: 200,
+            // The stream keeps separate requisitions apart, so the index must hand each one over.
+            group_requisitions: false,
           }),
         );
         for (const job of vendor.jobs) onJob(job);

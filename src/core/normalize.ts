@@ -55,6 +55,13 @@ export const POSTING_ID_PARAMS = [
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Workable's posting shortcode from apply.workable.com/<account>/j/<code> or /j/<code>, which has no long digit run for the generic rule to find. */
+function workableShortcode(url: URL): string | null {
+  if (!url.hostname.toLowerCase().endsWith(".workable.com")) return null;
+  const match = /\/j\/([a-z0-9]{6,})(?:\/|$)/i.exec(url.pathname);
+  return match ? match[1]!.toLowerCase() : null;
+}
+
 /** The posting's own id as the URL states it, from an identity parameter or the path, or null when the URL carries none. */
 export function postingIdOf(raw: string): string | null {
   let url: URL;
@@ -66,6 +73,8 @@ export function postingIdOf(raw: string): string | null {
   for (const [key, value] of url.searchParams) {
     if (POSTING_ID_PARAMS.includes(key.toLowerCase()) && value.trim()) return value.trim().toLowerCase();
   }
+  const workable = workableShortcode(url);
+  if (workable) return workable;
   const segments = url.pathname.split("/").filter(Boolean).reverse();
   for (const segment of segments.slice(0, 3)) {
     if (UUID.test(segment) || /^\d+$/.test(segment)) return segment.toLowerCase();

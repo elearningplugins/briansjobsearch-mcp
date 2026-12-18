@@ -79,7 +79,7 @@ test("a posting that gains a fuzzy key does not open a second slot", () => {
   const stream = new JobStream();
   stream.add(job({ company: "", title: "" }));
   stream.add(job());
-  stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  stream.add(job({ apply_url: "https://acme.com/careers/qa", source: "careers-pages" }));
   assert.equal(stream.jobs.length, 1);
 });
 
@@ -177,7 +177,7 @@ test("a record bridging two identities merges the slots it proves are one", () =
   assert.equal(stream.jobs.length, 2, "two roads, not yet known to meet");
 
   // The bridging record: slot 0's URL and slot 1's identity.
-  const result = stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  const result = stream.add(job({ apply_url: "https://acme.com/careers/qa", source: "careers-pages" }));
   assert.equal(result.outcome, "merged");
   assert.equal(stream.jobs.length, 1, "one posting, once");
   assert.equal(stream.merged, 1);
@@ -199,7 +199,7 @@ test("merging never shifts a job into a position a cursor has passed", () => {
   stream.add(job({ company: "Beta", title: "Dev", apply_url: "https://boards.greenhouse.io/beta/jobs/9" }));
   const cursorAfterThree = stream.length;
 
-  stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  stream.add(job({ apply_url: "https://acme.com/careers/qa", source: "careers-pages" }));
   assert.deepEqual(stream.since(cursorAfterThree), [], "no already-read job is handed over again");
   assert.equal(stream.length, cursorAfterThree, "a merge retires a slot, it does not add one");
   assert.deepEqual(stream.jobs.map((j) => j.company).sort(), ["Acme", "Beta"]);
@@ -217,7 +217,7 @@ test("a later arrival matching a retired slot's key lands on the survivor", () =
     }),
   );
   stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
-  stream.add(job({ apply_url: "https://acme.com/careers/qa" }));
+  stream.add(job({ apply_url: "https://acme.com/careers/qa", source: "careers-pages" }));
   const again = stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
   assert.equal(again.index, 0, "the retired slot's keys point at the survivor");
   assert.equal(stream.jobs.length, 1);
@@ -235,7 +235,7 @@ test("the stream and batch dedupe agree on the bridging case", async () => {
       source: "careers-pages",
     }),
     job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }),
-    job({ apply_url: "https://acme.com/careers/qa" }),
+    job({ apply_url: "https://acme.com/careers/qa", source: "careers-pages" }),
   ];
   const stream = new JobStream();
   for (const arrival of arrivals) stream.add(arrival);
@@ -299,7 +299,7 @@ test("the stream reports gapped cursors after a merge retires a slot", async () 
   );
   publish!(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
   publish!(job({ company: "Beta", title: "Dev", apply_url: "https://boards.greenhouse.io/beta/jobs/9" }));
-  publish!(job({ apply_url: "https://acme.com/careers/qa" }));
+  publish!(job({ apply_url: "https://acme.com/careers/qa", source: "careers-pages" }));
 
   const view = getSweep(handle.id)!;
   assert.equal(view.jobs.length, 2);

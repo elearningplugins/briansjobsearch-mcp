@@ -273,6 +273,8 @@ async function runPipeline(
         widen_roles: true,
         // On a clock, for the same reason the sweep is: the request cap bounds how many requests this makes, not how long they take, and a leg that overruns the host's deadline returns nothing at all.
         budget_ms: input.vendor_budget_ms ?? VENDOR_BUDGET_MS,
+        // Grouped after liveness, below, so a dead requisition cannot hide a live one.
+        group_requisitions: false,
         limit: Math.max(limit * 2, 50),
       });
       // The index answers for both platforms at once, so a caller who named only one of them still has to be given only that one.
@@ -449,6 +451,8 @@ async function runPipeline(
         exclude: input.exclude,
         remote: input.remote,
         limit: Math.max(limit * 2, 50),
+        // Grouped after liveness, below, so a dead requisition cannot hide a live one.
+        group_requisitions: false,
       });
       boardJobs = expanded.jobs;
       log.info("expanded boards during find", {
@@ -518,7 +522,7 @@ async function runPipeline(
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(
-      `${unverifiedLive} of the returned posting(s) could not be liveness-checked because the host refused the check: ` +
+      `${unverifiedLive} of the returned posting(s) could not be liveness-checked, because the host refused the check or the link redirected to a page that shows the title but not the posting: ` +
         `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`,
     );
   }
