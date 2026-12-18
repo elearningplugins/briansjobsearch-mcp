@@ -25,6 +25,8 @@ import { renderReport, snapWindow } from "../report/html.js";
 import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
+import { CliUsageError, numberFlag, parseArgs, stringFlag, type Flags } from "./args.js";
+import { expandInputFromFlags, remoteFlag } from "./inputs.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
 
@@ -33,6 +35,8 @@ Usage:
   bjs plan --roles "Product Manager"           # print the search plan as JSON
   bjs verify --urls "https://...,https://..."   # or pipe URLs on stdin
   bjs expand --urls "https://jobs.ashbyhq.com/acme/..." --freshness 24
+  bjs expand --companies "Second Nature" --roles "QA Engineer" --remote
+  bjs expand --boards ashby:acme,greenhouse:globex --no-remote
   bjs catalog --sources ashby --country "united states" --industry "computer software"
   bjs catalog --company "Second Nature"        # board tokens without a search
   bjs scan numentica.com                       # which ATS does this company use?
@@ -57,6 +61,7 @@ Options for \`find\`:
   --catalog-budget <ms>  How long the catalog sweep may spend. Default 12000.
   --catalog-country <t>  e.g. "united states". Narrows the catalog slice.
   --catalog-industry <t> e.g. "computer software". Narrows it further.
+  --include-unclassified Keep catalog boards with no recorded country or industry.
   --json                 Print the raw result object instead of a readable list.
 
 Options for \`sweep\`:
@@ -75,6 +80,14 @@ Options for \`sweep\`:
   --offset <n>           Resume a sweep that was interrupted.
   --freshness <hours>    Default 24. Use a wide window to hunt a title.
   --widen                Also match adjacent titles.
+  --remote / --no-remote Keep only remote, or only non-remote, postings.
+
+Options for \`expand\`:
+  --urls <a,b>           Posting or board URLs (also read from stdin or as arguments).
+  --boards <s:t,...>     Boards as source:token, e.g. ashby:acme.
+  --companies <a,b>      Employer names to resolve to boards.
+  --roles, --keywords, --exclude, --freshness, --limit, --remote, --no-remote
+                         Filters, as expand_boards takes them over MCP.
 
 Options for \`catalog\`:
   --sources <a,b>        ATS platforms to draw boards from.
@@ -99,23 +112,6 @@ Environment:
   BJS_LOG_LEVEL    silent|error|warn|info|debug. Logs go to stderr.
 `;
 
-function parseArgs(argv: string[]): Record<string, string | boolean> {
-  const flags: Record<string, string | boolean> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (!token.startsWith("--")) continue;
-    const key = token.slice(2);
-    const next = argv[i + 1];
-    if (next && !next.startsWith("--")) {
-      flags[key] = next;
-      i++;
-    } else {
-      flags[key] = true;
-    }
-  }
-  return flags;
-}
-
 const list = (value: unknown): string[] | undefined =>
   typeof value === "string"
     ? value
@@ -124,26 +120,30 @@ const list = (value: unknown): string[] | undefined =>
         .filter(Boolean)
     : undefined;
 
-function inputFromFlags(flags: Record<string, string | boolean>): FindJobsInput {
+const SENIORITY = ["intern", "junior", "mid", "senior", "lead", "staff", "director"] as const;
+
+function inputFromFlags(flags: Flags): FindJobsInput {
   const roles = list(flags.roles);
-  if (!roles?.length) {
-    process.stderr.write("error: --roles is required\n\n" + USAGE);
-    process.exit(2);
+  if (!roles?.length) throw new CliUsageError("--roles is required");
+  const seniority = stringFlag(flags, "seniority");
+  if (seniority !== undefined && !(SENIORITY as readonly string[]).includes(seniority)) {
+    throw new CliUsageError(`--seniority must be one of ${SENIORITY.join("|")}, got "${seniority}"`);
   }
   return {
     roles,
     keywords: list(flags.keywords),
-    location: typeof flags.location === "string" ? flags.location : undefined,
-    remote: flags["no-remote"] ? false : flags.remote ? true : undefined,
-    freshness_hours: flags.freshness ? Number(flags.freshness) : undefined,
-    seniority: typeof flags.seniority === "string" ? flags.seniority : undefined,
+    location: stringFlag(flags, "location"),
+    remote: remoteFlag(flags),
+    freshness_hours: numberFlag(flags, "freshness", { min: 1, max: 24 * 365, integer: true }),
+    seniority: seniority as FindJobsInput["seniority"],
     sources: list(flags.sources),
     exclude: list(flags.exclude),
-    limit: flags.limit ? Number(flags.limit) : undefined,
+    limit: numberFlag(flags, "limit", { min: 1, max: MAX_LIMIT, integer: true }),
     use_catalog: flags["no-catalog"] ? false : undefined,
-    catalog_budget_ms: flags["catalog-budget"] ? Number(flags["catalog-budget"]) : undefined,
-    catalog_country: typeof flags["catalog-country"] === "string" ? flags["catalog-country"] : undefined,
-    catalog_industry: typeof flags["catalog-industry"] === "string" ? flags["catalog-industry"] : undefined,
+    catalog_budget_ms: numberFlag(flags, "catalog-budget", { min: 1, max: 120_000, integer: true }),
+    catalog_country: stringFlag(flags, "catalog-country"),
+    catalog_industry: stringFlag(flags, "catalog-industry"),
+    ...(flags["include-unclassified"] ? { catalog_include_unclassified: true } : {}),
   };
 }
 
@@ -205,7 +205,7 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
-  const flags = parseArgs(rest);
+  const { flags, positionals } = parseArgs(rest);
 
   if (!command || command === "help" || flags.help) {
     process.stdout.write(USAGE);
@@ -261,11 +261,12 @@ async function main() {
         sources: list(flags.sources),
         country: typeof flags.country === "string" ? flags.country : undefined,
         industry: typeof flags.industry === "string" ? flags.industry : undefined,
-        freshness_hours: flags.freshness ? Number(flags.freshness) : undefined,
+        freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }),
         exhaustive: Boolean(flags.all),
-        concurrency: flags.concurrency ? Number(flags.concurrency) : 4,
-        start_offset: flags.offset ? Number(flags.offset) : undefined,
-        limit: flags.limit ? Number(flags.limit) : 200,
+        concurrency: numberFlag(flags, "concurrency", { min: 1, max: 16, integer: true }) ?? 4,
+        start_offset: numberFlag(flags, "offset", { min: 0, integer: true }),
+        limit: numberFlag(flags, "limit", { min: 1, integer: true }) ?? 200,
+        remote: remoteFlag(flags),
         widen_roles: Boolean(flags.widen),
       },
       undefined,
@@ -298,7 +299,7 @@ async function main() {
   }
 
   if (command === "page") {
-    const urls = [...(list(flags.urls) ?? []), ...rest.filter((a) => a.startsWith("http"))];
+    const urls = [...(list(flags.urls) ?? []), ...positionals];
     if (!urls.length) {
       process.stderr.write("error: page needs one or more URLs\n");
       process.exit(2);
@@ -307,9 +308,9 @@ async function main() {
       urls.map((u) =>
         expandCareerPage(u, {
           roles: list(flags.roles),
-          freshness_hours: flags.freshness ? Number(flags.freshness) : 24 * 365,
+          freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }) ?? 24 * 365,
           follow: !flags["no-follow"],
-          limit: flags.limit ? Number(flags.limit) : undefined,
+          limit: numberFlag(flags, "limit", { min: 1, integer: true }),
         }),
       ),
     );
@@ -328,7 +329,7 @@ async function main() {
   }
 
   if (command === "scan") {
-    const sites = [...(list(flags.sites) ?? []), ...rest.filter((a) => !a.startsWith("-"))];
+    const sites = [...(list(flags.sites) ?? []), ...positionals];
     if (!sites.length) {
       process.stderr.write("error: scan needs one or more domains, e.g. `bjs scan numentica.com`\n");
       process.exit(2);
@@ -422,7 +423,7 @@ async function main() {
       } else if (!rows.length) {
         // A miss is not a dead end: the catalog is partial by construction.
         process.stdout.write(
-          `no catalogued board for "${flags.company}" — try \`bjs expand --companies\` or a search\n`,
+          `no catalogued board for "${flags.company}" — try \`bjs expand --companies "${flags.company}"\` or a search\n`,
         );
       } else {
         for (const row of rows)
@@ -439,9 +440,10 @@ async function main() {
       sources: list(flags.sources),
       country: typeof flags.country === "string" ? flags.country : undefined,
       industry: typeof flags.industry === "string" ? flags.industry : undefined,
-      limit: flags.limit ? Number(flags.limit) : undefined,
-      offset: flags.offset ? Number(flags.offset) : undefined,
+      limit: numberFlag(flags, "limit", { min: 0, integer: true }),
+      offset: numberFlag(flags, "offset", { min: 0, integer: true }),
       allow_unfiltered: Boolean(flags["allow-unfiltered"]),
+      include_unclassified: Boolean(flags["include-unclassified"]),
     };
     if (flags.industries) {
       for (const { industry, boards } of catalogIndustries(undefined, filter).slice(0, 40)) {
@@ -467,23 +469,11 @@ async function main() {
   }
 
   if (command === "expand") {
-    const fromFlag = list(flags.urls) ?? [];
-    const fromStdin = process.stdin.isTTY
-      ? []
-      : (await readStdin()).split(/\s+/).filter((line) => /^https?:\/\//.test(line));
-    const urls = [...fromFlag, ...fromStdin];
-    if (!urls.length) {
-      process.stderr.write("error: expand needs --urls or URLs on stdin\n");
-      process.exit(2);
-    }
-    const result = await expandBoards({
-      urls,
-      freshness_hours: flags.freshness ? Number(flags.freshness) : undefined,
-      roles: list(flags.roles),
-      exclude: list(flags.exclude),
-      remote: flags["no-remote"] ? false : undefined,
-      limit: flags.limit ? Number(flags.limit) : undefined,
-    });
+    // Stdin is read only when nothing named the boards, so `bjs expand --companies X` never waits on a terminal.
+    const named = Boolean(flags.urls || flags.boards || flags.companies || positionals.length);
+    const fromStdin =
+      named || process.stdin.isTTY ? [] : (await readStdin()).split(/\s+/).filter((line) => /^https?:\/\//.test(line));
+    const result = await expandBoards(expandInputFromFlags(flags, [...positionals, ...fromStdin]));
     if (flags.json) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     } else {
@@ -498,11 +488,12 @@ async function main() {
   }
 
   if (command === "verify") {
-    const fromFlag = list(flags.urls) ?? [];
+    const fromFlag = [...(list(flags.urls) ?? []), ...positionals];
     // Reading stdin makes `bjs plan ... | your-search | bjs verify` possible.
-    const fromStdin = process.stdin.isTTY
-      ? []
-      : (await readStdin()).split(/\s+/).filter((line) => /^https?:\/\//.test(line));
+    const fromStdin =
+      fromFlag.length || process.stdin.isTTY
+        ? []
+        : (await readStdin()).split(/\s+/).filter((line) => /^https?:\/\//.test(line));
     const urls = [...fromFlag, ...fromStdin];
     if (!urls.length) {
       process.stderr.write("error: verify needs --urls or URLs on stdin\n");
@@ -510,11 +501,11 @@ async function main() {
     }
     const result = await verifyJobs({
       urls,
-      freshness_hours: flags.freshness !== undefined ? Number(flags.freshness) : undefined,
+      freshness_hours: numberFlag(flags, "freshness", { min: 0, integer: true }),
       require_live: flags["no-liveness"] ? false : undefined,
       drop_undated: Boolean(flags["drop-undated"]),
       exclude: list(flags.exclude),
-      limit: flags.limit ? Number(flags.limit) : undefined,
+      limit: numberFlag(flags, "limit", { min: 1, max: 100, integer: true }),
     });
     if (flags.json) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -553,6 +544,10 @@ async function main() {
 }
 
 main().catch((error) => {
+  if (error instanceof CliUsageError) {
+    process.stderr.write(`error: ${error.message}\n\nRun \`bjs help\` for usage.\n`);
+    process.exit(2);
+  }
   process.stderr.write(`bjs failed: ${String(error)}\n`);
   process.exit(1);
 });

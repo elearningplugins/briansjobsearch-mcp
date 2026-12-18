@@ -50,11 +50,22 @@ test("the scraping chain is paced by its most fragile member", async () => {
   assert.ok((provider.minIntervalMs ?? 0) >= 1_500);
 });
 
+test("a default CLI search never attaches to a local browser or browser service it was not told to use", async () => {
+  const probed: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    probed.push(urlOf(input));
+    return Response.json({ webSocketDebuggerUrl: "ws://127.0.0.1:9333/devtools/browser/x" });
+  }) as typeof fetch;
+  const provider = await createProviderAsync({});
+  assert.equal(provider.name, "brave+duckduckgo");
+  assert.ok(!probed.some((url) => /:9333|:7000|:8080|json\/version/.test(url)), probed.join(", "));
+});
+
 test("shouldAutoDetectChromeCdp is false in MCP stdio mode", async () => {
   const { shouldAutoDetectChromeCdp } = await import("../src/providers/index.js");
   assert.equal(shouldAutoDetectChromeCdp({ BJS_MCP_STDIO: "1" }), false);
   assert.equal(shouldAutoDetectChromeCdp({ BJS_MCP_STDIO: "true" }), false);
-  assert.equal(shouldAutoDetectChromeCdp({}), true);
+  assert.equal(shouldAutoDetectChromeCdp({}), false);
   assert.equal(shouldAutoDetectChromeCdp({ BJS_SEARCH_PROVIDER: "chrome" }), true);
 });
 
@@ -81,4 +92,10 @@ test("MCP stdio mode does not auto-select chrome when CDP is listening", async (
     urls.some((url) => url.endsWith("/json/version")),
     false,
   );
+});
+
+test("a local backend is used once its endpoint is configured", async () => {
+  globalThis.fetch = (async () => Response.json({ results: [] })) as typeof fetch;
+  const provider = await createProviderAsync({ BJS_SEARXNG_ENDPOINT: "http://127.0.0.1:8888" });
+  assert.match(provider.name, /searxng/);
 });

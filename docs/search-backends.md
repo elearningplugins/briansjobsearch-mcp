@@ -11,7 +11,11 @@ This file documents the backends for `find_jobs`, the one tool that searches
 *server-side*. It exists for hosts with no web search of their own, and for
 local testing. Configuring it is optional and always has been.
 
-`find_jobs` picks a discovery backend automatically, best first.
+`find_jobs` picks a discovery backend automatically, best first. The three
+local backends (SearXNG, OpenSERP and Chrome) are used only when you configure
+them, by setting their endpoint variable or naming them in `BJS_SEARCH_PROVIDER`.
+A plain search never probes default ports, so it cannot attach to a debug
+browser or dev server that happens to be listening.
 
 **1. The official [Brave Search API](https://api-dashboard.search.brave.com) —
 set `BRAVE_API_KEY` and stop thinking about this.** It is the only backend that
@@ -46,7 +50,7 @@ search:
     - json
 ```
 
-Set `BJS_SEARXNG_ENDPOINT` if it is not on `:8080`, and `BJS_SEARXNG_ENGINES`
+Set `BJS_SEARXNG_ENDPOINT` (for example `http://127.0.0.1:8080`) to use it, and `BJS_SEARXNG_ENGINES`
 (e.g. `google,brave,duckduckgo`) to narrow which engines it queries.
 
 Two honest caveats. It is still a metasearch proxy making requests to Google and
@@ -67,7 +71,7 @@ No API key, and up to **100 organic results per query** rather than the ~10 a
 single rendered SERP page gives — which is exactly what recall across a
 40-source sweep needs. It runs in its own process, so unlike the Chrome backend
 it never borrows a browser window you are working in. Point the server at it
-with `BJS_OPENSERP_ENDPOINT` (it may bind `:7070` rather than `:7000`).
+with `BJS_OPENSERP_ENDPOINT`, for example `http://127.0.0.1:7000` (it may bind `:7070` instead).
 
 Its Google engine is the one worth having, and it is also the one most likely to
 hit a CAPTCHA from a cookieless headless profile on a flagged IP; OpenSERP
@@ -76,7 +80,8 @@ supports proxies and non-headless mode in `config.yaml` for that. Note that its
 harmless, because the authoritative ATS timestamps are what actually decide.
 
 **4. A local Chrome over the DevTools Protocol.** Start any Chrome with a
-debugging port and the server drives it:
+debugging port, set `BJS_CDP_ENDPOINT=http://127.0.0.1:9333` (or
+`BJS_SEARCH_PROVIDER=chrome`), and the server drives it:
 
 ```bash
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \

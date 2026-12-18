@@ -14,6 +14,8 @@ const ENTRY = resolve(fileURLToPath(new URL("../src/mcp/index.js", import.meta.u
 function binUnderTest(): string {
   const installed = process.env.BJS_SMOKE_BIN?.trim();
   if (installed) return installed;
+  // Windows needs privileges for a symlink, and npm links a .cmd shim there instead, which CI exercises through BJS_SMOKE_BIN.
+  if (process.platform === "win32") return ENTRY;
   const bin = join(tempDir("bjs installed bin "), "node_modules", ".bin");
   mkdirSync(bin, { recursive: true });
   const link = join(bin, "briansjobsearch-mcp");
@@ -25,7 +27,13 @@ function binUnderTest(): string {
 async function handshake(
   bin: string,
 ): Promise<{ messages: Array<Record<string, unknown>>; stderr: string; code: number | null }> {
-  const child = spawn(bin, [], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, BJS_LOG_LEVEL: "silent" } });
+  const env = { ...process.env, BJS_LOG_LEVEL: "silent" };
+  // A .cmd shim runs only through the shell, quoted for the space in its path; a bare .js entry runs under this node.
+  const child = bin.endsWith(".js")
+    ? spawn(process.execPath, [bin], { stdio: ["pipe", "pipe", "pipe"], env })
+    : /\.cmd$/i.test(bin)
+      ? spawn(`"${bin}"`, [], { stdio: ["pipe", "pipe", "pipe"], env, shell: true })
+      : spawn(bin, [], { stdio: ["pipe", "pipe", "pipe"], env });
   let stdout = "";
   let stderr = "";
   child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
