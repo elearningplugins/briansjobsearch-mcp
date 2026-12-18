@@ -5,6 +5,7 @@ import { findJobs } from "../src/core/findJobs.js";
 import type { SearchProvider } from "../src/providers/index.js";
 import { RateLimitedError } from "../src/core/http.js";
 import type { Job } from "../src/core/types.js";
+import { urlOf } from "./helpers/urlOf.js";
 
 // The Wellfound role-page leg is a default leg now (#73).
 const stubWellfound = async () => ({
@@ -626,4 +627,44 @@ test("find_jobs retains structured remote page assertions when titles mention on
   } finally {
     globalThis.fetch = original;
   }
+});
+
+// Staff review finding 10: a refused liveness check reached meta.unverified_urls but not the job, so a report rendered from find_jobs showed it as confirmed.
+test("find_jobs marks each returned job with its own link status", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    new Response("<h1>Staff Quality Assurance Engineer</h1> Apply", {
+      status: urlOf(input).includes("refuses") ? 403 : 200,
+    })) as typeof fetch;
+  const { sweep } = stubSweep([catalogJob("refuses"), catalogJob("answers")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    {
+      provider: emptyProvider,
+      wellfound: stubWellfound,
+      vendorSearch: stubVendor().vendorSearch,
+      sweep,
+    },
+  );
+  const status = Object.fromEntries(result.jobs.map((job) => [job.company, job.link_status]));
+  assert.deepEqual(status, { refuses: "unconfirmed", answers: "confirmed" });
+  assert.deepEqual(result.meta.unverified_urls, ["https://jobs.ashbyhq.com/refuses/1"]);
+});
+
+test("find_jobs marks jobs unchecked when the liveness pass is skipped", async () => {
+  const { sweep } = stubSweep([catalogJob("second-nature")]);
+  const result = await findJobs(
+    { roles: ["QA Engineer"] },
+    {
+      provider: emptyProvider,
+      skipLiveness: true,
+      wellfound: stubWellfound,
+      vendorSearch: stubVendor().vendorSearch,
+      sweep,
+    },
+  );
+  assert.equal(result.jobs[0]?.link_status, "unchecked");
 });

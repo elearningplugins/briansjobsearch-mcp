@@ -40,6 +40,41 @@ export function normalizeUrl(raw: string): string {
   return url.toString();
 }
 
+/** Query parameters that name one posting; losing one in a redirect means the posting is no longer what the page shows. */
+export const POSTING_ID_PARAMS = [
+  "gh_jid",
+  "jobid",
+  "job_id",
+  "jid",
+  "requisitionid",
+  "req_id",
+  "reqid",
+  "postingid",
+  "posting_id",
+];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The posting's own id as the URL states it, from an identity parameter or the path, or null when the URL carries none. */
+export function postingIdOf(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  for (const [key, value] of url.searchParams) {
+    if (POSTING_ID_PARAMS.includes(key.toLowerCase()) && value.trim()) return value.trim().toLowerCase();
+  }
+  const segments = url.pathname.split("/").filter(Boolean).reverse();
+  for (const segment of segments.slice(0, 3)) {
+    if (UUID.test(segment) || /^\d+$/.test(segment)) return segment.toLowerCase();
+    const run = /(\d{4,})/.exec(segment);
+    if (run) return run[1]!;
+  }
+  return null;
+}
+
 export function jobId(applyUrl: string): string {
   return createHash("sha256").update(normalizeUrl(applyUrl)).digest("hex").slice(0, 16);
 }

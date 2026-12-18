@@ -183,3 +183,37 @@ test("filterLive carries the rate-limited count out of the batch", async () => {
   assert.equal(outcome.blocked, 2);
   assert.equal(outcome.rateLimited, 1);
 });
+
+// Staff review finding 11: a 200 landing page reached from /careers?gh_jid=123 at /careers was counted as the live posting, because the path had not changed.
+for (const param of ["gh_jid", "jobId"]) {
+  test(`a redirect that drops ${param} to a page without the posting is not live`, async () => {
+    const from = `https://acme.com/careers?${param}=123456`;
+    stubFetch({ [from]: { body: "<h1>Join Acme</h1> See all our openings", url: "https://acme.com/careers" } });
+    const verdict = await checkLiveness(from, "Senior SDET");
+    assert.equal(verdict.live, false);
+    assert.match(verdict.reason ?? "", /123456/);
+  });
+}
+
+test("a page that still shows the posting after losing its parameter is live", async () => {
+  const from = "https://acme.com/careers?gh_jid=123456";
+  stubFetch({ [from]: { body: "<h1>Senior SDET</h1> Apply now", url: "https://acme.com/careers" } });
+  assert.equal((await checkLiveness(from, "Senior SDET")).live, true);
+});
+
+test("a canonical redirect that moves the id into the path is live", async () => {
+  const from = "https://acme.com/careers?gh_jid=123456";
+  stubFetch({ [from]: { body: "<h1>Join us</h1> Apply now", url: "https://acme.com/careers/jobs/123456" } });
+  assert.equal((await checkLiveness(from, "Senior SDET")).live, true);
+});
+
+test("dropping only tracking parameters is not treated as losing the posting", async () => {
+  const from = "https://jobs.lever.co/acme/4f1c2b7e-8a9d-4c3b-9e2f-1a2b3c4d5e6f?utm_source=x&lever-source=y";
+  stubFetch({
+    [from]: {
+      body: "<h1>Join us</h1> Apply now",
+      url: "https://jobs.lever.co/acme/4f1c2b7e-8a9d-4c3b-9e2f-1a2b3c4d5e6f",
+    },
+  });
+  assert.equal((await checkLiveness(from)).live, true);
+});

@@ -629,3 +629,25 @@ test("alternate links sit above the card-wide title link so they can be clicked"
   });
   assert.match(html, /\.also a \{[^}]*position: relative;[^}]*z-index: 1/);
 });
+
+// Staff review finding 16: passthrough let a string stand in for the list, and the renderer failed inside .filter.
+test("an alternate_urls value that is not a list is ignored rather than crashing the render", () => {
+  const html = renderReport({
+    jobs: [job({ alternate_urls: "https://evil.example/x" as never })],
+    now: NOW,
+    title: "QA",
+    window: "all",
+  });
+  assert.doesNotMatch(html, /Also posted/);
+});
+
+test("an alternate that is also passed as its own row is shown once, as that row", () => {
+  const second = job({ id: "two", apply_url: "https://boards.greenhouse.io/acme/jobs/2", title: "Different role" });
+  const html = renderReport({
+    jobs: [job({ alternate_urls: [second.apply_url] }), second],
+    now: NOW,
+    title: "QA",
+    window: "all",
+  });
+  assert.equal((html.match(/acme\/jobs\/2"/g) ?? []).length, 1);
+});

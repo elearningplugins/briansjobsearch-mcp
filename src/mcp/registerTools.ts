@@ -298,19 +298,15 @@ const VERIFY_JOBS_DESCRIPTION = [
 ].join("\n");
 
 const FIND_JOBS_DESCRIPTION = [
-  "Run the Brian's Job Search methodology end to end and return finished job postings: fresh, deduplicated, and checked to still be live where the host allowed the check. Searches company applicant tracking systems directly (Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more).",
+  "Run the Brian's Job Search methodology end to end: search, read every Greenhouse, Lever and Ashby hit back as its whole board (the only way to reach postings published today), read the SmartRecruiters and Workable indexes and the board catalog, then deduplicate, apply the freshness window and check each link. Covers Greenhouse, Lever, Ashby, Workday, iCIMS and ~40 more ATSs.",
   "",
-  "If you have a web search tool of your own, prefer plan_search + verify_jobs — that pair delegates the searching to you and is markedly more reliable. Use find_jobs only when you cannot search the web yourself.",
+  "Prefer plan_search + verify_jobs when you can search the web yourself; use this only when you cannot.",
   "",
-  "Postings land on a company's ATS hours to days before they reach LinkedIn or Indeed, so a 24-hour window here surfaces jobs while few people have applied.",
+  "The catalog leg is bounded by catalog_budget_ms (default 12s): `meta.catalog` says how many boards of its slice were read and `meta.vendor` what the indexes found. Never restate the slice as the number of jobs that exist.",
   "",
-  "Reads the two cross-company platform indexes (SmartRecruiters and Workable) and the board catalog as well as searching, which is what makes this route usable when search is rate-limited or returns nothing: the indexes answer for every company on those platforms in one request each, and the catalog names board tokens outright, so a run whose searches came back empty can still return jobs. `meta.vendor` says what the indexes cost and found. It is bounded by a clock (catalog_budget_ms, default 12s) and reports what it read — `meta.catalog` says how many of how many boards, and whether the slice was exhausted. Never restate that slice as the number of jobs that exist.",
+  "Resume workflow: read the resume yourself, derive target titles (adjacent ones too), seniority, skills and location, call this with freshness_hours: 24, then present the best few with a one-line fit rationale and the apply_url on its own line.",
   "",
-  "Runs the whole methodology itself, board expansion included: every Greenhouse, Lever and Ashby hit is read back as a whole board with authoritative timestamps, which is what makes postings published today reachable at all. Search ranking alone cannot see them. Pass expand_boards: false only to reproduce a search-only result.",
-  "",
-  "Resume workflow: read the user's resume yourself, derive likely target titles (including adjacent ones), seniority, key skills and location preference, then call this tool with freshness_hours: 24. Rank the results against the resume and present the best few with a one-line fit rationale and the apply_url on its own line so it is trivial to copy.",
-  "",
-  'Every apply_url has been checked to still resolve to a live posting, except those `meta.unverified_urls` names — the host refused to confirm them, so call those links unconfirmed. posted_at is only trustworthy when freshness_confidence is "high" (an authoritative ATS timestamp); "low" means no timestamp could be verified — say so rather than implying the job is fresh. Never present a job this tool did not return.',
+  'Each job\'s link_status says whether its link was confirmed live, the host refused the check ("unconfirmed") or no check ran ("unchecked"); call anything but "confirmed" unconfirmed. posted_at is trustworthy only when freshness_confidence is "high"; "low" means the date is unknown, so say so. Never present a job this tool did not return.',
 ].join("\n");
 
 const discoverWellfoundShape = {
@@ -358,6 +354,8 @@ const jobShape = z
     apply_url: z.string(),
     snippet: z.string().optional(),
     salary: z.string().nullable().optional(),
+    link_status: z.enum(["confirmed", "unconfirmed", "unchecked"]).optional(),
+    alternate_urls: z.array(z.string()).optional(),
   })
   .passthrough();
 

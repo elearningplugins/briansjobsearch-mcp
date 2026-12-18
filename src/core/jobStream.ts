@@ -1,5 +1,5 @@
 /** One logical posting, published once, whichever leg found it. */
-import { authority, withAlternates } from "./dedupe.js";
+import { authority, sameRequisition, withAlternates } from "./dedupe.js";
 import { fuzzyKey, normalizeUrl } from "./normalize.js";
 import type { Job } from "./types.js";
 
@@ -100,6 +100,8 @@ export class JobStream {
       .find((slot) => slot !== undefined);
     const held = at === undefined ? null : this.slots[at];
     if (at === undefined || !held) return undefined;
+    // Pay belongs to one requisition: a label match with a different requisition is not this job.
+    if (!sameRequisition(held, job)) return undefined;
     // The stream may hold a better copy from another leg, so only the pay is carried across, and never over pay already stated.
     const next = held === job ? job : held.salary || !job.salary ? held : { ...held, salary: job.salary };
     if (next === held && held !== job) return undefined;
@@ -127,15 +129,24 @@ export class JobStream {
   add(job: Job): AddResult {
     const keys = jobKeys(job);
     // Every matching slot, not the first: a record carrying URL A and identity B proves the slot holding A and the slot holding B were always one posting, and stopping at the first match left both of them published.
+    // A slot reached only through the label but holding a different requisition on the employer's ATS is a separate job, not a duplicate.
     const matched = [
-      ...new Set(keys.map((key) => this.index.get(key)).filter((at): at is number => at !== undefined)),
+      ...new Set(
+        keys
+          .map((key) => this.index.get(key))
+          .filter((at): at is number => at !== undefined)
+          .filter((at) => {
+            const held = this.slots[at];
+            return !held || sameRequisition(held, job);
+          }),
+      ),
     ].sort((a, b) => a - b);
 
     if (!matched.length) {
       const at = this.slots.length;
       this.slots.push(job);
-      // Both keys point at the slot, so the next arrival matches by whichever road it came in on.
-      for (const key of keys) this.index.set(key, at);
+      // Both keys point at the slot, so the next arrival matches by whichever road it came in on; a label already held by a separate requisition keeps pointing there.
+      for (const key of keys) if (!this.index.has(key)) this.index.set(key, at);
       return { outcome: "added", index: at };
     }
 

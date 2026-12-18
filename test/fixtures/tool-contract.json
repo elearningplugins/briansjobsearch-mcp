@@ -99,6 +99,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -110,6 +116,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -796,6 +806,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -807,6 +823,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -1070,6 +1090,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -1081,6 +1107,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -1221,6 +1251,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -1232,6 +1268,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -1839,6 +1879,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -1850,6 +1896,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -1985,6 +2035,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -1996,6 +2052,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -2320,6 +2380,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -2331,6 +2397,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -3017,6 +3087,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -3028,6 +3104,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -3291,6 +3371,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -3302,6 +3388,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -3442,6 +3532,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -3453,6 +3549,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -4135,6 +4235,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -4146,6 +4252,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -4314,6 +4424,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -4325,6 +4441,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
@@ -4581,6 +4701,12 @@
             "items": {
               "additionalProperties": {},
               "properties": {
+                "alternate_urls": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "apply_url": {
                   "type": "string"
                 },
@@ -4592,6 +4718,10 @@
                   "type": "string"
                 },
                 "id": {
+                  "type": "string"
+                },
+                "link_status": {
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {

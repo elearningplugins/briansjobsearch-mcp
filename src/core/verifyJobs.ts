@@ -1,7 +1,7 @@
 import { enrich } from "../enrich/index.js";
 import type { ClosedReason } from "../enrich/types.js";
 import { log } from "../log.js";
-import { dedupe } from "./dedupe.js";
+import { dedupeExact, groupRequisitions } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
 import { mapLimit, withRequestCount, RateLimitedError, BlockedError, TransientError } from "./http.js";
 import { filterLive } from "./liveness.js";
@@ -205,7 +205,8 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   // --- dedupe / exclude ---------------------------------------------------
-  const deduped = dedupe(open).filter((job) => {
+  // Exact duplicates only: separate requisitions sharing a label stay apart until each has passed its own date and link checks.
+  const deduped = dedupeExact(open).filter((job) => {
     if (!excluded(job, input.exclude ?? [])) return true;
     rejected.push({ url: job.apply_url, reason: "matched an exclude term" });
     return false;
@@ -250,12 +251,17 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
     warnings.push("Liveness checking was disabled; these links have not been confirmed to still work.");
   }
 
-  const jobs = live.slice(0, limit).map((job): Job => ({
-    ...job,
-    link_status: !requireLive ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
-  }));
-  // Counted against what is actually returned, because the limit can cut away the very postings the host refused to confirm.
-  const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
+  // Grouped only now, and only rows with one link status, so a row never shows a link with another requisition's verification.
+  const jobs = groupRequisitions(
+    live.map((job): Job => ({
+      ...job,
+      link_status: !requireLive ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
+    })),
+  ).slice(0, limit);
+  // Counted against what is actually returned, alternates included, because the limit can cut away the very postings the host refused to confirm.
+  const unverifiedUrls = jobs
+    .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
+    .filter((url) => blockedLive.has(url));
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(
