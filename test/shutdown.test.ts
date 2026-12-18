@@ -77,7 +77,19 @@ if (process.platform !== "win32") {
     });
     t.after(() => void child.kill("SIGKILL"));
     const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
-    await wait(500);
+    // Signalled only once the server has answered, so its handlers are certainly installed; a fixed sleep raced startup on a busy machine.
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "sigterm-test", version: "0" } },
+      }) + "\n",
+    );
+    for (let i = 0; i < 200 && !stdout.includes('"id":1'); i++) await wait(25);
+    assert.match(stdout, /"id":1/, "the server answered initialize");
     child.kill("SIGTERM");
     const code = await Promise.race([exited, wait(5_000).then(() => "still running" as const)]);
     if (code === "still running") child.kill("SIGKILL");
