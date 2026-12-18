@@ -318,6 +318,9 @@
                   },
                   "queries": {
                     "type": "number"
+                  },
+                  "truncated": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["queries", "platforms", "elapsed_ms", "exhausted", "jobs_found"],
@@ -530,6 +533,15 @@
               "filter": {
                 "additionalProperties": false,
                 "properties": {
+                  "country": {
+                    "type": "string"
+                  },
+                  "include_unclassified": {
+                    "type": "boolean"
+                  },
+                  "industry": {
+                    "type": "string"
+                  },
                   "limit": {
                     "type": "number"
                   },
@@ -2025,6 +2037,12 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false,
         "properties": {
+          "cursors": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
           "error": {
             "type": "string"
           },
@@ -2599,6 +2617,9 @@
                   },
                   "queries": {
                     "type": "number"
+                  },
+                  "truncated": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["queries", "platforms", "elapsed_ms", "exhausted", "jobs_found"],
@@ -2811,6 +2832,15 @@
               "filter": {
                 "additionalProperties": false,
                 "properties": {
+                  "country": {
+                    "type": "string"
+                  },
+                  "include_unclassified": {
+                    "type": "boolean"
+                  },
+                  "industry": {
+                    "type": "string"
+                  },
                   "limit": {
                     "type": "number"
                   },
@@ -4507,6 +4537,9 @@
               "exhausted": {
                 "type": "boolean"
               },
+              "matched": {
+                "type": "number"
+              },
               "per_platform": {
                 "additionalProperties": {
                   "additionalProperties": false,
@@ -4522,6 +4555,9 @@
                     },
                     "queries": {
                       "type": "number"
+                    },
+                    "truncated": {
+                      "type": "boolean"
                     },
                     "warnings": {
                       "items": {
@@ -4546,9 +4582,15 @@
               },
               "queries": {
                 "type": "number"
+              },
+              "returned": {
+                "type": "number"
+              },
+              "truncated": {
+                "type": "boolean"
               }
             },
-            "required": ["queries", "platforms", "elapsed_ms", "exhausted"],
+            "required": ["queries", "platforms", "elapsed_ms", "exhausted", "matched", "returned", "truncated"],
             "type": "object"
           },
           "next_step": {
@@ -4728,6 +4770,12 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false,
         "properties": {
+          "cursors": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
           "error": {
             "type": "string"
           },

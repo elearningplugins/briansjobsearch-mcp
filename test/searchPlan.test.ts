@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { buildSearchPlan, googleTimeParam } from "../src/core/searchPlan.js";
+import { catalogSliceRows } from "../src/core/catalog.js";
+import { sweepSlicePreview } from "../src/core/catalogSweep.js";
+import { sweepInputFromFindJobs } from "../src/core/sweepRunner.js";
 
 test("the plan reproduces BJS's query shape in site_query", () => {
   const plan = buildSearchPlan({ roles: ["Product Manager"], sources: ["greenhouse"] });
@@ -159,4 +162,47 @@ test("the plan says the catalog is partial, wherever a caller reads it", () => {
   const plan = buildSearchPlan({ roles: ["QA Engineer"] });
   const text = [plan.catalog!.why, plan.catalog!.then, ...plan.guidance].join(" ");
   assert.match(text, /partial|does not know|incomplete/i);
+});
+
+// Staff review finding 9: the catalog step carried only sources, limit and offset, so a nonexistent country still told the caller to read 8,995 Greenhouse rows.
+test("a strict catalog filter that matches no board leaves the catalog step out", () => {
+  const plan = buildSearchPlan({
+    roles: ["QA Engineer"],
+    sources: ["greenhouse"],
+    catalog_country: "atlantis",
+    catalog_include_unclassified: false,
+  });
+  assert.equal(plan.catalog, undefined);
+});
+
+test("the catalog step carries the user's country, industry and inclusion policy", () => {
+  const plan = buildSearchPlan({
+    roles: ["QA Engineer"],
+    sources: ["greenhouse"],
+    catalog_country: "united states",
+    catalog_industry: "computer software",
+    catalog_include_unclassified: false,
+  });
+  assert.deepEqual(plan.catalog?.filter, {
+    sources: ["greenhouse"],
+    country: "united states",
+    industry: "computer software",
+    include_unclassified: false,
+    limit: 50,
+    offset: 0,
+  });
+});
+
+test("the manual catalog step selects the same slice as the automatic sweep", () => {
+  for (const extra of [
+    {},
+    { catalog_country: "united states" },
+    { catalog_country: "united states", catalog_include_unclassified: false },
+  ]) {
+    const input = { roles: ["QA Engineer"], sources: ["greenhouse"], ...extra };
+    const manual = catalogSliceRows(buildSearchPlan(input).catalog!.filter).length;
+    const automatic = sweepSlicePreview(sweepInputFromFindJobs(input)).boards;
+    assert.ok(manual > 0, JSON.stringify(extra));
+    assert.equal(manual, automatic, JSON.stringify(extra));
+  }
 });
