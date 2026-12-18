@@ -7,6 +7,7 @@ import { decodeEntities } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
 import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
+import { currentDeadline } from "./deadline.js";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
 import { classifyWorkplace, countryFromAlpha2, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
@@ -3354,8 +3355,18 @@ function fillSnippet(job: Job, text: string): void {
   if (cleaned) job.snippet = cleaned.slice(0, 300);
 }
 
+/** A copy of a job that attachSalaries can still trace to the board it was read from. */
+export function enrichableCopy(job: Job): Job {
+  const copy = { ...job };
+  const board = boardForJob.get(job);
+  if (board) boardForJob.set(copy, board);
+  return copy;
+}
+
 export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, BoardRef>): Promise<void> {
   await mapLimit(jobs, 5, async (job) => {
+    // A cancelled or expired scope schedules nothing more.
+    if (currentDeadline()?.aborted) return;
     // Pay is the usual reason to open a posting, but not the only one: an ADP
     // board names no employer at all, and the description is where the company
     // names itself. A posting that already has its pay and its company is left

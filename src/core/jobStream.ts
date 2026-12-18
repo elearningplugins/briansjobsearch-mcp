@@ -129,8 +129,11 @@ export class JobStream {
     if (at === undefined || !held) return undefined;
     // Pay belongs to one requisition, so it moves only onto the same link or a link stating the same id; a label match proves neither.
     if (!sameRequisition(held, job) || !provenSame(held, job)) return undefined;
-    // The stream may hold a better copy from another leg, so only the pay is carried across, and never over pay already stated.
-    const next = held === job ? job : held.salary || !job.salary ? held : { ...held, salary: job.salary };
+    // The stream may hold a better copy from another leg, so only pay and a missing employer name are carried across, never over what is already stated.
+    const patch: Partial<Job> = {};
+    if (!held.salary && job.salary) patch.salary = job.salary;
+    if (!held.company && job.company) patch.company = job.company;
+    const next = held === job ? job : Object.keys(patch).length ? { ...held, ...patch } : held;
     if (next === held && held !== job) return undefined;
     this.slots[at] = next;
     this.changedAt.set(at, ++this.revisionSeq);

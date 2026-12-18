@@ -19,8 +19,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
  *
  * Two things to know about it:
  *
- * - An explicit `signal` in FetchOptions always wins. This is a floor, not an
- *   override.
+ * - An explicit `signal` in FetchOptions is combined with this one, so a
+ *   request's own deadline can only stop it sooner, never outlive a cancel.
  * - A request coalesced by RequestCache is shared, so a caller *outside* the
  *   scope that joins a request started inside it inherits the abort. That
  *   degrades one board read into a retryable failure for the second caller
@@ -33,6 +33,13 @@ const store = new AsyncLocalStorage<AbortSignal>();
 /** The deadline in force here, if any. */
 export function currentDeadline(): AbortSignal | undefined {
   return store.getStore();
+}
+
+/** A request's own signal combined with the deadline in force, so neither can be escaped by passing the other. */
+export function effectiveSignal(explicit: AbortSignal | undefined): AbortSignal | undefined {
+  const ambient = store.getStore();
+  if (!explicit || explicit === ambient) return explicit ?? ambient;
+  return ambient ? AbortSignal.any([explicit, ambient]) : explicit;
 }
 
 /** Runs `fn` under an external abort signal (e.g. MCP client cancellation). */
