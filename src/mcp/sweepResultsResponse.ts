@@ -42,17 +42,17 @@ export function sweepResultsStructured(view: SweepView, opts: SweepResultsStruct
       `call again with since: ${resumeAt !== undefined ? resumeAt + 1 : view.next_cursor} for the rest.`;
   }
 
-  const minimal = buildPayload(view, [], opts.next_step);
-  if (jsonByteSize(minimal) <= limit) {
-    return structuredResult({
-      ...minimal,
-      next_step:
-        `${opts.next_step} The result is too large to return even one job; ` +
-        `narrow the sweep or raise BJS_MAX_TOOL_RESULT_BYTES.`,
-    } as Record<string, unknown>);
+  if (!view.jobs.length) {
+    const minimal = buildPayload(view, [], opts.next_step);
+    if (jsonByteSize(minimal) <= limit) return structuredResult(minimal as unknown as Record<string, unknown>);
   }
 
+  // Nothing fits, so nothing is returned and the cursor does not move: an empty page used to carry next_cursor past every job the caller had not seen.
+  const first = view.cursors[0];
   return errorResult(
-    `Sweep result exceeds ${limit} bytes. Poll with a higher since cursor or raise BJS_MAX_TOOL_RESULT_BYTES.`,
+    first === undefined
+      ? `Sweep result exceeds ${limit} bytes. Raise BJS_MAX_TOOL_RESULT_BYTES.`
+      : `The job at cursor ${first} alone exceeds ${limit} bytes, so this page cannot be returned. ` +
+          `Raise BJS_MAX_TOOL_RESULT_BYTES to read it, or poll with since: ${first + 1} to skip that one job knowingly.`,
   );
 }

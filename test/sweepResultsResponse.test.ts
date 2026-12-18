@@ -82,7 +82,7 @@ test("sweepResultsStructured keeps next_cursor at the sweep total when the full 
   assert.equal(body.next_cursor, view.next_cursor);
 });
 
-test("one job larger than max_bytes returns empty fallback without hanging", () => {
+test("one job larger than max_bytes is refused without moving the cursor or hanging", () => {
   const view: SweepView = {
     id: "sweep-big-job",
     status: "done",
@@ -104,8 +104,9 @@ test("one job larger than max_bytes returns empty fallback without hanging", () 
     },
   };
   const out = sweepResultsStructured(view, { next_step: "Done.", max_bytes: 500 });
-  assert.ok("structuredContent" in out);
-  const body = out.structuredContent as unknown as SweepView & { next_step: string };
-  assert.deepEqual(body.jobs, []);
-  assert.match(body.next_step, /too large to return even one job/i);
+  // An empty page here used to carry next_cursor 1, so a client following it never saw job 0 at all.
+  assert.ok(!("structuredContent" in out), "no page, so no cursor to follow past the job");
+  assert.equal("isError" in out && out.isError, true);
+  assert.match(out.content[0].text, /cursor 0/);
+  assert.match(out.content[0].text, /since: 1/);
 });
