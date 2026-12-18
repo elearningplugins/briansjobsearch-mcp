@@ -90,16 +90,21 @@ export class JobStream {
   revisionsSince(
     cursor: number,
     sinceRevision: number,
-  ): { revised: Array<{ index: number; job: Job }>; retired: number[] } {
-    const revised: Array<{ index: number; job: Job }> = [];
+  ): { revised: Array<{ index: number; job: Job; at: number }>; retired: number[]; retiredAt: number[] } {
+    const revised: Array<{ index: number; job: Job; at: number }> = [];
     for (const [index, at] of this.changedAt) {
       const held = this.slots[index];
-      if (index < cursor && at > sinceRevision && held) revised.push({ index, job: held });
+      if (index < cursor && at > sinceRevision && held) revised.push({ index, job: held, at });
     }
-    const retired = [...this.retiredAt]
+    const retiredPairs = [...this.retiredAt]
       .filter(([index, at]) => index < cursor && at > sinceRevision)
-      .map(([index]) => index);
-    return { revised: revised.sort((a, b) => a.index - b.index), retired: retired.sort((a, b) => a - b) };
+      .sort((a, b) => a[0] - b[0]);
+    return {
+      revised: revised.sort((a, b) => a.index - b.index),
+      retired: retiredPairs.map(([index]) => index),
+      // The revision at which each retired slot went, so a page too large to carry every change can stop at one.
+      retiredAt: retiredPairs.map(([, at]) => at),
+    };
   }
 
   /** Slots changed since they were first published, retired ones included. */

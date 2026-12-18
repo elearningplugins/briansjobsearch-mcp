@@ -46,6 +46,7 @@ const findJobsMetaShape = {
       platforms: z.array(z.string()),
       elapsed_ms: z.number(),
       exhausted: z.boolean(),
+      truncated: z.boolean().optional(),
       jobs_found: z.number(),
       per_platform: z
         .record(
@@ -113,6 +114,9 @@ export const planSearchOutputSchema = {
       tool: z.string(),
       filter: z.object({
         sources: z.array(z.string()),
+        country: z.string().optional(),
+        industry: z.string().optional(),
+        include_unclassified: z.boolean().optional(),
         limit: z.number(),
         offset: z.number(),
       }),
@@ -336,6 +340,9 @@ export const vendorSearchOutputSchema = {
     platforms: z.array(z.string()),
     elapsed_ms: z.number(),
     exhausted: z.boolean(),
+    matched: z.number(),
+    returned: z.number(),
+    truncated: z.boolean(),
     per_platform: z
       .record(
         z.string(),
@@ -344,6 +351,7 @@ export const vendorSearchOutputSchema = {
           jobs: z.number(),
           exhausted: z.boolean(),
           failed: z.boolean(),
+          truncated: z.boolean().optional(),
           warnings: z.array(z.string()),
         }),
       )
@@ -400,6 +408,7 @@ export const sweepResultsOutputSchema = {
   search_id: z.string(),
   status: z.string(),
   jobs: z.array(jobSchema),
+  cursors: z.array(z.number()).optional(),
   error: z.string().optional(),
   warnings: z.array(z.string()),
   next_cursor: z.number(),

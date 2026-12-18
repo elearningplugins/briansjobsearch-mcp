@@ -110,7 +110,8 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
         // Per platform, never the aggregate: one platform failing while the other answers is exactly what a per-leg lifecycle exists to show.
         for (const platform of platforms) {
           const meta = vendor.meta.per_platform?.[platform];
-          const complete = meta ? meta.exhausted : vendor.meta.exhausted;
+          const truncated = meta ? meta.truncated === true : vendor.meta.truncated === true;
+          const complete = (meta ? meta.exhausted : vendor.meta.exhausted) && !truncated;
           const state = meta?.failed ? "failed" : complete ? "complete" : "capped";
           leg(`${platform}-index`, {
             state,
@@ -121,7 +122,11 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
             ...(state === "failed"
               ? { detail: meta?.warnings[0] ?? "the platform refused or errored" }
               : state === "capped"
-                ? { detail: "stopped before a request that would overrun the vendor budget" }
+                ? {
+                    detail: truncated
+                      ? `the sweep kept ${vendor.meta.returned} of ${vendor.meta.matched} matching postings from the indexes; the rest were cut by its limit`
+                      : "stopped before a request that would overrun the vendor budget",
+                  }
                 : {}),
           });
         }
@@ -221,17 +226,22 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       return reached;
     }
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
-    const failed = result.meta.boards_failed ?? 0;
-    // Finishing the iteration is not covering the slice: a failed page or a board still refused leaves a gap, and the leg says so.
-    const detail = !result.meta.exhausted
-      ? `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`
-      : failed
-        ? `${failed} of ${result.meta.slice_total} catalogued boards could not be read`
-        : throttled
-          ? `${throttled} of ${result.meta.slice_total} catalogued boards were still refused with HTTP 429`
-          : undefined;
+    // A failed page and a board refused on its own are both boards nobody read; neither may pass as coverage.
+    const failed = (result.meta.boards_failed ?? 0) + (result.meta.boards_unreadable ?? 0);
+    const gaps = [
+      !result.meta.exhausted
+        ? `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`
+        : undefined,
+      failed ? `${failed} of ${result.meta.slice_total} catalogued boards could not be read` : undefined,
+      throttled
+        ? `${throttled} of ${result.meta.slice_total} catalogued boards were still refused with HTTP 429`
+        : undefined,
+    ].filter((gap): gap is string => Boolean(gap));
+    const detail = gaps.length ? gaps.join("; ") : undefined;
+    // Failed when boards were attempted and not one answered: a leg that learned nothing is not a partial read.
+    const noneAnswered = result.meta.boards_read > 0 && failed + throttled >= result.meta.boards_read;
     leg("catalog", {
-      state: detail ? "capped" : "complete",
+      state: noneAnswered ? "failed" : detail ? "capped" : "complete",
       candidates: result.meta.boards_read,
       unit: "boards",
       jobs: result.jobs.length,

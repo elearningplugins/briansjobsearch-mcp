@@ -55,6 +55,10 @@ export interface SweepView {
   revised_cursors?: number[];
   /** Slots below the cursor retired since since_revision, because a later record proved two rows were one posting: drop them. */
   retired?: number[];
+  /** The revision of each revised entry; transport detail that lets a byte-capped page deliver changes oldest first. */
+  revised_at?: number[];
+  /** The revision of each retired slot, for the same reason. */
+  retired_at?: number[];
   meta: {
     roles: string[];
     boards_read: number;

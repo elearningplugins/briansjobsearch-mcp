@@ -976,3 +976,45 @@ test("the request cap reached mid-role leaves the run incomplete", async () => {
     "the interrupted platform must say so",
   );
 });
+
+// Staff review finding 15: 205 eligible jobs came back as 200 with exhausted: true and no word that five were cut.
+/** A SmartRecruiters index holding `total` distinct eligible postings, served 100 to a page. */
+function srIndex(total: number) {
+  return async (url: string) => {
+    const offset = Number(new URL(url).searchParams.get("offset") ?? 0);
+    const count = Math.max(0, Math.min(100, total - offset));
+    return {
+      totalFound: total,
+      content: Array.from({ length: count }, (_, i) => {
+        const n = offset + i;
+        return {
+          id: `90000000${String(n).padStart(5, "0")}`,
+          name: "Software Tester",
+          company: { identifier: `Co${n}`, name: `Company ${n}` },
+          releasedDate: "2026-08-26T13:42:42.718Z",
+          location: { city: "Manchester", country: "gb", remote: false },
+          applyUrl: `https://jobs.smartrecruiters.com/Co${n}/90000000${String(n).padStart(5, "0")}-software-tester`,
+        };
+      }),
+    };
+  };
+}
+
+for (const total of [199, 200, 201]) {
+  test(`${total} matches under a limit of 200 report matched and returned counts honestly`, async () => {
+    const result = await vendorSearch(
+      { roles: ["Software Tester"], sources: ["smartrecruiters"], widen_roles: false, limit: 200 },
+      { fetch: srIndex(total), now: () => NOW, record: () => {} },
+    );
+    assert.equal(result.jobs.length, Math.min(total, 200));
+    assert.equal(result.meta.matched, total);
+    assert.equal(result.meta.returned, Math.min(total, 200));
+    assert.equal(result.meta.truncated, total > 200);
+    assert.equal(result.meta.per_platform.smartrecruiters?.truncated ?? false, total > 200);
+    assert.equal(
+      result.warnings.some((w) => /200 of 201/.test(w)),
+      total > 200,
+      result.warnings.join(" | "),
+    );
+  });
+}

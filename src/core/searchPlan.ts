@@ -2,6 +2,7 @@ import { adjacentRoles, baseTitle } from "./roleSynonyms.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { BOARD_SOURCES, type BoardSource } from "./expandBoards.js";
 import type { FindJobsInput } from "./types.js";
+import { catalogSliceRows } from "./catalog.js";
 
 /** Precise searches a plan carries: more than a caller will run, and each costs bytes in the reply; one widened role used to plan 624. */
 export const MAX_PLANNED_SEARCHES = 60;
@@ -47,7 +48,14 @@ export interface PlannedSearch {
  */
 export interface PlannedCatalog {
   tool: "catalog_boards";
-  filter: { sources: string[]; limit: number; offset: number };
+  filter: {
+    sources: string[];
+    country?: string;
+    industry?: string;
+    include_unclassified?: boolean;
+    limit: number;
+    offset: number;
+  };
   why: string;
   then: string;
 }
@@ -236,9 +244,17 @@ function plannedCatalog(input: FindJobsInput): PlannedCatalog | undefined {
   const sources = asked ? BOARD_SOURCES.filter((s) => asked.has(s)) : [...DEFAULT_CATALOG_SOURCES];
   if (!sources.length) return undefined;
 
+  const country = input.catalog_country?.trim() || undefined;
+  const industry = input.catalog_industry?.trim() || undefined;
+  // The automatic sweep keeps unclassified boards unless told otherwise and catalog_boards drops them, so the step states the policy outright.
+  const classified = country || industry ? { include_unclassified: input.catalog_include_unclassified ?? true } : {};
+  const filter = { sources, ...(country ? { country } : {}), ...(industry ? { industry } : {}), ...classified };
+  // A filter that matches no board is no step at all: followed literally, the old step read the whole platform instead.
+  if ((country || industry) && !catalogSliceRows(filter).length) return undefined;
+
   return {
     tool: "catalog_boards",
-    filter: { sources, limit: 50, offset: 0 },
+    filter: { ...filter, limit: 50, offset: 0 },
     why: 'There is no global "search Ashby for QA" API: every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list, so run this slice in parallel with the searches rather than after them. It is a partial list of employers — search is how you reach the ones it does not know.',
     then: "Pass the returned `boards` straight to expand_boards with your roles and freshness_hours, then page with `next_offset` until you have enough jobs or run out of budget. Add `industry` and `country` to narrow a slice that is too broad — a whole platform is thousands of boards. Never report a slice as the number of jobs that exist; the response says how big it was and which page you read.",
   };

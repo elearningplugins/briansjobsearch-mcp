@@ -211,7 +211,16 @@ test("the sweep runs the Wellfound leg when sources is omitted", async () => {
         jobs: [],
         boards: [],
         warnings: [],
-        meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+        meta: {
+          queries: 0,
+          platforms: [],
+          elapsed_ms: 0,
+          exhausted: true,
+          matched: 0,
+          returned: 0,
+          truncated: false,
+          per_platform: {},
+        },
       }),
       wellfoundLocation: "United States",
       wellfound: async (input) => {
@@ -264,7 +273,16 @@ test("naming wellfound in sources runs the leg; excluding it skips the leg", asy
           jobs: [],
           boards: [],
           warnings: [],
-          meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+          meta: {
+            queries: 0,
+            platforms: [],
+            elapsed_ms: 0,
+            exhausted: true,
+            matched: 0,
+            returned: 0,
+            truncated: false,
+            per_platform: {},
+          },
         }),
         wellfound: async () => {
           ran = true;
@@ -367,7 +385,16 @@ test("find_jobs runs the leg by default and reports its metrics", async () => {
     jobs: [],
     boards: [],
     warnings: [],
-    meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+    meta: {
+      queries: 0,
+      platforms: [],
+      elapsed_ms: 0,
+      exhausted: true,
+      matched: 0,
+      returned: 0,
+      truncated: false,
+      per_platform: {},
+    },
   })) as never;
 
   const result = await findJobs(
@@ -920,7 +947,16 @@ test("a full sweep threads location into the Wellfound leg", async () => {
         jobs: [],
         boards: [],
         warnings: [],
-        meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+        meta: {
+          queries: 0,
+          platforms: [],
+          elapsed_ms: 0,
+          exhausted: true,
+          matched: 0,
+          returned: 0,
+          truncated: false,
+          per_platform: {},
+        },
       })) as never,
       boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
       wellfound: async (input) => {
@@ -973,7 +1009,16 @@ test("sweeps that differ only by location are different sweeps", async () => {
       jobs: [],
       boards: [],
       warnings: [],
-      meta: { queries: 0, platforms: [], elapsed_ms: 0, exhausted: true, per_platform: {} },
+      meta: {
+        queries: 0,
+        platforms: [],
+        elapsed_ms: 0,
+        exhausted: true,
+        matched: 0,
+        returned: 0,
+        truncated: false,
+        per_platform: {},
+      },
     })) as never,
     boardRefresh: { status: () => ({ enabled: false, ttl_ms: 0, sources: [], stale: [] }), start: () => {} },
     wellfound: async () => ({
