@@ -46,7 +46,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:public-copy": "npm run build && node dist/scripts/checkPublicCopy.js",
-    "check:unused": "knip --no-progress",
+    "check:unused": "npm run build && node dist/scripts/checkUnused.js",
     "check:secrets": "bash scripts/gitleaks.sh",
     "check:audit": "npm audit --omit=dev",
     "check:package": "npm run build && node scripts/check-package.mjs",
