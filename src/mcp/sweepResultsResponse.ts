@@ -29,14 +29,17 @@ function changesOf(view: SweepView): Change[] {
   return changes.sort((a, b) => a.at - b.at || a.slot - b.slot);
 }
 
-/** Prefix lengths of `changes` to try, all first, halving down to none, each snapped back to a revision boundary so no revision is half delivered. */
+/** Prefix lengths of `changes` to try: whole revision groups only, all of them first, halving by group down to the first group alone, then none. */
 function changeCuts(changes: Change[]): number[] {
-  const boundary = (n: number) => {
-    while (n > 0 && n < changes.length && changes[n]!.at === changes[n - 1]!.at) n--;
-    return n;
-  };
+  // Where each revision group ends, so no cut can deliver half a revision.
+  const ends: number[] = [];
+  for (let i = 1; i <= changes.length; i++) {
+    if (i === changes.length || changes[i]!.at !== changes[i - 1]!.at) ends.push(i);
+  }
   const cuts: number[] = [];
-  for (let n = changes.length; n > 0; n = Math.floor(n / 2)) cuts.push(boundary(n));
+  for (let groups = ends.length; groups > 0; groups = Math.floor(groups / 2)) cuts.push(ends[groups - 1]!);
+  // Always tried: the first whole group is the smallest page that still moves the checkpoint.
+  if (ends.length) cuts.push(ends[0]!);
   cuts.push(0);
   return [...new Set(cuts)];
 }

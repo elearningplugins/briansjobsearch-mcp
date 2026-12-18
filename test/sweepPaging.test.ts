@@ -138,3 +138,59 @@ test("a page of revisions too large for the cap delivers some and holds the chec
   assert.ok(state.held.has(10), "the new job arrives too");
   sweep.finish();
 });
+
+// Review 0.4.7 finding 8: changes at revisions [1, 1, 2] were tried as three, then one, which snapped back to none; two, the first whole revision, was never tried.
+
+test("a page carries the first whole revision group when every change will not fit", async () => {
+  const { JobStream } = await import("../src/core/jobStream.js");
+  const posted = new Date(Date.now() - 3_600_000).toISOString();
+  const row: Job = {
+    id: "100",
+    company: "Acme",
+    title: "QA Engineer",
+    source: "greenhouse",
+    location: "Austin",
+    remote: false,
+    apply_url: "https://job-boards.greenhouse.io/acme/jobs/100",
+    posted_at: posted,
+    freshness_confidence: "high",
+    salary: null,
+    snippet: "z".repeat(550),
+  };
+  const stream = new JobStream();
+  stream.add({ ...row, source: "web", company: "Something Else" });
+  stream.add({ ...row, source: "web", apply_url: "https://example.org/one" });
+  stream.add({ ...row, company: "Beta", apply_url: "https://job-boards.greenhouse.io/acme/jobs/300" });
+  stream.add(row);
+  stream.revise({ ...stream.jobs[1]!, salary: "$100k" });
+  const delta = stream.revisionsSince(3, 0);
+  assert.deepEqual(
+    [...delta.revised.map((r) => r.at), ...delta.retiredAt].sort(),
+    [1, 1, 2],
+    "the fixture reproduces the review's revisions",
+  );
+  const view = {
+    id: "review",
+    status: "done" as const,
+    meta: {} as never,
+    warnings: [],
+    jobs: [],
+    cursors: [],
+    next_cursor: 3,
+    revision: stream.revision,
+    revised: delta.revised.map((r) => r.job),
+    revised_cursors: delta.revised.map((r) => r.index),
+    revised_at: delta.revised.map((r) => r.at),
+    retired: delta.retired,
+    retired_at: delta.retiredAt,
+  };
+  const page = sweepResultsStructured(view, { max_bytes: 1_700, next_step: "next" }) as {
+    isError?: boolean;
+    content: Array<{ text: string }>;
+    structuredContent?: Record<string, unknown>;
+  };
+  assert.ok(!page.isError, page.content[0]!.text);
+  const body = page.structuredContent as { revision?: number; revised?: Job[]; retired?: number[] };
+  assert.equal(body.revision, 1, "the page stops at the end of revision 1");
+  assert.equal((body.revised?.length ?? 0) + (body.retired?.length ?? 0), 2, "both revision-1 changes are carried");
+});
