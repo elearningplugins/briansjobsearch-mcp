@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.9
+
+### Patch Changes
+
+- [#196](https://github.com/elearningplugins/briansjobsearch-mcp/pull/196) [`1df32a3`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/1df32a35e9cd553f820fc7348c851830ea443a01) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Posting identity is stricter. A Workday reference such as `QA-Engineer_JR-0042` is read whole, so it no longer matches `REQ-0042`. A path id is scoped to its tenant, so two Dayforce tenants sharing a number stay separate. Two employer pages whose ids come from different issuers no longer merge, while an aggregator repost still folds into the posting it copies. A JOIN posting's id is the number its slug starts with, so a renamed slug such as `8123456-qa-engineer-2` is the same posting. A redirect that drops the posting id to a page whose closure notice sits beside the title, such as "This position has been filled", is now closed rather than unconfirmed.
+
+- [#197](https://github.com/elearningplugins/briansjobsearch-mcp/pull/197) [`2314fd5`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/2314fd5af9b97eeb2636b96922f5eedd284526ed) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `find_jobs` now groups rows the same way, link verdict included, when deciding whether to keep checking, whether it fell short, and what it returns, so same-label postings with mixed verdicts no longer trigger a false shortfall. "No live postings matched" now appears only when every candidate was checked. A JOIN page whose body fails mid-stream keeps the pages already read. A page that repeats an earlier one, or comes back empty after the first page, marks the board as partly read. Partial coverage is now structured end to end: `sweep_results.meta.boards_partial`, and the output schemas declare `expand_boards` `meta.boards_partial` and `find_jobs` `meta.catalog.boards_partial` and `stopped_by`.
+
+- [#198](https://github.com/elearningplugins/briansjobsearch-mcp/pull/198) [`b88954c`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/b88954cca562986e9e943d9ea8b95e5c7ff9a152) Thanks [@elearningplugins](https://github.com/elearningplugins)! - A `find_jobs` answer trimmed to `BJS_MAX_TOOL_RESULT_BYTES` now recomputes `returned`, `unverified_live`, `unverified_urls` and the unverified-link warning from the jobs it keeps, and its notice suggests raising the limit or narrowing the search rather than lowering `limit`. A larger cap never fails where a smaller one fitted. A trimmed plan keeps one search and one board-discovery query until every optional field is gone. `sweep_results` cuts warnings before jobs at every page size. The socket tests reject when a sandbox refuses to bind, instead of hanging.
+
 ## 0.4.8
 
 ### Patch Changes
