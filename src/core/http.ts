@@ -195,7 +195,16 @@ async function underDeadline<T>(read: () => Promise<T>, response: Response, sign
  * listener lives only as long as a read is actually in flight, so a signal that
  * outlives a thousand requests never accumulates a thousand listeners.
  */
-function guardBody(response: Response, signal?: AbortSignal): Response {
+/** The cleanup a handed-off response owes once its body is done with, for readers that stream it rather than calling text() or json(). */
+const settlers = new WeakMap<Response, () => void>();
+
+/** Ends a response's per-request timer and abort forwarding; for a caller that read the body through its own stream reader. */
+function settle(response: Response): void {
+  settlers.get(response)?.();
+  settlers.delete(response);
+}
+
+function guardBody(response: Response, signal?: AbortSignal, onSettled?: () => void): Response {
   if (!signal) return response;
   for (const name of ["json", "text"] as const) {
     // eslint-disable-next-line @typescript-eslint/unbound-method -- rebound to the response on the next line
@@ -206,7 +215,7 @@ function guardBody(response: Response, signal?: AbortSignal): Response {
     Object.defineProperty(response, name, {
       configurable: true,
       writable: true,
-      value: () => underDeadline(bound, response, signal),
+      value: () => underDeadline(bound, response, signal).finally(() => onSettled?.()),
     });
   }
   return response;
@@ -764,9 +773,32 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
         // and the slot that matters is the one being asked right now.
         const release = await acquireHost(nextUrl, signal);
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        // Set once the response goes back to the caller: from then on the timer bounds the body read, and its expiry cancels a body nobody reads.
+        let handedOff = false;
         const onAbort = () => controller.abort(signal!.reason);
+        const detach = () => signal?.removeEventListener("abort", onAbort);
+        const requestUrl = nextUrl;
+        const timer = setTimeout(() => {
+          // A TimeoutError, not an AbortError: callers read an AbortError as their own deadline, and a slow body is a broken read worth retrying.
+          controller.abort(
+            handedOff
+              ? new DOMException(`body not complete within ${timeoutMs}ms: ${requestUrl}`, "TimeoutError")
+              : undefined,
+          );
+          if (handedOff) detach();
+        }, timeoutMs);
         signal?.addEventListener("abort", onAbort, { once: true });
+        const handOff = (response: Response): Response => {
+          handedOff = true;
+          // Bounded by the timer either way, so a CLI exit is never held up by a body it stopped caring about.
+          timer.unref?.();
+          const finish = () => {
+            clearTimeout(timer);
+            detach();
+          };
+          settlers.set(response, finish);
+          return guardBody(response, controller.signal, finish);
+        };
         const started = Date.now();
         // Counted here rather than at the top of the call: a redirect to a new
         // host opens a pool for that host too, and this is the only point every
@@ -786,7 +818,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
           log.debug("fetch", { url: nextUrl, status: response.status, ms: Date.now() - started });
           if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get("location");
-            if (!location) return guardBody(response, signal);
+            if (!location) return handOff(response);
             // Not read, so cancelled: an unread redirect body holds its socket until collected.
             await response.body?.cancel().catch(() => undefined);
             const target = new URL(location, nextUrl);
@@ -797,10 +829,11 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             hops++;
             continue;
           }
-          guardBody(response, signal);
           if (response.status === 429) noteHostThrottled(nextUrl);
           else if (response.ok) noteHostOk(nextUrl, started);
           if (response.status === 429 || response.status >= 500) {
+            // Never read, so cancelled now rather than holding its socket through the backoff.
+            await response.body?.cancel().catch(() => undefined);
             if (attempt < retries) break;
             if (response.status === 429) throw new RateLimitedError(nextUrl);
             // Retries are spent and the server is still failing. Returning the
@@ -810,11 +843,13 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             // next five minutes. Say what actually happened instead.
             throw new TransientError(nextUrl, response.status);
           }
-          return response;
+          return handOff(response);
         } finally {
           release();
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", onAbort);
+          if (!handedOff) {
+            clearTimeout(timer);
+            detach();
+          }
         }
       }
       throw new Error(`too many redirects: ${url}`);
@@ -891,6 +926,7 @@ export async function httpTextPrefix(
   const response = await httpFetch(url, { ...rest, signal });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
+    settle(response);
     return { ok: false, status: response.status, text: "" };
   }
   const reader = response.body?.getReader();
@@ -918,6 +954,7 @@ export async function httpTextPrefix(
   } finally {
     signal?.removeEventListener("abort", onAbort);
     await reader.cancel().catch(() => {});
+    settle(response);
   }
   if (signal?.aborted) throw signal.reason;
   return { ok: true, status: response.status, text: withinBytes(text, maxBytes) };

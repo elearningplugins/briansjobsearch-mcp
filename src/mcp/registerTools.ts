@@ -768,10 +768,10 @@ export function registerTools(server: McpServer): void {
       inputSchema: discoverWellfoundShape,
       outputSchema: discoverWellfoundOutputSchema,
     },
-    async (args) =>
+    async (args, extra) =>
       guarded(
         "discover_wellfound",
-        undefined,
+        extra,
         async () => {
           const result = await discoverWellfound(args);
           return {
@@ -781,7 +781,7 @@ export function registerTools(server: McpServer): void {
             next_step: "Pass these to verify_jobs for dates, pay and liveness.",
           };
         },
-        { structured: true },
+        { structured: true, signal: true },
       ),
   );
 
@@ -970,10 +970,10 @@ export function registerTools(server: McpServer): void {
           ),
       },
     },
-    async ({ sites }) =>
+    async ({ sites }, extra) =>
       guarded(
         "scan_site",
-        undefined,
+        extra,
         async () => {
           const results = await Promise.all(sites.map((site) => scanSite(site)));
           const boards = results.flatMap((r) => r.boards);
@@ -986,7 +986,7 @@ export function registerTools(server: McpServer): void {
               : "No ATS board was named on those sites. They may take applications by email, use a platform this tool cannot expand, or hide the link behind a form — try expand_boards `companies` with the company name.",
           };
         },
-        { structured: true },
+        { structured: true, signal: true },
       ),
   );
 
@@ -1036,10 +1036,10 @@ export function registerTools(server: McpServer): void {
           ),
       },
     },
-    async (args) =>
+    async (args, extra) =>
       guarded(
         "expand_career_page",
-        undefined,
+        extra,
         async () => {
           const results = await Promise.all(
             args.urls.map((url) =>
@@ -1062,7 +1062,7 @@ export function registerTools(server: McpServer): void {
               : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
           };
         },
-        { structured: true },
+        { structured: true, signal: true },
       ),
   );
 
@@ -1365,10 +1365,10 @@ export function registerTools(server: McpServer): void {
       },
       outputSchema: discoverHackerNewsOutputSchema,
     },
-    async (args) =>
+    async (args, extra) =>
       guarded(
         "discover_hacker_news",
-        undefined,
+        extra,
         async () => {
           const result = await discoverHackerNewsBoards({
             queries: args.queries,
@@ -1382,7 +1382,7 @@ export function registerTools(server: McpServer): void {
               : "No board links in those comments.",
           };
         },
-        { structured: true },
+        { structured: true, signal: true },
       ),
   );
 
@@ -1415,10 +1415,10 @@ export function registerTools(server: McpServer): void {
       },
       outputSchema: discoverBlueskyOutputSchema,
     },
-    async (args) =>
+    async (args, extra) =>
       guarded(
         "discover_bluesky",
-        undefined,
+        extra,
         async () => {
           const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
           return {
@@ -1428,7 +1428,7 @@ export function registerTools(server: McpServer): void {
               : "No board links in those feeds. That is a fact about the feeds, not about whether anyone is hiring.",
           };
         },
-        { structured: true },
+        { structured: true, signal: true },
       ),
   );
 
