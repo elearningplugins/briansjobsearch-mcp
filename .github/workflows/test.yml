@@ -75,3 +75,36 @@ jobs:
           BJS_LEARNED_BOARDS: "off"
           BJS_FAMILY_MEMORY: "off"
         run: node --test dist/test/installedBin.test.js
+
+  # Windows is where POSIX shell syntax in scripts, symlinks and file modes break first: install, build, the suite, and the packed executable's stdio handshake through npm's .cmd shim.
+  windows:
+    name: test (Windows, Node 24)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Install the packed package under a path with a space
+        run: |
+          npm pack --pack-destination "$env:RUNNER_TEMP"
+          $dir = Join-Path $env:RUNNER_TEMP "install with space"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Set-Location $dir
+          npm init -y | Out-Null
+          $tarball = Get-ChildItem (Join-Path $env:RUNNER_TEMP "briansjobsearch-mcp-*.tgz") | Select-Object -First 1
+          npm install --omit=dev --no-audit --no-fund $tarball.FullName
+      - name: Smoke-test the installed executable
+        env:
+          BJS_SMOKE_BIN: ${{ runner.temp }}\install with space\node_modules\.bin\briansjobsearch-mcp.cmd
+          BJS_BOARD_REFRESH: "off"
+          BJS_LEARNED_BOARDS: "off"
+          BJS_FAMILY_MEMORY: "off"
+        run: node --test dist/test/installedBin.test.js

@@ -54,11 +54,16 @@ const MCP_BROWSER_SEARCH_ERROR =
   "Browser-based search is disabled in the MCP server (Chrome CDP and OpenSERP). " +
   "Use plan_search with your host's web search, or set BRAVE_API_KEY / SERPER_API_KEY / BJS_SEARXNG_ENDPOINT.";
 
+/** A local backend is probed only once configured: probing default ports attached a plain CLI search to whatever debug browser or dev server happened to be listening. */
+function configured(env: NodeJS.ProcessEnv, name: string): boolean {
+  return Boolean(env[name]?.trim());
+}
+
 export function shouldAutoDetectChromeCdp(env: NodeJS.ProcessEnv): boolean {
   if (isMcpStdio(env)) return false;
   const forced = env.BJS_SEARCH_PROVIDER?.trim().toLowerCase();
   if (forced) return forced === "chrome";
-  return true;
+  return configured(env, "BJS_CDP_ENDPOINT");
 }
 
 function rejectBrowserSearchInMcp(env: NodeJS.ProcessEnv, forced: string | undefined): void {
@@ -82,14 +87,20 @@ export async function createProviderAsync(env: NodeJS.ProcessEnv = process.env):
     log.info("search provider: brave search api");
     return new BraveApiProvider(braveKey);
   }
-  if (forced === "searxng" || (!forced && (await SearxngProvider.isAvailable(searxngEndpoint)))) {
+  if (
+    forced === "searxng" ||
+    (!forced && configured(env, "BJS_SEARXNG_ENDPOINT") && (await SearxngProvider.isAvailable(searxngEndpoint)))
+  ) {
     log.info(`search provider: searxng via ${searxngEndpoint}`);
     return new SearxngProvider(searxngEndpoint, env.BJS_SEARXNG_ENGINES?.trim() || undefined);
   }
   rejectBrowserSearchInMcp(env, forced);
   if (
     forced === "openserp" ||
-    (!forced && !isMcpStdio(env) && (await OpenSerpProvider.isAvailable(openSerpEndpoint)))
+    (!forced &&
+      !isMcpStdio(env) &&
+      configured(env, "BJS_OPENSERP_ENDPOINT") &&
+      (await OpenSerpProvider.isAvailable(openSerpEndpoint)))
   ) {
     log.info(`search provider: openserp (${engine}) via ${openSerpEndpoint}`);
     return new OpenSerpProvider(openSerpEndpoint, engine);
@@ -108,8 +119,8 @@ export async function createProviderAsync(env: NodeJS.ProcessEnv = process.env):
   }
 
   log.info(
-    "search provider: brave -> duckduckgo scrape. For much better results run " +
-      "OpenSERP (see README), start a debuggable Chrome, or set SERPER_API_KEY.",
+    "search provider: brave -> duckduckgo scrape. For much better results set BRAVE_API_KEY or SERPER_API_KEY, " +
+      "or point BJS_SEARXNG_ENDPOINT, BJS_OPENSERP_ENDPOINT or BJS_CDP_ENDPOINT at a local backend (docs/search-backends.md).",
   );
   return new FallbackProvider([new BraveProvider(), new DuckDuckGoProvider()]);
 }
