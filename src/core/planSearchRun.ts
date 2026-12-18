@@ -199,11 +199,26 @@ export function fitPlan(result: PlanSearchResult, maxBytes: number, best = false
     out.board_discovery.pop();
     out.omitted_discovery = (out.omitted_discovery ?? 0) + 1;
   };
-  while (byteSize(out) > maxBytes && out.searches.length) cutSearch();
-  while (byteSize(out) > maxBytes && out.board_discovery.length) cutDiscovery();
+  // One search and one discovery query are the plan's actionable core, so every optional field gives way before the last of each.
+  while (byteSize(out) > maxBytes && out.searches.length > 1) cutSearch();
+  while (byteSize(out) > maxBytes && out.board_discovery.length > 1) cutDiscovery();
   if (byteSize(out) > maxBytes) out.suggested_adjacent_roles = [];
   if (byteSize(out) > maxBytes) delete out.sweep_filter_contract;
   if (byteSize(out) > maxBytes) delete out.catalog;
   while (byteSize(out) > maxBytes && out.guidance.length > 1) out.guidance.pop();
+  while (byteSize(out) > maxBytes && out.searches.length) cutSearch();
+  while (byteSize(out) > maxBytes && out.board_discovery.length) cutDiscovery();
+  // With no query left, next_step must not send the caller to run queries this answer no longer holds.
+  if (
+    !out.searches.length &&
+    !out.board_discovery.length &&
+    (result.searches.length || result.board_discovery.length)
+  ) {
+    out.next_step = {
+      ...out.next_step,
+      first:
+        "No search fitted the response size limit, so none is listed here. Raise BJS_MAX_TOOL_RESULT_BYTES to receive the searches.",
+    };
+  }
   return byteSize(out) <= maxBytes || best ? out : null;
 }

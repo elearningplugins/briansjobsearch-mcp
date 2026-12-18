@@ -208,9 +208,11 @@ narrower slice **and starts network activity**.
 - When the plan would exceed `BJS_MAX_TOOL_RESULT_BYTES`, the lowest-priority searches are left
   out (counted in `omitted_searches` and `omitted_discovery`) so `sweep_id` still fits. If even
   a minimal answer cannot fit, no sweep is started. A plan-only call (`full_sweep: false`) is
-  trimmed the same way. A `find_jobs` answer over the limit leaves its lowest-ranked jobs off
-  (counted in `meta.omitted_jobs`) and keeps `meta.sweep`; if even that cannot fit, the error
-  names the running sweep's id.
+  trimmed the same way, keeping at least one search and one discovery query until every
+  optional field is gone. A `find_jobs` answer over the limit leaves its lowest-ranked jobs off
+  (counted in `meta.omitted_jobs`) and keeps `meta.sweep`; `returned`, `unverified_live`,
+  `unverified_urls` and their warning describe only the jobs it carries. If even no jobs
+  cannot fit, the error names the running sweep's id.
 - When the client disconnects (stdin closes) or the process receives `SIGINT`, `SIGTERM` or
   `SIGHUP`, the server stops every sweep, aborts requests in flight and exits within two
   seconds. A host that keeps one server alive can stop a single sweep with `cancel_sweep`.
@@ -227,7 +229,8 @@ The first call can omit `since`. For subsequent calls, pass the previous `next_c
 as `since`. Use the returned cursor even when it differs from the number of jobs shown.
 Each job's slot is in `cursors`, in the same order as `jobs`. A page cut to fit
 `BJS_MAX_TOOL_RESULT_BYTES` names only its own `next_cursor` in `next_step`. Warnings give way
-before jobs: a page shows as many as fit and counts the rest in one closing line. When the
+before jobs: for each page size, a page shows as many warnings as fit and counts the rest in
+one closing line before any job is cut. When the
 status and metadata alone exceed the limit, the error says so and does not suggest skipping a
 job.
 
