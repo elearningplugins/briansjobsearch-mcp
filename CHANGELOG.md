@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.6
+
+### Patch Changes
+
+- [#177](https://github.com/elearningplugins/briansjobsearch-mcp/pull/177) [`9f9ae93`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/9f9ae93f50cb2f6f976bbd6de276ea7943836445) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Request timeouts now cover the response body. The per-request timer used to stop at headers, so a body that trickled in afterwards was bounded only by the overall deadline. It now covers the read, a stalled body fails with a `TimeoutError` that `httpText` retries, and a body nobody reads is cancelled when the timer expires. Unread 429 and 5xx bodies are cancelled before the retry backoff instead of holding their connection. Cancelling a `scan_site`, `expand_career_page`, `discover_wellfound`, `discover_hacker_news` or `discover_bluesky` call now aborts its requests in flight.
+
+- [#175](https://github.com/elearningplugins/briansjobsearch-mcp/pull/175) [`574c389`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/574c389d2b52d4e0fd8633445c50a4e50d1b4dac) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Deduplication no longer loses separate requisitions. When two postings on the employer's own ATS share a company, title and location, the row kept lists the other links in `alternate_urls`, and the report links each one. Careers-page mirrors and aggregator reposts still fold in silently. A company named in `companies` is now exempt from the many-locations collapse, so the warning's advice to name the company shows every location.
+
+- [#174](https://github.com/elearningplugins/briansjobsearch-mcp/pull/174) [`66cc028`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/66cc028f787129e987c030361af6d8b56ac6dea8) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Reports now show what was and was not verified. `verify_jobs` sets `link_status` on every job it returns (`confirmed`, `unconfirmed` when the host refused the liveness check, `unchecked` when checking was off). `render_report` marks those links and states how many were not confirmed. A sweep that failed or ended with a capped or failed leg gets a coverage notice. A `sweep_id` the server does not hold is refused instead of being treated as finished. Sweep reconciliation keeps each job's link status.
+
+- [#178](https://github.com/elearningplugins/briansjobsearch-mcp/pull/178) [`5c816a4`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/5c816a4cb5811552bd3eb028e03103f30842f4ff) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Two server sessions no longer lose each other's learned boards or family matches. When the learned-boards or matched-boards file passes its cap, compaction now takes a lock, re-reads the file from disk, merges in this process's entries, and replaces the file atomically. It used to rewrite the file from one process's memory, dropping lines another session had appended. A lock left by a crashed process is cleared after a minute. New state files and directories are created owner-only.
+
 ## 0.4.5
 
 ### Patch Changes
