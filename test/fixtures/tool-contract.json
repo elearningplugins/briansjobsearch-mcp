@@ -58,10 +58,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -72,15 +69,7 @@
             "type": "array"
           },
           "seniority": {
-            "enum": [
-              "intern",
-              "junior",
-              "mid",
-              "senior",
-              "lead",
-              "staff",
-              "director"
-            ],
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
             "type": "string"
           },
           "sources": {
@@ -98,9 +87,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "find_jobs",
@@ -125,41 +112,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -173,11 +146,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -232,14 +201,7 @@
                     "type": "number"
                   }
                 },
-                "required": [
-                  "boards_read",
-                  "slice_total",
-                  "pages",
-                  "exhausted",
-                  "jobs_found",
-                  "elapsed_ms"
-                ],
+                "required": ["boards_read", "slice_total", "pages", "exhausted", "jobs_found", "elapsed_ms"],
                 "type": "object"
               },
               "counts": {
@@ -302,10 +264,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "id",
-                  "status"
-                ],
+                "required": ["id", "status"],
                 "type": "object"
               },
               "unverified_urls": {
@@ -349,13 +308,7 @@
                           "type": "array"
                         }
                       },
-                      "required": [
-                        "queries",
-                        "jobs",
-                        "exhausted",
-                        "failed",
-                        "warnings"
-                      ],
+                      "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
                       "type": "object"
                     },
                     "propertyNames": {
@@ -376,13 +329,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "queries",
-                  "platforms",
-                  "elapsed_ms",
-                  "exhausted",
-                  "jobs_found"
-                ],
+                "required": ["queries", "platforms", "elapsed_ms", "exhausted", "jobs_found"],
                 "type": "object"
               },
               "wellfound": {
@@ -422,13 +369,7 @@
                 "type": "object"
               }
             },
-            "required": [
-              "queried_sources",
-              "provider",
-              "counts",
-              "unverified_urls",
-              "elapsed_ms"
-            ],
+            "required": ["queried_sources", "provider", "counts", "unverified_urls", "elapsed_ms"],
             "type": "object"
           },
           "warnings": {
@@ -438,11 +379,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "warnings",
-          "meta"
-        ],
+        "required": ["jobs", "warnings", "meta"],
         "type": "object"
       },
       "title": "Find fresh job postings"
@@ -505,10 +442,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -519,15 +453,7 @@
             "type": "array"
           },
           "seniority": {
-            "enum": [
-              "intern",
-              "junior",
-              "mid",
-              "senior",
-              "lead",
-              "staff",
-              "director"
-            ],
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
             "type": "string"
           },
           "sources": {
@@ -545,9 +471,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "plan_search",
@@ -637,11 +561,7 @@
                     "type": "array"
                   }
                 },
-                "required": [
-                  "sources",
-                  "limit",
-                  "offset"
-                ],
+                "required": ["sources", "limit", "offset"],
                 "type": "object"
               },
               "then": {
@@ -654,12 +574,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "tool",
-              "filter",
-              "why",
-              "then"
-            ],
+            "required": ["tool", "filter", "why", "then"],
             "type": "object"
           },
           "full_sweep": {
@@ -723,12 +638,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "tool",
-              "first",
-              "why",
-              "then"
-            ],
+            "required": ["tool", "first", "why", "then"],
             "type": "object"
           },
           "omitted_discovery": {
@@ -817,11 +727,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "boards",
-              "unclassified",
-              "include_unclassified"
-            ],
+            "required": ["boards", "unclassified", "include_unclassified"],
             "type": "object"
           },
           "sweep_status": {
@@ -897,9 +803,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "url"
-                  ],
+                  "required": ["url"],
                   "type": "object"
                 }
               ]
@@ -908,9 +812,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "urls"
-        ],
+        "required": ["urls"],
         "type": "object"
       },
       "name": "verify_jobs",
@@ -935,41 +837,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -983,11 +871,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -1084,10 +968,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url",
-                "reason"
-              ],
+              "required": ["url", "reason"],
               "type": "object"
             },
             "type": "array"
@@ -1099,12 +980,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "rejected",
-          "warnings",
-          "meta"
-        ],
+        "required": ["jobs", "rejected", "warnings", "meta"],
         "type": "object"
       },
       "title": "Verify job postings you found"
@@ -1162,10 +1038,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -1205,10 +1078,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -1251,41 +1121,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -1299,11 +1155,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -1353,13 +1205,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "source",
-                    "token",
-                    "postings",
-                    "fresh",
-                    "reachable"
-                  ],
+                  "required": ["source", "token", "postings", "fresh", "reachable"],
                   "type": "object"
                 },
                 "type": "array"
@@ -1389,14 +1235,7 @@
                 "type": "array"
               }
             },
-            "required": [
-              "boards",
-              "boards_expanded",
-              "postings_seen",
-              "fresh",
-              "returned",
-              "elapsed_ms"
-            ],
+            "required": ["boards", "boards_expanded", "postings_seen", "fresh", "returned", "elapsed_ms"],
             "type": "object"
           },
           "warnings": {
@@ -1406,11 +1245,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "warnings",
-          "meta"
-        ],
+        "required": ["jobs", "warnings", "meta"],
         "type": "object"
       },
       "title": "Expand search hits into full ATS boards"
@@ -1447,41 +1282,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -1495,11 +1316,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -1508,11 +1325,7 @@
                   ]
                 }
               },
-              "required": [
-                "title",
-                "company",
-                "apply_url"
-              ],
+              "required": ["title", "company", "apply_url"],
               "type": "object"
             },
             "minItems": 1,
@@ -1537,9 +1350,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "jobs"
-        ],
+        "required": ["jobs"],
         "type": "object"
       },
       "name": "render_report",
@@ -1563,12 +1374,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "path",
-          "jobs",
-          "opened",
-          "note"
-        ],
+        "required": ["path", "jobs", "opened", "note"],
         "type": "object"
       },
       "title": "Render and open the HTML job report"
@@ -1606,46 +1412,28 @@
                   "additionalProperties": false,
                   "properties": {
                     "age_ms": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "boards": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "current": {
                       "type": "boolean"
                     },
                     "last_run_at": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "type": ["string", "null"]
                     },
                     "ok": {
-                      "type": [
-                        "boolean",
-                        "null"
-                      ]
+                      "type": ["boolean", "null"]
                     },
                     "requests": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "source": {
                       "type": "string"
                     },
                     "succeeded": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "ttl_ms": {
                       "type": "number"
@@ -1683,13 +1471,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "enabled",
-              "ttl_ms",
-              "stale",
-              "sources",
-              "note"
-            ],
+            "required": ["enabled", "ttl_ms", "stale", "sources", "note"],
             "type": "object"
           },
           "default_routes": {
@@ -1808,13 +1590,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "slug",
-                "label",
-                "searched_by_default",
-                "authoritative_timestamp",
-                "aggregator"
-              ],
+              "required": ["slug", "label", "searched_by_default", "authoritative_timestamp", "aggregator"],
               "type": "object"
             },
             "type": "array"
@@ -1895,10 +1671,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -1930,34 +1703,22 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "industry",
-                "boards"
-              ],
+              "required": ["industry", "boards"],
               "type": "object"
             },
             "type": "array"
           },
           "limit": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "next_offset": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "next_step": {
             "type": "string"
           },
           "offset": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "rows": {
             "items": {
@@ -1979,10 +1740,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "boards",
-          "total"
-        ],
+        "required": ["boards", "total"],
         "type": "object"
       },
       "title": "List ATS boards to expand, without search"
@@ -2008,9 +1766,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "sites"
-        ],
+        "required": ["sites"],
         "type": "object"
       },
       "name": "scan_site",
@@ -2029,10 +1785,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -2055,10 +1808,7 @@
                         "type": "string"
                       }
                     },
-                    "required": [
-                      "source",
-                      "token"
-                    ],
+                    "required": ["source", "token"],
                     "type": "object"
                   },
                   "type": "array"
@@ -2076,10 +1826,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "site",
-                "boards"
-              ],
+              "required": ["site", "boards"],
               "type": "object"
             },
             "type": "array"
@@ -2091,12 +1838,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "sites",
-          "boards",
-          "warnings",
-          "next_step"
-        ],
+        "required": ["sites", "boards", "warnings", "next_step"],
         "type": "object"
       },
       "title": "Find a company's ATS from its website"
@@ -2143,9 +1885,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "urls"
-        ],
+        "required": ["urls"],
         "type": "object"
       },
       "name": "expand_career_page",
@@ -2170,41 +1910,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -2218,11 +1944,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -2269,13 +1991,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url",
-                "postings_seen",
-                "returned",
-                "pages_followed",
-                "elapsed_ms"
-              ],
+              "required": ["url", "postings_seen", "returned", "pages_followed", "elapsed_ms"],
               "type": "object"
             },
             "type": "array"
@@ -2290,12 +2006,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "warnings",
-          "meta",
-          "next_step"
-        ],
+        "required": ["jobs", "warnings", "meta", "next_step"],
         "type": "object"
       },
       "title": "Read an employer's own careers page"
@@ -2361,41 +2072,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -2409,11 +2106,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -2500,25 +2193,14 @@
                       "type": "number"
                     },
                     "state": {
-                      "enum": [
-                        "pending",
-                        "running",
-                        "complete",
-                        "capped",
-                        "failed",
-                        "skipped"
-                      ],
+                      "enum": ["pending", "running", "complete", "capped", "failed", "skipped"],
                       "type": "string"
                     },
                     "unit": {
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "leg",
-                    "label",
-                    "state"
-                  ],
+                  "required": ["leg", "label", "state"],
                   "type": "object"
                 },
                 "type": "array"
@@ -2616,16 +2298,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "id",
-          "search_id",
-          "status",
-          "jobs",
-          "warnings",
-          "next_cursor",
-          "meta",
-          "next_step"
-        ],
+        "required": ["id", "search_id", "status", "jobs", "warnings", "next_cursor", "meta", "next_step"],
         "type": "object"
       },
       "title": "Read what a sweep has found so far"
@@ -2690,10 +2363,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -2704,15 +2374,7 @@
             "type": "array"
           },
           "seniority": {
-            "enum": [
-              "intern",
-              "junior",
-              "mid",
-              "senior",
-              "lead",
-              "staff",
-              "director"
-            ],
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
             "type": "string"
           },
           "sources": {
@@ -2730,9 +2392,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "find_jobs",
@@ -2757,41 +2417,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -2805,11 +2451,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -2864,14 +2506,7 @@
                     "type": "number"
                   }
                 },
-                "required": [
-                  "boards_read",
-                  "slice_total",
-                  "pages",
-                  "exhausted",
-                  "jobs_found",
-                  "elapsed_ms"
-                ],
+                "required": ["boards_read", "slice_total", "pages", "exhausted", "jobs_found", "elapsed_ms"],
                 "type": "object"
               },
               "counts": {
@@ -2934,10 +2569,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "id",
-                  "status"
-                ],
+                "required": ["id", "status"],
                 "type": "object"
               },
               "unverified_urls": {
@@ -2981,13 +2613,7 @@
                           "type": "array"
                         }
                       },
-                      "required": [
-                        "queries",
-                        "jobs",
-                        "exhausted",
-                        "failed",
-                        "warnings"
-                      ],
+                      "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
                       "type": "object"
                     },
                     "propertyNames": {
@@ -3008,13 +2634,7 @@
                     "type": "boolean"
                   }
                 },
-                "required": [
-                  "queries",
-                  "platforms",
-                  "elapsed_ms",
-                  "exhausted",
-                  "jobs_found"
-                ],
+                "required": ["queries", "platforms", "elapsed_ms", "exhausted", "jobs_found"],
                 "type": "object"
               },
               "wellfound": {
@@ -3054,13 +2674,7 @@
                 "type": "object"
               }
             },
-            "required": [
-              "queried_sources",
-              "provider",
-              "counts",
-              "unverified_urls",
-              "elapsed_ms"
-            ],
+            "required": ["queried_sources", "provider", "counts", "unverified_urls", "elapsed_ms"],
             "type": "object"
           },
           "warnings": {
@@ -3070,11 +2684,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "warnings",
-          "meta"
-        ],
+        "required": ["jobs", "warnings", "meta"],
         "type": "object"
       },
       "title": "Find fresh job postings"
@@ -3137,10 +2747,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -3151,15 +2758,7 @@
             "type": "array"
           },
           "seniority": {
-            "enum": [
-              "intern",
-              "junior",
-              "mid",
-              "senior",
-              "lead",
-              "staff",
-              "director"
-            ],
+            "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
             "type": "string"
           },
           "sources": {
@@ -3177,9 +2776,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "plan_search",
@@ -3269,11 +2866,7 @@
                     "type": "array"
                   }
                 },
-                "required": [
-                  "sources",
-                  "limit",
-                  "offset"
-                ],
+                "required": ["sources", "limit", "offset"],
                 "type": "object"
               },
               "then": {
@@ -3286,12 +2879,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "tool",
-              "filter",
-              "why",
-              "then"
-            ],
+            "required": ["tool", "filter", "why", "then"],
             "type": "object"
           },
           "full_sweep": {
@@ -3355,12 +2943,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "tool",
-              "first",
-              "why",
-              "then"
-            ],
+            "required": ["tool", "first", "why", "then"],
             "type": "object"
           },
           "omitted_discovery": {
@@ -3449,11 +3032,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "boards",
-              "unclassified",
-              "include_unclassified"
-            ],
+            "required": ["boards", "unclassified", "include_unclassified"],
             "type": "object"
           },
           "sweep_status": {
@@ -3529,9 +3108,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "url"
-                  ],
+                  "required": ["url"],
                   "type": "object"
                 }
               ]
@@ -3540,9 +3117,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "urls"
-        ],
+        "required": ["urls"],
         "type": "object"
       },
       "name": "verify_jobs",
@@ -3567,41 +3142,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -3615,11 +3176,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -3716,10 +3273,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url",
-                "reason"
-              ],
+              "required": ["url", "reason"],
               "type": "object"
             },
             "type": "array"
@@ -3731,12 +3285,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "rejected",
-          "warnings",
-          "meta"
-        ],
+        "required": ["jobs", "rejected", "warnings", "meta"],
         "type": "object"
       },
       "title": "Verify job postings you found"
@@ -3794,10 +3343,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -3837,10 +3383,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -3883,41 +3426,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -3931,11 +3460,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -3985,13 +3510,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "source",
-                    "token",
-                    "postings",
-                    "fresh",
-                    "reachable"
-                  ],
+                  "required": ["source", "token", "postings", "fresh", "reachable"],
                   "type": "object"
                 },
                 "type": "array"
@@ -4021,14 +3540,7 @@
                 "type": "array"
               }
             },
-            "required": [
-              "boards",
-              "boards_expanded",
-              "postings_seen",
-              "fresh",
-              "returned",
-              "elapsed_ms"
-            ],
+            "required": ["boards", "boards_expanded", "postings_seen", "fresh", "returned", "elapsed_ms"],
             "type": "object"
           },
           "warnings": {
@@ -4038,11 +3550,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "warnings",
-          "meta"
-        ],
+        "required": ["jobs", "warnings", "meta"],
         "type": "object"
       },
       "title": "Expand search hits into full ATS boards"
@@ -4079,41 +3587,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -4127,11 +3621,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -4140,11 +3630,7 @@
                   ]
                 }
               },
-              "required": [
-                "title",
-                "company",
-                "apply_url"
-              ],
+              "required": ["title", "company", "apply_url"],
               "type": "object"
             },
             "minItems": 1,
@@ -4169,9 +3655,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "jobs"
-        ],
+        "required": ["jobs"],
         "type": "object"
       },
       "name": "render_report",
@@ -4195,12 +3679,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "path",
-          "jobs",
-          "opened",
-          "note"
-        ],
+        "required": ["path", "jobs", "opened", "note"],
         "type": "object"
       },
       "title": "Render and open the HTML job report"
@@ -4232,9 +3711,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "discover_wellfound",
@@ -4265,12 +3742,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url",
-                "status",
-                "postings",
-                "kept"
-              ],
+              "required": ["url", "status", "postings", "kept"],
               "type": "object"
             },
             "type": "array"
@@ -4282,12 +3754,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "urls",
-          "count",
-          "pages",
-          "next_step"
-        ],
+        "required": ["urls", "count", "pages", "next_step"],
         "type": "object"
       },
       "title": "Find Wellfound postings"
@@ -4325,46 +3792,28 @@
                   "additionalProperties": false,
                   "properties": {
                     "age_ms": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "boards": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "current": {
                       "type": "boolean"
                     },
                     "last_run_at": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "type": ["string", "null"]
                     },
                     "ok": {
-                      "type": [
-                        "boolean",
-                        "null"
-                      ]
+                      "type": ["boolean", "null"]
                     },
                     "requests": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "source": {
                       "type": "string"
                     },
                     "succeeded": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
+                      "type": ["number", "null"]
                     },
                     "ttl_ms": {
                       "type": "number"
@@ -4402,13 +3851,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "enabled",
-              "ttl_ms",
-              "stale",
-              "sources",
-              "note"
-            ],
+            "required": ["enabled", "ttl_ms", "stale", "sources", "note"],
             "type": "object"
           },
           "default_routes": {
@@ -4527,13 +3970,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "slug",
-                "label",
-                "searched_by_default",
-                "authoritative_timestamp",
-                "aggregator"
-              ],
+              "required": ["slug", "label", "searched_by_default", "authoritative_timestamp", "aggregator"],
               "type": "object"
             },
             "type": "array"
@@ -4614,10 +4051,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -4649,34 +4083,22 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "industry",
-                "boards"
-              ],
+              "required": ["industry", "boards"],
               "type": "object"
             },
             "type": "array"
           },
           "limit": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "next_offset": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "next_step": {
             "type": "string"
           },
           "offset": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": ["number", "null"]
           },
           "rows": {
             "items": {
@@ -4698,10 +4120,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "boards",
-          "total"
-        ],
+        "required": ["boards", "total"],
         "type": "object"
       },
       "title": "List ATS boards to expand, without search"
@@ -4727,9 +4146,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "sites"
-        ],
+        "required": ["sites"],
         "type": "object"
       },
       "name": "scan_site",
@@ -4748,10 +4165,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -4774,10 +4188,7 @@
                         "type": "string"
                       }
                     },
-                    "required": [
-                      "source",
-                      "token"
-                    ],
+                    "required": ["source", "token"],
                     "type": "object"
                   },
                   "type": "array"
@@ -4795,10 +4206,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "site",
-                "boards"
-              ],
+              "required": ["site", "boards"],
               "type": "object"
             },
             "type": "array"
@@ -4810,12 +4218,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "sites",
-          "boards",
-          "warnings",
-          "next_step"
-        ],
+        "required": ["sites", "boards", "warnings", "next_step"],
         "type": "object"
       },
       "title": "Find a company's ATS from its website"
@@ -4862,9 +4265,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "urls"
-        ],
+        "required": ["urls"],
         "type": "object"
       },
       "name": "expand_career_page",
@@ -4889,41 +4290,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -4937,11 +4324,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -4988,13 +4371,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "url",
-                "postings_seen",
-                "returned",
-                "pages_followed",
-                "elapsed_ms"
-              ],
+              "required": ["url", "postings_seen", "returned", "pages_followed", "elapsed_ms"],
               "type": "object"
             },
             "type": "array"
@@ -5009,12 +4386,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "warnings",
-          "meta",
-          "next_step"
-        ],
+        "required": ["jobs", "warnings", "meta", "next_step"],
         "type": "object"
       },
       "title": "Read an employer's own careers page"
@@ -5066,9 +4438,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "vendor_search",
@@ -5087,10 +4457,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -5112,41 +4479,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -5160,11 +4513,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -5229,13 +4578,7 @@
                       "type": "array"
                     }
                   },
-                  "required": [
-                    "queries",
-                    "jobs",
-                    "exhausted",
-                    "failed",
-                    "warnings"
-                  ],
+                  "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
                   "type": "object"
                 },
                 "propertyNames": {
@@ -5259,15 +4602,7 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "queries",
-              "platforms",
-              "elapsed_ms",
-              "exhausted",
-              "matched",
-              "returned",
-              "truncated"
-            ],
+            "required": ["queries", "platforms", "elapsed_ms", "exhausted", "matched", "returned", "truncated"],
             "type": "object"
           },
           "next_step": {
@@ -5280,13 +4615,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "jobs",
-          "boards",
-          "warnings",
-          "meta",
-          "next_step"
-        ],
+        "required": ["jobs", "boards", "warnings", "meta", "next_step"],
         "type": "object"
       },
       "title": "Search whole ATS platforms at once"
@@ -5326,10 +4655,7 @@
             "type": "boolean"
           },
           "role_breadth": {
-            "enum": [
-              "near",
-              "broad"
-            ],
+            "enum": ["near", "broad"],
             "type": "string"
           },
           "roles": {
@@ -5349,9 +4675,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "roles"
-        ],
+        "required": ["roles"],
         "type": "object"
       },
       "name": "deep_sweep",
@@ -5384,9 +4708,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "status"
-        ],
+        "required": ["status"],
         "type": "object"
       },
       "title": "Sweep every catalogued board (long-running)"
@@ -5407,9 +4729,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "sweep_id"
-        ],
+        "required": ["sweep_id"],
         "type": "object"
       },
       "name": "cancel_sweep",
@@ -5418,21 +4738,14 @@
         "additionalProperties": false,
         "properties": {
           "outcome": {
-            "enum": [
-              "cancelled",
-              "not_running",
-              "missing"
-            ],
+            "enum": ["cancelled", "not_running", "missing"],
             "type": "string"
           },
           "sweep_id": {
             "type": "string"
           }
         },
-        "required": [
-          "sweep_id",
-          "outcome"
-        ],
+        "required": ["sweep_id", "outcome"],
         "type": "object"
       },
       "title": "Stop a running sweep"
@@ -5498,41 +4811,27 @@
                   "type": "string"
                 },
                 "freshness_confidence": {
-                  "enum": [
-                    "high",
-                    "medium",
-                    "low"
-                  ],
+                  "enum": ["high", "medium", "low"],
                   "type": "string"
                 },
                 "id": {
                   "type": "string"
                 },
                 "link_status": {
-                  "enum": [
-                    "confirmed",
-                    "unconfirmed",
-                    "unchecked"
-                  ],
+                  "enum": ["confirmed", "unconfirmed", "unchecked"],
                   "type": "string"
                 },
                 "location": {
                   "type": "string"
                 },
                 "posted_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "remote": {
                   "type": "boolean"
                 },
                 "salary": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": ["string", "null"]
                 },
                 "snippet": {
                   "type": "string"
@@ -5546,11 +4845,7 @@
                 "workplace": {
                   "anyOf": [
                     {
-                      "enum": [
-                        "remote",
-                        "hybrid",
-                        "onsite"
-                      ],
+                      "enum": ["remote", "hybrid", "onsite"],
                       "type": "string"
                     },
                     {
@@ -5637,25 +4932,14 @@
                       "type": "number"
                     },
                     "state": {
-                      "enum": [
-                        "pending",
-                        "running",
-                        "complete",
-                        "capped",
-                        "failed",
-                        "skipped"
-                      ],
+                      "enum": ["pending", "running", "complete", "capped", "failed", "skipped"],
                       "type": "string"
                     },
                     "unit": {
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "leg",
-                    "label",
-                    "state"
-                  ],
+                  "required": ["leg", "label", "state"],
                   "type": "object"
                 },
                 "type": "array"
@@ -5753,16 +5037,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "id",
-          "search_id",
-          "status",
-          "jobs",
-          "warnings",
-          "next_cursor",
-          "meta",
-          "next_step"
-        ],
+        "required": ["id", "search_id", "status", "jobs", "warnings", "next_cursor", "meta", "next_step"],
         "type": "object"
       },
       "title": "Read what a sweep has found so far"
@@ -5812,10 +5087,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -5842,14 +5114,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "queries",
-              "succeeded",
-              "comments",
-              "candidates",
-              "rejected",
-              "elapsed_ms"
-            ],
+            "required": ["queries", "succeeded", "comments", "candidates", "rejected", "elapsed_ms"],
             "type": "object"
           },
           "next_step": {
@@ -5862,12 +5127,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "boards",
-          "warnings",
-          "meta",
-          "next_step"
-        ],
+        "required": ["boards", "warnings", "meta", "next_step"],
         "type": "object"
       },
       "title": "Find boards named in Hacker News comments"
@@ -5914,10 +5174,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "source",
-                "token"
-              ],
+              "required": ["source", "token"],
               "type": "object"
             },
             "type": "array"
@@ -5947,15 +5204,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "feeds",
-              "requests",
-              "succeeded",
-              "posts",
-              "candidates",
-              "rejected",
-              "elapsed_ms"
-            ],
+            "required": ["feeds", "requests", "succeeded", "posts", "candidates", "rejected", "elapsed_ms"],
             "type": "object"
           },
           "next_step": {
@@ -5968,12 +5217,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "boards",
-          "warnings",
-          "meta",
-          "next_step"
-        ],
+        "required": ["boards", "warnings", "meta", "next_step"],
         "type": "object"
       },
       "title": "Find boards people are posting about on Bluesky"
@@ -5990,11 +5234,7 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {
           "directive": {
-            "enum": [
-              "broaden",
-              "narrow",
-              "more_recent"
-            ],
+            "enum": ["broaden", "narrow", "more_recent"],
             "type": "string"
           },
           "previous_input": {
@@ -6045,10 +5285,7 @@
                 "type": "boolean"
               },
               "role_breadth": {
-                "enum": [
-                  "near",
-                  "broad"
-                ],
+                "enum": ["near", "broad"],
                 "type": "string"
               },
               "roles": {
@@ -6059,15 +5296,7 @@
                 "type": "array"
               },
               "seniority": {
-                "enum": [
-                  "intern",
-                  "junior",
-                  "mid",
-                  "senior",
-                  "lead",
-                  "staff",
-                  "director"
-                ],
+                "enum": ["intern", "junior", "mid", "senior", "lead", "staff", "director"],
                 "type": "string"
               },
               "sources": {
@@ -6085,16 +5314,11 @@
                 "type": "integer"
               }
             },
-            "required": [
-              "roles"
-            ],
+            "required": ["roles"],
             "type": "object"
           }
         },
-        "required": [
-          "previous_input",
-          "directive"
-        ],
+        "required": ["previous_input", "directive"],
         "type": "object"
       },
       "name": "refine_search",
@@ -6119,11 +5343,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "input",
-          "changes",
-          "next_step"
-        ],
+        "required": ["input", "changes", "next_step"],
         "type": "object"
       },
       "title": "Adjust a previous search"
