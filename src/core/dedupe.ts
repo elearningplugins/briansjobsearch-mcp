@@ -110,9 +110,11 @@ export function collapseLocationSpread(
 /** True when two records can be the same posting: one link, ids from one issuer that agree, or a mirror or repost of an ATS posting with nothing stating otherwise. */
 export function sameRequisition(a: Job, b: Job): boolean {
   if (normalizeUrl(a.apply_url) === normalizeUrl(b.apply_url)) return true;
-  // Ids from the same issuer decide it either way, mirror or not: two gh_jid values are two requisitions wherever they are hosted.
   const ids = compareIdentity(a.apply_url, b.apply_url);
-  if (ids) return ids.same;
+  // One issuer's ids decide it either way, mirror or not: two gh_jid values are two requisitions wherever they are hosted.
+  if (ids && !ids.unrelated) return ids.same;
+  // Ids from two issuers prove nothing, except that an aggregator's id is its own listing number, so an aggregator repost still folds into what it copies.
+  if (ids?.unrelated) return authority(a) === 0 || authority(b) === 0;
   // A mirror or repost carries no requisition of its own, so it folds into the posting it copies.
   if (!(firstParty(a) && firstParty(b))) return true;
   // Two first-party links with no comparable ids are separate until there is evidence otherwise.
