@@ -112,6 +112,10 @@ export function listSweeps(): SweepView[] {
   return getSweepStore().list();
 }
 
+export function cancelSweep(id: string): "cancelled" | "not_running" | "missing" {
+  return getSweepStore().cancel(id);
+}
+
 export function resetSweeps(): void {
   getSweepStore().reset();
 }

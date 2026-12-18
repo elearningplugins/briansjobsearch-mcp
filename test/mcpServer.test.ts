@@ -13,6 +13,7 @@ import {
   refineSearchOutputSchema,
   renderReportOutputSchema,
   sweepResultsOutputSchema,
+  cancelSweepOutputSchema,
 } from "../src/mcp/outputSchemas.js";
 import { packageVersion } from "../src/version.js";
 import { rec, text } from "../src/core/json.js";
@@ -52,6 +53,7 @@ const OUTPUT = {
   refine_search: refineSearchOutputSchema,
   render_report: renderReportOutputSchema,
   sweep_results: sweepResultsOutputSchema,
+  cancel_sweep: cancelSweepOutputSchema,
 };
 
 /** Every tool answers with one JSON text block; parse it the way a host would, and check it against the tool's own output schema. */
@@ -73,6 +75,7 @@ test("the server registers every tool it documents, catalog_boards included", as
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
+      "cancel_sweep",
       "catalog_boards",
       "deep_sweep",
       "discover_bluesky",
@@ -99,7 +102,7 @@ test("every tool advertises outputSchema for structured results", async () => {
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 16, "every tool is registered; six of them are hidden from the default listing");
+    assert.equal(tools.length, 17, "every tool is registered; seven of them are hidden from the default listing");
     for (const tool of tools) {
       assert.ok(tool.outputSchema, `${tool.name} should declare outputSchema`);
     }
@@ -803,3 +806,37 @@ for (const [name, args] of [
     }
   });
 }
+
+test("cancel_sweep stops a running sweep and keeps what it found readable", async () => {
+  const { client, close } = await connect();
+  try {
+    let stopped = false;
+    const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 72 } as never, ({ onJob, signal }) => {
+      onJob({
+        ...ONE_JOB[0],
+        id: "j1",
+        location: "",
+        remote: true,
+        workplace: null,
+        posted_at: null,
+        freshness_confidence: "low",
+        source: "web",
+        snippet: "",
+        salary: null,
+      } as never);
+      return new Promise((_resolve, reject) =>
+        signal?.addEventListener("abort", () => ((stopped = true), reject(new Error("aborted")))),
+      );
+    });
+    const result = await callJson(client, "cancel_sweep", { sweep_id: handle.id });
+    assert.equal(result.outcome, "cancelled");
+    assert.ok(stopped, "the sweep's own signal was aborted");
+    const view = await callJson(client, "sweep_results", { sweep_id: handle.id });
+    assert.equal(view.status, "cancelled");
+    assert.equal(view.jobs.length, 1, "what it found stays readable");
+    assert.equal((await callJson(client, "cancel_sweep", { sweep_id: handle.id })).outcome, "not_running");
+    assert.equal((await callJson(client, "cancel_sweep", { sweep_id: "nope" })).outcome, "missing");
+  } finally {
+    await close();
+  }
+});

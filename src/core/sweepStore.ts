@@ -15,6 +15,8 @@ export interface SweepStore {
   start(input: CatalogSweepInput, run: SweepRunner): SweepHandle;
   lookup(id: string, opts?: SweepLookupOptions): SweepLookup;
   list(): SweepView[];
+  /** Stops one running sweep; what it found so far stays readable. */
+  cancel(id: string): "cancelled" | "not_running" | "missing";
   reset(): void;
 }
 

@@ -22,7 +22,7 @@ import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { discoverHackerNewsBoards } from "../core/hackerNews.js";
-import { listSweeps, lookupSweep, startSweep, type SweepView } from "../core/sweepJobs.js";
+import { cancelSweep, listSweeps, lookupSweep, startSweep, type SweepView } from "../core/sweepJobs.js";
 import type { Job } from "../core/types.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
@@ -54,6 +54,7 @@ import {
   renderReportOutputSchema,
   scanSiteOutputSchema,
   sweepResultsOutputSchema,
+  cancelSweepOutputSchema,
   vendorSearchOutputSchema,
   verifyJobsOutputSchema,
 } from "./outputSchemas.js";
@@ -1257,6 +1258,20 @@ export function registerTools(server: McpServer): void {
         },
         { structured: true },
       ),
+  );
+
+  server.registerTool(
+    "cancel_sweep",
+    {
+      title: "Stop a running sweep",
+      annotations: TOOL_ANNOTATIONS.cancel_sweep,
+      description:
+        "Stops a sweep that is still running, so it sends no more requests. Jobs it already found stay readable through sweep_results.",
+      inputSchema: { sweep_id: z.string().describe("The id plan_search or deep_sweep returned.") },
+      outputSchema: cancelSweepOutputSchema,
+    },
+    async ({ sweep_id }, extra) =>
+      guarded("cancel_sweep", extra, () => ({ sweep_id, outcome: cancelSweep(sweep_id) }), { structured: true }),
   );
 
   server.registerTool(

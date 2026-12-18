@@ -300,3 +300,27 @@ test("a clean sweep carries no throttle field at all", async () => {
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(getSweep(handle.id)!.meta.throttled, undefined);
 });
+
+// Staff review finding 3: the reuse key ignored include_unclassified, so a strict sweep was handed a running broad one, or the reverse.
+for (const [first, second] of [
+  [true, false],
+  [false, true],
+] as const) {
+  test(`a sweep with include_unclassified: ${second} is not served by a running one with ${first}`, () => {
+    resetSweeps();
+    const base = { roles: ["QA Engineer"], freshness_hours: 168 };
+    const running = startSweep({ ...base, include_unclassified: first }, () => new Promise(() => {}));
+    assert.equal(findEquivalentRunningSweep({ ...base, include_unclassified: second }), null);
+    const other = startSweep({ ...base, include_unclassified: second }, () => new Promise(() => {}));
+    assert.notEqual(other.id, running.id);
+    resetSweeps();
+  });
+}
+
+test("omitting include_unclassified reuses a running sweep that passed true, its default", () => {
+  resetSweeps();
+  const base = { roles: ["QA Engineer"], freshness_hours: 168 };
+  const running = startSweep({ ...base, include_unclassified: true }, () => new Promise(() => {}));
+  assert.equal(findEquivalentRunningSweep(base)?.id, running.id);
+  resetSweeps();
+});
