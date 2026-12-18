@@ -48,6 +48,7 @@
     "check:public-copy": "npm run build && node dist/scripts/checkPublicCopy.js",
     "check:unused": "knip --no-progress",
     "check:secrets": "bash scripts/gitleaks.sh",
+    "check:audit": "npm audit --omit=dev",
     "check:registry": "bash scripts/mcp-publisher.sh validate server.json",
     "check:mcp": "npm run build && bash scripts/inspector-smoke.sh",
     "test:secrets": "bash scripts/gitleaks-selftest.sh",
@@ -78,9 +79,9 @@
     "release:tag": "changeset git-tag"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
-    "undici": "^7.30.0",
-    "zod": "^3.23.8"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",

@@ -11,7 +11,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -95,7 +94,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -162,7 +161,7 @@
             "type": "array"
           },
           "meta": {
-            "additionalProperties": true,
+            "additionalProperties": {},
             "properties": {
               "catalog": {
                 "additionalProperties": false,
@@ -290,6 +289,9 @@
                       "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
                       "type": "object"
                     },
+                    "propertyNames": {
+                      "type": "string"
+                    },
                     "type": "object"
                   },
                   "platforms": {
@@ -368,7 +370,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -461,31 +462,34 @@
               "additionalProperties": false,
               "properties": {
                 "allowed_domains": {
-                  "$ref": "#/properties/searches/items/properties/allowed_domains"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "authoritative_timestamp": {
-                  "$ref": "#/properties/searches/items/properties/authoritative_timestamp"
+                  "type": "boolean"
                 },
                 "board_discovery": {
-                  "$ref": "#/properties/searches/items/properties/board_discovery"
+                  "type": "boolean"
                 },
                 "google_url": {
-                  "$ref": "#/properties/searches/items/properties/google_url"
+                  "type": "string"
                 },
                 "label": {
-                  "$ref": "#/properties/searches/items/properties/label"
+                  "type": "string"
                 },
                 "priority": {
-                  "$ref": "#/properties/searches/items/properties/priority"
+                  "type": "number"
                 },
                 "query": {
-                  "$ref": "#/properties/searches/items/properties/query"
+                  "type": "string"
                 },
                 "site_query": {
-                  "$ref": "#/properties/searches/items/properties/site_query"
+                  "type": "string"
                 },
                 "source": {
-                  "$ref": "#/properties/searches/items/properties/source"
+                  "type": "string"
                 }
               },
               "required": [
@@ -656,6 +660,9 @@
           },
           "sweep_filter_contract": {
             "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
             "type": "object"
           },
           "sweep_id": {
@@ -692,7 +699,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "concurrency": {
             "exclusiveMinimum": 0,
@@ -728,7 +734,6 @@
                   "type": "string"
                 },
                 {
-                  "additionalProperties": false,
                   "properties": {
                     "snippet": {
                       "type": "string"
@@ -759,7 +764,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -923,11 +928,9 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "boards": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "source": {
                   "enum": [
@@ -999,6 +1002,7 @@
             "type": "array"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -1034,7 +1038,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -1179,14 +1183,13 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "allow_partial": {
             "type": "boolean"
           },
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -1529,7 +1532,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "allow_unfiltered": {
             "type": "boolean"
@@ -1547,10 +1549,12 @@
             "type": "string"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
           "offset": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -1586,6 +1590,9 @@
           },
           "catalog": {
             "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
             "type": "object"
           },
           "catalog_exported": {
@@ -1628,6 +1635,9 @@
           "rows": {
             "items": {
               "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
               "type": "object"
             },
             "type": "array"
@@ -1658,7 +1668,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "sites": {
             "items": {
@@ -1682,10 +1691,10 @@
               "additionalProperties": false,
               "properties": {
                 "source": {
-                  "$ref": "#/properties/sites/items/properties/boards/items/properties/source"
+                  "type": "string"
                 },
                 "token": {
-                  "$ref": "#/properties/sites/items/properties/boards/items/properties/token"
+                  "type": "string"
                 }
               },
               "required": ["source", "token"],
@@ -1698,7 +1707,7 @@
           },
           "sites": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "boards": {
                   "items": {
@@ -1756,7 +1765,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "follow": {
             "type": "boolean"
@@ -1770,6 +1778,7 @@
             "type": "boolean"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -1798,7 +1807,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -1914,9 +1923,9 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "since": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -1939,7 +1948,7 @@
           },
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -2022,6 +2031,9 @@
               },
               "filter_contract": {
                 "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
                 "type": "object"
               },
               "found": {
@@ -2093,11 +2105,17 @@
                 "additionalProperties": {
                   "type": "number"
                 },
+                "propertyNames": {
+                  "type": "string"
+                },
                 "type": "object"
               },
               "throttled": {
                 "additionalProperties": {
                   "type": "number"
+                },
+                "propertyNames": {
+                  "type": "string"
                 },
                 "type": "object"
               }
@@ -2153,7 +2171,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -2237,7 +2254,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -2304,7 +2321,7 @@
             "type": "array"
           },
           "meta": {
-            "additionalProperties": true,
+            "additionalProperties": {},
             "properties": {
               "catalog": {
                 "additionalProperties": false,
@@ -2432,6 +2449,9 @@
                       "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
                       "type": "object"
                     },
+                    "propertyNames": {
+                      "type": "string"
+                    },
                     "type": "object"
                   },
                   "platforms": {
@@ -2510,7 +2530,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -2603,31 +2622,34 @@
               "additionalProperties": false,
               "properties": {
                 "allowed_domains": {
-                  "$ref": "#/properties/searches/items/properties/allowed_domains"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 "authoritative_timestamp": {
-                  "$ref": "#/properties/searches/items/properties/authoritative_timestamp"
+                  "type": "boolean"
                 },
                 "board_discovery": {
-                  "$ref": "#/properties/searches/items/properties/board_discovery"
+                  "type": "boolean"
                 },
                 "google_url": {
-                  "$ref": "#/properties/searches/items/properties/google_url"
+                  "type": "string"
                 },
                 "label": {
-                  "$ref": "#/properties/searches/items/properties/label"
+                  "type": "string"
                 },
                 "priority": {
-                  "$ref": "#/properties/searches/items/properties/priority"
+                  "type": "number"
                 },
                 "query": {
-                  "$ref": "#/properties/searches/items/properties/query"
+                  "type": "string"
                 },
                 "site_query": {
-                  "$ref": "#/properties/searches/items/properties/site_query"
+                  "type": "string"
                 },
                 "source": {
-                  "$ref": "#/properties/searches/items/properties/source"
+                  "type": "string"
                 }
               },
               "required": [
@@ -2798,6 +2820,9 @@
           },
           "sweep_filter_contract": {
             "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
             "type": "object"
           },
           "sweep_id": {
@@ -2834,7 +2859,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "concurrency": {
             "exclusiveMinimum": 0,
@@ -2870,7 +2894,6 @@
                   "type": "string"
                 },
                 {
-                  "additionalProperties": false,
                   "properties": {
                     "snippet": {
                       "type": "string"
@@ -2901,7 +2924,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -3065,11 +3088,9 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "boards": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "source": {
                   "enum": [
@@ -3141,6 +3162,7 @@
             "type": "array"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -3176,7 +3198,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -3321,14 +3343,13 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "allow_partial": {
             "type": "boolean"
           },
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -3440,9 +3461,9 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -3746,7 +3767,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "allow_unfiltered": {
             "type": "boolean"
@@ -3764,10 +3784,12 @@
             "type": "string"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
           "offset": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -3803,6 +3825,9 @@
           },
           "catalog": {
             "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
             "type": "object"
           },
           "catalog_exported": {
@@ -3845,6 +3870,9 @@
           "rows": {
             "items": {
               "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
               "type": "object"
             },
             "type": "array"
@@ -3875,7 +3903,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "sites": {
             "items": {
@@ -3899,10 +3926,10 @@
               "additionalProperties": false,
               "properties": {
                 "source": {
-                  "$ref": "#/properties/sites/items/properties/boards/items/properties/source"
+                  "type": "string"
                 },
                 "token": {
-                  "$ref": "#/properties/sites/items/properties/boards/items/properties/token"
+                  "type": "string"
                 }
               },
               "required": ["source", "token"],
@@ -3915,7 +3942,7 @@
           },
           "sites": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "boards": {
                   "items": {
@@ -3973,7 +4000,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "follow": {
             "type": "boolean"
@@ -3987,6 +4013,7 @@
             "type": "boolean"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -4015,7 +4042,7 @@
         "properties": {
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -4132,7 +4159,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "budget_ms": {
             "exclusiveMinimum": 0,
@@ -4151,6 +4177,7 @@
             "type": "integer"
           },
           "limit": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -4194,7 +4221,7 @@
           },
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -4295,6 +4322,9 @@
                   "required": ["queries", "jobs", "exhausted", "failed", "warnings"],
                   "type": "object"
                 },
+                "propertyNames": {
+                  "type": "string"
+                },
                 "type": "object"
               },
               "platforms": {
@@ -4336,7 +4366,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "concurrency": {
             "exclusiveMinimum": 0,
@@ -4429,9 +4458,9 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "since": {
+            "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
           },
@@ -4454,7 +4483,7 @@
           },
           "jobs": {
             "items": {
-              "additionalProperties": true,
+              "additionalProperties": {},
               "properties": {
                 "apply_url": {
                   "type": "string"
@@ -4537,6 +4566,9 @@
               },
               "filter_contract": {
                 "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
                 "type": "object"
               },
               "found": {
@@ -4608,11 +4640,17 @@
                 "additionalProperties": {
                   "type": "number"
                 },
+                "propertyNames": {
+                  "type": "string"
+                },
                 "type": "object"
               },
               "throttled": {
                 "additionalProperties": {
                   "type": "number"
+                },
+                "propertyNames": {
+                  "type": "string"
                 },
                 "type": "object"
               }
@@ -4666,7 +4704,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "per_query": {
             "exclusiveMinimum": 0,
@@ -4757,7 +4794,6 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "feeds": {
             "items": {
@@ -4847,14 +4883,12 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "properties": {
           "directive": {
             "enum": ["broaden", "narrow", "more_recent"],
             "type": "string"
           },
           "previous_input": {
-            "additionalProperties": false,
             "properties": {
               "catalog_budget_ms": {
                 "exclusiveMinimum": 0,
@@ -4948,6 +4982,9 @@
           },
           "input": {
             "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
             "type": "object"
           },
           "next_step": {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-import { createServer } from "../src/mcp/index.js";
+import { createServer } from "../src/mcp/server.js";
 import { HIDDEN_TOOLS, advancedToolsEnabled, isHidden } from "../src/mcp/toolSurface.js";
 import { resetSweeps } from "../src/core/sweepJobs.js";
 

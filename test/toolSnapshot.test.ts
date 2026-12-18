@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-import { createServer } from "../src/mcp/index.js";
+import { createServer } from "../src/mcp/server.js";
 import { resetSweeps } from "../src/core/sweepJobs.js";
 
 /** The committed contract, read from the source tree rather than dist so an update lands where review sees it. */
