@@ -1,4 +1,5 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { compactUnderLock } from "./compactFile.js";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
@@ -61,13 +62,20 @@ function key(record: { source: string; token: string; family: string }): string 
 function load(path: string): Map<string, FamilyRecord> {
   const existing = indexes.get(path);
   if (existing) return existing;
-  const index = new Map<string, FamilyRecord>();
   let text = "";
   try {
     text = readFileSync(path, "utf8");
   } catch {
     // No file yet is the normal case.
   }
+  const index = parseRecords(text);
+  indexes.set(path, index);
+  return index;
+}
+
+/** One record per family and board, later lines winning; a half-written line costs only itself. */
+function parseRecords(text: string): Map<string, FamilyRecord> {
+  const index = new Map<string, FamilyRecord>();
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -85,7 +93,6 @@ function load(path: string): Map<string, FamilyRecord> {
       // A half-written line costs only itself.
     }
   }
-  indexes.set(path, index);
   return index;
 }
 
@@ -134,16 +141,25 @@ export function recordFamilyMatches(
     }
     if (!added.length) return;
 
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    // Appended first, so a compaction below starts from a file that already holds this process's additions.
+    appendFileSync(path, added.map((r) => JSON.stringify(r)).join("\n") + "\n", { mode: 0o600 });
     const perFamily =
       index.size > FAMILY_MEMORY_MAX ? [...index.values()].filter((r) => r.family === family).length : index.size;
     if (perFamily > FAMILY_MEMORY_MAX) {
-      const kept = prune(index);
-      index.clear();
-      for (const record of kept) index.set(key(record), record);
-      writeFileSync(path, kept.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    } else {
-      appendFileSync(path, added.map((r) => JSON.stringify(r)).join("\n") + "\n");
+      // Rebuilt from the file as it is now, so matches another session appended since this one loaded it are kept.
+      compactUnderLock(path, (onDisk) => {
+        const merged = parseRecords(onDisk);
+        for (const [k, record] of index) {
+          const disk = merged.get(k);
+          if (!disk || Date.parse(record.last_matched || "0") > Date.parse(disk.last_matched || "0"))
+            merged.set(k, record);
+        }
+        const kept = prune(merged);
+        index.clear();
+        for (const record of kept) index.set(key(record), record);
+        return kept.map((r) => JSON.stringify(r)).join("\n") + "\n";
+      });
     }
     log.debug("family memory", { family, added: added.length });
   } catch (error) {

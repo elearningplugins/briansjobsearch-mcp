@@ -1,4 +1,5 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { compactUnderLock } from "./compactFile.js";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
@@ -296,22 +297,27 @@ export function recordLearnedBoards(
 
     if (!added.length) return;
 
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    // Appended first, always: the common case is only this, and a compaction below starts from a file that already holds this process's additions.
+    appendFileSync(path, serializeLearned(added), { mode: 0o600 });
+    appendedSince.set(path, (appendedSince.get(path) ?? 0) + added.length);
     if (index.size > max) {
-      // The set is bounded, so an append-only file has to be compacted
-      // sometimes. Rare, because it only happens once the cap is passed.
-      const kept = pruneLearned([...index.values()], max);
-      index.clear();
-      for (const board of kept) index.set(`${board.source}:${board.token}`, board);
-      writeFileSync(path, serializeLearned(kept));
-      appendedSince.set(path, 0);
-    } else {
-      // The common case, and the whole point: what is new is appended, and
-      // what was already there is not read, merged or rewritten. Re-reading a
-      // three-megabyte file on every board expansion cost about a second per
-      // fifty boards, and grew worse as the file did.
-      appendFileSync(path, serializeLearned(added));
-      appendedSince.set(path, (appendedSince.get(path) ?? 0) + added.length);
+      // Rebuilt from the file as it is now, not from this process's memory, so boards another session appended since this one loaded it are kept.
+      compactUnderLock(path, (onDisk) => {
+        const merged = new Map<string, LearnedBoard>();
+        for (const board of coalesceLearned(parseLearned(onDisk))) merged.set(`${board.source}:${board.token}`, board);
+        for (const [key, board] of index) {
+          const disk = merged.get(key);
+          if (!disk || Date.parse(board.last_seen || "0") > Date.parse(disk.last_seen || "0")) {
+            merged.set(key, { ...board, first_seen: disk?.first_seen || board.first_seen });
+          }
+        }
+        const kept = pruneLearned([...merged.values()], max);
+        index.clear();
+        for (const board of kept) index.set(`${board.source}:${board.token}`, board);
+        appendedSince.set(path, 0);
+        return serializeLearned(kept);
+      });
     }
     log.debug("learned boards", { path, added: added.length, total: index.size });
   } catch (error) {
