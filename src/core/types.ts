@@ -21,6 +21,8 @@ export interface Job {
   salary: string | null;
   /** Set by verify_jobs: the link answered a liveness check, the host refused the check, or no check ran. */
   link_status?: LinkStatus;
+  /** Other first-party postings with the same company, title and location: grouped as suspected duplicates, but possibly separate requisitions. */
+  alternate_urls?: string[];
 }
 
 export type LinkStatus = "confirmed" | "unconfirmed" | "unchecked";

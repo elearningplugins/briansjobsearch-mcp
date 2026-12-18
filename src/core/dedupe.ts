@@ -15,6 +15,33 @@ export function authority(job: Job): number {
   return 3;
 }
 
+/** A posting on the employer's own ATS, where a distinct link means a distinct requisition id rather than a mirror or a repost. */
+function firstParty(job: Job): boolean {
+  return authority(job) >= 3;
+}
+
+/** The winner of a fuzzy merge, carrying every other first-party link in the group so no requisition is lost. */
+export function withAlternates(winner: Job, others: Job[]): Job {
+  const own = normalizeUrl(winner.apply_url);
+  const seen = new Set([own]);
+  const alternates: string[] = [];
+  const consider = (url: string) => {
+    const key = normalizeUrl(url);
+    if (seen.has(key)) return;
+    seen.add(key);
+    alternates.push(url);
+  };
+  for (const url of winner.alternate_urls ?? []) consider(url);
+  for (const other of others) {
+    if (other === winner) continue;
+    if (firstParty(other) && firstParty(winner)) consider(other.apply_url);
+    for (const url of other.alternate_urls ?? []) consider(url);
+  }
+  const before = winner.alternate_urls ?? [];
+  if (alternates.length === before.length && alternates.every((url, i) => url === before[i])) return winner;
+  return { ...winner, alternate_urls: alternates };
+}
+
 /** Ties break toward the record that carries a real timestamp, then a longer snippet. */
 function better(candidate: Job, incumbent: Job): boolean {
   const byAuthority = authority(candidate) - authority(incumbent);
@@ -48,13 +75,18 @@ function better(candidate: Job, incumbent: Job): boolean {
  */
 export const LOCATION_SPREAD_MAX = 10;
 
+/** Exempts companies the caller named, so asking for one by name shows every location. */
 export function collapseLocationSpread(
   jobs: Job[],
   max = LOCATION_SPREAD_MAX,
+  namedCompanies: string[] = [],
 ): { jobs: Job[]; collapsed: number; roles: string[] } {
+  const named = namedCompanies.map((name) => fuzzyKey(name, "").split("|")[0]!).filter(Boolean);
   const groups = new Map<string, Job[]>();
   for (const job of jobs) {
     if (!job.company || !job.title) continue;
+    const company = fuzzyKey(job.company, "").split("|")[0]!;
+    if (named.some((name) => company === name || company.includes(name) || name.includes(company))) continue;
     const key = fuzzyKey(job.company, job.title);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(job);
@@ -91,7 +123,12 @@ export function dedupe(jobs: Job[]): Job[] {
     }
     const key = fuzzyKey(job.company, job.title, job.location);
     const existing = byPosting.get(key);
-    if (!existing || better(job, existing)) byPosting.set(key, job);
+    if (!existing) {
+      byPosting.set(key, job);
+      continue;
+    }
+    const [winner, loser] = better(job, existing) ? [job, existing] : [existing, job];
+    byPosting.set(key, withAlternates(winner, [loser]));
   }
 
   return [...byPosting.values()];

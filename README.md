@@ -296,6 +296,10 @@ the Ashby board used below. The example makes a live request and may return no m
   and low confidence. Use `include_undated: false` for dated jobs only.
 - `limit` defaults to 50. Zero removes the job count limit. Platform, detail lookup and
   response size limits still apply. Check `warnings` for coverage gaps.
+- Two postings with the same company, title and location are shown as one row. Any other
+  links on the employer's own ATS are kept in `alternate_urls`, because they may be separate
+  requisitions, and the report links each one. A role advertised in more than 10 locations
+  collapses to one row unless its company is named in `companies`.
 
 ### `verify_jobs`
 

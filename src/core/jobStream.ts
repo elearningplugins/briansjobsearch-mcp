@@ -1,5 +1,5 @@
 /** One logical posting, published once, whichever leg found it. */
-import { authority } from "./dedupe.js";
+import { authority, withAlternates } from "./dedupe.js";
 import { fuzzyKey, normalizeUrl } from "./normalize.js";
 import type { Job } from "./types.js";
 
@@ -149,6 +149,17 @@ export class JobStream {
       if (held && better(held, winner)) winner = held;
     }
     if (better(job, winner)) winner = job;
+    // A second first-party link under the same label may be a separate requisition, so it rides along on the survivor rather than vanishing.
+    const group = [
+      heldBefore,
+      job,
+      ...matched
+        .slice(1)
+        .map((at) => this.slots[at])
+        .filter((held): held is Job => held !== null),
+    ];
+    const best = winner;
+    winner = withAlternates(best, group);
 
     const changed = matched.length > 1 || heldBefore !== winner;
     if (changed) this.revisionSeq++;
@@ -165,7 +176,7 @@ export class JobStream {
     this.slots[surviving] = winner;
     if (changed) this.changedAt.set(surviving, this.revisionSeq);
     if (matched.length > 1) return { outcome: "merged", index: surviving };
-    if (heldBefore !== winner) {
+    if (heldBefore !== best) {
       this.supersededCount++;
       return { outcome: "superseded", index: surviving };
     }
