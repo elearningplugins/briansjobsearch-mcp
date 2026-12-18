@@ -95,10 +95,13 @@ test("repeated polling under a small cap, with a retired middle slot and revisio
   const sweep = manualSweep();
   await new Promise((r) => setTimeout(r, 5));
   const state: ClientState = { since: 0, since_revision: 0, held: new Map() };
-  for (let n = 0; n < 12; n++) sweep.api().onJob(job(n));
+  // Slot 5 is a careers-page copy of a posting whose ATS record is slot 0, not yet known to be the same.
+  const mirror = "https://company0.example/careers/qa";
+  for (let n = 0; n < 12; n++)
+    sweep.api().onJob(n === 5 ? job(5, { apply_url: mirror, source: "careers-pages" }) : job(n));
   poll(sweep.store, sweep.id, state, 3000);
-  // Same label as slot 0 and the URL of slot 5: proves the two were one posting, retiring slot 5.
-  sweep.api().onJob(job(0, { apply_url: job(5).apply_url, snippet: "y".repeat(400) }));
+  // Slot 0's label at slot 5's address proves the two were one posting, retiring slot 5.
+  sweep.api().onJob(job(0, { apply_url: mirror, source: "careers-pages", snippet: "y".repeat(400) }));
   for (let n = 1; n < 12; n += 2) sweep.api().onRevise?.({ ...job(n), salary: `$${n}00,000` });
   for (let n = 12; n < 16; n++) sweep.api().onJob(job(n));
   sweep.finish();
