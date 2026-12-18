@@ -1,4 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { log } from "../log.js";
+import { currentDeadline } from "./deadline.js";
 
 export interface PacerOptions {
   /** Base gap between queries, before jitter. */
@@ -63,13 +65,22 @@ export class Pacer {
    * standing down after a challenge would be silently skipped by an unpaced
    * provider, which is exactly when it matters most.
    */
-  async wait(): Promise<void> {
+  async wait(signal: AbortSignal | undefined = currentDeadline()): Promise<void> {
     const now = Date.now();
     const readyAt = Math.max(now, this.nextSlot);
     const jittered = this.intervalMs > 0 ? this.intervalMs * (1 + (Math.random() * 2 - 1) * this.jitter) : 0;
     this.nextSlot = readyAt + Math.max(0, jittered);
-    const delay = readyAt - now;
-    if (delay > 0) await sleep(delay);
+    const ms = readyAt - now;
+    // Abortable, because a cooloff is five minutes and the caller's deadline or cancellation must be able to end it.
+    const signals = [signal, this.cancelled.signal].filter((s): s is AbortSignal => s !== undefined);
+    if (ms > 0) await delay(ms, undefined, { signal: AbortSignal.any(signals) });
+  }
+
+  private readonly cancelled = new AbortController();
+
+  /** Ends every pending and future wait at once, for a run that has decided to stop. */
+  cancel(): void {
+    this.cancelled.abort(new Error("pacing cancelled"));
   }
 
   /**

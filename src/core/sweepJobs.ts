@@ -15,6 +15,8 @@ export { SWEEP_TTL_MS, MAX_SWEEP_VIEW_WARNINGS } from "./inMemorySweepStore.js";
 export interface SweepRunner {
   (hooks: {
     onJob: (job: Job) => void;
+    /** A job already handed to onJob changed in place, such as pay found by the final pass. */
+    onRevise?: (job: Job) => void;
     onProgress: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
     /** Something the caller should know now rather than at the end. */
     onWarning?: (warning: string) => void;
@@ -46,6 +48,13 @@ export interface SweepView {
   next_cursor: number;
   /** The slot each returned job occupies, so a truncated page resumes at a real position. */
   cursors: number[];
+  /** The stream's revision; pass it back as since_revision to receive only later changes. */
+  revision?: number;
+  /** Jobs below the cursor that changed after since_revision: replace the copy held at the matching revised_cursors slot. */
+  revised?: Job[];
+  revised_cursors?: number[];
+  /** Slots below the cursor retired since since_revision, because a later record proved two rows were one posting: drop them. */
+  retired?: number[];
   meta: {
     roles: string[];
     boards_read: number;
@@ -59,6 +68,8 @@ export interface SweepView {
     duplicates: number;
     /** Slots retired because a later record proved two published rows were one posting. */
     merged: number;
+    /** Published slots that changed or were retired afterwards; nonzero means a client that polled early holds stale copies. */
+    revised?: number;
     /** Each leg's own lifecycle: pending, running, complete, capped, failed or skipped, with what it spent. */
     legs: LegStatus[];
     /** Boards refused with HTTP 429, per platform. See CatalogSweepResult. */
@@ -67,6 +78,12 @@ export interface SweepView {
     throttle_recovered?: Record<string, number>;
     filter_contract?: SweepFilterContract;
   };
+}
+
+/** Where a poll resumes: `since` is a slot cursor, `since_revision` the revision the client last saw. */
+export interface SweepLookupOptions {
+  since?: number;
+  since_revision?: number;
 }
 
 export type SweepLookup = { kind: "found"; view: SweepView } | { kind: "missing" } | { kind: "expired" };
@@ -82,11 +99,11 @@ export function startSweep(input: CatalogSweepInput, run: SweepRunner): SweepHan
   return getSweepStore().start(input, run);
 }
 
-export function lookupSweep(id: string, opts: { since?: number } = {}): SweepLookup {
+export function lookupSweep(id: string, opts: SweepLookupOptions = {}): SweepLookup {
   return getSweepStore().lookup(id, opts);
 }
 
-export function getSweep(id: string, opts: { since?: number } = {}): SweepView | null {
+export function getSweep(id: string, opts: SweepLookupOptions = {}): SweepView | null {
   const found = lookupSweep(id, opts);
   return found.kind === "found" ? found.view : null;
 }

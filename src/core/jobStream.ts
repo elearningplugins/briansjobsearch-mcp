@@ -34,6 +34,12 @@ export class JobStream {
   private supersededCount = 0;
   private duplicateCount = 0;
   private mergedCount = 0;
+  /** Bumped on every change to a slot already handed out, so a client holding an older value knows what to re-read. */
+  private revisionSeq = 0;
+  /** The revision at which each changed slot last changed. */
+  private readonly changedAt = new Map<number, number>();
+  /** The revision at which each retired slot was retired. */
+  private readonly retiredAt = new Map<number, number>();
 
   /** Every logical posting, best copy of each, in the order first seen. */
   get jobs(): Job[] {
@@ -59,6 +65,47 @@ export class JobStream {
       if (job) entries.push({ index: at, job });
     }
     return entries;
+  }
+
+  /** The current revision; pass it back as since_revision to receive only later changes. */
+  get revision(): number {
+    return this.revisionSeq;
+  }
+
+  /** Changes to slots below `cursor` made after `sinceRevision`: the jobs whose content changed, and the slots retired by a merge. */
+  revisionsSince(
+    cursor: number,
+    sinceRevision: number,
+  ): { revised: Array<{ index: number; job: Job }>; retired: number[] } {
+    const revised: Array<{ index: number; job: Job }> = [];
+    for (const [index, at] of this.changedAt) {
+      const held = this.slots[index];
+      if (index < cursor && at > sinceRevision && held) revised.push({ index, job: held });
+    }
+    const retired = [...this.retiredAt]
+      .filter(([index, at]) => index < cursor && at > sinceRevision)
+      .map(([index]) => index);
+    return { revised: revised.sort((a, b) => a.index - b.index), retired: retired.sort((a, b) => a - b) };
+  }
+
+  /** Slots changed since they were first published, retired ones included. */
+  get revisedCount(): number {
+    return this.changedAt.size + this.retiredAt.size;
+  }
+
+  /** Records that a published job changed in place, such as pay found by a later pass; returns its slot when that changed what the stream holds. */
+  revise(job: Job): number | undefined {
+    const at = jobKeys(job)
+      .map((key) => this.index.get(key))
+      .find((slot) => slot !== undefined);
+    const held = at === undefined ? null : this.slots[at];
+    if (at === undefined || !held) return undefined;
+    // The stream may hold a better copy from another leg, so only the pay is carried across, and never over pay already stated.
+    const next = held === job ? job : held.salary || !job.salary ? held : { ...held, salary: job.salary };
+    if (next === held && held !== job) return undefined;
+    this.slots[at] = next;
+    this.changedAt.set(at, ++this.revisionSeq);
+    return at;
   }
 
   /** How many slots were retired because a later record proved two were one posting. */
@@ -103,15 +150,20 @@ export class JobStream {
     }
     if (better(job, winner)) winner = job;
 
+    const changed = matched.length > 1 || heldBefore !== winner;
+    if (changed) this.revisionSeq++;
     for (const at of matched.slice(1)) {
       this.slots[at] = null;
       this.mergedCount++;
+      this.changedAt.delete(at);
+      this.retiredAt.set(at, this.revisionSeq);
     }
     // Every key of every merged slot now points at the survivor, or a later arrival would reopen a slot that has been retired.
     for (const [key, at] of this.index) if (matched.includes(at)) this.index.set(key, surviving);
     for (const key of keys) this.index.set(key, surviving);
 
     this.slots[surviving] = winner;
+    if (changed) this.changedAt.set(surviving, this.revisionSeq);
     if (matched.length > 1) return { outcome: "merged", index: surviving };
     if (heldBefore !== winner) {
       this.supersededCount++;

@@ -104,6 +104,8 @@ const plannedSearchShape = {
 export const planSearchOutputSchema = {
   searches: z.array(z.object(plannedSearchShape)),
   board_discovery: z.array(z.object(plannedSearchShape)),
+  omitted_searches: z.number().optional(),
+  omitted_discovery: z.number().optional(),
   catalog: z
     .object({
       tool: z.string(),
@@ -137,6 +139,7 @@ export const planSearchOutputSchema = {
   sweep_id: z.string().optional(),
   sweep_status: z.string().optional(),
   sweep_rejection_reason: z.string().optional(),
+  sweep_slice: z.object({ boards: z.number(), unclassified: z.number(), include_unclassified: z.boolean() }).optional(),
   active_sweeps: z.array(z.string()).optional(),
   sweep_filter_contract: z.record(z.string(), z.unknown()).optional(),
 };
@@ -367,6 +370,7 @@ const sweepViewMetaShape = {
   superseded: z.number(),
   duplicates: z.number(),
   merged: z.number(),
+  revised: z.number().optional(),
   legs: z.array(
     z.object({
       leg: z.string(),
@@ -397,6 +401,11 @@ export const sweepResultsOutputSchema = {
   error: z.string().optional(),
   warnings: z.array(z.string()),
   next_cursor: z.number(),
+  revision: z.number().optional(),
+  // Same shape as `jobs`, declared loosely: repeating the job schema here cost the listing over a kilobyte.
+  revised: z.array(z.object({}).passthrough()).optional(),
+  revised_cursors: z.array(z.number()).optional(),
+  retired: z.array(z.number()).optional(),
   meta: z.object(sweepViewMetaShape),
   next_step: z.string(),
 };

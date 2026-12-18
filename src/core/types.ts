@@ -45,6 +45,8 @@ export interface FindJobsInput {
   catalog_country?: string;
   /** Dataset industry to narrow the catalog slice to, e.g. "computer software". */
   catalog_industry?: string;
+  /** Keep catalog boards with no recorded country or industry when either filter is set. Default true: a missing classification is not a mismatch. */
+  catalog_include_unclassified?: boolean;
   /** Start an exhaustive catalog sweep automatically and include adjacent titles in the search plan. */
   full_sweep?: boolean;
 }

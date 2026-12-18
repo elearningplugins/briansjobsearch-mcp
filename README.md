@@ -1220,6 +1220,9 @@ npm test
   says which, per job.
 - **Coverage is a sample, not an index.** Each search returns a page of results,
   not every matching posting. This finds fresh jobs; it does not enumerate them.
+- **Sweeps are admitted, not queued.** At most two run at once, and at most three
+  may start in quick succession, one more each minute after that (`BJS_SWEEP_START_BURST`),
+  whichever tool starts them. A refused `plan_search` still returns its plan, with the reason.
 - **Local disk use is limited and configurable.** Sweep handles live in process
   memory and expire after 24 hours (`BJS_SWEEP_TTL_MS`). `render_report` writes
   HTML under `BJS_REPORT_DIR` (default: a `briansjobsearch-reports` folder in system temp). Learned board tokens append

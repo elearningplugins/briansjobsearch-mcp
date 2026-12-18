@@ -22,7 +22,8 @@ import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { discoverHackerNewsBoards } from "../core/hackerNews.js";
-import { listSweeps, lookupSweep, startSweep } from "../core/sweepJobs.js";
+import { listSweeps, lookupSweep, startSweep, type SweepView } from "../core/sweepJobs.js";
+import type { Job } from "../core/types.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
@@ -37,6 +38,7 @@ import { TOOL_ANNOTATIONS } from "./annotations.js";
 import { guarded } from "./guard.js";
 import { errorResult, structuredResult } from "./toolResult.js";
 import { sweepResultsStructured } from "./sweepResultsResponse.js";
+import { reconcileWithSweep } from "../core/sweepReconcile.js";
 import {
   catalogBoardsOutputSchema,
   deepSweepOutputSchema,
@@ -84,7 +86,7 @@ const findJobsShape = {
     .enum(["near", "broad"])
     .optional()
     .describe(
-      "Title breadth for expand_boards and catalog sweeps. Default broad includes generic adjacent titles. plan_search with full_sweep always widens web queries broadly (QA includes SDET, Test Engineer, etc.), regardless of this flag.",
+      "Title breadth for board reads and catalog sweeps; default broad adds generic adjacent titles. plan_search's full_sweep widens web queries regardless.",
     ),
   remote: z
     .boolean()
@@ -129,9 +131,7 @@ const findJobsShape = {
     .positive()
     .max(120_000)
     .optional()
-    .describe(
-      "Catalog budget in ms, default 12000. Reads 50 boards per page; stops at enough jobs, the budget, or slice end, and reports which.",
-    ),
+    .describe("Catalog budget in ms, default 12000. Stops at enough jobs, the budget, or slice end, and says which."),
   vendor_budget_ms: z
     .number()
     .int()
@@ -151,22 +151,26 @@ const findJobsShape = {
     .describe(
       'Narrow the catalog slice by industry, e.g. "computer software". A whole platform is thousands of boards, so a narrower slice reads more of what matters inside the budget.',
     ),
+  catalog_include_unclassified: z
+    .boolean()
+    .optional()
+    .describe("Also read boards with no recorded country or industry. Default true."),
   full_sweep: z
     .boolean()
     .optional()
     .describe(
-      "Start an exhaustive background catalog sweep; poll sweep_results while running web searches. Default true on plan_search; false returns a plan only. On find_jobs, opt in with true to replace the 12s catalog sample.",
+      "Start an exhaustive background sweep to poll with sweep_results. Default true on plan_search (false: plan only); on find_jobs, true replaces the 12s catalog sample.",
     ),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
   "Get the Brian's Job Search search plan for a set of roles — the exact ATS-targeted queries to run — and execute them yourself with your own web search tool.",
   "",
-  "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id plus sweep_filter_contract. Poll sweep_results every few seconds while you run the web searches — you get index and catalog jobs without calling deep_sweep yourself. Pass full_sweep: false for a plan only. Pass use_catalog: false for search-only (no sweep).",
+  "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id, sweep_slice and sweep_filter_contract. Poll sweep_results every few seconds while you run the web searches. Pass full_sweep: false for a plan only, or use_catalog: false for search-only.",
   "",
   FULL_SWEEP_NETWORK_WARNING,
   "",
-  "The background sweep honors roles (widened broadly — QA includes SDET, Test Engineer, etc.), freshness_hours, sources, catalog_country, catalog_industry, remote, and exclude. It does not apply keywords, location, or seniority — use the web-search queries for those refinements. sweep_filter_contract says exactly which is which.",
+  "The background sweep honors roles (widened broadly, so QA includes SDET), freshness_hours, sources, catalog_country, catalog_industry, remote, and exclude. Keywords, location and seniority are left to your web searches; sweep_filter_contract says which is which.",
   "",
   "Prefer this over find_jobs when you have web search: the host's search is more reliable than a scraper. find_jobs is the fallback when no web search is available.",
   "",
@@ -473,6 +477,12 @@ export const SERVER_INSTRUCTIONS = [
   "Results are not a ranking. Sources flagged as aggregators (Built In, Glassdoor, staffing boards) always lose to a first-party ATS posting for the same job, and a staffing-agency listing usually does not name the employer at all.",
 ].join("\n");
 
+/** Tells a client that read pages before the end, and asked for no deltas, that some of what it holds has since changed. */
+function staleNote(view: SweepView, since: number | undefined, sinceRevision: number | undefined): string {
+  if (!since || sinceRevision !== undefined || !view.meta.revised) return "";
+  return ` ${view.meta.revised} job(s) changed after they were first published (pay found, or two rows proved one posting). Call again with since: 0 for the final copies before render_report, or pass since_revision: 0 to receive just those changes.`;
+}
+
 export function registerTools(server: McpServer): void {
   server.registerTool(
     "find_jobs",
@@ -681,7 +691,13 @@ export function registerTools(server: McpServer): void {
           );
         }
 
-        const jobs = args.jobs as Parameters<typeof renderReport>[0]["jobs"];
+        const passed = args.jobs as Parameters<typeof renderReport>[0]["jobs"];
+        // The sweep's final copies, not whatever an early poll handed over: pay found by its last pass reaches the report even when the caller never re-read.
+        const finalView = claimed === undefined ? null : lookupSweep(claimed);
+        const jobs =
+          finalView?.kind === "found"
+            ? (reconcileWithSweep(passed as Job[], finalView.view.jobs).jobs as typeof passed)
+            : passed;
         const html = renderReport({
           jobs,
           title: args.title,
@@ -1232,11 +1248,19 @@ export function registerTools(server: McpServer): void {
           .nonnegative()
           .optional()
           .describe("The `next_cursor` from your previous call. Omit to get everything found so far."),
+        since_revision: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            "Your last `revision`. Returns `revised` jobs (replace at `revised_cursors`) and `retired` slots (drop).",
+          ),
       },
     },
-    async ({ sweep_id, since }) => {
+    async ({ sweep_id, since, since_revision }) => {
       if (sweep_id) {
-        const lookup = lookupSweep(sweep_id, { since });
+        const lookup = lookupSweep(sweep_id, { since, since_revision });
         if (lookup.kind === "expired") {
           return errorResult(`Sweep "${sweep_id}" has expired. Start a new sweep with plan_search or deep_sweep.`);
         }
@@ -1250,7 +1274,7 @@ export function registerTools(server: McpServer): void {
           next_step:
             shown.status === "running"
               ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
-              : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.`,
+              : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.${staleNote(shown, since, since_revision)}`,
         });
       }
 
@@ -1260,7 +1284,7 @@ export function registerTools(server: McpServer): void {
           "No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.",
         );
       }
-      const shown = lookupSweep(recent.id, { since });
+      const shown = lookupSweep(recent.id, { since, since_revision });
       if (shown.kind !== "found") {
         return errorResult(
           "No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.",
@@ -1270,7 +1294,7 @@ export function registerTools(server: McpServer): void {
         next_step:
           shown.view.status === "running"
             ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${shown.view.next_cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
-            : `Finished: ${shown.view.meta.found} match(es) across ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards.`,
+            : `Finished: ${shown.view.meta.found} match(es) across ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards.${staleNote(shown.view, since, since_revision)}`,
       });
     },
   );

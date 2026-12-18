@@ -1,7 +1,9 @@
 import { buildSearchPlan, type SearchPlan } from "./searchPlan.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { normalizeRoles } from "./normalize.js";
-import { startFullSweep, buildSweepFilterContract } from "./sweepRunner.js";
+import { startFullSweep, buildSweepFilterContract, sweepInputFromFindJobs } from "./sweepRunner.js";
+import { sweepSlicePreview, type SweepSlicePreview } from "./catalogSweep.js";
+import type { CatalogRow } from "./catalog.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import type { SweepHandle } from "./sweepJobs.js";
 import type { FindJobsInput } from "./types.js";
@@ -11,6 +13,8 @@ export { searchRolesForFullSweep } from "./fullSweepRoles.js";
 
 export interface PlanSearchRunDeps {
   startFullSweep?: (input: FindJobsInput) => SweepHandle;
+  /** Test seam: the catalog the slice preview counts. */
+  catalog?: CatalogRow[];
 }
 
 export interface PlanSearchResult extends SearchPlan {
@@ -19,6 +23,8 @@ export interface PlanSearchResult extends SearchPlan {
   sweep_id?: string;
   sweep_status?: string;
   sweep_rejection_reason?: string;
+  /** The catalog slice the sweep reads, counted before it starts. */
+  sweep_slice?: SweepSlicePreview;
   active_sweeps?: string[];
   /** What the background sweep honors vs what web searches must refine. */
   sweep_filter_contract?: SweepFilterContract;
@@ -57,6 +63,13 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     };
   }
 
+  // Counted before kickoff, so a filter that matches nothing but unclassified boards is visible before an hour is spent reading them.
+  const slice = sweepSlicePreview(sweepInputFromFindJobs(normalized), deps.catalog);
+  const sliceLine =
+    `The catalog sweep reads ${slice.boards} board(s)` +
+    (slice.unclassified
+      ? `, ${slice.unclassified} of them only because they have no recorded country or industry. Pass catalog_include_unclassified: false for a strict slice of ${slice.boards - slice.unclassified}.`
+      : ".");
   const start = deps.startFullSweep ?? startFullSweep;
   const handle = start(normalized);
 
@@ -67,6 +80,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
       full_sweep: false,
       sweep_status: "rejected",
       sweep_rejection_reason: reason,
+      sweep_slice: slice,
       active_sweeps: handle.active_sweeps,
       guidance: [reason, ...plan.guidance],
     };
@@ -93,11 +107,12 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     full_sweep: true,
     sweep_id: handle.id,
     sweep_status: handle.status,
+    sweep_slice: slice,
     sweep_filter_contract: sweepFilterContract,
     next_step: {
       ...plan.next_step,
-      first: `${sweepLine} While it runs, execute every query in board_discovery first, then searches, with your web search tool; pass every URL to expand_boards.`,
+      first: `${sweepLine} While it runs, run the board_discovery queries first, then the searches in priority order, with your web search tool; pass every URL they return to expand_boards.`,
     },
-    guidance: [sweepLine, sweepFilterContract.note, ...plan.guidance],
+    guidance: [sweepLine, sliceLine, sweepFilterContract.note, ...plan.guidance],
   };
 }

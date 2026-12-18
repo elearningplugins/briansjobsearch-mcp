@@ -79,6 +79,8 @@ export interface CatalogSweepInput {
   location?: string;
   country?: string;
   industry?: string;
+  /** Keep boards with no recorded country or industry when either filter is set. Default true, because a sweep is for reach. */
+  include_unclassified?: boolean;
   freshness_hours?: number;
   exclude?: string[];
   remote?: boolean;
@@ -107,6 +109,8 @@ export interface CatalogSweepDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Called as each job is found, so a long sweep can be watched. */
   onJob?: (job: Job) => void;
+  /** A job already passed to onJob changed in place, such as pay found by the final pass. */
+  onRevise?: (job: Job) => void;
   /** Called after each page, for progress. */
   onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
   /**
@@ -158,6 +162,25 @@ export interface CatalogSweepResult {
   };
 }
 
+/** The size of the slice a sweep would read, and how many of those boards are in it only because they have no recorded country or industry. */
+export interface SweepSlicePreview {
+  boards: number;
+  unclassified: number;
+  include_unclassified: boolean;
+}
+
+/** Counts a sweep's slice before it starts, so the caller learns its size and its unknowns up front. */
+export function sweepSlicePreview(
+  input: Pick<CatalogSweepInput, "sources" | "country" | "industry" | "include_unclassified" | "roles">,
+  catalog: CatalogRow[] = loadCatalog(),
+): SweepSlicePreview {
+  const include = input.include_unclassified ?? true;
+  const filter = { sources: input.sources, country: input.country, industry: input.industry, allow_unfiltered: true };
+  const strict = catalogSliceRows({ ...filter, include_unclassified: false }, catalog).length;
+  const boards = include ? catalogSliceRows({ ...filter, include_unclassified: true }, catalog).length : strict;
+  return { boards, unclassified: boards - strict, include_unclassified: include };
+}
+
 /** How many times an exhaustive sweep goes back for boards a platform refused. */
 const SWEEP_RETRY_ROUNDS = 2;
 
@@ -181,9 +204,8 @@ export async function catalogSweep(
     country: input.country,
     industry: input.industry,
     limit: CATALOG_SWEEP_PAGE,
-    // A sweep is for reach. Excluding a third of the catalog because a board
-    // list did not record an industry is the opposite of the point.
-    include_unclassified: true,
+    // A sweep is for reach: excluding a third of the catalog because a board list did not record an industry is the opposite of the point, unless the caller asks for a strict slice.
+    include_unclassified: input.include_unclassified ?? true,
     // The guard exists to stop a caller paging a whole platform by accident.
     // This is not an accident: it is bounded by a clock and a job count.
     allow_unfiltered: true,
@@ -533,10 +555,15 @@ export async function catalogSweep(
         "The time budget ended before salary enrichment could run. Returned postings were kept, but salary may not have been checked.",
       );
     } else {
+      const payBefore = jobs.map((job) => job.salary);
       const enrichmentTimedOut = await withDeadline(remaining, async () => {
         await attachSalaries(jobs);
         return currentDeadline()?.aborted === true;
       }).catch(() => true);
+      // Pay found now changes jobs a poller may already hold, so each one is announced as a revision rather than left for the final snapshot alone.
+      jobs.forEach((job, i) => {
+        if (job.salary !== payBefore[i]) deps.onRevise?.(job);
+      });
       if (enrichmentTimedOut) {
         emit(
           "The time budget ended during salary enrichment. Returned postings were kept, but salary may not have been checked for every posting.",

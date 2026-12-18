@@ -32,7 +32,7 @@ export interface SweepRunnerDeps {
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
 export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDeps = {}): SweepRunner {
-  return async ({ onJob, onProgress, onWarning, onLeg, signal }) => {
+  return async ({ onJob, onRevise, onProgress, onWarning, onLeg, signal }) => {
     if (signal?.aborted) throw signal.reason;
     // Kept so a leg that dies late reports the coverage it did reach; returning zeroes made the store overwrite real progress with them.
     let reached = { boards_read: 0, slice_total: 0 };
@@ -204,6 +204,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       result = await (deps.sweep ?? catalogSweep)(input, deps.catalog, {
         expand: deps.expand,
         onJob,
+        onRevise,
         onProgress: trackProgress,
         onWarning,
         signal,
@@ -254,6 +255,9 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
     location: input.location?.trim() || undefined,
     country: input.catalog_country,
     industry: input.catalog_industry,
+    ...(input.catalog_include_unclassified === undefined
+      ? {}
+      : { include_unclassified: input.catalog_include_unclassified }),
     freshness_hours: input.freshness_hours,
     exclude: input.exclude,
     remote: input.remote,
