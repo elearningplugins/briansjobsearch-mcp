@@ -35,7 +35,7 @@ npm run format:check  # read-only; the same command CI runs
 npm run lint:workflows  # actionlint (+ ShellCheck if installed) over .github/workflows
 npm run docs:check  # the README platform table, versions, environment defaults and doc links match the code
 npm run check:public-copy  # stale public wording, including hidden .changeset files
-npm run check:unused  # Knip: dependency hygiene fails, unused exports are listed for review
+npm run check:unused  # Knip: dependency hygiene and config warnings fail, unused exports are listed for review
 npm run check:package  # the npm tarball holds the runtime, catalog and notices, and no tests or scripts
 npm run check       # every read-only check; the full test suite is `npm test`
 npm run check:secrets  # Gitleaks over every local ref; add `-- origin/main HEAD` for just your branch
@@ -166,6 +166,9 @@ unlisted, unused or unresolved dependency and an unreferenced file fail the
 check. Unused exports and types are warnings: many are the library surface
 reached through `main`, and that surface has not been written down yet, so do
 not delete an export to quiet Knip without checking who might import it.
+`npm run check:unused` also fails on Knip's own configuration warnings, such as
+an issue type in `rules` that this Knip version no longer knows, and on
+configuration hints.
 
 ## Tests
 

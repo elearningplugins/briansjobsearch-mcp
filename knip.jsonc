@@ -12,6 +12,7 @@
     "nsExports": "warn",
     "nsTypes": "warn",
     "enumMembers": "warn",
-    "classMembers": "warn",
   },
+  // A stale entry here is drift, so a configuration hint fails the check like an issue would; unknown rule types are caught by scripts/checkUnused.ts.
+  "treatConfigHintsAsErrors": true,
 }
