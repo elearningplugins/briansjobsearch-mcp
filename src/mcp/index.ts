@@ -2,7 +2,12 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { log } from "../log.js";
+import { beginShutdown } from "../core/shutdown.js";
+import { resetSweeps } from "../core/sweepJobs.js";
 import { createServer } from "./server.js";
+
+/** How long closing the transport may take before the process exits regardless. */
+const SHUTDOWN_BOUND_MS = 2_000;
 
 // This file is only ever run, never imported, so it starts unconditionally: comparing import.meta.url with argv failed through npm's bin symlink and exited silently.
 
@@ -17,6 +22,25 @@ async function main() {
   process.env.BJS_MCP_STDIO = "1";
   const server = createServer();
   const transport = new StdioServerTransport();
+
+  // One path for every way the host can leave: end of input, a closed pipe or a signal. Without it a sweep kept fetching for a client that was gone.
+  let stopping = false;
+  const shutdown = (why: string) => {
+    if (stopping) return;
+    stopping = true;
+    log.info("shutting down", { why });
+    beginShutdown(`the MCP client went away (${why})`);
+    resetSweeps();
+    setTimeout(() => process.exit(0), SHUTDOWN_BOUND_MS).unref();
+    void server
+      .close()
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
+  };
+  process.stdin.on("end", () => shutdown("stdin ended"));
+  process.stdin.on("close", () => shutdown("stdin closed"));
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutdown(sig));
+
   await server.connect(transport);
   log.info("briansjobsearch-mcp ready on stdio");
 }

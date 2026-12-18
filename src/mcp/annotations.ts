@@ -35,4 +35,5 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   discover_hacker_news: OPEN_WORLD_SIDE_EFFECT,
   discover_bluesky: OPEN_WORLD_SIDE_EFFECT,
   refine_search: LOCAL_READ,
+  cancel_sweep: LOCAL_SIDE_EFFECT,
 };
