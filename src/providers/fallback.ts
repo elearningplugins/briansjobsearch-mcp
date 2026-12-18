@@ -35,11 +35,14 @@ export class FallbackProvider implements SearchProvider {
 
   async search(query: DiscoveryQuery): Promise<RawHit[]> {
     let lastError: unknown;
+    // One provider answering, even with nothing, makes this an answer; every one of them failing is an outage and is thrown as one.
+    let answered = false;
     const usable = this.providers.filter((p) => !this.blocked.has(p.name));
     // If everything is blocked, retry the whole chain rather than give up.
     for (const provider of usable.length ? usable : this.providers) {
       try {
         const hits = await provider.search(query);
+        answered = true;
         if (hits.length) return hits;
       } catch (error) {
         lastError = error;
@@ -52,6 +55,8 @@ export class FallbackProvider implements SearchProvider {
       }
     }
     if (lastError instanceof RateLimitedError) throw lastError;
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrows whatever the last provider threw, Error or not
+    if (!answered && lastError !== undefined) throw lastError;
     return [];
   }
 }

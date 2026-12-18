@@ -152,6 +152,8 @@ export interface CatalogSweepResult {
     throttled?: Record<string, number>;
     /** Boards that were refused with HTTP 429, then answered when read again after a pause, per platform. */
     throttle_recovered?: Record<string, number>;
+    /** Boards on pages that failed outright; counted in boards_read because they were attempted, but nothing was learned about them. */
+    boards_failed?: number;
     elapsed_ms: number;
   };
 }
@@ -348,6 +350,7 @@ export async function catalogSweep(
     }
   };
 
+  let boardsFailed = 0;
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
@@ -377,6 +380,7 @@ export async function catalogSweep(
         if (deps.signal?.aborted) throw deps.signal.reason;
         // One bad page is not a reason to abandon the pages behind it.
         emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
+        boardsFailed += ordered.length;
       }
       pagesRead++;
       boardsRead += ordered.length;
@@ -555,6 +559,7 @@ export async function catalogSweep(
     warnings,
     meta: {
       boards_read: boardsRead,
+      ...(boardsFailed ? { boards_failed: boardsFailed } : {}),
       slice_total: total,
       pages: pagesRead,
       exhausted,

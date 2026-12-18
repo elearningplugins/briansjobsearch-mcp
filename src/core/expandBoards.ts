@@ -2556,6 +2556,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
    */
   const failed = new Set<string>();
 
+  /** Records dropped because a required field was not text; reported, never silent. */
+  let malformed = 0;
   const perBoard = await mapLimit(boards, 4, async (board) => {
     // Greenhouse needs descriptions for bulk salary extraction in ordinary
     // expansion, but not while a sweep explicitly defers salary until after
@@ -2593,7 +2595,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const fetched = await FETCHERS[board.source](board.token, roles, fetchText);
+      const read = await FETCHERS[board.source](board.token, roles, fetchText);
+      // Checked per record, so one posting with a number where a name belongs cannot throw away its whole board.
+      const checked = read && saneRecords(read);
+      if (checked?.malformed) malformed += checked.malformed;
+      const fetched = checked ? checked.postings : null;
       /**
        * Descriptions are dropped unless a keyword search asked for them.
        *
@@ -2700,6 +2706,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const statedNames = new Map<string, string>();
   let seen = 0;
 
+  if (malformed) {
+    warnings.push(
+      `Skipped ${malformed} malformed posting record(s) whose title or link was not text; the rest of each board was kept.`,
+    );
+  }
   for (const { board, postings, reachable } of perBoard) {
     seen += postings.length;
     let fresh = 0;
@@ -2946,8 +2957,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
 
   if (!returned.length) {
+    // Only boards that answered can support "nothing matched"; the rest are a gap, already named above.
+    const answered = boardStats.filter((b) => b.reachable).length;
     warnings.push(
-      `No postings on those ${boards.length} board(s) matched the requested freshness, role, and remote filters.`,
+      answered === boards.length
+        ? `No postings on those ${boards.length} board(s) matched the requested freshness, role, and remote filters.`
+        : answered
+          ? `No postings matched on the ${answered} of ${boards.length} board(s) that answered; the other ${boards.length - answered} were not read, so this says nothing about them.`
+          : `None of the ${boards.length} board(s) could be read, so this is not evidence that they have no matching postings.`,
     );
   }
 
@@ -3020,6 +3037,38 @@ function leverText(posting: JsonRecord): string {
  * where the extractor is deliberately strict — a "$30M Series A" in a company
  * blurb must not be reported as a salary.
  */
+/** A string field as text, or "" when a feed put something else there. */
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Coerces each posting's text fields so string methods are safe downstream, and drops records whose title or link is not text. */
+function saneRecords(postings: RawPosting[]): { postings: RawPosting[]; malformed: number } {
+  const kept: RawPosting[] = [];
+  let malformed = 0;
+  for (const posting of postings as unknown[]) {
+    const raw = rec(posting) as Partial<Record<keyof RawPosting, unknown>>;
+    // An empty title is an ordinary gap the filter below skips; a title that is not text at all is a broken record.
+    if (typeof raw.title !== "string" || typeof raw.apply_url !== "string") {
+      malformed++;
+      continue;
+    }
+    const title = raw.title;
+    const applyUrl = raw.apply_url;
+    kept.push({
+      ...(posting as RawPosting),
+      title,
+      apply_url: applyUrl,
+      company: str(raw.company),
+      location: str(raw.location),
+      snippet: str(raw.snippet),
+      posted_at: typeof raw.posted_at === "string" ? raw.posted_at : null,
+      ...(raw.salary === undefined ? {} : { salary: typeof raw.salary === "string" ? raw.salary : null }),
+    });
+  }
+  return { postings: kept, malformed };
+}
+
 /** Newest first, with undated postings after every dated one instead of wherever NaN arithmetic leaves them. */
 function newestFirst(a: Job, b: Job): number {
   const at = a.posted_at ? Date.parse(a.posted_at) : Number.NaN;

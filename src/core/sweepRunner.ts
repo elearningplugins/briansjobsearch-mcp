@@ -220,17 +220,22 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       return reached;
     }
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
+    const failed = result.meta.boards_failed ?? 0;
+    // Finishing the iteration is not covering the slice: a failed page or a board still refused leaves a gap, and the leg says so.
+    const detail = !result.meta.exhausted
+      ? `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`
+      : failed
+        ? `${failed} of ${result.meta.slice_total} catalogued boards could not be read`
+        : throttled
+          ? `${throttled} of ${result.meta.slice_total} catalogued boards were still refused with HTTP 429`
+          : undefined;
     leg("catalog", {
-      state: result.meta.exhausted ? "complete" : "capped",
+      state: detail ? "capped" : "complete",
       candidates: result.meta.boards_read,
       unit: "boards",
       jobs: result.jobs.length,
       rate_limited: throttled > 0,
-      ...(result.meta.exhausted
-        ? {}
-        : {
-            detail: `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`,
-          }),
+      ...(detail ? { detail } : {}),
     });
     return {
       boards_read: result.meta.boards_read,

@@ -39,7 +39,13 @@ export function currentDeadline(): AbortSignal | undefined {
 export async function withAbortSignal<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
   if (!signal) return fn();
   if (signal.aborted) throw signal.reason;
-  return store.run(signal, fn);
+  return store.run(withParent(signal), fn);
+}
+
+/** `signal` combined with whatever deadline already governs this scope, so a nested scope can only ever stop sooner. */
+function withParent(signal: AbortSignal): AbortSignal {
+  const parent = store.getStore();
+  return parent ? AbortSignal.any([parent, signal]) : signal;
 }
 
 /**
@@ -54,7 +60,7 @@ export async function withDeadline<T>(budgetMs: number | undefined, fn: () => Pr
   // Never a reason on its own to keep the process alive.
   timer.unref?.();
   try {
-    return await store.run(controller.signal, fn);
+    return await store.run(withParent(controller.signal), fn);
   } finally {
     clearTimeout(timer);
   }

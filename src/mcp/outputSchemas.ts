@@ -62,6 +62,7 @@ const findJobsMetaShape = {
   catalog: z
     .object({
       boards_read: z.number(),
+      boards_failed: z.number().optional(),
       slice_total: z.number(),
       pages: z.number(),
       exhausted: z.boolean(),
