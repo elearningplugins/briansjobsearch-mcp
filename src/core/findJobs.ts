@@ -455,20 +455,53 @@ async function runPipeline(
     );
   }
 
-  const ranked = [...fresh.kept].sort(rank).slice(0, limit * 2);
-  const alreadyChecked = ranked.filter((job) => wellfoundVerified.has(job.apply_url));
-  const toCheck = ranked.filter((job) => !wellfoundVerified.has(job.apply_url));
-  const liveness = deps.skipLiveness
-    ? { live: ranked, dead: [] as Array<{ job: Job; reason: string }>, blocked: 0, blockedUrls: [] as string[] }
-    : await filterLive(toCheck).then((outcome) => ({
-        ...outcome,
-        // Restored in rank order, because the leg's postings skipped the check rather than failing it.
-        live: ranked.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)),
-        blockedUrls: [
-          ...outcome.blockedUrls,
-          ...alreadyChecked.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url),
-        ],
-      }));
+  const allRanked = [...fresh.kept].sort(rank);
+  // Checked in batches and refilled after dead links, so a short limit is never answered "nothing live" while live candidates sit unchecked; bounded, so a board of dead links cannot cost unbounded requests.
+  const checkBudget = Math.min(allRanked.length, Math.max(limit * 6, 30));
+  const liveness = {
+    live: [] as Job[],
+    dead: [] as Array<{ job: Job; reason: string }>,
+    blocked: 0,
+    blockedUrls: [] as string[],
+  };
+  let considered = 0;
+  if (deps.skipLiveness) {
+    liveness.live = allRanked.slice(0, limit * 2);
+    considered = liveness.live.length;
+  } else {
+    // Rows, not links, are what the limit counts, so a group of same-label requisitions fills one slot.
+    const rows = () => groupRequisitions(liveness.live).length;
+    while (considered < checkBudget && rows() < limit) {
+      const batch = allRanked.slice(considered, Math.min(checkBudget, considered + Math.max(limit * 2 - rows(), 2)));
+      considered += batch.length;
+      const toCheck = batch.filter((job) => !wellfoundVerified.has(job.apply_url));
+      const outcome = toCheck.length
+        ? await filterLive(toCheck)
+        : {
+            live: [] as Job[],
+            dead: [] as Array<{ job: Job; reason: string }>,
+            blocked: 0,
+            blockedUrls: [] as string[],
+          };
+      // Restored in rank order, because the leg's postings skipped the check rather than failing it.
+      liveness.live.push(...batch.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)));
+      liveness.dead.push(...outcome.dead);
+      liveness.blocked += outcome.blocked;
+      liveness.blockedUrls.push(
+        ...outcome.blockedUrls,
+        ...batch.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url),
+      );
+    }
+  }
+  // Counted only when the search fell short, since leaving candidates unchecked once the limit is met is the point of checking in batches.
+  const stoppedShort =
+    !deps.skipLiveness && allRanked.length > considered && groupRequisitions(liveness.live).length < limit;
+  const notChecked = stoppedShort ? allRanked.length - considered : 0;
+  if (stoppedShort) {
+    warnings.push(
+      `Stopped checking links after ${considered} candidate(s) with ${notChecked} not yet checked, short of the ${limit} requested: this search is incomplete, not empty. Raise limit or narrow the search to check the rest.`,
+    );
+  }
 
   if (liveness.dead.length) {
     log.info(
@@ -512,6 +545,7 @@ async function runPipeline(
         after_liveness: liveness.live.length,
         returned: jobs.length,
         unverified_live: unverifiedLive,
+        ...(notChecked ? { not_checked: notChecked } : {}),
       },
       unverified_urls: unverifiedUrls,
       vendor: vendorMetaOut,

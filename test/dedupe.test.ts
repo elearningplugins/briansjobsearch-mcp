@@ -280,7 +280,7 @@ test("the posting id is read from an identity parameter or the path", () => {
   );
   assert.equal(
     postingIdOf("https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Austin/Senior-SDET_R123456"),
-    "123456",
+    "r123456",
   );
   assert.equal(postingIdOf("https://acme.com/careers/qa"), null, "no id means identity cannot be told apart");
 });

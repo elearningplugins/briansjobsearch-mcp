@@ -346,10 +346,14 @@ check, `"unconfirmed"` when the host refused it, and `"unchecked"` when `require
 `false`. `render_report` marks every job that is not confirmed. Each requisition is checked
 for date, exclusions and liveness on its own before same-label postings are grouped, and
 only postings with the same `link_status` share a row. Two links on the employer's ATS are
-treated as one posting only when both state the same posting id. A link that redirects to
-a different posting id (for example `?gh_jid=`) counts as closed. A link that redirects to
-a page without its posting id counts as closed, or as unconfirmed when that page still
-shows the job title.
+treated as one posting only when both state the same posting id from the same issuer: a
+Workday requisition such as `QA-Engineer_2026-101` is compared whole, ids on different
+providers never match, and a Greenhouse board link matches an employer page only through
+the same `gh_jid`. A mirror or repost folds into the posting it copies unless both links
+state conflicting ids. A link that redirects to a different posting id, in its path or a
+parameter such as `?gh_jid=`, counts as closed. A link that keeps its id through a
+canonical rewrite stays live. A redirect that drops the posting id counts as closed
+unless the landing page shows that id, or is unconfirmed when it shows only the job title.
 A date from a search snippet alone is insufficient evidence for a strict freshness claim.
 
 ### `find_jobs`
@@ -370,6 +374,10 @@ query cross-company indexes and read a sample of the catalog. Try this bounded s
 - `limit` defaults to 25 and is capped at 50. `keywords`, `location` and `seniority`
   influence discovery. Check each posting for fit. Omitting `remote` allows both types of
   results, although generated web queries include the word `remote` unless it is `false`.
+- Links are checked in rank order, in batches that refill after dead links, until `limit`
+  rows are live or the candidates run out, up to `max(limit × 6, 30)` checks. When that
+  cap stops checking short of `limit`, `meta.counts.not_checked` gives the unchecked
+  count and a warning says the search is incomplete rather than empty.
 - The default catalog and vendor index budgets are 12,000 ms (`catalog_budget_ms`) and
   8,000 ms (`vendor_budget_ms`). Other steps can take additional time.
 - `full_sweep` defaults to `false` here. Set it to `true` to request a background sweep.

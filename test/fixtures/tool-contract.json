@@ -216,6 +216,9 @@
                   "after_liveness": {
                     "type": "number"
                   },
+                  "not_checked": {
+                    "type": "number"
+                  },
                   "raw_hits": {
                     "type": "number"
                   },
@@ -2513,6 +2516,9 @@
                     "type": "number"
                   },
                   "after_liveness": {
+                    "type": "number"
+                  },
+                  "not_checked": {
                     "type": "number"
                   },
                   "raw_hits": {
