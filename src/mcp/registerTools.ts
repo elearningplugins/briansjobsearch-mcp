@@ -367,6 +367,24 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
   return Math.floor((meta.boards_read / meta.slice_total) * 100);
 }
 
+/** What a finished sweep left unread, in one or two sentences, or nothing when it ended cleanly. */
+function terminalGapNote(view: SweepView): string | undefined {
+  if (view.status === "running") return undefined;
+  const notes: string[] = [];
+  if (view.status !== "done") {
+    notes.push(
+      `The catalog sweep did not finish (${view.status}${view.error ? `: ${view.error}` : ""}); it read ${view.meta.boards_read} of ${view.meta.slice_total} boards, so postings on the rest are missing.`,
+    );
+  }
+  const gaps = view.meta.legs.filter((leg) => leg.state === "capped" || leg.state === "failed");
+  if (gaps.length) {
+    notes.push(
+      `Incomplete coverage: ${gaps.map((leg) => `${leg.label} ${leg.state}${leg.detail ? ` (${leg.detail})` : ""}`).join("; ")}.`,
+    );
+  }
+  return notes.length ? notes.join(" ") : undefined;
+}
+
 /** The sweep still running in this session, if there is one. */
 function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number } | null {
   for (const view of listSweeps()) {
@@ -679,6 +697,14 @@ export function registerTools(server: McpServer): void {
       try {
         /** Only the sweep these jobs came from, never whichever one is running. */
         const claimed = typeof args.sweep_id === "string" ? args.sweep_id : undefined;
+        const finalView = claimed === undefined ? null : lookupSweep(claimed);
+        // A sweep this server never ran, or no longer holds, cannot vouch for these jobs; treating it as finished would stamp a completeness nobody checked.
+        if (finalView?.kind === "missing") {
+          return errorResult(
+            `Unknown sweep_id ${claimed}: this server has no record of that sweep, so it cannot state the report's coverage. ` +
+              "Pass the sweep_id plan_search or deep_sweep returned in this session, or omit sweep_id to render jobs that did not come from a sweep.",
+          );
+        }
         const running = claimed === undefined ? null : runningSweep(claimed);
         // Refused, not silently stamped: the caller has to have decided to do this.
         if (running && args.allow_partial !== true) {
@@ -693,7 +719,6 @@ export function registerTools(server: McpServer): void {
 
         const passed = args.jobs as Parameters<typeof renderReport>[0]["jobs"];
         // The sweep's final copies, not whatever an early poll handed over: pay found by its last pass reaches the report even when the caller never re-read.
-        const finalView = claimed === undefined ? null : lookupSweep(claimed);
         const jobs =
           finalView?.kind === "found"
             ? (reconcileWithSweep(passed as Job[], finalView.view.jobs).jobs as typeof passed)
@@ -705,7 +730,11 @@ export function registerTools(server: McpServer): void {
           query: args.query,
           coverage_note: running
             ? `Partial results: this was built while a catalog sweep was still running, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%). Postings on the boards not yet read are missing, and pay may not have been checked.`
-            : undefined,
+            : finalView?.kind === "found"
+              ? terminalGapNote(finalView.view)
+              : finalView?.kind === "expired"
+                ? "The sweep these jobs came from has expired, so its coverage can no longer be stated."
+                : undefined,
           // A report opened from disk has no hostname to report under, and a local file is not a site visit.
         });
 

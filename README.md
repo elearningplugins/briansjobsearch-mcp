@@ -318,6 +318,9 @@ Pass `urls` as an array of posting URLs or objects with `url` and optional `titl
 
 A host can refuse the initial page fetch or a later liveness check. A blocked page is
 inconclusive. A returned link listed under `meta.unverified_urls` remains unconfirmed.
+Each returned job also carries `link_status`: `"confirmed"` when the link answered the
+check, `"unconfirmed"` when the host refused it, and `"unchecked"` when `require_live` was
+`false`. `render_report` marks every job that is not confirmed.
 A date from a search snippet alone is insufficient evidence for a strict freshness claim.
 
 ### `find_jobs`
@@ -502,13 +505,16 @@ posting to test report generation without opening a browser.
 }
 ```
 
-For real reports, supply the original job records so dates, locations and pay are preserved.
-The tool renders the supplied selection. It does not search for additional jobs or verify links.
+For real reports, supply the original job records so dates, locations, pay and
+`link_status` are preserved. The tool renders the supplied selection. It does not search
+for additional jobs or verify links, but it marks links that `verify_jobs` could not confirm.
 
 - Pass `sweep_id` when reporting on a sweep. The server reconciles the submitted jobs with
   the latest available copies from that sweep. If that sweep is running, the tool refuses
-  by default. `allow_partial: true` adds a partial coverage notice. Omitting the ID skips
-  this check, even if a sweep is running.
+  by default. `allow_partial: true` adds a partial coverage notice. A finished sweep that
+  failed, or had a capped or failed leg, gets a coverage notice naming the gap. An ID this
+  server does not hold is refused. Omitting the ID skips these checks, even if a sweep is
+  running.
 - `title` sets the heading and `query` adds search context. `window` selects the initial
   time range, for example `"24"`, `"168"` or `"all"`. Without a value the report selects a
   range with results. Undated roles have their own section.

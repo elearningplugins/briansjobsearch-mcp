@@ -409,3 +409,22 @@ test("verification preserves TELECOMMUTE over onsite title wording", async () =>
   assert.equal(result.jobs[0]!.workplace, "remote");
   assert.equal(result.jobs[0]!.remote, true);
 });
+
+test("each returned posting says whether its link was confirmed, refused or not checked", async () => {
+  const fixture = {
+    "111": { title: "Product Manager", posted: hoursAgo(2) },
+    "222": { title: "Staff Engineer", posted: hoursAgo(3) },
+  };
+  stubAtsRefusingLiveness(fixture, "222");
+  const urls = ["https://job-boards.greenhouse.io/acme/jobs/111", "https://job-boards.greenhouse.io/acme/jobs/222"];
+  const checked = await verifyJobs({ urls });
+  const status = Object.fromEntries(checked.jobs.map((job) => [job.title, job.link_status]));
+  assert.deepEqual(status, { "Product Manager": "confirmed", "Staff Engineer": "unconfirmed" });
+
+  stubAts(fixture);
+  const unchecked = await verifyJobs({ urls, require_live: false });
+  assert.deepEqual(
+    unchecked.jobs.map((job) => job.link_status),
+    ["unchecked", "unchecked"],
+  );
+});

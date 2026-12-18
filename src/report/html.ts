@@ -303,6 +303,13 @@ function jobRow(job: Job, now: number): string {
     job.freshness_confidence === "low"
       ? '<span class="badge medium" title="This platform publishes no posting date. The role is real; its age is unknown.">date unknown</span>'
       : "";
+  // A link the host would not let verify_jobs check, or one never checked, must not read as confirmed.
+  const link =
+    job.link_status === "unconfirmed"
+      ? '<span class="badge medium" title="The host refused the liveness check. The posting may still be open; the link is unconfirmed.">link unconfirmed</span>'
+      : job.link_status === "unchecked"
+        ? '<span class="badge medium" title="Liveness checking was turned off for this run, so the link has not been confirmed to still work.">link not checked</span>'
+        : "";
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`
     : `<span class="meta">salary not stated</span>`;
@@ -327,13 +334,20 @@ function jobRow(job: Job, now: number): string {
           <div class="meta"><span class="company">${esc(job.company || "Employer not named")}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
           ${snippet}
           ${also}
-          <div class="tag-row">${arrangement}${engagementBadge}${confidence}</div>
+          <div class="tag-row">${arrangement}${engagementBadge}${confidence}${link}</div>
         </div>
         <div class="job-side">
           ${salary}
           <span class="view">View job <span class="arrow">&rarr;</span></span>
         </div>
       </li>`;
+}
+
+/** One sentence on links that were refused a check or never checked, or nothing when every link was confirmed or carries no status. */
+function linkNote(jobs: ReportInput["jobs"]): string {
+  const unsure = jobs.filter((job) => job.link_status === "unconfirmed" || job.link_status === "unchecked").length;
+  if (!unsure) return "";
+  return `${unsure} of the ${jobs.length} postings have links that were not confirmed live: their hosts refused the check, or no check ran. They are marked below.`;
 }
 
 /** True for an absolute http(s) URL, the only kind of link a report may open. */
@@ -382,9 +396,8 @@ export function renderReport(input: ReportInput): string {
   <hr>\n`
     : "";
 
-  const coverageHtml = input.coverage_note
-    ? `  <p class="notice" id="coverage">${esc(input.coverage_note)}</p>\n  <hr>\n`
-    : "";
+  const coverage = [input.coverage_note, linkNote(input.jobs)].filter(Boolean).join(" ");
+  const coverageHtml = coverage ? `  <p class="notice" id="coverage">${esc(coverage)}</p>\n  <hr>\n` : "";
   // Accepted for years and never shown: the search that produced the page is context a reader returning to the file needs.
   const queryHtml = input.query?.trim() ? `  <p class="meta" id="query">Search: ${esc(input.query.trim())}</p>\n` : "";
 

@@ -17,7 +17,7 @@ import {
 import { packageVersion } from "../src/version.js";
 import { rec, text } from "../src/core/json.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
-import { resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+import { listSweeps, resetSweeps, startSweep } from "../src/core/sweepJobs.js";
 import { SOURCES } from "../src/core/sources.js";
 
 test.afterEach(() => {
@@ -648,17 +648,106 @@ test("an unrelated search renders while a sweep runs, and borrows none of its co
   }
 });
 
-test("naming a sweep that has finished stamps nothing and refuses nothing", async () => {
+test("naming a sweep this server never ran is refused, not treated as a finished one", async () => {
   const { client, close } = await connect();
   try {
+    const result = (await client.callTool({
+      name: "render_report",
+      arguments: { jobs: ONE_JOB, title: "Done", open: false, sweep_id: "no-such-sweep" },
+    })) as { isError?: boolean; content: Array<{ text: string }> };
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /no-such-sweep/);
+    assert.match(result.content[0]!.text, /omit sweep_id/, "and says how to render without one");
+  } finally {
+    await close();
+  }
+});
+
+/** A sweep that runs to an end the caller chooses: every leg complete, one leg capped or failed, or the run itself failing. */
+async function finishSweep(end: "complete" | "capped" | "failed") {
+  const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 72 } as never, async ({ onProgress, onLeg }) => {
+    onProgress({ boards_read: 900, slice_total: 1000, jobs: 0 });
+    onLeg?.(
+      "catalog",
+      "ATS catalog",
+      end === "capped" ? { state: "capped", detail: "100 boards failed to answer" } : { state: "complete" },
+    );
+    if (end === "failed") throw new Error("catalog download failed");
+    return { boards_read: 900, slice_total: 1000 };
+  });
+  for (let i = 0; i < 50 && listSweeps().find((v) => v.id === handle.id)?.status === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  return handle;
+}
+
+test("a sweep that finished cleanly stamps nothing on the report", async () => {
+  const { client, close } = await connect();
+  try {
+    const sweep = await finishSweep("complete");
     const body = await callJson(client, "render_report", {
       jobs: ONE_JOB,
       title: "Done",
       open: false,
-      sweep_id: "no-such-sweep",
+      sweep_id: sweep.id,
     });
-    assert.ok(body.path);
-    assert.doesNotMatch(readFileSync(body.path, "utf8"), /Partial results/);
+    assert.doesNotMatch(readFileSync(body.path, "utf8"), /id="coverage"/);
+  } finally {
+    await close();
+  }
+});
+
+test("a sweep that ended with a capped leg says so on the report", async () => {
+  const { client, close } = await connect();
+  try {
+    const sweep = await finishSweep("capped");
+    const body = await callJson(client, "render_report", {
+      jobs: ONE_JOB,
+      title: "Gaps",
+      open: false,
+      sweep_id: sweep.id,
+    });
+    const html = readFileSync(body.path, "utf8");
+    assert.match(html, /id="coverage"/);
+    assert.match(html, /ATS catalog/);
+    assert.match(html, /100 boards failed to answer/);
+  } finally {
+    await close();
+  }
+});
+
+test("a sweep that failed says so on the report", async () => {
+  const { client, close } = await connect();
+  try {
+    const sweep = await finishSweep("failed");
+    const body = await callJson(client, "render_report", {
+      jobs: ONE_JOB,
+      title: "Failed",
+      open: false,
+      sweep_id: sweep.id,
+    });
+    const html = readFileSync(body.path, "utf8");
+    assert.match(html, /id="coverage"/);
+    assert.match(html, /did not finish/);
+  } finally {
+    await close();
+  }
+});
+
+test("a posting whose link the host refused to check is marked on the report, not shown as confirmed", async () => {
+  const { client, close } = await connect();
+  try {
+    const jobs = [
+      { ...ONE_JOB[0], link_status: "unconfirmed" },
+      { title: "Dev", company: "Beta", apply_url: "https://example.com/jobs/2", link_status: "unchecked" },
+      { title: "Ops", company: "Gamma", apply_url: "https://example.com/jobs/3", link_status: "confirmed" },
+    ];
+    const body = await callJson(client, "render_report", { jobs, title: "Links", open: false });
+    const html = readFileSync(body.path, "utf8");
+    assert.equal((html.match(/link unconfirmed/g) ?? []).length, 1);
+    assert.equal((html.match(/link not checked/g) ?? []).length, 1);
+    assert.match(html, /id="coverage"/, "the page also says how many links are unconfirmed");
+    assert.match(html, /2 of the 3 postings/);
   } finally {
     await close();
   }
