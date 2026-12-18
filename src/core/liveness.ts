@@ -1,5 +1,8 @@
 import { httpFetch, mapLimit, RateLimitedError, TransientError, BlockedError } from "./http.js";
-import { looksClosed } from "../enrich/page.js";
+import { closedMarker, looksClosed } from "../enrich/page.js";
+
+/** How far, in characters of page text, a closure notice may sit from the title and still be about this posting rather than another listing. */
+const CLOSURE_NEAR_TITLE = 300;
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import { postingIdentity } from "./normalize.js";
@@ -97,8 +100,14 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
         .replace(/\s+/g, " ")
         .toLowerCase();
       const wanted = title?.replace(/\s+/g, " ").trim().toLowerCase();
+      const at = wanted && wanted.length >= 4 ? flat.indexOf(wanted) : -1;
+      // A closure notice beside this title is about this posting; one elsewhere on a list may belong to another listing, so it decides nothing.
+      const marker = closedMarker(flat);
+      if (marker && (at < 0 || Math.abs(flat.indexOf(marker) - at) <= CLOSURE_NEAR_TITLE)) {
+        return { live: false, reason: `redirected to ${finalUrl}, which says "${marker}"` };
+      }
       // The title alone may belong to a different requisition on the same list, so it earns an unconfirmed link, never a confirmed one.
-      if (wanted && wanted.length >= 4 && flat.includes(wanted)) {
+      if (at >= 0) {
         return {
           live: true,
           blocked: true,

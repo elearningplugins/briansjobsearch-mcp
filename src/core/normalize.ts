@@ -62,11 +62,11 @@ function workableShortcode(url: URL): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
-/** A path segment's posting id: the whole segment when it is a number or UUID, otherwise every digit run in it, so Workday's QA-Engineer_2026-101 is 2026-101 rather than the year. */
+/** A path segment's posting id: the whole segment when it is a number or UUID, the whole reference after the last underscore, otherwise every digit run in it. */
 function segmentId(segment: string): string | null {
   if (UUID.test(segment) || /^\d+$/.test(segment)) return segment.toLowerCase();
-  // A requisition suffix after the last underscore, as Workday writes it (R12345, JR-0042, 2026-101).
-  const suffix = /_([a-z]*\d[a-z0-9-]*)$/i.exec(segment);
+  // A requisition reference after the last underscore, as Workday writes it (R12345, JR-0042, REQ-0042, 2026-101), read whole so JR-0042 and REQ-0042 differ.
+  const suffix = /_([a-z0-9-]*\d[a-z0-9-]*)$/i.exec(segment);
   if (suffix) return suffix[1]!.toLowerCase();
   const runs = segment.match(/\d+/g) ?? [];
   return runs.some((run) => run.length >= 4) ? runs.join("-") : null;
@@ -97,15 +97,26 @@ export function postingIdentity(raw: string): PostingIdentity | null {
   const workable = workableShortcode(url);
   if (workable) return { namespace: "workable", id: workable };
   const segments = url.pathname.split("/").filter(Boolean);
+  // JOIN's id is the number its slug starts with; the words after it, and any -2 a renamed posting gains, are not part of it.
+  if (host === "join.com" && segments[0] === "companies" && segments[2]) {
+    const lead = /^(\d{4,})(?:-|$)/.exec(segments[2]);
+    if (lead) return { namespace: "join", id: lead[1]! };
+  }
   // Greenhouse ids are global across its board hosts, which is what makes a board URL equal to the employer's gh_jid page.
   if (/(^|\.)greenhouse\.io$/.test(host)) {
     const at = segments.indexOf("jobs");
     const id = at >= 0 ? segments[at + 1] : undefined;
     if (id && /^\d+$/.test(id)) return { namespace: "greenhouse", id };
   }
-  for (const segment of [...segments].reverse().slice(0, 3)) {
-    const id = segmentId(segment);
-    if (id) return { namespace: host, id };
+  for (let at = segments.length - 1; at >= Math.max(0, segments.length - 3); at--) {
+    const id = segmentId(segments[at]!);
+    // Scoped to the path before the id, locale aside, so two tenants on one host (dayforcehcm.com/en-US/acme and /acme2) never share a number.
+    const tenant = segments
+      .slice(0, at)
+      .filter((s) => !/^[a-z]{2}(?:[-_][a-z]{2})?$/i.test(s))
+      .join("/")
+      .toLowerCase();
+    if (id) return { namespace: `${host}/${tenant}`, id };
   }
   return null;
 }
@@ -115,10 +126,11 @@ export function postingIdOf(raw: string): string | null {
   return postingIdentity(raw)?.id ?? null;
 }
 
-/** True when two URLs state ids in the same namespace; `same` says whether those ids agree. Null when either states none, or they come from different issuers. */
-export function compareIdentity(a: string, b: string): { same: boolean } | null {
+/** Whether two URLs' stated ids agree: `same` when one issuer states equal ids, `different` when one issuer states different ids, `unrelated` when both state ids from different issuers, null when either states none. */
+export function compareIdentity(a: string, b: string): { same: boolean; unrelated?: true } | null {
   const [x, y] = [postingIdentity(a), postingIdentity(b)];
-  if (!x || !y || x.namespace !== y.namespace) return null;
+  if (!x || !y) return null;
+  if (x.namespace !== y.namespace) return { same: false, unrelated: true };
   return { same: x.id === y.id };
 }
 

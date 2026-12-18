@@ -87,6 +87,10 @@ export interface FindJobsMeta {
   };
   catalog?: {
     boards_read: number;
+    /** Boards that answered but were read only in part. */
+    boards_partial?: number;
+    /** Why a budgeted sample stopped before the end of its slice. */
+    stopped_by?: "enough" | "budget";
     slice_total: number;
     pages: number;
     exhausted: boolean;

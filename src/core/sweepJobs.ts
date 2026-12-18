@@ -28,6 +28,7 @@ export interface SweepRunner {
     slice_total: number;
     throttled?: Record<string, number>;
     throttle_recovered?: Record<string, number>;
+    boards_partial?: number;
   }>;
 }
 
@@ -80,6 +81,8 @@ export interface SweepView {
     throttled?: Record<string, number>;
     /** Boards refused with HTTP 429 that answered when the sweep read them again, per platform. */
     throttle_recovered?: Record<string, number>;
+    /** Boards that answered but were read only in part, so postings on them are missing. */
+    boards_partial?: number;
     filter_contract?: SweepFilterContract;
   };
 }

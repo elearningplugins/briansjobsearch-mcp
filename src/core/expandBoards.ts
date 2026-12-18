@@ -1264,27 +1264,27 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
   let pageCount = 1;
   let shortRead: string | null = null;
 
+  const seenIds = new Set<string>();
   for (let page = 1; page <= Math.min(pageCount, MAX_JOIN_PAGES); page++) {
-    const suffix = page === 1 ? "" : `?page=${page}`;
-    let response: Response;
+    const url = `https://join.com/companies/${encodeURIComponent(token)}${page === 1 ? "" : `?page=${page}`}`;
+    let status: number;
+    let listing: ReturnType<typeof parseJoinListing> = null;
     try {
-      response = await httpFetch(`https://join.com/companies/${encodeURIComponent(token)}${suffix}`, {
-        headers: { accept: "text/html" },
-        timeoutMs: 20_000,
-        retries: 1,
-      });
+      // Fetching, reading and parsing are guarded together: a body that fails mid-stream is as much a failed page as a 503.
+      const response = await httpFetch(url, { headers: { accept: "text/html" }, timeoutMs: 20_000, retries: 1 });
+      status = response.status;
+      if (response.ok) listing = parseJoinListing((await response.text()).slice(0, 600_000));
     } catch (error) {
-      // A later page that failed after its retries leaves the earlier pages standing; the caller's own cancellation still ends the read.
+      // A later page that failed leaves the earlier pages standing; the caller's own cancellation still ends the read.
       if (page === 1 || currentDeadline()?.aborted) throw error;
-      shortRead = `page ${page} of ${pageCount} could not be fetched (${error instanceof Error ? error.message : String(error)})`;
+      shortRead = `page ${page} of ${pageCount} could not be read (${error instanceof Error ? error.message : String(error)})`;
       break;
     }
-    if (!response.ok) {
+    if (status < 200 || status >= 300) {
       if (page === 1) return null;
-      shortRead = `page ${page} of ${pageCount} answered HTTP ${response.status}`;
+      shortRead = `page ${page} of ${pageCount} answered HTTP ${status}`;
       break;
     }
-    const listing = parseJoinListing((await response.text()).slice(0, 600_000));
     // The first page decides what the board is; a later page that fails to parse ends the paging, and the board is reported as partly read.
     if (!listing) {
       if (page === 1) throw new UnparseableBoardError("join", token);
@@ -1292,10 +1292,17 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
       break;
     }
     if (!listing.items.length) {
-      // An empty page before the stated last one is a gap in the read, not the end of the board.
-      if (page > 1 && page < pageCount) shortRead = `page ${page} of ${pageCount} came back empty`;
+      // A page the first one promised that comes back empty is a gap in the read, or a board that changed while it was read; either way not a complete read.
+      if (page > 1) shortRead = `page ${page} of ${pageCount} came back empty`;
       break;
     }
+    const ids = listing.items.map((job) => text(job.idParam)).filter(Boolean);
+    // A page that only repeats postings already read is the server ignoring the page number, so the pages after the first were never really read.
+    if (page > 1 && ids.length && ids.every((id) => seenIds.has(id))) {
+      shortRead = `page ${page} of ${pageCount} repeated postings from an earlier page`;
+      break;
+    }
+    for (const id of ids) seenIds.add(id);
     items.push(...listing.items);
     pageCount = listing.pageCount;
   }
