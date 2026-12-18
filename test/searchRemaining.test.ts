@@ -235,3 +235,37 @@ test("the sweep's final copy keeps the link status verify_jobs gave the caller's
   assert.equal(merged.jobs[0]?.salary, "$100,000");
   assert.equal(merged.jobs[0]?.link_status, "unconfirmed");
 });
+
+// Staff review finding 2: reconciliation and pay updates matched on the fuzzy label, so one requisition's verification and pay landed on another.
+const twin = (n: number, extra: Partial<Job> = {}): Job =>
+  job(n, {
+    title: "Senior SDET",
+    company: "Acme",
+    location: "Austin, TX",
+    apply_url: `https://job-boards.greenhouse.io/acme/jobs/${n}`,
+    ...extra,
+  });
+
+test("reconciling two requisitions with one label keeps each link, its status and its pay", () => {
+  const a = twin(1, { link_status: "confirmed" });
+  const b = twin(2, { link_status: "unconfirmed" });
+  const final = [twin(2, { salary: "$200,000" })];
+  const out = reconcileWithSweep([a, b], final).jobs;
+  assert.deepEqual(
+    out.map((j) => [j.apply_url, j.link_status, j.salary]),
+    [
+      [a.apply_url, "confirmed", null],
+      [b.apply_url, "unconfirmed", "$200,000"],
+    ],
+  );
+});
+
+test("pay found for one requisition never lands on another with the same label", () => {
+  const stream = new JobStream();
+  stream.add(twin(1));
+  stream.add(twin(2));
+  stream.revise(twin(2, { salary: "$200,000" }));
+  const held = stream.jobs;
+  const first = held.find((j) => j.apply_url === twin(1).apply_url);
+  assert.equal(first?.salary ?? null, null, "requisition 1 stated no pay");
+});

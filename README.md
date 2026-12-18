@@ -300,9 +300,10 @@ the Ashby board used below. The example makes a live request and may return no m
 - `limit` defaults to 50. Zero removes the job count limit. Platform, detail lookup and
   response size limits still apply. Check `warnings` for coverage gaps.
 - Two postings with the same company, title and location are shown as one row. Any other
-  links on the employer's own ATS are kept in `alternate_urls`, because they may be separate
-  requisitions, and the report links each one. A role advertised in more than 10 locations
-  collapses to one row unless its company is named in `companies`.
+  links on the employer's own ATS with a different posting id are kept in `alternate_urls`,
+  because they may be separate requisitions, and the report links each one. A role
+  advertised in more than 10 locations collapses to one row unless its company is named in
+  `companies`.
 
 ### `verify_jobs`
 
@@ -323,7 +324,10 @@ A host can refuse the initial page fetch or a later liveness check. A blocked pa
 inconclusive. A returned link listed under `meta.unverified_urls` remains unconfirmed.
 Each returned job also carries `link_status`: `"confirmed"` when the link answered the
 check, `"unconfirmed"` when the host refused it, and `"unchecked"` when `require_live` was
-`false`. `render_report` marks every job that is not confirmed.
+`false`. `render_report` marks every job that is not confirmed. Each requisition is checked
+for date, exclusions and liveness on its own before same-label postings are grouped, and
+only postings with the same `link_status` share a row. A link that redirects to a page that
+no longer names its posting id (for example `?gh_jid=`) counts as closed.
 A date from a search snippet alone is insufficient evidence for a strict freshness claim.
 
 ### `find_jobs`
@@ -512,8 +516,10 @@ For real reports, supply the original job records so dates, locations, pay and
 `link_status` are preserved. The tool renders the supplied selection. It does not search
 for additional jobs or verify links, but it marks links that `verify_jobs` could not confirm.
 
-- Pass `sweep_id` when reporting on a sweep. The server reconciles the submitted jobs with
-  the latest available copies from that sweep. If that sweep is running, the tool refuses
+- Pass `sweep_id` when reporting on a sweep. The server reconciles each submitted job with
+  the sweep's latest copy of the same link, so pay found later reaches the report. A job
+  matched only by company, title and location is a different requisition and is left as
+  submitted. If that sweep is running, the tool refuses
   by default. `allow_partial: true` adds a partial coverage notice. A finished sweep that
   failed, or had a capped or failed leg, gets a coverage notice naming the gap. An ID this
   server does not hold is refused. Omitting the ID skips these checks, even if a sweep is

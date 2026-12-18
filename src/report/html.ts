@@ -1,4 +1,5 @@
 import type { Job } from "../core/types.js";
+import { normalizeUrl } from "../core/normalize.js";
 import { SITE_CSS } from "./siteCss.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
 import { locationLabel, parseLocation } from "../core/location.js";
@@ -321,7 +322,8 @@ function jobRow(job: Job, now: number): string {
   const snippet = job.snippet && job.snippet.trim() ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>` : "";
 
   // Other requisitions grouped under this label, each still reachable; anything but a web address is dropped.
-  const alternates = (job.alternate_urls ?? []).filter(isWebUrl);
+  // Checked here as well as in the schema: CLI JSON piped in has passed no schema, and a string in place of the list used to crash the render.
+  const alternates = (Array.isArray(job.alternate_urls) ? job.alternate_urls : []).filter(isWebUrl);
   const also = alternates.length
     ? `<div class="meta also">Also posted: ${alternates.map((url, i) => `<a href="${esc(url)}" target="_blank" rel="noopener">posting ${i + 2}</a>`).join(", ")}</div>`
     : "";
@@ -350,6 +352,18 @@ function linkNote(jobs: ReportInput["jobs"]): string {
   return `${unsure} of the ${jobs.length} postings have links that were not confirmed live: their hosts refused the check, or no check ran. They are marked below.`;
 }
 
+/** Drops any alternate that is already a row of its own, so no link appears twice; rows are shown as passed, grouping having happened where each link was checked. */
+function presentable(jobs: Job[]): Job[] {
+  const rows = new Set(jobs.map((job) => normalizeUrl(job.apply_url)));
+  return jobs.map((job) => {
+    if (!Array.isArray(job.alternate_urls)) return job;
+    const kept = job.alternate_urls.filter((url) => typeof url === "string" && !rows.has(normalizeUrl(url)));
+    if (kept.length === job.alternate_urls.length) return job;
+    const { alternate_urls: _dropped, ...rest } = job;
+    return kept.length ? { ...rest, alternate_urls: kept } : rest;
+  });
+}
+
 /** True for an absolute http(s) URL, the only kind of link a report may open. */
 function isWebUrl(value: unknown): boolean {
   if (typeof value !== "string") return false;
@@ -376,7 +390,8 @@ function assertWebLinks(input: ReportInput): void {
  * Renders a standalone report page: no build step, no external assets, opens
  * from disk. Styled to match briansjobsearch.com so it reads as part of it.
  */
-export function renderReport(input: ReportInput): string {
+export function renderReport(raw: ReportInput): string {
+  const input = { ...raw, jobs: presentable(raw.jobs) };
   assertWebLinks(input);
   const now = input.now ?? Date.now();
   // An explicit window wins; otherwise widen until the page has something on it.

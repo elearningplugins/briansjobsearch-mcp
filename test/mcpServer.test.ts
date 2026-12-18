@@ -807,6 +807,57 @@ for (const [name, args] of [
   });
 }
 
+// Staff review finding 2, end to end: two requisitions with one label, paid and verified differently, must each keep their own pay and status on the page.
+test("a report from a sweep keeps each same-label requisition's own pay and link status", async () => {
+  const { client, close } = await connect();
+  try {
+    const twin = (n: number, salary: string | null) => ({
+      id: `t${n}`,
+      title: "Senior SDET",
+      company: "Acme",
+      location: "Austin, TX",
+      remote: false,
+      workplace: null,
+      posted_at: new Date().toISOString(),
+      freshness_confidence: "high",
+      source: "greenhouse",
+      apply_url: `https://job-boards.greenhouse.io/acme/jobs/${n}`,
+      snippet: "",
+      salary,
+    });
+    const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 72 } as never, async ({ onJob }) => {
+      onJob(twin(1, "$100,000") as never);
+      onJob(twin(2, "$200,000") as never);
+      return { boards_read: 1, slice_total: 1 };
+    });
+    for (let i = 0; i < 50 && listSweeps().find((v) => v.id === handle.id)?.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const body = await callJson(client, "render_report", {
+      jobs: [
+        { ...twin(1, null), link_status: "confirmed" },
+        { ...twin(2, null), link_status: "unconfirmed" },
+      ],
+      title: "Twins",
+      open: false,
+      window: "all",
+      sweep_id: handle.id,
+    });
+    const html = readFileSync(body.path, "utf8");
+    const card = (n: number) => {
+      const at = html.indexOf(`href="https://job-boards.greenhouse.io/acme/jobs/${n}"`);
+      assert.ok(at >= 0, `requisition ${n} has its own row`);
+      return html.slice(at, html.indexOf("</li>", at));
+    };
+    assert.match(card(1), /\$100,000/);
+    assert.doesNotMatch(card(1), /link unconfirmed/);
+    assert.match(card(2), /\$200,000/);
+    assert.match(card(2), /link unconfirmed/);
+  } finally {
+    await close();
+  }
+});
+
 test("cancel_sweep stops a running sweep and keeps what it found readable", async () => {
   const { client, close } = await connect();
   try {
