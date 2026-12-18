@@ -197,6 +197,7 @@ async function runPipeline(
     if (abandoned) return [] as RawHit[];
     try {
       await pacer.wait();
+      if (abandoned) return [] as RawHit[];
       const hits = await provider.search(query);
       if (hits.length) producedSomething = true;
       return hits;
@@ -206,9 +207,13 @@ async function runPipeline(
         // A provider that has blocked the first few queries and produced nothing has made up its mind.
         if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
           abandoned = true;
+          pacer.cancel();
           return [] as RawHit[];
         }
-        if (!(await pacer.challenged())) abandoned = true;
+        // Standing down first would make the next query wait out a five-minute cooloff before it could confirm the block, so the fast exit gets its chance before any cooloff.
+        if (producedSomething && !(await pacer.challenged())) abandoned = true;
+      } else if (abandoned) {
+        return [] as RawHit[];
       } else {
         log.warn("search failed", { source: query.source, error: String(error) });
       }
@@ -333,6 +338,9 @@ async function runPipeline(
         sources: input.sources,
         country: input.catalog_country,
         industry: input.catalog_industry,
+        ...(input.catalog_include_unclassified === undefined
+          ? {}
+          : { include_unclassified: input.catalog_include_unclassified }),
         freshness_hours: freshnessHours,
         exclude: input.exclude,
         remote: input.remote,

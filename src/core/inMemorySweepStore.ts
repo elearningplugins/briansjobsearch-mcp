@@ -3,7 +3,7 @@ import { log } from "../log.js";
 import { JobStream } from "./jobStream.js";
 import { LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
-import type { SweepHandle, SweepLookup, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
+import type { SweepHandle, SweepLookup, SweepLookupOptions, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
 
 /** Default 24h; sweeps expire from memory after this unless still running. */
 export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
@@ -77,14 +77,21 @@ function purgeExpired(sweeps: Map<string, SweepRecord>, now = Date.now()): void 
   }
 }
 
-function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
+function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
   const since = Math.max(0, opts.since ?? 0);
   const entries = record.stream.entriesSince(since);
+  // Only a client that says which revision it holds gets deltas; one that does not is told to re-read from zero when anything it may hold has changed.
+  const delta = opts.since_revision === undefined ? null : record.stream.revisionsSince(since, opts.since_revision);
   return {
     id: record.id,
     status: record.status,
     jobs: entries.map((entry) => entry.job),
     cursors: entries.map((entry) => entry.index),
+    revision: record.stream.revision,
+    ...(delta?.revised.length
+      ? { revised: delta.revised.map((r) => r.job), revised_cursors: delta.revised.map((r) => r.index) }
+      : {}),
+    ...(delta?.retired.length ? { retired: delta.retired } : {}),
     error: record.error,
     warnings: record.warnings_dropped
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
@@ -100,6 +107,7 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
       superseded: record.stream.superseded,
       duplicates: record.stream.duplicates,
       merged: record.stream.merged,
+      revised: record.stream.revisedCount,
       elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
       exhaustive: Boolean(record.input.exhaustive),
       throttled: record.throttled,
@@ -109,9 +117,46 @@ function toView(record: SweepRecord, opts: { since?: number } = {}): SweepView {
   };
 }
 
+/** How often new sweeps may start, whichever tool starts them. */
+export interface SweepAdmission {
+  /** New sweeps allowed back to back. Default 3, or BJS_SWEEP_START_BURST. */
+  startBurst?: number;
+  /** One more start is allowed after each interval. Default 60s. */
+  startRefillMs?: number;
+}
+
+function envBurst(): number {
+  const raw = Number(process.env.BJS_SWEEP_START_BURST);
+  return Number.isFinite(raw) && raw >= 1 ? Math.trunc(raw) : 3;
+}
+
 /** Process-local sweep storage (stdio today; replaceable for Tier 2 hosted). */
 export class InMemorySweepStore {
   private readonly sweeps = new Map<string, SweepRecord>();
+  private readonly startBurst: number;
+  private readonly startRefillMs: number;
+  private startTokens: number;
+  private startTokensAt = Date.now();
+
+  constructor(admission: SweepAdmission = {}) {
+    this.startBurst = admission.startBurst ?? envBurst();
+    this.startRefillMs = admission.startRefillMs ?? 60_000;
+    this.startTokens = this.startBurst;
+  }
+
+  /** Spends one start from the shared bucket; plan_search, deep_sweep and find_jobs all start sweeps here, so one rule covers them all. */
+  private admitStart(): boolean {
+    const now = Date.now();
+    const refilled = Math.floor((now - this.startTokensAt) / this.startRefillMs);
+    if (refilled > 0) {
+      this.startTokens = Math.min(this.startBurst, this.startTokens + refilled);
+      this.startTokensAt += refilled * this.startRefillMs;
+    }
+    if (this.startTokens >= this.startBurst) this.startTokensAt = now;
+    if (this.startTokens < 1) return false;
+    this.startTokens--;
+    return true;
+  }
 
   findEquivalentRunning(input: CatalogSweepInput): SweepHandle | null {
     purgeExpired(this.sweeps);
@@ -146,6 +191,17 @@ export class InMemorySweepStore {
       return { id: "", status: "rejected", rejection_reason: reason, active_sweeps: active };
     }
 
+    if (!this.admitStart()) {
+      const active = runningSweepIds(this.sweeps);
+      const reason =
+        `${this.startBurst} sweeps were started recently; wait a minute before starting another. ` +
+        (active.length
+          ? `Poll sweep_results on ${active.join(", ")} meanwhile.`
+          : "The sweeps already finished can still be read with sweep_results.");
+      log.warn("sweep start refused", { reason });
+      return { id: "", status: "rejected", rejection_reason: reason, active_sweeps: active };
+    }
+
     const abort = new AbortController();
     const record: SweepRecord = {
       id: randomUUID(),
@@ -177,6 +233,10 @@ export class InMemorySweepStore {
         if (abort.signal.aborted) return;
         // A superseded arrival replaces a worse copy in place, so a cursor never yields the same opening twice.
         record.stream.add(job);
+      },
+      onRevise: (job) => {
+        if (abort.signal.aborted) return;
+        record.stream.revise(job);
       },
       onProgress: ({ boards_read, slice_total }) => {
         record.boards_read = boards_read;
@@ -225,7 +285,7 @@ export class InMemorySweepStore {
     return { id: record.id, status: record.status };
   }
 
-  lookup(id: string, opts: { since?: number } = {}): SweepLookup {
+  lookup(id: string, opts: SweepLookupOptions = {}): SweepLookup {
     purgeExpired(this.sweeps);
     const record = this.sweeps.get(id);
     if (!record) return { kind: "missing" };
@@ -244,5 +304,7 @@ export class InMemorySweepStore {
   reset(): void {
     for (const record of this.sweeps.values()) record.abort.abort();
     this.sweeps.clear();
+    this.startTokens = this.startBurst;
+    this.startTokensAt = Date.now();
   }
 }

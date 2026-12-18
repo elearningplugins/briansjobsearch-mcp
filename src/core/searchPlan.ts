@@ -3,6 +3,11 @@ import { buildQueries, resolveSources } from "./queries.js";
 import { BOARD_SOURCES, type BoardSource } from "./expandBoards.js";
 import type { FindJobsInput } from "./types.js";
 
+/** Precise searches a plan carries: more than a caller will run, and each costs bytes in the reply; one widened role used to plan 624. */
+export const MAX_PLANNED_SEARCHES = 60;
+/** Board-discovery sweeps a plan carries. */
+export const MAX_PLANNED_DISCOVERY = 40;
+
 export interface PlannedSearch {
   /**
    * The query to run. When `allowed_domains` is set this carries no `site:`
@@ -59,6 +64,10 @@ export interface SearchPlan {
    * expand_boards reads everything that board posted today.
    */
   board_discovery: PlannedSearch[];
+  /** Precise searches planned but left out past MAX_PLANNED_SEARCHES, lowest priority first; absent when none were. */
+  omitted_searches?: number;
+  /** Board-discovery sweeps left out past MAX_PLANNED_DISCOVERY. */
+  omitted_discovery?: number;
   /** The catalog slice to read in parallel with the searches; absent when the catalog is off or holds none of the named sources. */
   catalog?: PlannedCatalog;
   /**
@@ -236,6 +245,33 @@ function plannedCatalog(input: FindJobsInput): PlannedCatalog | undefined {
 }
 
 export function buildSearchPlan(input: FindJobsInput): SearchPlan {
+  const plan = buildFullPlan(input);
+  const omittedSearches = Math.max(0, plan.searches.length - MAX_PLANNED_SEARCHES);
+  const omittedDiscovery = Math.max(0, plan.board_discovery.length - MAX_PLANNED_DISCOVERY);
+  if (!omittedSearches && !omittedDiscovery) return plan;
+  return {
+    ...plan,
+    // Both lists are already in priority order, so the cut drops the least reliable platforms and the furthest adjacent titles.
+    searches: sourceMajor(plan.searches).slice(0, MAX_PLANNED_SEARCHES),
+    board_discovery: plan.board_discovery.slice(0, MAX_PLANNED_DISCOVERY),
+    ...(omittedSearches ? { omitted_searches: omittedSearches } : {}),
+    ...(omittedDiscovery ? { omitted_discovery: omittedDiscovery } : {}),
+    guidance: [
+      `This plan left out ${omittedSearches} lower-priority search(es) and ${omittedDiscovery} discovery sweep(s) to stay runnable. ` +
+        "Fewer roles or sources give a complete plan; the background sweep and expand_boards are not limited by this cut.",
+      ...plan.guidance,
+    ],
+  };
+}
+
+/** Every title on the best platforms before any title on a worse one, so a cut drops platforms rather than whole roles. */
+function sourceMajor(searches: PlannedSearch[]): PlannedSearch[] {
+  const rank = new Map<string, number>();
+  for (const search of searches) if (!rank.has(search.source)) rank.set(search.source, rank.size);
+  return [...searches].sort((a, b) => a.priority - b.priority || rank.get(a.source)! - rank.get(b.source)!);
+}
+
+function buildFullPlan(input: FindJobsInput): SearchPlan {
   const freshnessHours = input.freshness_hours ?? 24;
   const sources = new Map(resolveSources(input.sources).map((s) => [s.slug, s]));
 

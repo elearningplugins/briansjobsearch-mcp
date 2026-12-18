@@ -20,6 +20,9 @@
           "catalog_country": {
             "type": "string"
           },
+          "catalog_include_unclassified": {
+            "type": "boolean"
+          },
           "catalog_industry": {
             "type": "string"
           },
@@ -382,6 +385,9 @@
           "catalog_country": {
             "type": "string"
           },
+          "catalog_include_unclassified": {
+            "type": "boolean"
+          },
           "catalog_industry": {
             "type": "string"
           },
@@ -607,6 +613,12 @@
             "required": ["tool", "first", "why", "then"],
             "type": "object"
           },
+          "omitted_discovery": {
+            "type": "number"
+          },
+          "omitted_searches": {
+            "type": "number"
+          },
           "searches": {
             "items": {
               "additionalProperties": false,
@@ -673,6 +685,22 @@
           },
           "sweep_rejection_reason": {
             "type": "string"
+          },
+          "sweep_slice": {
+            "additionalProperties": false,
+            "properties": {
+              "boards": {
+                "type": "number"
+              },
+              "include_unclassified": {
+                "type": "boolean"
+              },
+              "unclassified": {
+                "type": "number"
+              }
+            },
+            "required": ["boards", "unclassified", "include_unclassified"],
+            "type": "object"
           },
           "sweep_status": {
             "type": "string"
@@ -1931,6 +1959,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "since_revision": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "sweep_id": {
             "type": "string"
           }
@@ -2091,6 +2124,9 @@
               "merged": {
                 "type": "number"
               },
+              "revised": {
+                "type": "number"
+              },
               "roles": {
                 "items": {
                   "type": "string"
@@ -2142,6 +2178,29 @@
           "next_step": {
             "type": "string"
           },
+          "retired": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "revised": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revised_cursors": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "number"
+          },
           "search_id": {
             "type": "string"
           },
@@ -2181,6 +2240,9 @@
           },
           "catalog_country": {
             "type": "string"
+          },
+          "catalog_include_unclassified": {
+            "type": "boolean"
           },
           "catalog_industry": {
             "type": "string"
@@ -2544,6 +2606,9 @@
           "catalog_country": {
             "type": "string"
           },
+          "catalog_include_unclassified": {
+            "type": "boolean"
+          },
           "catalog_industry": {
             "type": "string"
           },
@@ -2769,6 +2834,12 @@
             "required": ["tool", "first", "why", "then"],
             "type": "object"
           },
+          "omitted_discovery": {
+            "type": "number"
+          },
+          "omitted_searches": {
+            "type": "number"
+          },
           "searches": {
             "items": {
               "additionalProperties": false,
@@ -2835,6 +2906,22 @@
           },
           "sweep_rejection_reason": {
             "type": "string"
+          },
+          "sweep_slice": {
+            "additionalProperties": false,
+            "properties": {
+              "boards": {
+                "type": "number"
+              },
+              "include_unclassified": {
+                "type": "boolean"
+              },
+              "unclassified": {
+                "type": "number"
+              }
+            },
+            "required": ["boards", "unclassified", "include_unclassified"],
+            "type": "object"
           },
           "sweep_status": {
             "type": "string"
@@ -4468,6 +4555,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "since_revision": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "sweep_id": {
             "type": "string"
           }
@@ -4628,6 +4720,9 @@
               "merged": {
                 "type": "number"
               },
+              "revised": {
+                "type": "number"
+              },
               "roles": {
                 "items": {
                   "type": "string"
@@ -4678,6 +4773,29 @@
           },
           "next_step": {
             "type": "string"
+          },
+          "retired": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "revised": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "revised_cursors": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "number"
           },
           "search_id": {
             "type": "string"
@@ -4901,6 +5019,9 @@
               },
               "catalog_country": {
                 "type": "string"
+              },
+              "catalog_include_unclassified": {
+                "type": "boolean"
               },
               "catalog_industry": {
                 "type": "string"
