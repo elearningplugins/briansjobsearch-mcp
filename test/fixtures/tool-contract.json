@@ -242,6 +242,9 @@
               "elapsed_ms": {
                 "type": "number"
               },
+              "omitted_jobs": {
+                "type": "number"
+              },
               "provider": {
                 "type": "string"
               },
@@ -2542,6 +2545,9 @@
                 "type": "object"
               },
               "elapsed_ms": {
+                "type": "number"
+              },
+              "omitted_jobs": {
                 "type": "number"
               },
               "provider": {

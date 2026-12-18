@@ -207,12 +207,18 @@ narrower slice **and starts network activity**.
   usable. Read `sweep_rejection_reason` and any `active_sweeps` before trying again.
 - When the plan would exceed `BJS_MAX_TOOL_RESULT_BYTES`, the lowest-priority searches are left
   out (counted in `omitted_searches` and `omitted_discovery`) so `sweep_id` still fits. If even
-  a minimal answer cannot fit, no sweep is started.
+  a minimal answer cannot fit, no sweep is started. A plan-only call (`full_sweep: false`) is
+  trimmed the same way. A `find_jobs` answer over the limit leaves its lowest-ranked jobs off
+  (counted in `meta.omitted_jobs`) and keeps `meta.sweep`; if even that cannot fit, the error
+  names the running sweep's id.
 - When the client disconnects (stdin closes) or the process receives `SIGINT`, `SIGTERM` or
   `SIGHUP`, the server stops every sweep, aborts requests in flight and exits within two
   seconds. A host that keeps one server alive can stop a single sweep with `cancel_sweep`.
   A cancelled sweep or tool call starts no further requests, including salary lookups, and
-  aborts the ones in flight. A cancelled sweep's results stop changing.
+  aborts the ones in flight. A cancelled sweep's results, progress counts and timing stop
+  changing at the moment of cancellation, any leg still running is marked `capped` with the
+  detail "cancelled before it finished", and `next_step` says the sweep was cancelled rather
+  than finished.
 
 ### `sweep_results`
 
@@ -220,7 +226,10 @@ Poll every few seconds with the returned `sweep_id` in the **same server process
 The first call can omit `since`. For subsequent calls, pass the previous `next_cursor`
 as `since`. Use the returned cursor even when it differs from the number of jobs shown.
 Each job's slot is in `cursors`, in the same order as `jobs`. A page cut to fit
-`BJS_MAX_TOOL_RESULT_BYTES` names only its own `next_cursor` in `next_step`.
+`BJS_MAX_TOOL_RESULT_BYTES` names only its own `next_cursor` in `next_step`. Warnings give way
+before jobs: a page shows as many as fit and counts the rest in one closing line. When the
+status and metadata alone exceed the limit, the error says so and does not suggest skipping a
+job.
 
 - While `status` is `"running"`, results are partial. Report `meta.boards_read` out of
   `meta.slice_total` for the catalog and inspect `meta.legs` for each source's status.

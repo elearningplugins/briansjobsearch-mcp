@@ -2,7 +2,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
+import { findJobs, fitFindJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
 import { runPlanSearch } from "../core/planSearchRun.js";
 import { createSweepRunner } from "../core/sweepRunner.js";
@@ -384,6 +384,16 @@ function terminalGapNote(view: SweepView): string | undefined {
   return notes.length ? notes.join(" ") : undefined;
 }
 
+/** How a sweep that is no longer running ended, so a cancelled or failed sweep never reads as a finished one. */
+function endedLine(view: SweepView): string {
+  const reach = `${view.meta.found} match(es) across ${view.meta.boards_read} of ${view.meta.slice_total} boards`;
+  if (view.status === "cancelled")
+    return `Cancelled: stopped at ${reach}; the boards it had not reached were not read, so this is not a complete search.`;
+  if (view.status === "failed")
+    return `Failed: ${reach} before it stopped${view.error ? ` (${view.error})` : ""}; postings on the rest are missing.`;
+  return `Finished: ${reach}.`;
+}
+
 /** The sweep still running in this session, if there is one. */
 function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number } | null {
   for (const view of listSweeps()) {
@@ -511,11 +521,28 @@ export function registerTools(server: McpServer): void {
       outputSchema: findJobsOutputSchema,
     },
     async (args, extra) =>
-      guarded("find_jobs", extra, () => findJobs(args), {
-        signal: true,
-        structured: true,
-        progress: { start: "Searching ATS platforms…", done: "Search complete." },
-      }),
+      guarded(
+        "find_jobs",
+        extra,
+        async () => {
+          const result = await findJobs(args);
+          const fit = fitFindJobs(result, maxToolResultBytes());
+          if (fit) return fit;
+          // Even the minimum is over the cap; the error still names a running sweep so it is not left unseen.
+          throw new Error(
+            `the answer exceeds the ${maxToolResultBytes()}-byte response limit even with no jobs` +
+              (result.meta.sweep
+                ? `; catalog sweep ${result.meta.sweep.id} is running, so poll sweep_results with that sweep_id`
+                : "") +
+              ". Raise BJS_MAX_TOOL_RESULT_BYTES.",
+          );
+        },
+        {
+          signal: true,
+          structured: true,
+          progress: { start: "Searching ATS platforms…", done: "Search complete." },
+        },
+      ),
   );
 
   server.registerTool(
@@ -1319,7 +1346,7 @@ export function registerTools(server: McpServer): void {
           next_step: (cursor) =>
             shown.status === "running"
               ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
-              : `Finished: ${shown.meta.found} match(es) across ${shown.meta.boards_read} of ${shown.meta.slice_total} boards.${staleNote(shown, since, since_revision)}`,
+              : `${endedLine(shown)}${staleNote(shown, since, since_revision)}`,
         });
       }
 
@@ -1339,7 +1366,7 @@ export function registerTools(server: McpServer): void {
         next_step: (cursor) =>
           shown.view.status === "running"
             ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
-            : `Finished: ${shown.view.meta.found} match(es) across ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards.${staleNote(shown.view, since, since_revision)}`,
+            : `${endedLine(shown.view)}${staleNote(shown.view, since, since_revision)}`,
       });
     },
   );

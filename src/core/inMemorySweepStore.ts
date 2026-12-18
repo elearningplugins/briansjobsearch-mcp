@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { log } from "../log.js";
 import { JobStream } from "./jobStream.js";
-import { LegTracker } from "./legStatus.js";
+import { isTerminal, LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepHandle, SweepLookup, SweepLookupOptions, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
 
@@ -245,6 +245,8 @@ export class InMemorySweepStore {
         record.stream.revise(job);
       },
       onProgress: ({ boards_read, slice_total }) => {
+        // Frozen at cancellation, so two polls after cancel_sweep agree.
+        if (abort.signal.aborted) return;
         record.boards_read = boards_read;
         record.slice_total = slice_total;
       },
@@ -264,8 +266,10 @@ export class InMemorySweepStore {
       },
     })
       .then((meta) => {
+        // cancel() already published the final state; workers settling afterwards change nothing.
         if (abort.signal.aborted) {
           record.status = "cancelled";
+          return;
         } else {
           record.status = "done";
           record.boards_read = meta.boards_read;
@@ -282,7 +286,11 @@ export class InMemorySweepStore {
         });
       })
       .catch((error) => {
-        record.status = abort.signal.aborted ? "cancelled" : "failed";
+        if (abort.signal.aborted) {
+          record.status = "cancelled";
+          return;
+        }
+        record.status = "failed";
         record.error = String(error);
         record.finished_at = Date.now();
         log.warn("sweep failed", { id: record.id, error: String(error), status: record.status });
@@ -314,6 +322,11 @@ export class InMemorySweepStore {
     record.abort.abort();
     // Marked now rather than when the runner next checks, so a poll straight after the call already says so.
     record.status = "cancelled";
+    // Legs still under way end here, as capped, so no leg of a cancelled sweep reads as running.
+    for (const leg of record.legs.list()) {
+      if (!isTerminal(leg.state))
+        record.legs.update(leg.leg, { state: "capped", detail: "cancelled before it finished" });
+    }
     record.finished_at = Date.now();
     return "cancelled";
   }

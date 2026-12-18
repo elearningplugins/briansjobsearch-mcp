@@ -578,3 +578,27 @@ function emptyResult(
     },
   };
 }
+
+const resultBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value, null, 2), "utf8");
+
+/** Trims a find_jobs answer to fit the response cap, lowest-ranked jobs first and then warnings, so a started sweep's id always reaches the caller; null when even the minimum does not fit. */
+export function fitFindJobs(result: FindJobsResult, maxBytes: number): FindJobsResult | null {
+  if (resultBytes(result) <= maxBytes) return result;
+  const out: FindJobsResult = {
+    ...result,
+    jobs: [...result.jobs],
+    warnings: [...result.warnings],
+    meta: { ...result.meta },
+  };
+  const note = () =>
+    `${out.meta.omitted_jobs} job(s) were left off this answer to fit the response size limit. Pass a lower limit${out.meta.sweep ? `, or poll sweep_results for sweep ${out.meta.sweep.id}` : ""} to see them.`;
+  while (resultBytes(out) > maxBytes && out.jobs.length) {
+    out.jobs.pop();
+    out.meta.omitted_jobs = (out.meta.omitted_jobs ?? 0) + 1;
+  }
+  if (out.meta.omitted_jobs) out.warnings.unshift(note());
+  // The omission note and the sweep note come first, so they survive the cut.
+  while (resultBytes(out) > maxBytes && out.warnings.length > 1) out.warnings.pop();
+  if (out.meta.omitted_jobs) out.warnings[0] = note();
+  return resultBytes(out) <= maxBytes ? out : null;
+}
