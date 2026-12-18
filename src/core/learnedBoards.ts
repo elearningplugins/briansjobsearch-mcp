@@ -1,5 +1,5 @@
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { compactUnderLock } from "./compactFile.js";
+import { mkdirSync, readFileSync } from "node:fs";
+import { appendUnderLock, compactUnderLock } from "./compactFile.js";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
@@ -299,7 +299,7 @@ export function recordLearnedBoards(
 
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // Appended first, always: the common case is only this, and a compaction below starts from a file that already holds this process's additions.
-    appendFileSync(path, serializeLearned(added), { mode: 0o600 });
+    appendUnderLock(path, serializeLearned(added));
     appendedSince.set(path, (appendedSince.get(path) ?? 0) + added.length);
     if (index.size > max) {
       // Rebuilt from the file as it is now, not from this process's memory, so boards another session appended since this one loaded it are kept.

@@ -1,5 +1,5 @@
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { compactUnderLock } from "./compactFile.js";
+import { mkdirSync, readFileSync } from "node:fs";
+import { appendUnderLock, compactUnderLock } from "./compactFile.js";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
@@ -143,7 +143,7 @@ export function recordFamilyMatches(
 
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // Appended first, so a compaction below starts from a file that already holds this process's additions.
-    appendFileSync(path, added.map((r) => JSON.stringify(r)).join("\n") + "\n", { mode: 0o600 });
+    appendUnderLock(path, added.map((r) => JSON.stringify(r)).join("\n") + "\n");
     const perFamily =
       index.size > FAMILY_MEMORY_MAX ? [...index.values()].filter((r) => r.family === family).length : index.size;
     if (perFamily > FAMILY_MEMORY_MAX) {
