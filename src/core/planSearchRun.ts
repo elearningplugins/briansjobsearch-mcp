@@ -1,6 +1,9 @@
 import { buildSearchPlan, type SearchPlan } from "./searchPlan.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { normalizeRoles } from "./normalize.js";
+import { resolveSources } from "./queries.js";
+import { selectRoutes, sourceSelectionWarnings } from "./routeRegistry.js";
+import { normalizeSources } from "./sources.js";
 import { startFullSweep, buildSweepFilterContract, sweepInputFromFindJobs } from "./sweepRunner.js";
 import { sweepSlicePreview, type SweepSlicePreview } from "./catalogSweep.js";
 import type { CatalogRow } from "./catalog.js";
@@ -48,13 +51,29 @@ export function planSearchFullSweep(input: FindJobsInput): boolean {
  */
 export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}): PlanSearchResult {
   const roles = normalizeRoles(input.roles);
-  const normalized = { ...input, roles };
+  // Resolved once, as find_jobs does, so the plan, the preview and the sweep all read the same runnable list and a typo never runs as an empty sweep.
+  const named = normalizeSources(input.sources);
+  const resolved = resolveSources(named);
+  const sourceNotes = named ? sourceSelectionWarnings(named, resolved, selectRoutes(named)) : [];
+  const normalized = { ...input, roles, ...(named ? { sources: resolved.map((s) => s.slug) } : {}) };
+  if (named && !resolved.length) {
+    const plan = buildSearchPlan({ ...normalized, roles });
+    return {
+      ...plan,
+      full_sweep: false,
+      guidance: [
+        "No catalog sweep was started: none of the named sources is a platform this server can search. Call list_sources for valid slugs.",
+        ...sourceNotes,
+        ...plan.guidance,
+      ],
+    };
+  }
   const fullSweep = planSearchFullSweep(normalized);
   const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
   const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
 
   if (!fullSweep) {
-    return { ...plan, full_sweep: false };
+    return { ...plan, full_sweep: false, guidance: [...sourceNotes, ...plan.guidance] };
   }
 
   if (!roles.length) {
@@ -132,8 +151,10 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     `A full catalog sweep is already running server-side (sweep_id "${handle.id}"). ` +
     "Poll sweep_results every few seconds and show jobs as they arrive — the cross-company indexes answer in seconds, the catalog takes longer.";
 
+  // The sweep reads the catalog itself, so a manual catalog step alongside it is redundant work, and was a narrower slice than the sweep it sat beside.
+  const { catalog: _manualCatalog, ...withoutCatalog } = plan;
   const result: PlanSearchResult = {
-    ...plan,
+    ...withoutCatalog,
     full_sweep: true,
     sweep_id: handle.id,
     sweep_status: handle.status,
@@ -143,7 +164,14 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
       ...plan.next_step,
       first: `${sweepLine} While it runs, run the board_discovery queries first, then the searches in priority order, with your web search tool; pass every URL they return to expand_boards.`,
     },
-    guidance: [sweepLine, sliceLine, sweepFilterContract.note, ...plan.guidance],
+    guidance: [
+      sweepLine,
+      sliceLine,
+      "No catalog_boards step is included: the sweep is already reading that catalog slice, so poll sweep_results instead.",
+      ...sourceNotes,
+      sweepFilterContract.note,
+      ...plan.guidance,
+    ],
   };
   // Already running, so the id must reach the caller: optional plan content gives way first.
   return maxBytes === undefined ? result : (fitPlan(result, maxBytes, true) ?? result);

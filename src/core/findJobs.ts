@@ -16,7 +16,7 @@ import { startFullSweep } from "./sweepRunner.js";
 import type { SweepHandle } from "./sweepJobs.js";
 import { VENDOR_BUDGET_MS, vendorSearch } from "./vendorSearch.js";
 import { wellfoundLeg, WELLFOUND_DIRECT } from "./wellfoundLeg.js";
-import { selectRoutes, normalizeSources } from "./routeRegistry.js";
+import { selectRoutes, normalizeSources, sourceSelectionWarnings } from "./routeRegistry.js";
 import { getSource, sourceForUrl } from "./sources.js";
 import type { FindJobsInput, FindJobsResult, Job, RawHit } from "./types.js";
 import { classifyWorkplace, remoteForWorkplace } from "./location.js";
@@ -125,36 +125,7 @@ async function runPipeline(
   input = { ...input, sources: requestedSources };
   const sources = resolveSources(requestedSources);
   const selection = selectRoutes(requestedSources);
-  if (input.sources?.length && sources.length !== input.sources.length) {
-    const known = new Set(sources.map((s) => s.slug));
-    // A token the registry recognises is never "unknown", even when it names a stage or a cadence rather than a platform; those are explained below.
-    const recognised = new Set([...selection.cadence_only, ...selection.caller_directed, ...selection.internal]);
-    const unknown = input.sources.filter((s) => !known.has(s) && !recognised.has(s.trim().toLowerCase()));
-    if (unknown.length) {
-      warnings.push(`Ignored unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`);
-    }
-  }
-  // Naming a refresh route looked like it enabled something; it never could, so say so rather than silently ignoring it.
-  if (selection.cadence_only.length) {
-    warnings.push(
-      `${selection.cadence_only.join(" and ")} keep the board catalog current on their own cadence and cannot be selected per search; ` +
-        "a search neither starts nor suppresses them. See board_refresh in list_sources.",
-    );
-  }
-  // Naming one of these looked selectable and then failed as "unknown", because the URL or domain it needs cannot travel in a `sources` array.
-  if (selection.caller_directed.length) {
-    const tools = selection.caller_directed.map((t) => (t === "career-page" ? "expand_career_page" : "scan_site"));
-    warnings.push(
-      `${selection.caller_directed.join(" and ")} cannot be selected through \`sources\`: each needs a URL or domain to point at. ` +
-        `Call ${tools.join(" and ")} instead.`,
-    );
-  }
-  if (selection.internal.length) {
-    warnings.push(
-      `${selection.internal.join(" and ")} run as stages of a search rather than as platforms you name; ` +
-        "`sources` selects platforms, and every selected platform goes through them.",
-    );
-  }
+  warnings.push(...sourceSelectionWarnings(input.sources, sources, selection));
   if (!sources.length) {
     return emptyResult(provider.name, [], warnings.concat("No valid sources to search."), started);
   }

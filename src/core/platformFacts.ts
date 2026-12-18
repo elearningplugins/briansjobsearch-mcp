@@ -121,6 +121,8 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: null,
     remote: null,
+    notes:
+      "Keeps every listing and dates up to 40 a board from their own pages, the caller's titles first; the rest stay undated and are counted in a warning.",
   },
   paylocity: {
     label: "Paylocity",
@@ -144,6 +146,8 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     precision: "time",
     pay: "salaryAmountFrom/To",
     remote: "remoteType, workplaceType",
+    notes:
+      "Reads up to 20 listing pages and dates up to 40 postings a board from their own pages; a board cut short by either limit, or by a later page that cannot be read, is reported as partly read.",
   },
   ultipro: {
     label: "UKG / UltiPro",
