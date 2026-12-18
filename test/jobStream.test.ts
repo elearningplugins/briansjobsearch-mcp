@@ -270,7 +270,8 @@ test("a byte-truncated page resumes at the slot shown, not at a job count", asyn
   assert.equal(page.jobs.length, 1, "the cap truncated the page");
   assert.equal(page.next_cursor, 2, "after slot 1, the slot actually shown");
   assert.notEqual(page.next_cursor, 1, "a job count would resend the job just shown");
-  assert.equal(page.cursors, undefined, "the slot list is transport detail, not payload");
+  // Staff review finding 8 reversed this: after a merge leaves gaps, a job's slot is what revised_cursors and retired refer to.
+  assert.deepEqual(page.cursors, [1], "each job carries the slot it occupies");
 });
 
 test("the stream reports gapped cursors after a merge retires a slot", async () => {

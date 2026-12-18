@@ -194,6 +194,8 @@ export interface VendorPlatformMeta {
   exhausted: boolean;
   /** True when this platform refused or errored; the other may still have answered. */
   failed: boolean;
+  /** True when some of this platform's matches were cut by the result limit, which reading out the index does not undo. */
+  truncated?: boolean;
   warnings: string[];
 }
 
@@ -207,6 +209,12 @@ export interface VendorSearchResult {
     elapsed_ms: number;
     /** False when a budget or the request cap left titles unsearched. */
     exhausted: boolean;
+    /** Distinct eligible postings found, before the result limit. */
+    matched: number;
+    /** Postings returned after the result limit. */
+    returned: number;
+    /** True when the limit cut matches: the platforms were read out, but not everything they matched is here. */
+    truncated: boolean;
     /** Per platform, because one can fail while the other answers. */
     per_platform: Partial<Record<VendorIndexPlatform, VendorPlatformMeta>>;
   };
@@ -429,6 +437,14 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
   // Pay, for the postings actually returned.
   const returned = unique.slice(0, limit);
+  const truncated = unique.length > returned.length;
+  // Which platforms lost postings to the cut, so each leg answers for itself.
+  const cutFrom = new Set(unique.slice(returned.length).map((job) => job.source));
+  if (truncated) {
+    warnings.push(
+      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, newest kept. Raise limit, or pass 0, for all of them.`,
+    );
+  }
   if (returned.length) {
     const remaining = input.budget_ms === undefined ? undefined : Math.max(0, clockStart + input.budget_ms - now());
     if (remaining === 0) {
@@ -468,11 +484,14 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
       elapsed_ms: elapsed,
       // Computed from the platforms rather than kept alongside them: a run is complete when nothing global stopped it and every platform read out.
       exhausted,
+      matched: unique.length,
+      returned: returned.length,
+      truncated,
       // A budget or request-cap stop leaves every platform short; one platform's own cap or failure is its own.
       per_platform: Object.fromEntries(
         Object.entries(perPlatform).map(([platform, meta]) => [
           platform,
-          { ...meta, exhausted: meta.exhausted && globalExhausted },
+          { ...meta, exhausted: meta.exhausted && globalExhausted, truncated: cutFrom.has(platform as never) },
         ]),
       ),
     },

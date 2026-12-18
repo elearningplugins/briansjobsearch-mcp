@@ -91,9 +91,13 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
     cursors: entries.map((entry) => entry.index),
     revision: record.stream.revision,
     ...(delta?.revised.length
-      ? { revised: delta.revised.map((r) => r.job), revised_cursors: delta.revised.map((r) => r.index) }
+      ? {
+          revised: delta.revised.map((r) => r.job),
+          revised_cursors: delta.revised.map((r) => r.index),
+          revised_at: delta.revised.map((r) => r.at),
+        }
       : {}),
-    ...(delta?.retired.length ? { retired: delta.retired } : {}),
+    ...(delta?.retired.length ? { retired: delta.retired, retired_at: delta.retiredAt } : {}),
     error: record.error,
     warnings: record.warnings_dropped
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]

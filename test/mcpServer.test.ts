@@ -20,6 +20,7 @@ import { rec, text } from "../src/core/json.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
 import { listSweeps, resetSweeps, startSweep } from "../src/core/sweepJobs.js";
 import { SOURCES } from "../src/core/sources.js";
+import { createSweepRunner } from "../src/core/sweepRunner.js";
 
 test.afterEach(() => {
   resetRateLimits();
@@ -836,6 +837,60 @@ test("cancel_sweep stops a running sweep and keeps what it found readable", asyn
     assert.equal(view.jobs.length, 1, "what it found stays readable");
     assert.equal((await callJson(client, "cancel_sweep", { sweep_id: handle.id })).outcome, "not_running");
     assert.equal((await callJson(client, "cancel_sweep", { sweep_id: "nope" })).outcome, "missing");
+  } finally {
+    await close();
+  }
+});
+
+// Staff review finding 6, through to HTML: a sweep whose every catalogued board refused the read must say so on the page.
+test("a report from a sweep whose boards all refused the read carries the coverage notice", async () => {
+  const { client, close } = await connect();
+  try {
+    const input = { roles: ["QA Engineer"], sources: ["greenhouse"], exhaustive: true, freshness_hours: 72 };
+    const handle = startSweep(
+      input as never,
+      createSweepRunner(input as never, {
+        catalog: ["one", "two"].map((token) => ({
+          name: token,
+          source: "greenhouse",
+          token,
+          industry: "",
+          country: "",
+        })),
+        expand: async ({ boards }) => ({
+          jobs: [],
+          warnings: boards.map((b) => `${b.token} answered HTTP 403`),
+          boards: boards.map((b) => ({ ...b, reachable: false })),
+        }),
+      }),
+    );
+    for (let i = 0; i < 100 && listSweeps().find((v) => v.id === handle.id)?.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const body = await callJson(client, "render_report", {
+      jobs: [
+        {
+          id: "s1",
+          title: "QA Engineer",
+          company: "Elsewhere",
+          location: "Remote",
+          remote: true,
+          workplace: null,
+          posted_at: new Date().toISOString(),
+          freshness_confidence: "high",
+          source: "lever",
+          apply_url: "https://jobs.lever.co/elsewhere/1",
+          snippet: "",
+          salary: null,
+        },
+      ],
+      title: "Refused",
+      open: false,
+      window: "all",
+      sweep_id: handle.id,
+    });
+    const html = readFileSync(body.path, "utf8");
+    assert.match(html, /Incomplete coverage: [^<]*failed \(2 of 2 catalogued boards could not be read\)/);
   } finally {
     await close();
   }

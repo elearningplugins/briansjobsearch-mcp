@@ -158,6 +158,10 @@ export interface CatalogSweepResult {
     throttle_recovered?: Record<string, number>;
     /** Boards on pages that failed outright; counted in boards_read because they were attempted, but nothing was learned about them. */
     boards_failed?: number;
+    /** Boards whose own read was refused or broken (a 403, a 404, an unparseable page), after any retries; attempted, so counted in boards_read, but unread. */
+    boards_unreadable?: number;
+    /** Boards that answered, including those with no postings. */
+    boards_answered?: number;
     elapsed_ms: number;
   };
 }
@@ -373,6 +377,23 @@ export async function catalogSweep(
   };
 
   let boardsFailed = 0;
+  // Per board, settled after retries: a board refused with 429 that later answers moves to answered, one later refused outright to unreadable.
+  const answeredBoards = new Set<string>();
+  const unreadableBoards = new Set<string>();
+  const settle = (result: {
+    boards?: Array<{ source: string; token: string; reachable: boolean }>;
+    throttled_boards?: Array<{ source: string; token: string }>;
+  }) => {
+    const stillRefused = new Set((result.throttled_boards ?? []).map((ref) => `${ref.source}:${ref.token}`));
+    for (const board of result.boards ?? []) {
+      const key = `${board.source}:${board.token}`;
+      if (stillRefused.has(key)) continue;
+      if (board.reachable) {
+        answeredBoards.add(key);
+        unreadableBoards.delete(key);
+      } else unreadableBoards.add(key);
+    }
+  };
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
@@ -397,6 +418,7 @@ export async function catalogSweep(
           throttled[source] = (throttled[source] ?? 0) + count;
         }
         for (const ref of result.throttled_boards ?? []) refused.set(`${ref.source}:${ref.token}`, ref as BoardRef);
+        settle(result);
         absorb(result, ordered);
       } catch (error) {
         if (deps.signal?.aborted) throw deps.signal.reason;
@@ -466,6 +488,7 @@ export async function catalogSweep(
               throttled[ref.source] = (throttled[ref.source] ?? 1) - 1;
               if (throttled[ref.source]! <= 0) delete throttled[ref.source];
             }
+            settle(result);
             absorb(result, ordered);
           } catch (error) {
             if (deps.signal?.aborted) throw deps.signal.reason;
@@ -587,6 +610,8 @@ export async function catalogSweep(
     meta: {
       boards_read: boardsRead,
       ...(boardsFailed ? { boards_failed: boardsFailed } : {}),
+      ...(unreadableBoards.size ? { boards_unreadable: unreadableBoards.size } : {}),
+      ...(answeredBoards.size ? { boards_answered: answeredBoards.size } : {}),
       slice_total: total,
       pages: pagesRead,
       exhausted,
