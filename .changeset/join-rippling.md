@@ -1,0 +1,5 @@
+---
+"briansjobsearch-mcp": patch
+---
+
+JOIN boards read again, and a refused page is no longer mistaken for missing data. join.com now serves its listing as island page data instead of `__NEXT_DATA__`, so every JOIN board read as empty; the reader parses the current markup, falls back to the old one, follows pagination, and dates each posting from its own page, since the listing no longer carries dates. A board that answers in markup the reader cannot parse is reported as a parser gap rather than as an empty or private board. When a Rippling or JOIN posting page refuses the date lookup (HTTP 403, 429 or a challenge), the posting is kept under the undated policy and counted in its own warning, separate from postings whose employer states no date, and after three refusals with nothing answered no further pages are requested from that board. `npm run check:ats` now names each probe healthy, empty, blocked, unreachable, unparseable, contract or error and fails only on the last three, and a weekly workflow runs it.

@@ -47,13 +47,14 @@ interface Result {
   dated: number;
   titled: number;
   linked: number;
+  reachable: boolean;
+  warnings: string[];
   error?: string;
 }
 
 async function check(probe: Probe): Promise<Result> {
   try {
-    // A wide window and no salary lookup: this is about the board contract,
-    // not about what happens to be fresh today.
+    // A wide window and no salary lookup: this is about the board contract, not about what happens to be fresh today.
     const result = await expandBoards({
       boards: [{ source: probe.source, token: probe.token }],
       freshness_hours: 24 * 365 * 5,
@@ -67,19 +68,36 @@ async function check(probe: Probe): Promise<Result> {
       dated: jobs.filter((j) => j.posted_at).length,
       titled: jobs.filter((j) => j.title.trim()).length,
       linked: jobs.filter((j) => /^https?:\/\//.test(j.apply_url)).length,
+      reachable: result.meta.boards.some((b) => b.reachable),
+      warnings: result.warnings,
     };
   } catch (error) {
-    return { probe, postings: 0, dated: 0, titled: 0, linked: 0, error: String(error) };
+    return { probe, postings: 0, dated: 0, titled: 0, linked: 0, reachable: false, warnings: [], error: String(error) };
   }
 }
 
-function verdict(r: Result): { ok: boolean; why: string } {
-  if (r.error) return { ok: false, why: r.error.slice(0, 60) };
-  if (r.postings === 0) return { ok: false, why: "board returned no postings" };
-  if (r.dated === 0) return { ok: false, why: "no posting carried a date" };
-  if (r.titled === 0) return { ok: false, why: "no posting carried a title" };
-  if (r.linked === 0) return { ok: false, why: "no posting carried an apply URL" };
-  return { ok: true, why: `${r.postings} postings, ${r.dated} dated` };
+/** What a probe found. Only a parser gap, a broken contract or a crash is evidence about this code; blocked, unreachable and empty are evidence about this network or this board. */
+type Outcome = "healthy" | "empty" | "blocked" | "unreachable" | "unparseable" | "contract" | "error";
+
+const FAILS: ReadonlySet<Outcome> = new Set(["unparseable", "contract", "error"]);
+
+function verdict(r: Result): { outcome: Outcome; why: string } {
+  const said = (pattern: RegExp) => r.warnings.some((w) => pattern.test(w));
+  if (r.error) return { outcome: "error", why: r.error.slice(0, 80) };
+  if (said(/could not parse/))
+    return { outcome: "unparseable", why: "answered in markup the reader does not understand" };
+  if (said(/rate-limited|server error \(5xx\)/))
+    return { outcome: "blocked", why: "refused or failed from this network" };
+  if (!r.reachable)
+    return { outcome: "unreachable", why: "board did not answer; blocked here, or the probe token is stale" };
+  if (r.postings === 0) return { outcome: "empty", why: "board answered with no postings; pick a busier probe board" };
+  if (r.titled === 0) return { outcome: "contract", why: "no posting carried a title" };
+  if (r.linked === 0) return { outcome: "contract", why: "no posting carried an apply URL" };
+  if (r.dated === 0 && said(/refused this network/)) {
+    return { outcome: "blocked", why: `${r.postings} postings, but every date page refused this network` };
+  }
+  if (r.dated === 0) return { outcome: "contract", why: "no posting carried a date" };
+  return { outcome: "healthy", why: `${r.postings} postings, ${r.dated} dated` };
 }
 
 async function main() {
@@ -94,21 +112,24 @@ async function main() {
   // Sequential: these are other people's servers, and a burst helps nobody.
   for (const probe of probes) results.push(await check(probe));
 
-  let failed = 0;
+  const tally = new Map<Outcome, number>();
   for (const r of results) {
     const v = verdict(r);
-    if (!v.ok) failed++;
+    tally.set(v.outcome, (tally.get(v.outcome) ?? 0) + 1);
     process.stdout.write(
-      `${v.ok ? "ok  " : "FAIL"}  ${r.probe.source.padEnd(16)} ${r.probe.note.padEnd(18)} ${v.why}\n`,
+      `${v.outcome.toUpperCase().padEnd(12)} ${r.probe.source.padEnd(16)} ${r.probe.note.padEnd(18)} ${v.why}\n`,
     );
   }
 
-  process.stdout.write(`\n${results.length - failed}/${results.length} sources healthy\n`);
-  if (failed) {
+  process.stdout.write(`\n${[...tally].map(([outcome, n]) => `${n} ${outcome}`).join(", ")} of ${results.length}\n`);
+  const failing = [...tally].filter(([outcome]) => FAILS.has(outcome)).reduce((sum, [, n]) => sum + n, 0);
+  if (tally.get("blocked") || tally.get("unreachable") || tally.get("empty")) {
     process.stdout.write(
-      "A failure means the platform changed something, not that the board is quiet: " +
-        "the window here is five years wide.\n",
+      "Blocked, unreachable and empty probes say nothing about the platform's contract: rerun from another network, or replace a stale probe board, before concluding anything.\n",
     );
+  }
+  if (failing) {
+    process.stdout.write("Unparseable, contract and error outcomes mean the reader needs work.\n");
     process.exit(1);
   }
 }

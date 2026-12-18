@@ -1,0 +1,24 @@
+name: ats-probe
+
+# Weekly live contract check: one known board per platform, read for real, because the unit suite stubs the network and cannot see a platform change its markup.
+# Fails only on outcomes that mean this code needs work (unparseable, contract, error); blocked, unreachable and empty probes are printed but say nothing about the platform from a CI network.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:ats
