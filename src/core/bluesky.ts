@@ -1,5 +1,6 @@
 import { boardFromUrl } from "./expandBoards.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
+import { httpFetch } from "./http.js";
 import { probeBoards } from "./boardProbe.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -91,7 +92,7 @@ export async function discoverBlueskyBoards(input: BlueskyDiscoveryInput = {}): 
   const fetchPage =
     input.fetch ??
     (async (url: string) => {
-      const response = await fetch(url, { signal: AbortSignal.timeout(25_000) });
+      const response = await httpFetch(url, { timeoutMs: 25_000, retries: 0 });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return (await response.json()) as FeedPage;
     });

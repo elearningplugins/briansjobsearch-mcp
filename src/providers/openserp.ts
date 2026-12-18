@@ -79,7 +79,12 @@ export class OpenSerpProvider implements SearchProvider {
     url.searchParams.set("format", "json");
     url.searchParams.set("lang", "EN");
 
-    const response = await httpFetch(url.toString(), { timeoutMs: 60_000, retries: 1 });
+    const response = await httpFetch(url.toString(), {
+      timeoutMs: 60_000,
+      retries: 1,
+      // The operator's own OpenSERP, usually on localhost, is the one destination allowed to be private.
+      publicOnly: false,
+    });
 
     if (response.status === 429) throw new RateLimitedError(url.toString());
     if (!response.ok) {

@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { writeFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { refineSearch, type RefineDirective } from "../core/refine.js";
@@ -31,7 +29,7 @@ import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
 import { resolveSources } from "../core/queries.js";
 import { selectRoutes, ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
-import { resolveReportPath } from "../core/reportPath.js";
+import { writeReport } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
@@ -406,7 +404,7 @@ const renderReportShape = {
     .string()
     .optional()
     .describe(
-      "Where to write the file. Defaults to a timestamped file under BJS_REPORT_DIR or the system temp directory. Paths must stay under that directory unless BJS_REPORT_ALLOW_ARBITRARY is set.",
+      "Where to write the file, as a relative path ending in .html. Defaults to a new timestamped file under BJS_REPORT_DIR, or a briansjobsearch-reports folder in the system temp directory. Paths must stay under that directory unless BJS_REPORT_ALLOW_ARBITRARY is set, and an existing file is never overwritten.",
     ),
   open: z
     .boolean()
@@ -693,11 +691,10 @@ export function registerTools(server: McpServer): void {
           // A report opened from disk has no hostname to report under, and a local file is not a site visit.
         });
 
-        const path = resolveReportPath(args.path, args.title);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, html);
+        const path = writeReport(args.path, args.title, html);
 
-        const opened = args.open === false ? { opened: false, reason: "open: false was passed" } : openInBrowser(path);
+        const opened =
+          args.open === false ? { opened: false, reason: "open: false was passed" } : await openInBrowser(path);
 
         return structuredResult({
           path,

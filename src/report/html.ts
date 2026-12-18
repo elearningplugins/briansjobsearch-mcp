@@ -326,11 +326,34 @@ function jobRow(job: Job, now: number): string {
       </li>`;
 }
 
+/** True for an absolute http(s) URL, the only kind of link a report may open. */
+function isWebUrl(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Refuses any apply or sponsor link that is not absolute http(s): escaping stops markup, not a javascript: or file: link. */
+function assertWebLinks(input: ReportInput): void {
+  const bad = input.jobs.filter((job) => !isWebUrl(job.apply_url));
+  if (bad.length) {
+    const named = bad.slice(0, 3).map((job) => `"${job.title}" (${JSON.stringify(job.apply_url)})`);
+    throw new Error(`Every apply link must be an absolute http(s) URL; ${bad.length} is not: ${named.join(", ")}`);
+  }
+  const sponsor = (input.sponsors ?? []).find((s) => !isWebUrl(s.url));
+  if (sponsor) throw new Error(`The sponsor link for ${sponsor.campaign} must be an absolute http(s) URL`);
+}
+
 /**
  * Renders a standalone report page: no build step, no external assets, opens
  * from disk. Styled to match briansjobsearch.com so it reads as part of it.
  */
 export function renderReport(input: ReportInput): string {
+  assertWebLinks(input);
   const now = input.now ?? Date.now();
   // An explicit window wins; otherwise widen until the page has something on it.
   const selected: ReportWindow = snapWindow(input.window) ?? pickWindow(input.jobs, now);

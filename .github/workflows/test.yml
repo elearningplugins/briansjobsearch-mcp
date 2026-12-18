@@ -46,6 +46,10 @@ jobs:
       - run: npm ci
       - run: npm test
       # Keep development tools through testing, then verify the compiled server after pruning them from disposable CI.
+      # Packed before pruning: npm 10 runs prepare during pack even with --ignore-scripts, and prepare needs tsc.
+      - name: Pack the package
+        if: matrix.node-version == 20
+        run: npm pack --pack-destination "$RUNNER_TEMP"
       - name: Prune development dependencies
         if: matrix.node-version == 20
         run: npm prune --omit=dev
@@ -55,3 +59,19 @@ jobs:
       - name: Smoke-test MCP server after prune
         if: matrix.node-version == 20
         run: node --import ./dist/test/helpers/noNetwork.js --test dist/test/mcpServer.test.js
+      # Installs the packed tarball the way a user would, under a path with a space, and starts the linked executable.
+      - name: Install the packed package under a path with a space
+        if: matrix.node-version == 20
+        run: |
+          mkdir -p "$RUNNER_TEMP/install with space"
+          cd "$RUNNER_TEMP/install with space"
+          npm init -y > /dev/null
+          npm install --omit=dev --no-audit --no-fund "$RUNNER_TEMP"/briansjobsearch-mcp-*.tgz
+      - name: Smoke-test the installed executable
+        if: matrix.node-version == 20
+        env:
+          BJS_SMOKE_BIN: ${{ runner.temp }}/install with space/node_modules/.bin/briansjobsearch-mcp
+          BJS_BOARD_REFRESH: "off"
+          BJS_LEARNED_BOARDS: "off"
+          BJS_FAMILY_MEMORY: "off"
+        run: node --test dist/test/installedBin.test.js

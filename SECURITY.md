@@ -33,9 +33,17 @@ Claude Desktop, etc.). It is **not** a hardened multi-tenant hosted service.
 
 - User-supplied URLs passed to `verify_jobs`, `expand_career_page`, `scan_site`,
   and similar tools trigger outbound HTTPS fetches. SSRF guards block private
-  networks, metadata IPs, and non-standard ports.
+  networks, metadata IPs, and non-standard ports. Every outbound socket is
+  checked as it opens, including detail pages and redirect hops. The only
+  exceptions are a SearXNG or OpenSERP endpoint you configure yourself.
+- Redirects never downgrade HTTPS to HTTP. A request that carries an API key,
+  cookie or other credential header never follows a redirect to another origin.
+  A 301, 302 or 303 that turns a POST into a GET drops the body.
 - `render_report` writes HTML to disk and may open it in your browser. Paths are
-  sandboxed unless `BJS_REPORT_ALLOW_ARBITRARY=1`.
+  sandboxed unless `BJS_REPORT_ALLOW_ARBITRARY=1`. Reports are created
+  owner-only (0600), only as `.html`, never over an existing file or through a
+  link. Apply and sponsor links must be absolute http(s) URLs. The report opens
+  without a shell (`open`, `xdg-open` or `explorer.exe`).
 - `find_jobs` can use configured search backends; MCP stdio **never** uses
   browser-based search (Chrome CDP / OpenSERP). Use `plan_search` + your host's
   web search for the normal path.
