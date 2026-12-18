@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Sweep state | Process memory | Until process exit, or **24h** after completion (`BJS_SWEEP_TTL_MS`) |
 | Rate-limit buckets | Process memory | Process lifetime |
-| HTML reports | `BJS_REPORT_DIR` or system temp | Until user deletes |
+| HTML reports | `BJS_REPORT_DIR` or `briansjobsearch-reports` in system temp, owner-only | Until user deletes |
 | Learned boards | `BJS_LEARNED_BOARDS` JSONL (`learned-boards.jsonl`) | Until user deletes or disables |
 | Family memory | `BJS_FAMILY_MEMORY` JSONL (`matched-boards.jsonl`) | Until user deletes or disables |
 | Logs | stderr / host capture | Host-dependent; not persisted by the server |

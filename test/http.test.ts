@@ -1450,20 +1450,6 @@ test("a prefix read leaves no listener behind on a signal that outlives it", asy
   assert.equal(getEventListeners(live.signal, "abort").length, 0);
 });
 
-test("a request for a destination from outside connects through the guarded dispatcher, and only that request", async (t) => {
-  t.after(restore);
-  const seen: unknown[] = [];
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
-    seen.push(init?.dispatcher);
-    return new Response("ok", { status: 200 });
-  }) as typeof fetch;
-  await httpFetch("https://example.com/", { publicOnly: true, retries: 0 });
-  await httpText("https://example.com/", { publicOnly: true, retries: 0 });
-  await httpTextPrefix("https://example.com/", { publicOnly: true });
-  await httpFetch("https://example.com/", { retries: 0 });
-  assert.deepEqual(seen, [publicOnlyDispatcher, publicOnlyDispatcher, publicOnlyDispatcher, undefined]);
-});
-
 test("a malformed byte decodes to a three-byte character, so the cap is held after decoding", async (t) => {
   t.after(restore);
   globalThis.fetch = (async () => new Response(new Uint8Array([0xff]), { status: 200 })) as typeof fetch;
@@ -1501,4 +1487,127 @@ test("property: whatever bytes arrive, in whatever chunks, the text returned fit
     ),
     { numRuns: 300 },
   );
+});
+
+/** One recorded hop: where it went and what it carried. */
+interface Hop {
+  url: string;
+  method: string;
+  body: unknown;
+  headers: Record<string, string>;
+}
+
+/** Answers the first request with a redirect to `location`, then 200, recording every hop and whether the redirect's body was cancelled. */
+function redirectingFetch(status: number, location: string) {
+  const hops: Hop[] = [];
+  const cancelled: boolean[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    hops.push({
+      url: urlOf(input),
+      method: init?.method ?? "GET",
+      body: init?.body,
+      headers: { ...(init?.headers as Record<string, string>) },
+    });
+    if (hops.length > 1) return new Response("ok", { status: 200 });
+    const body = new ReadableStream({ cancel: () => void cancelled.push(true) });
+    return new Response(body, { status, headers: { location } });
+  }) as typeof fetch;
+  return { hops, cancelled, fetchImpl };
+}
+
+test("a cross-origin redirect never carries an API key or the request body to the next origin", async (t) => {
+  t.after(restore);
+  for (const status of [301, 302, 303, 307, 308]) {
+    const { hops, fetchImpl } = redirectingFetch(status, "https://elsewhere.example.net/collect");
+    globalThis.fetch = fetchImpl;
+    await assert.rejects(
+      httpFetch("https://google.serper.dev/search", {
+        method: "POST",
+        headers: { "x-api-key": "placeholder", "content-type": "application/json" },
+        body: '{"q":"x"}',
+        retries: 0,
+      }),
+      /cross-origin redirect/,
+      `status ${status}`,
+    );
+    assert.equal(hops.length, 1, `status ${status}: the second origin is never contacted`);
+  }
+});
+
+test("a credentialed redirect within the same origin keeps its headers, and 307/308 keep method and body", async (t) => {
+  t.after(restore);
+  for (const status of [307, 308]) {
+    const { hops, fetchImpl } = redirectingFetch(status, "/v2/search");
+    globalThis.fetch = fetchImpl;
+    await httpFetch("https://api.example.com/search", {
+      method: "POST",
+      headers: { "x-api-key": "placeholder" },
+      body: "payload",
+      retries: 0,
+    });
+    assert.equal(hops[1].url, "https://api.example.com/v2/search");
+    assert.equal(hops[1].method, "POST");
+    assert.equal(hops[1].body, "payload");
+    assert.equal(hops[1].headers["x-api-key"], "placeholder");
+  }
+});
+
+test("301, 302 and 303 turn a POST into a GET with no body, as browsers do", async (t) => {
+  t.after(restore);
+  for (const status of [301, 302, 303]) {
+    const { hops, fetchImpl } = redirectingFetch(status, "https://boards.example.org/list");
+    globalThis.fetch = fetchImpl;
+    await httpFetch("https://jobs.example.com/api", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: "{}",
+      retries: 0,
+    });
+    assert.equal(hops[1].method, "GET", `status ${status}`);
+    assert.equal(hops[1].body, undefined, `status ${status}`);
+    assert.equal(hops[1].headers["content-type"], undefined, `status ${status}: no body, so no content type`);
+    assert.equal(hops[1].headers.accept, "application/json", `status ${status}`);
+  }
+});
+
+test("a public redirect without credentials may change origin", async (t) => {
+  t.after(restore);
+  const { hops, fetchImpl } = redirectingFetch(302, "https://job-boards.greenhouse.io/acme");
+  globalThis.fetch = fetchImpl;
+  const response = await httpFetch("https://boards.greenhouse.io/acme", {
+    headers: { accept: "text/html" },
+    retries: 0,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(hops[1].url, "https://job-boards.greenhouse.io/acme");
+});
+
+test("a redirect from HTTPS down to plain HTTP is refused", async (t) => {
+  t.after(restore);
+  const { hops, fetchImpl } = redirectingFetch(301, "http://boards.example.org/list");
+  globalThis.fetch = fetchImpl;
+  await assert.rejects(httpFetch("https://boards.example.org/list", { retries: 0 }), /downgrade/);
+  assert.equal(hops.length, 1);
+});
+
+test("the body of a redirect response that is followed is cancelled, not left holding its socket", async (t) => {
+  t.after(restore);
+  const { cancelled, fetchImpl } = redirectingFetch(302, "/next");
+  globalThis.fetch = fetchImpl;
+  await httpFetch("https://boards.example.org/start", { retries: 0 });
+  assert.deepEqual(cancelled, [true]);
+});
+
+test("every request connects through the guarded dispatcher unless a caller names a local integration", async (t) => {
+  t.after(restore);
+  const seen: unknown[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+    seen.push(init?.dispatcher);
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  await httpFetch("https://example.com/", { retries: 0 });
+  await httpText("https://example.com/", { retries: 0 });
+  await httpTextPrefix("https://example.com/");
+  await httpFetch("http://127.0.0.1:8080/search", { publicOnly: false, retries: 0 });
+  assert.deepEqual(seen, [publicOnlyDispatcher, publicOnlyDispatcher, publicOnlyDispatcher, undefined]);
 });

@@ -1,5 +1,6 @@
 import { boardFromUrl } from "./expandBoards.js";
 import { probeBoards } from "./boardProbe.js";
+import { httpFetch } from "./http.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { SOURCES } from "./sources.js";
 import { log } from "../log.js";
@@ -86,7 +87,7 @@ export async function discoverHackerNewsBoards(input: HackerNewsInput = {}): Pro
     input.fetch ??
     (async (query: string) => {
       const url = `${ALGOLIA}?query=${encodeURIComponent(query)}&tags=comment&hitsPerPage=${perQuery}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(25_000) });
+      const response = await httpFetch(url, { timeoutMs: 25_000, retries: 0 });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return ((await response.json()) as { hits?: Comment[] }).hits ?? [];
     });
