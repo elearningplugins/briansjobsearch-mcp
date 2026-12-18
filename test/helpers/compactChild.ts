@@ -18,7 +18,12 @@ if (mode === "compact") {
   });
 } else {
   // The stores' own append, under whatever coordination the module offers; the old module had none.
-  const append = (compact as { appendUnderLock?: (p: string, text: string) => void }).appendUnderLock;
-  if (append) append(path, `${line}\n`);
+  const module = compact as {
+    appendUnderLock?: (p: string, text: string) => unknown;
+    whenAppendsSettled?: () => Promise<void>;
+  };
+  if (module.appendUnderLock) module.appendUnderLock(path, `${line}\n`);
   else appendFileSync(path, `${line}\n`);
+  // A queued line is this process's to deliver, so it stays until the line is on disk.
+  if (module.whenAppendsSettled) await module.whenAppendsSettled();
 }

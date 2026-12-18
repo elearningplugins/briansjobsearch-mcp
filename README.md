@@ -227,8 +227,8 @@ Each job's slot is in `cursors`, in the same order as `jobs`. A page cut to fit
 - A later match can replace or merge an earlier row, and the final pass can add pay.
   For incremental updates, pass the last `revision` as `since_revision`. Apply `revised`
   at the matching `revised_cursors` and remove slots listed in `retired`. If the changes do
-  not fit in one page, the oldest are sent first and `revision` stops at the last change
-  delivered, so passing it back picks up the rest.
+  not fit in one page, the oldest whole revisions are sent first and `revision` stops at the
+  last one delivered, so passing it back picks up the rest.
 - The simplest way to obtain final copies is to read again from `since: 0` after completion.
   Follow `next_cursor` until no more jobs are returned. A finished sweep can span multiple pages.
 - Check `status`, `error`, `warnings` and `meta.legs` before reporting coverage. A source may
@@ -613,7 +613,9 @@ that affect other visits from that network.
 - By default, the server can save learned boards (`learned-boards.jsonl`), associations
   between boards and role families (`matched-boards.jsonl`) and refresh times
   (`board-refresh.json`) under `$XDG_STATE_HOME/briansjobsearch/` or
-  `~/.local/state/briansjobsearch/`. These files may reveal search interests.
+  `~/.local/state/briansjobsearch/`. These files may reveal search interests. Servers that
+  share these files write to them only while holding a lock beside each file. A line that
+  cannot get the lock waits in memory and is written once the lock is free.
 - When due, a background sweep can also start discovery from Hacker News and Bluesky.
   Newly learned boards can benefit later searches. This schedule is separate from `sources`.
 - To disable those local records and refreshes, set `BJS_LEARNED_BOARDS=off`,

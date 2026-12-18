@@ -1,10 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordLearnedBoards, resetLearnedCache, parseLearned } from "../src/core/learnedBoards.js";
 import { recordFamilyMatches, resetFamilyMemory, FAMILY_MEMORY_MAX } from "../src/core/familyMemory.js";
+import { whenAppendsSettled } from "../src/core/compactFile.js";
 
 // Review finding 26: a process compacting a shared JSONL file rewrote it from its own memory, discarding lines another session had appended since it loaded.
 
@@ -51,16 +62,20 @@ test("compaction replaces the file atomically and leaves nothing behind", () => 
   if (POSIX) assert.equal(statSync(path).mode & 0o777, 0o600, "the file is private to its owner");
 });
 
-test("a compaction already in progress elsewhere is waited out by appending, so nothing is lost", () => {
+test("a compaction already in progress elsewhere is waited out, and every board is written once it ends", async () => {
   resetLearnedCache();
   const path = join(freshDir(), "learned.jsonl");
   writeFileSync(`${path}.lock`, String(process.pid));
   for (let i = 1; i <= 5; i++) recordLearnedBoards([sighting(`t${i}`)], opts(path, i));
-  assert.deepEqual(
-    tokensIn(path).sort(),
-    ["t1", "t2", "t3", "t4", "t5"],
-    "held lock: every board appended, none dropped",
+  // Review 0.4.7 finding 9: writing past a held lock let that compaction's rename erase the lines.
+  assert.equal(
+    existsSync(path) ? readFileSync(path, "utf8") : "",
+    "",
+    "nothing is written while another process holds the lock",
   );
+  unlinkSync(`${path}.lock`);
+  await whenAppendsSettled();
+  assert.deepEqual(tokensIn(path).sort(), ["t1", "t2", "t3", "t4", "t5"], "every board arrives, none dropped");
 });
 
 test("a lock left by a crashed compaction does not block compaction for ever", () => {
