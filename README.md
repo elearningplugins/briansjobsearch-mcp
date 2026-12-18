@@ -342,8 +342,9 @@ Pass `urls` as an array of posting URLs or objects with `url` and optional `titl
 A host can refuse the initial page fetch or a later liveness check. A blocked page is
 inconclusive. A returned link listed under `meta.unverified_urls` remains unconfirmed.
 Each returned job also carries `link_status`: `"confirmed"` when the link answered the
-check, `"unconfirmed"` when the host refused it, and `"unchecked"` when `require_live` was
-`false`. `render_report` marks every job that is not confirmed. Each requisition is checked
+check, `"unconfirmed"` when the host refused it or a redirect showed only the title, and
+`"unchecked"` when `require_live` was `false`. `render_report` marks every job that is not
+confirmed, a missing `link_status` included, and its summary counts the same jobs. Each requisition is checked
 for date, exclusions and liveness on its own before same-label postings are grouped, and
 only postings with the same `link_status` share a row. Two links on the employer's ATS are
 treated as one posting only when both state the same posting id from the same issuer: a
@@ -621,9 +622,15 @@ that affect other visits from that network.
 - By default, the server can save learned boards (`learned-boards.jsonl`), associations
   between boards and role families (`matched-boards.jsonl`) and refresh times
   (`board-refresh.json`) under `$XDG_STATE_HOME/briansjobsearch/` or
-  `~/.local/state/briansjobsearch/`. These files may reveal search interests. Servers that
-  share these files write to them only while holding a lock beside each file. A line that
-  cannot get the lock waits in memory and is written once the lock is free.
+  `~/.local/state/briansjobsearch/`. These files may reveal search interests and hold
+  recoverable state: losing one costs a re-learn or an extra refresh, not a search. Servers
+  that share them write only while holding a lock beside each file. A learned-board line
+  that cannot get the lock waits in memory and is retried; this is best effort, and lines
+  still queued when a process exits are kept only if the lock frees within a second,
+  otherwise they are dropped with a logged warning. A refresh merges its records into
+  `board-refresh.json` under the same lock, keeping the newest record per source, and skips
+  saving (costing one extra refresh later) if another session holds the lock for over a
+  second.
 - When due, a background sweep can also start discovery from Hacker News and Bluesky.
   Newly learned boards can benefit later searches. This schedule is separate from `sources`.
 - To disable those local records and refreshes, set `BJS_LEARNED_BOARDS=off`,

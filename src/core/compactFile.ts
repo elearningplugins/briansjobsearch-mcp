@@ -228,3 +228,15 @@ export function compactUnderLock(path: string, rebuild: (onDisk: string) => stri
     releaseLock(lock, held);
   }
 }
+
+/** Runs `fn` holding the file's shared lock, waiting up to `waitMs` for it; returns undefined without running `fn` when the lock could not be had. */
+export function withFileLock<T>(path: string, waitMs: number, fn: () => T): T | undefined {
+  const lock = `${path}.lock`;
+  const held = waitForLock(lock, waitMs);
+  if (held === null) return undefined;
+  try {
+    return fn();
+  } finally {
+    releaseLock(lock, held);
+  }
+}
