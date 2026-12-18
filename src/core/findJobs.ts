@@ -465,12 +465,18 @@ async function runPipeline(
     blockedUrls: [] as string[],
   };
   let considered = 0;
+  // Each live job carries its verdict as soon as its batch is checked, so the stopping rule, the shortfall and the answer all group the same rows.
+  const blockedLive = new Set<string>();
+  const verdict = (job: Job): Job => ({
+    ...job,
+    link_status: deps.skipLiveness ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
+  });
+  const rows = () => groupRequisitions(liveness.live.map(verdict)).length;
   if (deps.skipLiveness) {
     liveness.live = allRanked.slice(0, limit * 2);
     considered = liveness.live.length;
   } else {
     // Rows, not links, are what the limit counts, so a group of same-label requisitions fills one slot.
-    const rows = () => groupRequisitions(liveness.live).length;
     while (considered < checkBudget && rows() < limit) {
       const batch = allRanked.slice(considered, Math.min(checkBudget, considered + Math.max(limit * 2 - rows(), 2)));
       considered += batch.length;
@@ -491,11 +497,11 @@ async function runPipeline(
         ...outcome.blockedUrls,
         ...batch.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url),
       );
+      for (const url of liveness.blockedUrls) blockedLive.add(url);
     }
   }
   // Counted only when the search fell short, since leaving candidates unchecked once the limit is met is the point of checking in batches.
-  const stoppedShort =
-    !deps.skipLiveness && allRanked.length > considered && groupRequisitions(liveness.live).length < limit;
+  const stoppedShort = !deps.skipLiveness && allRanked.length > considered && rows() < limit;
   const notChecked = stoppedShort ? allRanked.length - considered : 0;
   if (stoppedShort) {
     warnings.push(
@@ -511,15 +517,8 @@ async function runPipeline(
     warnings.push(`Dropped ${liveness.dead.length} posting(s) whose apply link no longer resolves to a live posting.`);
   }
 
-  // The tool promises every apply_url was checked, so a posting the host refused to confirm has to say so rather than pass as verified.
-  const blockedLive = new Set(liveness.blockedUrls);
   // Each job carries its own result, as verify_jobs does, so a report rendered from these marks what was not confirmed.
-  const jobs = groupRequisitions(
-    liveness.live.map((job): Job => ({
-      ...job,
-      link_status: deps.skipLiveness ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
-    })),
-  ).slice(0, limit);
+  const jobs = groupRequisitions(liveness.live.map(verdict)).slice(0, limit);
   const unverifiedUrls = jobs
     .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
     .filter((url) => blockedLive.has(url));
@@ -530,7 +529,8 @@ async function runPipeline(
         `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`,
     );
   }
-  if (!jobs.length) warnings.push("No live postings matched this search in the requested window.");
+  // Only an exhausted candidate list may be called empty; with candidates left unchecked, the warning above already says the search is incomplete.
+  if (!jobs.length && !stoppedShort) warnings.push("No live postings matched this search in the requested window.");
 
   return {
     jobs,
