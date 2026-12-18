@@ -185,6 +185,8 @@ async function runPipeline(
   // Nothing found yet means nothing to lose by stopping.
   let producedSomething = false;
   const failedSources = new Set<string>();
+  /** Queries that errored or were refused, so an outage is never reported as an empty answer. */
+  let failedQueries = 0;
 
   const searchConcurrency = provider.concurrency ?? 4;
   const pacer = pacerFor(provider.minIntervalMs);
@@ -211,6 +213,7 @@ async function runPipeline(
         log.warn("search failed", { source: query.source, error: String(error) });
       }
       failedSources.add(query.source);
+      failedQueries++;
       return [] as RawHit[];
     }
   });
@@ -347,11 +350,25 @@ async function runPipeline(
   }
 
   if (!rawHits.length && !catalogJobs.length && !vendorJobs.length && !wellfoundJobs.length) {
+    // Abandoned queries never ran, so they count as failed: neither kind is evidence that nothing was posted.
+    const unanswered = abandoned ? queries.length : failedQueries;
+    const verdict =
+      queries.length && unanswered >= queries.length
+        ? `Search did not complete: all ${queries.length} queries failed or were refused, so this is not evidence that no postings exist.`
+        : unanswered
+          ? `No postings found, but ${unanswered} of ${queries.length} queries failed, so coverage is incomplete.`
+          : "No postings matched this search.";
     return emptyResult(
       provider.name,
       sources.map((s) => s.slug),
-      warnings.concat("No postings matched this search."),
+      warnings.concat(verdict),
       started,
+      {
+        vendor: vendorMetaOut,
+        wellfound: wellfoundMetaOut,
+        catalog: catalogMetaOut,
+        sweep: sweepMeta,
+      },
     );
   }
 
@@ -420,6 +437,7 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         // Raw, not widened: expand_boards widens for itself, and widening an already-widened list is not idempotent.
         roles,
+        role_breadth: input.role_breadth,
         exclude: input.exclude,
         remote: input.remote,
         limit: Math.max(limit * 2, 50),
@@ -513,7 +531,14 @@ async function runPipeline(
   };
 }
 
-function emptyResult(provider: string, queried: string[], warnings: string[], started: number): FindJobsResult {
+/** An answer with no jobs that still carries whatever legs ran, the background sweep's id above all, so a client never parses it from prose. */
+function emptyResult(
+  provider: string,
+  queried: string[],
+  warnings: string[],
+  started: number,
+  legs: Pick<FindJobsResult["meta"], "vendor" | "wellfound" | "catalog" | "sweep"> = {},
+): FindJobsResult {
   return {
     jobs: [],
     warnings,
@@ -522,6 +547,7 @@ function emptyResult(provider: string, queried: string[], warnings: string[], st
       provider,
       counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, unverified_live: 0 },
       unverified_urls: [],
+      ...legs,
       elapsed_ms: Date.now() - started,
     },
   };

@@ -1,5 +1,6 @@
 import { adjacentRoles, baseTitle } from "./roleSynonyms.js";
 import { buildQueries, resolveSources } from "./queries.js";
+import { BOARD_SOURCES, type BoardSource } from "./expandBoards.js";
 import type { FindJobsInput } from "./types.js";
 
 export interface PlannedSearch {
@@ -58,8 +59,8 @@ export interface SearchPlan {
    * expand_boards reads everything that board posted today.
    */
   board_discovery: PlannedSearch[];
-  /** The catalog slice to read in parallel with the searches. */
-  catalog: PlannedCatalog;
+  /** The catalog slice to read in parallel with the searches; absent when the catalog is off or holds none of the named sources. */
+  catalog?: PlannedCatalog;
   /**
    * The step that comes after running these searches, stated in the payload
    * rather than only in the tool description.
@@ -215,28 +216,21 @@ function discoverySweeps(input: FindJobsInput, freshnessHours: number): PlannedS
   return sweeps.sort((a, b) => Number(b.authoritative_timestamp) - Number(a.authoritative_timestamp));
 }
 
-/**
- * The platforms the shipped catalog holds *and* expand_boards can read, in the
- * order they are worth reading: the three that publish a real publish timestamp
- * first, then Zoho, whose Date_Opened is day resolution but still authoritative.
- *
- * A constant rather than a count of the catalog itself, so building a plan
- * costs no file read — the catalog is two megabytes and this tool does not
- * otherwise touch it.
- */
-const CATALOGUED_SOURCES = ["ashby", "greenhouse", "lever", "zoho"] as const;
+/** The catalog slice read when the caller names no sources: the platforms that publish a real timestamp, then Zoho's authoritative day. */
+const DEFAULT_CATALOG_SOURCES: readonly BoardSource[] = ["ashby", "greenhouse", "lever", "zoho"];
 
-function plannedCatalog(input: FindJobsInput): PlannedCatalog {
+/** The catalog step, or undefined when there is none: catalog off, or no named source expand_boards can read, since an empty source list would select every row. */
+function plannedCatalog(input: FindJobsInput): PlannedCatalog | undefined {
+  if (input.use_catalog === false) return undefined;
   const asked = input.sources?.length ? new Set(input.sources.map((s) => s.toLowerCase())) : null;
-  const sources = CATALOGUED_SOURCES.filter((s) => !asked || asked.has(s));
+  // Every platform expand_boards reads, not a fixed four: Workday has thousands of catalog rows and was reported absent.
+  const sources = asked ? BOARD_SOURCES.filter((s) => asked.has(s)) : [...DEFAULT_CATALOG_SOURCES];
+  if (!sources.length) return undefined;
 
   return {
     tool: "catalog_boards",
-    filter: { sources: [...sources], limit: 50, offset: 0 },
-    why: sources.length
-      ? 'There is no global "search Ashby for QA" API: every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list, so run this slice in parallel with the searches rather than after them. It is a partial list of employers — search is how you reach the ones it does not know.'
-      : "None of the sources you asked for are in the board catalog, so search is the only way to reveal their boards. The catalog holds " +
-        `${CATALOGUED_SOURCES.join(", ")} among others; ask for one of those to use it.`,
+    filter: { sources, limit: 50, offset: 0 },
+    why: 'There is no global "search Ashby for QA" API: every one of these platforms publishes one board per company, so a role only reaches an ATS once something reveals which board tokens exist. catalog_boards ships that token list, so run this slice in parallel with the searches rather than after them. It is a partial list of employers — search is how you reach the ones it does not know.',
     then: "Pass the returned `boards` straight to expand_boards with your roles and freshness_hours, then page with `next_offset` until you have enough jobs or run out of budget. Add `industry` and `country` to narrow a slice that is too broad — a whole platform is thousands of boards. Never report a slice as the number of jobs that exist; the response says how big it was and which page you read.",
   };
 }

@@ -311,7 +311,8 @@ function jobRow(job: Job, now: number): string {
   // as a duplicate.
   const snippet = job.snippet && job.snippet.trim() ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>` : "";
 
-  return `      <li class="job" data-id="${esc(job.id)}" data-age="${Number.isFinite(ageHours) ? String(ageHours) : ""}">
+  // A job passed without an id is keyed by its link, so two of them never share one reviewed tick.
+  return `      <li class="job" data-id="${esc(job.id || job.apply_url)}" data-age="${Number.isFinite(ageHours) ? String(ageHours) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
@@ -486,6 +487,8 @@ ${coverageHtml}${sponsorHtml}${sections}
   function applyFilters() {
     rows.forEach(function (row) {
       var age = parseFloat(row.getAttribute("data-age") || "NaN");
+      // Undated rows live in their own section and answer to no time window; hiding them left that section empty.
+      if (!isFinite(age)) { row.style.display = ""; return; }
       var okWindow;
       if (windowHours === "all") okWindow = true;
       else if (OLDER[windowHours]) okWindow = isFinite(age) && age >= OLDER[windowHours];

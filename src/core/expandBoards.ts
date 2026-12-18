@@ -697,7 +697,8 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
       title: job.title ?? "",
       company: job.company_name ?? companyFromToken(token),
       location: job.location?.name ?? "",
-      posted_at: job.first_published ?? job.updated_at ?? null,
+      // updated_at moves on every edit, so a board without first_published is undated rather than dated by its last edit.
+      posted_at: job.first_published ?? null,
       apply_url: job.absolute_url ?? "",
       snippet: description.slice(0, 300),
       text: wantText ? description : undefined,
@@ -2555,6 +2556,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
    */
   const failed = new Set<string>();
 
+  /** Records dropped because a required field was not text; reported, never silent. */
+  let malformed = 0;
   const perBoard = await mapLimit(boards, 4, async (board) => {
     // Greenhouse needs descriptions for bulk salary extraction in ordinary
     // expansion, but not while a sweep explicitly defers salary until after
@@ -2592,7 +2595,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const fetched = await FETCHERS[board.source](board.token, roles, fetchText);
+      const read = await FETCHERS[board.source](board.token, roles, fetchText);
+      // Checked per record, so one posting with a number where a name belongs cannot throw away its whole board.
+      const checked = read && saneRecords(read);
+      if (checked?.malformed) malformed += checked.malformed;
+      const fetched = checked ? checked.postings : null;
       /**
        * Descriptions are dropped unless a keyword search asked for them.
        *
@@ -2699,6 +2706,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const statedNames = new Map<string, string>();
   let seen = 0;
 
+  if (malformed) {
+    warnings.push(
+      `Skipped ${malformed} malformed posting record(s) whose title or link was not text; the rest of each board was kept.`,
+    );
+  }
   for (const { board, postings, reachable } of perBoard) {
     seen += postings.length;
     let fresh = 0;
@@ -2879,51 +2891,57 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
 
   const kept = spread.jobs;
-  kept.sort((a, b) => Date.parse(b.posted_at ?? "") - Date.parse(a.posted_at ?? ""));
-  let returned = kept.slice(0, limit);
-  let candidatesRead = returned.length;
-  if (input.remote !== undefined) {
-    returned = [];
-    candidatesRead = 0;
-    let excludedByWorkplace = 0;
-    let workdayAttempts = 0;
-    let uncheckedWorkday = 0;
-    // Bound detail requests across all boards, including unlimited-result calls.
-    // Scanning other sources remains free after Workday uses this allowance.
-    const workdayAttemptLimit = Math.min(50, limit * 5);
-    // Refill after detail filtering so a hybrid Workday candidate cannot consume a remote result slot.
-    while (candidatesRead < kept.length && returned.length < limit) {
-      const batch: Job[] = [];
-      const batchSize = Math.min(50, limit - returned.length);
-      while (candidatesRead < kept.length && batch.length < batchSize) {
-        const job = kept[candidatesRead++]!;
-        if (job.source === "workday") {
-          if (workdayAttempts >= workdayAttemptLimit) {
-            uncheckedWorkday++;
-            continue;
-          }
-          workdayAttempts++;
+  kept.sort(newestFirst);
+  // The board pass's own window, checked again once Workday detail pages have replaced a list's "Posted Today" with a real date.
+  const inWindow = (job: Job): boolean => {
+    const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
+    if (Number.isNaN(stamp)) return input.include_undated !== false;
+    return stamp >= cutoff && stamp <= now + MAX_DAY_RESOLUTION_SKEW_MS;
+  };
+  const returned: Job[] = [];
+  let candidatesRead = 0;
+  let excludedByWorkplace = 0;
+  let excludedByDate = 0;
+  let workdayAttempts = 0;
+  let uncheckedWorkday = 0;
+  // A remote filter bounds detail requests across all boards, including unlimited-result calls; without one every returned Workday posting is sharpened.
+  const workdayAttemptLimit = input.remote === undefined ? Number.POSITIVE_INFINITY : Math.min(50, limit * 5);
+  // Refilled after detail filtering, so a candidate the detail page rules out never costs a result slot.
+  while (candidatesRead < kept.length && returned.length < limit) {
+    const batch: Job[] = [];
+    const batchSize = Math.min(50, limit - returned.length);
+    while (candidatesRead < kept.length && batch.length < batchSize) {
+      const job = kept[candidatesRead++]!;
+      if (job.source === "workday") {
+        if (workdayAttempts >= workdayAttemptLimit) {
+          uncheckedWorkday++;
+          continue;
         }
-        batch.push(job);
+        workdayAttempts++;
       }
-      await sharpenWorkdayPostings(batch);
-      const matching = batch.filter((job) => job.remote === input.remote);
-      excludedByWorkplace += batch.length - matching.length;
-      returned.push(...matching);
+      batch.push(job);
     }
-    if (uncheckedWorkday) {
-      warnings.push(
-        `Workday detail budget reached (${workdayAttempts} attempts): skipped ${uncheckedWorkday} candidate(s) ` +
-          "whose workplace classification was not checked. Split the Workday boards across calls or narrow roles to check them.",
-      );
+    await sharpenWorkdayPostings(batch);
+    for (const job of batch) {
+      if (!inWindow(job)) excludedByDate++;
+      else if (input.remote !== undefined && job.remote !== input.remote) excludedByWorkplace++;
+      else returned.push(job);
     }
-    if (excludedByWorkplace) {
-      warnings.push(
-        `Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`,
-      );
-    }
-  } else {
-    await sharpenWorkdayPostings(returned);
+  }
+  returned.sort(newestFirst);
+  if (uncheckedWorkday) {
+    warnings.push(
+      `Workday detail budget reached (${workdayAttempts} attempts): skipped ${uncheckedWorkday} candidate(s) ` +
+        "whose workplace classification was not checked. Split the Workday boards across calls or narrow roles to check them.",
+    );
+  }
+  if (excludedByWorkplace) {
+    warnings.push(
+      `Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`,
+    );
+  }
+  if (excludedByDate) {
+    warnings.push(`Excluded ${excludedByDate} posting(s) whose detail page dated them outside the requested window.`);
   }
   if (!input.defer_salary && returned.length) {
     await attachSalaries(returned, boardOfJob);
@@ -2939,8 +2957,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
 
   if (!returned.length) {
+    // Only boards that answered can support "nothing matched"; the rest are a gap, already named above.
+    const answered = boardStats.filter((b) => b.reachable).length;
     warnings.push(
-      `No postings on those ${boards.length} board(s) matched the requested freshness, role, and remote filters.`,
+      answered === boards.length
+        ? `No postings on those ${boards.length} board(s) matched the requested freshness, role, and remote filters.`
+        : answered
+          ? `No postings matched on the ${answered} of ${boards.length} board(s) that answered; the other ${boards.length - answered} were not read, so this says nothing about them.`
+          : `None of the ${boards.length} board(s) could be read, so this is not evidence that they have no matching postings.`,
     );
   }
 
@@ -3013,6 +3037,46 @@ function leverText(posting: JsonRecord): string {
  * where the extractor is deliberately strict — a "$30M Series A" in a company
  * blurb must not be reported as a salary.
  */
+/** A string field as text, or "" when a feed put something else there. */
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Coerces each posting's text fields so string methods are safe downstream, and drops records whose title or link is not text. */
+function saneRecords(postings: RawPosting[]): { postings: RawPosting[]; malformed: number } {
+  const kept: RawPosting[] = [];
+  let malformed = 0;
+  for (const posting of postings as unknown[]) {
+    const raw = rec(posting) as Partial<Record<keyof RawPosting, unknown>>;
+    // An empty title is an ordinary gap the filter below skips; a title that is not text at all is a broken record.
+    if (typeof raw.title !== "string" || typeof raw.apply_url !== "string") {
+      malformed++;
+      continue;
+    }
+    const title = raw.title;
+    const applyUrl = raw.apply_url;
+    kept.push({
+      ...(posting as RawPosting),
+      title,
+      apply_url: applyUrl,
+      company: str(raw.company),
+      location: str(raw.location),
+      snippet: str(raw.snippet),
+      posted_at: typeof raw.posted_at === "string" ? raw.posted_at : null,
+      ...(raw.salary === undefined ? {} : { salary: typeof raw.salary === "string" ? raw.salary : null }),
+    });
+  }
+  return { postings: kept, malformed };
+}
+
+/** Newest first, with undated postings after every dated one instead of wherever NaN arithmetic leaves them. */
+function newestFirst(a: Job, b: Job): number {
+  const at = a.posted_at ? Date.parse(a.posted_at) : Number.NaN;
+  const bt = b.posted_at ? Date.parse(b.posted_at) : Number.NaN;
+  if (Number.isNaN(at) || Number.isNaN(bt)) return Number.isNaN(at) ? (Number.isNaN(bt) ? 0 : 1) : -1;
+  return bt - at;
+}
+
 /**
  * Replaces Workday's relative posting date with the exact one.
  *
@@ -3223,7 +3287,10 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
           `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}?includeCompensation=true`,
           { timeoutMs: 15_000, retries: 0 },
         );
-        const posting = rec(records(payload?.jobs).find((p) => p.jobUrl === job.apply_url || p.title === job.title));
+        // Only the same opening's own record: a title match gave a Boston role the pay a Seattle role with that title stated.
+        const posting = rec(
+          records(payload?.jobs).find((p) => p.jobUrl === job.apply_url || p.applyUrl === job.apply_url),
+        );
         const compensation = rec(posting.compensation);
         job.salary =
           text(compensation.scrapeableCompensationSalarySummary) ||

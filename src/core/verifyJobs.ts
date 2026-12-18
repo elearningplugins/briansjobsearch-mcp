@@ -106,7 +106,12 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   const requireLive = input.require_live ?? true;
   const limit = Math.max(1, input.limit ?? 25);
 
-  const candidates = normalizeInput(input.urls);
+  const normalized = normalizeInput(input.urls);
+  // Capped before any DNS lookup: the safety check below resolves each host, and 102 URLs cost 102 lookups for 100 that could be read.
+  const candidates = normalized.slice(0, MAX_VERIFY_URLS);
+  if (normalized.length > MAX_VERIFY_URLS) {
+    warnings.push(`Verified the first ${MAX_VERIFY_URLS} of ${normalized.length} URLs.`);
+  }
   const safe: Array<{ url: string; title: string; snippet: string }> = [];
   for (const candidate of candidates) {
     try {
@@ -120,19 +125,16 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   if (safe.length !== candidates.length) {
     warnings.push(`Rejected ${candidates.length - safe.length} URL(s) that failed outbound safety checks.`);
   }
-  if (candidates.length !== input.urls.length) {
+  if (normalized.length !== input.urls.length) {
     warnings.push(
-      `Ignored ${input.urls.length - candidates.length} entr(ies) that were duplicates or not http(s) URLs.`,
+      `Ignored ${input.urls.length - normalized.length} entr(ies) that were duplicates or not http(s) URLs.`,
     );
   }
   if (!safe.length) {
     return empty(warnings.concat("No usable URLs were supplied."), rejected, 0, started);
   }
 
-  const examined = safe.slice(0, MAX_VERIFY_URLS);
-  if (safe.length > MAX_VERIFY_URLS) {
-    warnings.push(`Verified the first ${MAX_VERIFY_URLS} of ${safe.length} URLs.`);
-  }
+  const examined = safe;
 
   // --- enrichment ---------------------------------------------------------
   let blocked = 0;
@@ -210,27 +212,25 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   });
 
   // --- freshness ----------------------------------------------------------
-  let fresh = deduped;
-  if (freshnessHours > 0) {
-    const outcome = filterFreshness(deduped, freshnessHours);
-    for (const stale of outcome.droppedStale) {
-      rejected.push({ url: stale.apply_url, reason: `posted before the ${freshnessHours}h window` });
-    }
-    fresh = outcome.kept;
+  // Run with no age cutoff too: drop_undated and the future-date check are separate from the window, and skipping this whole pass ignored both.
+  const outcome = filterFreshness(deduped, freshnessHours > 0 ? freshnessHours : Number.POSITIVE_INFINITY);
+  for (const stale of outcome.droppedStale) {
+    rejected.push({ url: stale.apply_url, reason: `posted before the ${freshnessHours}h window` });
+  }
+  let fresh = outcome.kept;
 
-    if (input.drop_undated) {
-      const undated = new Set(outcome.unknown.map((job) => job.apply_url));
-      fresh = fresh.filter((job) => {
-        if (!undated.has(job.apply_url)) return true;
-        rejected.push({ url: job.apply_url, reason: "no trustworthy posted date" });
-        return false;
-      });
-    } else if (outcome.unknown.length) {
-      warnings.push(
-        `${outcome.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
-          `posted_at: null and freshness_confidence: "low". Say the date is unknown rather than implying they are fresh.`,
-      );
-    }
+  if (input.drop_undated) {
+    const undated = new Set(outcome.unknown.map((job) => job.apply_url));
+    fresh = fresh.filter((job) => {
+      if (!undated.has(job.apply_url)) return true;
+      rejected.push({ url: job.apply_url, reason: "no trustworthy posted date" });
+      return false;
+    });
+  } else if (outcome.unknown.length) {
+    warnings.push(
+      `${outcome.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
+        `posted_at: null and freshness_confidence: "low". Say the date is unknown rather than implying they are fresh.`,
+    );
   }
 
   // --- liveness -----------------------------------------------------------
