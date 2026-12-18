@@ -18,6 +18,8 @@ export interface PlanSearchRunDeps {
   startFullSweep?: (input: FindJobsInput) => SweepHandle;
   /** Test seam: the catalog the slice preview counts. */
   catalog?: CatalogRow[];
+  /** The response cap the answer must fit, so a sweep is never started whose id cannot reach the caller. */
+  maxBytes?: number;
 }
 
 export interface PlanSearchResult extends SearchPlan {
@@ -89,6 +91,34 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     (slice.unclassified
       ? `, ${slice.unclassified} of them only because they have no recorded country or industry. Pass catalog_include_unclassified: false for a strict slice of ${slice.boards - slice.unclassified}.`
       : ".");
+  // Checked before kickoff: a sweep whose id cannot reach the caller runs on unseen and holds an admission slot.
+  const maxBytes = deps.maxBytes;
+  if (maxBytes !== undefined) {
+    const probe = fitPlan(
+      {
+        ...plan,
+        full_sweep: true,
+        sweep_id: "00000000-0000-0000-0000-000000000000",
+        sweep_status: "running",
+        sweep_slice: slice,
+      },
+      maxBytes,
+    );
+    if (!probe) {
+      return fitPlan(
+        {
+          ...plan,
+          full_sweep: false,
+          guidance: [
+            `No catalog sweep was started: even a minimal plan_search answer exceeds the ${maxBytes}-byte response limit, so its sweep_id could not be returned. Raise BJS_MAX_TOOL_RESULT_BYTES, or pass fewer roles.`,
+            ...plan.guidance,
+          ],
+        },
+        maxBytes,
+        true,
+      )!;
+    }
+  }
   const start = deps.startFullSweep ?? startFullSweep;
   const handle = start(normalized);
 
@@ -123,7 +153,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
 
   // The sweep reads the catalog itself, so a manual catalog step alongside it is redundant work, and was a narrower slice than the sweep it sat beside.
   const { catalog: _manualCatalog, ...withoutCatalog } = plan;
-  return {
+  const result: PlanSearchResult = {
     ...withoutCatalog,
     full_sweep: true,
     sweep_id: handle.id,
@@ -143,4 +173,34 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
       ...plan.guidance,
     ],
   };
+  // Already running, so the id must reach the caller: optional plan content gives way first.
+  return maxBytes === undefined ? result : (fitPlan(result, maxBytes, true) ?? result);
+}
+
+const byteSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value, null, 2), "utf8");
+
+/** Drops optional plan content, lowest priority first, until the answer fits; null when even the minimum does not, unless `best` asks for the smallest form regardless. */
+export function fitPlan(result: PlanSearchResult, maxBytes: number, best = false): PlanSearchResult | null {
+  if (byteSize(result) <= maxBytes) return result;
+  const out: PlanSearchResult = {
+    ...result,
+    searches: [...result.searches],
+    board_discovery: [...result.board_discovery],
+    guidance: [...result.guidance],
+  };
+  const cutSearch = () => {
+    out.searches.pop();
+    out.omitted_searches = (out.omitted_searches ?? 0) + 1;
+  };
+  const cutDiscovery = () => {
+    out.board_discovery.pop();
+    out.omitted_discovery = (out.omitted_discovery ?? 0) + 1;
+  };
+  while (byteSize(out) > maxBytes && out.searches.length) cutSearch();
+  while (byteSize(out) > maxBytes && out.board_discovery.length) cutDiscovery();
+  if (byteSize(out) > maxBytes) out.suggested_adjacent_roles = [];
+  if (byteSize(out) > maxBytes) delete out.sweep_filter_contract;
+  if (byteSize(out) > maxBytes) delete out.catalog;
+  while (byteSize(out) > maxBytes && out.guidance.length > 1) out.guidance.pop();
+  return byteSize(out) <= maxBytes || best ? out : null;
 }

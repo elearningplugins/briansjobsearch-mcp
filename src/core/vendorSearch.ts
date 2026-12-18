@@ -7,7 +7,7 @@ import { widenRoles } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
 import { dedupe, dedupeExact } from "./dedupe.js";
 import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
-import { currentDeadline, withDeadline } from "./deadline.js";
+import { currentDeadline, effectiveSignal, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -287,7 +287,10 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const deadlineTimer = deadline ? setTimeout(() => deadline.abort(), input.budget_ms) : undefined;
   deadlineTimer?.unref?.();
 
+  // The caller's own cancellation, which ends the search outright rather than counting as the budget running out.
+  const cancelled = currentDeadline();
   const outOfTime = () => {
+    if (cancelled?.aborted) throw cancelled.reason;
     if (input.budget_ms === undefined) return false;
     // Recorded rather than merely returned, so that a budget which stops the last role's pages is reported as loudly as one that stops the first's.
     if (deadline?.signal.aborted || now() + slowestQuery > clockStart + input.budget_ms) {
@@ -298,7 +301,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const timed = async (url: string) => {
     const at = now();
     try {
-      return await fetchJson(url, deadline?.signal);
+      return await fetchJson(url, effectiveSignal(deadline?.signal));
     } finally {
       slowestQuery = Math.max(slowestQuery, now() - at);
     }
@@ -360,6 +363,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
             );
           }
         } catch (error) {
+          if (cancelled?.aborted) throw cancelled.reason;
           // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
           if (isAbortError(error)) {
             budgetStopped = true;
@@ -396,6 +400,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
             );
           }
         } catch (error) {
+          if (cancelled?.aborted) throw cancelled.reason;
           if (isAbortError(error)) {
             budgetStopped = true;
             break;

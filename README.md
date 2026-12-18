@@ -205,9 +205,14 @@ narrower slice **and starts network activity**.
   location term. Recheck location and eligibility before recommending a job.
 - A successful start returns `sweep_id`. If `sweep_status` is `"rejected"`, the plan is still
   usable. Read `sweep_rejection_reason` and any `active_sweeps` before trying again.
+- When the plan would exceed `BJS_MAX_TOOL_RESULT_BYTES`, the lowest-priority searches are left
+  out (counted in `omitted_searches` and `omitted_discovery`) so `sweep_id` still fits. If even
+  a minimal answer cannot fit, no sweep is started.
 - When the client disconnects (stdin closes) or the process receives `SIGINT`, `SIGTERM` or
   `SIGHUP`, the server stops every sweep, aborts requests in flight and exits within two
   seconds. A host that keeps one server alive can stop a single sweep with `cancel_sweep`.
+  A cancelled sweep or tool call starts no further requests, including salary lookups, and
+  aborts the ones in flight. A cancelled sweep's results stop changing.
 
 ### `sweep_results`
 

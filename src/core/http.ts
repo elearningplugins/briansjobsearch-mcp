@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { shutdownSignal } from "./shutdown.js";
 import { log } from "../log.js";
-import { currentDeadline } from "./deadline.js";
+import { effectiveSignal } from "./deadline.js";
 import { assertPublicRedirectUrl, publicOnlyDispatcher } from "./safeUrl.js";
 import { packageVersion } from "../version.js";
 
@@ -758,13 +758,12 @@ function noteRequest(): void {
 }
 
 export async function httpFetch(url: string, options: FetchOptions = {}): Promise<Response> {
-  // An explicit signal wins; otherwise a request inherits whatever deadline the
-  // work around it is running under. See deadline.ts for why the sweep's
-  // budget cannot be passed by hand.
+  // A request obeys both its own signal and whatever deadline or cancellation the work around it runs under; see deadline.ts.
+  const signal = effectiveSignal(options.signal ?? undefined);
   const {
     timeoutMs = 15_000,
     retries = 2,
-    signal = currentDeadline(),
+    signal: _explicit,
     redirect = "manual",
     publicOnly = true,
     method: firstMethod = "GET",
@@ -912,7 +911,8 @@ export async function httpText(
   url: string,
   options: FetchOptions = {},
 ): Promise<{ ok: boolean; status: number; text: string }> {
-  const { retries = 2, signal = currentDeadline(), ...rest } = options;
+  const { retries = 2, signal: _explicit, ...rest } = options;
+  const signal = effectiveSignal(_explicit ?? undefined);
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -952,7 +952,8 @@ export async function httpTextPrefix(
   url: string,
   options: FetchOptions & { maxBytes?: number; enough?: (text: string) => boolean } = {},
 ): Promise<{ ok: boolean; status: number; text: string }> {
-  const { maxBytes = 64 * 1024, enough, signal = currentDeadline(), ...rest } = options;
+  const { maxBytes = 64 * 1024, enough, signal: _explicit, ...rest } = options;
+  const signal = effectiveSignal(_explicit ?? undefined);
   const response = await httpFetch(url, { ...rest, signal });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
