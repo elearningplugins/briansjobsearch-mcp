@@ -258,6 +258,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       slice_total: result.meta.slice_total,
       throttled: result.meta.throttled,
       throttle_recovered: result.meta.throttle_recovered,
+      ...(result.meta.boards_partial ? { boards_partial: result.meta.boards_partial } : {}),
     };
   };
 }

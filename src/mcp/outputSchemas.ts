@@ -68,6 +68,8 @@ const findJobsMetaShape = {
     .object({
       boards_read: z.number(),
       boards_failed: z.number().optional(),
+      boards_partial: z.number().optional(),
+      stopped_by: z.string().optional(),
       slice_total: z.number(),
       pages: z.number(),
       exhausted: z.boolean(),
@@ -189,6 +191,8 @@ export const expandBoardsOutputSchema = {
         reachable: z.boolean(),
       }),
     ),
+    // Each entry is { source, token, reason }, declared as a string map to keep the listing inside its byte budget.
+    boards_partial: z.array(z.record(z.string(), z.string())).optional(),
     roles_matched: z.array(z.string()).optional(),
     boards_cached: z.number().optional(),
     boards_expanded: z.number(),
@@ -403,6 +407,7 @@ const sweepViewMetaShape = {
   ),
   throttled: z.record(z.string(), z.number()).optional(),
   throttle_recovered: z.record(z.string(), z.number()).optional(),
+  boards_partial: z.number().optional(),
   filter_contract: z.record(z.string(), z.unknown()).optional(),
 };
 
