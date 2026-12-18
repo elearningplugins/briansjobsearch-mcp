@@ -103,6 +103,8 @@ export interface CatalogSweepDeps {
     throttled?: Record<string, number>;
     throttled_boards?: Array<{ source: string; token: string }>;
     boards?: Array<{ source: string; token: string; reachable: boolean }>;
+    /** Boards that answered but were read only in part. */
+    partial?: Array<{ source: string; token: string; reason: string }>;
   }>;
   now?: () => number;
   /** Waits out the pause before refused boards are read again. Injected for tests. */
@@ -162,6 +164,10 @@ export interface CatalogSweepResult {
     boards_unreadable?: number;
     /** Boards that answered, including those with no postings. */
     boards_answered?: number;
+    /** Boards that answered but were read only in part, so postings on them are missing. */
+    boards_partial?: number;
+    /** Why a budgeted sweep stopped before reading its whole slice: it had enough jobs, or its clock ran out. */
+    stopped_by?: "enough" | "budget";
     elapsed_ms: number;
   };
 }
@@ -248,6 +254,7 @@ export async function catalogSweep(
         throttled: result.meta.boards_throttled,
         throttled_boards: refusedBoards,
         boards: result.meta.boards,
+        partial: result.meta.boards_partial,
       };
     });
 
@@ -280,6 +287,7 @@ export async function catalogSweep(
   let slowestPage = 0;
   let exhausted = false;
   let stop = false;
+  let stoppedBy: "enough" | "budget" | undefined;
 
   // The family a sweep is for, and the boards already known to carry it. Those
   // are read first: a sweep that stops early then stops having read the boards
@@ -382,10 +390,13 @@ export async function catalogSweep(
   // Per board, settled after retries: a board refused with 429 that later answers moves to answered, one later refused outright to unreadable.
   const answeredBoards = new Set<string>();
   const unreadableBoards = new Set<string>();
+  const partialBoards = new Set<string>();
   const settle = (result: {
     boards?: Array<{ source: string; token: string; reachable: boolean }>;
     throttled_boards?: Array<{ source: string; token: string }>;
+    partial?: Array<{ source: string; token: string }>;
   }) => {
+    for (const board of result.partial ?? []) partialBoards.add(`${board.source}:${board.token}`);
     const stillRefused = new Set((result.throttled_boards ?? []).map((ref) => `${ref.source}:${ref.token}`));
     for (const board of result.boards ?? []) {
       const key = `${board.source}:${board.token}`;
@@ -411,6 +422,7 @@ export async function catalogSweep(
       const pageStarted = now();
       if (!input.exhaustive && pageStarted + slowestPage > started + budget) {
         stop = true;
+        stoppedBy ??= "budget";
         return;
       }
 
@@ -438,6 +450,7 @@ export async function catalogSweep(
       // clock says the caller's deadline is closer than the next page.
       if (jobs.length >= wanted || now() - started >= budget) {
         stop = true;
+        stoppedBy ??= jobs.length >= wanted ? "enough" : "budget";
         return;
       }
     }
@@ -458,7 +471,8 @@ export async function catalogSweep(
       Promise.all(Array.from({ length: workers }, () => worker())),
     ),
   );
-  if (!stop && boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
+  // Whether every board was attempted is its own fact: a sweep that met its target on the last page still read the whole slice.
+  if (boardsRead >= total - (input.start_offset ?? 0)) exhausted = true;
 
   // An exhaustive sweep goes back for refused boards after a pause; a budgeted one is a sample under the caller's clock and does not.
   let retryRounds = 0;
@@ -516,6 +530,11 @@ export async function catalogSweep(
       `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
         "Nothing here is evidence about those boards — pass exhaustive: true to read the whole " +
         "slice with no clock, or raise budget_ms, or narrow the slice.",
+    );
+  } else if (!exhausted && stoppedBy === "enough") {
+    emit(
+      `Read ${boardsRead} of ${total} catalogued board(s) and stopped once it had the ${wanted} job(s) asked for. ` +
+        "The rest were not looked at — pass exhaustive: true to read all of them.",
     );
   } else if (!exhausted) {
     emit(
@@ -624,6 +643,8 @@ export async function catalogSweep(
       ...(boardsFailed ? { boards_failed: boardsFailed } : {}),
       ...(unreadableBoards.size ? { boards_unreadable: unreadableBoards.size } : {}),
       ...(answeredBoards.size ? { boards_answered: answeredBoards.size } : {}),
+      ...(partialBoards.size ? { boards_partial: partialBoards.size } : {}),
+      ...(!exhausted && stoppedBy ? { stopped_by: stoppedBy } : {}),
       slice_total: total,
       pages: pagesRead,
       exhausted,
