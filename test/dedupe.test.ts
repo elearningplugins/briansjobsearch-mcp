@@ -222,3 +222,29 @@ test("the threshold boundary collapses above it and not at it", () => {
   const over = Array.from({ length: 11 }, (_, i) => at("Acme", "Engineer", `City ${i}`));
   assert.equal(collapseLocationSpread(over, 10).collapsed, 10, "one past it collapses");
 });
+
+test("two requisitions with the same title, company and location keep both links", () => {
+  const first = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1", snippet: "Selenium and Java" });
+  const second = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/2", snippet: "Playwright" });
+  const out = dedupe([first, second]);
+  assert.equal(out.length, 1, "grouped into one row, as suspected duplicates");
+  const links = [out[0]!.apply_url, ...(out[0]!.alternate_urls ?? [])].sort();
+  assert.deepEqual(links, [first.apply_url, second.apply_url], "but neither requisition's link is lost");
+});
+
+test("a careers-page mirror of an ATS posting is not listed as an alternate", () => {
+  const ats = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1" });
+  const mirror = job({ source: "web", apply_url: "https://acme.com/careers/pm", freshness_confidence: "low" });
+  const out = dedupe([mirror, ats]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0]!.apply_url, ats.apply_url);
+  assert.equal(out[0]!.alternate_urls, undefined, "a mirror is the same posting, not a separate requisition");
+});
+
+test("a company named in the request is exempt from the location collapse", () => {
+  const cities = Array.from({ length: 40 }, (_, i) => `City ${i}`);
+  const jobs = cities.map((c) => at("Bluelight Consulting", "Software Engineer", c));
+  const out = collapseLocationSpread(jobs, undefined, ["bluelight consulting"]);
+  assert.equal(out.collapsed, 0);
+  assert.equal(out.jobs.length, 40, "asking for the company by name shows every location, as the warning promises");
+});
