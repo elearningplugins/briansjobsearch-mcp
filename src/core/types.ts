@@ -68,6 +68,8 @@ export interface FindJobsMeta {
     returned: number;
     /** Returned but not liveness-checked, because the host refused the check. */
     unverified_live: number;
+    /** Fresh candidates left unchecked when the check budget ran out before the limit was met; absent otherwise. */
+    not_checked?: number;
   };
   /** Exactly which returned postings those were, so a caller can mark those links unconfirmed. */
   unverified_urls: string[];

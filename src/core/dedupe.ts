@@ -1,5 +1,5 @@
 import { getSource } from "./sources.js";
-import { fuzzyKey, fuzzyKeyOrNull, normalizeUrl, postingIdOf } from "./normalize.js";
+import { compareIdentity, fuzzyKey, fuzzyKeyOrNull, normalizeUrl } from "./normalize.js";
 import type { Job } from "./types.js";
 
 /**
@@ -107,13 +107,16 @@ export function collapseLocationSpread(
   return { jobs: jobs.filter((j) => !drop.has(j)), collapsed: drop.size, roles };
 }
 
-/** True when two records can be the same posting: one link, or at least one of them a mirror or repost rather than its own requisition on the employer's ATS. */
+/** True when two records can be the same posting: one link, ids from one issuer that agree, or a mirror or repost of an ATS posting with nothing stating otherwise. */
 export function sameRequisition(a: Job, b: Job): boolean {
-  // A mirror or repost carries no requisition of its own, so it folds into the posting it copies; its URL numbers are the employer's, not the ATS's.
-  if (normalizeUrl(a.apply_url) === normalizeUrl(b.apply_url) || !(firstParty(a) && firstParty(b))) return true;
-  // Two first-party links are one posting only when both state the same id, as a board URL and the employer's gh_jid page do.
-  const [first, second] = [postingIdOf(a.apply_url), postingIdOf(b.apply_url)];
-  return Boolean(first && second && first === second);
+  if (normalizeUrl(a.apply_url) === normalizeUrl(b.apply_url)) return true;
+  // Ids from the same issuer decide it either way, mirror or not: two gh_jid values are two requisitions wherever they are hosted.
+  const ids = compareIdentity(a.apply_url, b.apply_url);
+  if (ids) return ids.same;
+  // A mirror or repost carries no requisition of its own, so it folds into the posting it copies.
+  if (!(firstParty(a) && firstParty(b))) return true;
+  // Two first-party links with no comparable ids are separate until there is evidence otherwise.
+  return false;
 }
 
 /** Merges only records of one posting: the same link, or a mirror or repost of an ATS posting. Separate requisitions with one label stay separate rows, so each can be checked on its own. */

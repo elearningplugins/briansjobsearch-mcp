@@ -1,14 +1,12 @@
 /** One logical posting, published once, whichever leg found it. */
 import { authority, sameRequisition, withAlternates } from "./dedupe.js";
-import { fuzzyKeyOrNull, normalizeUrl, postingIdOf } from "./normalize.js";
+import { compareIdentity, fuzzyKeyOrNull, normalizeUrl } from "./normalize.js";
 import type { Job } from "./types.js";
 
-/** True when two records are provably one posting: the same link, a link held as an alternate, or two links stating the same id. */
+/** True when two records are provably one posting: the same link, or ids from one issuer that agree. */
 function provenSame(held: Job, job: Job): boolean {
-  const url = normalizeUrl(job.apply_url);
-  if (normalizeUrl(held.apply_url) === url) return true;
-  const id = postingIdOf(job.apply_url);
-  return Boolean(id && id === postingIdOf(held.apply_url));
+  if (normalizeUrl(held.apply_url) === normalizeUrl(job.apply_url)) return true;
+  return compareIdentity(held.apply_url, job.apply_url)?.same === true;
 }
 
 /** Ties break toward a real timestamp, then a longer snippet — as dedupe does. */

@@ -2,7 +2,7 @@ import { httpFetch, mapLimit, RateLimitedError, TransientError, BlockedError } f
 import { looksClosed } from "../enrich/page.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
-import { POSTING_ID_PARAMS, postingIdOf } from "./normalize.js";
+import { postingIdentity } from "./normalize.js";
 
 export interface LivenessVerdict {
   live: boolean;
@@ -28,20 +28,22 @@ function redirectedAway(from: string, to: string): boolean {
   }
 }
 
-/** What a redirect did to an id named by an identity parameter: kept it, swapped it for another posting's id, or dropped it from the URL. */
+/** What a redirect did to the posting id the original URL stated, in its path or a parameter: kept it, swapped it for another posting's id from the same issuer, or dropped it. */
 function redirectedId(from: string, to: string): { id: string; outcome: "kept" | "switched" | "dropped" } | null {
+  const before = postingIdentity(from);
+  if (!before) return null;
+  const { id } = before;
+  if (from === to) return { id, outcome: "kept" };
+  const after = postingIdentity(to);
+  if (after && after.namespace === before.namespace) {
+    return { id, outcome: after.id === id ? "kept" : "switched" };
+  }
   try {
-    const before = new URL(from);
-    const named = [...before.searchParams].some(([key]) => POSTING_ID_PARAMS.includes(key.toLowerCase()));
-    if (!named) return null;
-    const id = postingIdOf(from);
-    if (!id) return null;
-    const landed = postingIdOf(to);
-    if (landed === id || mentionsId(new URL(to).pathname, id)) return { id, outcome: "kept" };
-    return { id, outcome: landed ? "switched" : "dropped" };
+    if (mentionsId(new URL(to).pathname, id)) return { id, outcome: "kept" };
   } catch {
     return null;
   }
+  return { id, outcome: "dropped" };
 }
 
 /** True when the id appears as a whole token, so 7777777 is not found inside 177777771. */
@@ -88,7 +90,7 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
     if (redirect?.outcome === "switched") {
       return { live: false, reason: `redirected to ${finalUrl}, a different posting than ${redirect.id}` };
     }
-    // A careers page reached from ?gh_jid=123 that no longer names the posting in its URL is a listing; only the id itself on the page is evidence the job is still there.
+    // A page reached from a posting id that its URL no longer names is a listing; only the id itself on the page is evidence the job is still there.
     if (redirect?.outcome === "dropped" && !mentionsId(body, redirect.id)) {
       const flat = body
         .replace(/<[^>]+>/g, " ")

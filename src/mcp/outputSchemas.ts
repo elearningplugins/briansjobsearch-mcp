@@ -36,6 +36,8 @@ const findJobsMetaShape = {
     returned: z.number(),
     /** Returned but not liveness-checked, because the host refused the check. */
     unverified_live: z.number(),
+    /** Fresh candidates left unchecked when the check budget ran out before the limit was met; absent otherwise. */
+    not_checked: z.number().optional(),
   }),
   /** Exactly which returned postings those were, so a client can mark those links unconfirmed. */
   unverified_urls: z.array(z.string()),
