@@ -1613,3 +1613,94 @@ test("every request connects through the guarded dispatcher unless a caller name
   await httpFetch("http://127.0.0.1:8080/search", { publicOnly: false, retries: 0 });
   assert.deepEqual(seen, [publicOnlyDispatcher, publicOnlyDispatcher, publicOnlyDispatcher, undefined]);
 });
+
+// Review finding 17: the per-request timer ended at headers, so a body that trickled in after them was bounded by nothing.
+
+/** A response whose headers arrive at once and whose body takes `bodyMs`, cancellable like a real stream. */
+function slowBody(bodyMs: number, onCancel?: () => void): Response {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      timer = setTimeout(() => {
+        controller.enqueue(new TextEncoder().encode("late"));
+        controller.close();
+      }, bodyMs);
+    },
+    cancel() {
+      clearTimeout(timer);
+      onCancel?.();
+    },
+  });
+  return new Response(stream, { status: 200 });
+}
+
+test("the per-request timeout covers the body, not just the headers", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async () => slowBody(1_000)) as typeof fetch;
+  const response = await httpFetch("https://slow-body.example/a", { retries: 0, timeoutMs: 10 });
+  const started = Date.now();
+  await assert.rejects(response.text(), (error: Error) => error.name === "TimeoutError");
+  assert.ok(Date.now() - started < 500, "rejected at the timeout, not when the body finally arrived");
+});
+
+test("a body read within the timeout is unaffected", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = (async () => slowBody(5)) as typeof fetch;
+  const response = await httpFetch("https://quick-body.example/a", { retries: 0, timeoutMs: 200 });
+  assert.equal(await response.text(), "late");
+});
+
+test("a body nobody reads is cancelled once the timeout passes, freeing its connection", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  let cancelled = false;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const response = slowBody(10_000, () => (cancelled = true));
+    init?.signal?.addEventListener("abort", () => void response.body?.cancel().catch(() => {}));
+    return response;
+  }) as typeof fetch;
+  await httpFetch("https://abandoned.example/a", { retries: 0, timeoutMs: 10 });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(cancelled, "the abandoned body was cancelled");
+});
+
+test("an unread 5xx body is cancelled before the retry", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  let cancels = 0;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls === 1) {
+      const stream = new ReadableStream({ cancel: () => void cancels++ });
+      return new Response(stream, { status: 503 });
+    }
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  const response = await httpFetch("https://flaky.example/a", { retries: 1 });
+  assert.equal(await response.text(), "ok");
+  assert.equal(cancels, 1, "the failed attempt's body did not hold its socket through the backoff");
+});
+
+test("httpText retries a body that stalls past the timeout", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  let calls = 0;
+  globalThis.fetch = (async () =>
+    ++calls === 1 ? slowBody(500) : new Response("fine", { status: 200 })) as typeof fetch;
+  const result = await httpText("https://stall-then-ok.example/a", { retries: 1, timeoutMs: 20 });
+  assert.equal(result.text, "fine");
+  assert.equal(calls, 2);
+});
