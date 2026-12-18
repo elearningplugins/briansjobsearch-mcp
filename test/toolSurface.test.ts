@@ -177,7 +177,8 @@ test("the descriptions admit that some returned links are unconfirmed", async ()
     for (const name of ["verify_jobs", "find_jobs"]) {
       const description = tools.find((t) => t.name === name)!.description ?? "";
       assert.ok(
-        /unverified_urls/.test(description),
+        // Either the per-job link_status or the meta list of unverified URLs names which links were not confirmed.
+        /link_status|unverified_urls/.test(description),
         `${name} must point at the field that says which links were not checked`,
       );
     }

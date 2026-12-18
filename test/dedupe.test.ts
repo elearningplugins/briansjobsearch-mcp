@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dedupe, collapseLocationSpread } from "../src/core/dedupe.js";
-import { normalizeUrl, fuzzyKey, jobId } from "../src/core/normalize.js";
+import { dedupe, dedupeExact, groupRequisitions, collapseLocationSpread } from "../src/core/dedupe.js";
+import { normalizeUrl, fuzzyKey, jobId, postingIdOf } from "../src/core/normalize.js";
 import type { Job } from "../src/core/types.js";
 
 function job(overrides: Partial<Job> = {}): Job {
@@ -247,4 +247,40 @@ test("a company named in the request is exempt from the location collapse", () =
   const out = collapseLocationSpread(jobs, undefined, ["bluelight consulting"]);
   assert.equal(out.collapsed, 0);
   assert.equal(out.jobs.length, 40, "asking for the company by name shows every location, as the warning promises");
+});
+
+test("exact dedupe keeps separate requisitions apart but still folds a mirror into its ATS copy", () => {
+  const a = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1" });
+  const b = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/2" });
+  const mirror = job({ source: "web", apply_url: "https://acme.com/careers/pm", freshness_confidence: "low" });
+  const out = dedupeExact([mirror, a, b]);
+  assert.deepEqual(out.map((j) => j.apply_url).sort(), [a.apply_url, b.apply_url].sort());
+  assert.ok(out.every((j) => !j.alternate_urls));
+});
+
+test("requisitions with different link statuses are never grouped into one row", () => {
+  const a = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/1", link_status: "confirmed" });
+  const b = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/2", link_status: "unconfirmed" });
+  assert.equal(groupRequisitions([a, b]).length, 2);
+});
+
+test("one Greenhouse posting at its board URL and at the employer's gh_jid page is one row with no alternate", () => {
+  const board = job({ apply_url: "https://job-boards.greenhouse.io/acme/jobs/4567890" });
+  const employer = job({ apply_url: "https://acme.com/careers/open-roles?gh_jid=4567890" });
+  const out = dedupe([board, employer]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0]!.alternate_urls, undefined, "a second address is not a second requisition");
+});
+
+test("the posting id is read from an identity parameter or the path", () => {
+  assert.equal(postingIdOf("https://acme.com/careers?gh_jid=123"), "123");
+  assert.equal(
+    postingIdOf("https://jobs.lever.co/acme/4f1c2b7e-8a9d-4c3b-9e2f-1a2b3c4d5e6f"),
+    "4f1c2b7e-8a9d-4c3b-9e2f-1a2b3c4d5e6f",
+  );
+  assert.equal(
+    postingIdOf("https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Austin/Senior-SDET_R123456"),
+    "123456",
+  );
+  assert.equal(postingIdOf("https://acme.com/careers/qa"), null, "no id means identity cannot be told apart");
 });

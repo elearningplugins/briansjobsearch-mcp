@@ -1,5 +1,5 @@
 import { getSource } from "./sources.js";
-import { fuzzyKey, normalizeUrl } from "./normalize.js";
+import { fuzzyKey, normalizeUrl, postingIdOf } from "./normalize.js";
 import type { Job } from "./types.js";
 
 /**
@@ -34,7 +34,8 @@ export function withAlternates(winner: Job, others: Job[]): Job {
   for (const url of winner.alternate_urls ?? []) consider(url);
   for (const other of others) {
     if (other === winner) continue;
-    if (firstParty(other) && firstParty(winner)) consider(other.apply_url);
+    // Only a separate requisition is an alternate; the same posting at a second address is just a duplicate.
+    if (!sameRequisition(winner, other)) consider(other.apply_url);
     for (const url of other.alternate_urls ?? []) consider(url);
   }
   const before = winner.alternate_urls ?? [];
@@ -106,7 +107,16 @@ export function collapseLocationSpread(
   return { jobs: jobs.filter((j) => !drop.has(j)), collapsed: drop.size, roles };
 }
 
-export function dedupe(jobs: Job[]): Job[] {
+/** True when two records can be the same posting: one link, or at least one of them a mirror or repost rather than its own requisition on the employer's ATS. */
+export function sameRequisition(a: Job, b: Job): boolean {
+  if (normalizeUrl(a.apply_url) === normalizeUrl(b.apply_url) || !(firstParty(a) && firstParty(b))) return true;
+  // One posting is often served at two first-party addresses, a board URL and the employer's page with gh_jid, so only two stated ids that differ prove two requisitions.
+  const [first, second] = [postingIdOf(a.apply_url), postingIdOf(b.apply_url)];
+  return !first || !second || first === second;
+}
+
+/** Merges only records of one posting: the same link, or a mirror or repost of an ATS posting. Separate requisitions with one label stay separate rows, so each can be checked on its own. */
+export function dedupeExact(jobs: Job[]): Job[] {
   const byUrl = new Map<string, Job>();
   for (const job of jobs) {
     const key = normalizeUrl(job.apply_url);
@@ -114,22 +124,44 @@ export function dedupe(jobs: Job[]): Job[] {
     if (!existing || better(job, existing)) byUrl.set(key, job);
   }
 
-  const byPosting = new Map<string, Job>();
+  const groups = new Map<string, Job[]>();
   for (const job of byUrl.values()) {
     // Without both fields a fuzzy key would collapse unrelated postings.
-    if (!job.company || !job.title) {
-      byPosting.set(`url:${normalizeUrl(job.apply_url)}`, job);
+    const key =
+      job.company && job.title ? fuzzyKey(job.company, job.title, job.location) : `url:${normalizeUrl(job.apply_url)}`;
+    const held = groups.get(key) ?? [];
+    groups.set(key, held);
+    const at = held.findIndex((other) => sameRequisition(other, job));
+    if (at < 0) {
+      held.push(job);
       continue;
     }
-    const key = fuzzyKey(job.company, job.title, job.location);
-    const existing = byPosting.get(key);
+    const [winner, loser] = better(job, held[at]!) ? [job, held[at]!] : [held[at]!, job];
+    held[at] = withAlternates(winner, [loser]);
+  }
+  return [...groups.values()].flat();
+}
+
+/** Folds separate requisitions with one label into a single row that links each of them; only rows with the same link status share one, so no link is shown with another's verification. */
+export function groupRequisitions(jobs: Job[]): Job[] {
+  const byLabel = new Map<string, Job>();
+  for (const job of jobs) {
+    const key =
+      job.company && job.title
+        ? `${fuzzyKey(job.company, job.title, job.location)}|${job.link_status ?? ""}`
+        : `url:${normalizeUrl(job.apply_url)}`;
+    const existing = byLabel.get(key);
     if (!existing) {
-      byPosting.set(key, job);
+      byLabel.set(key, job);
       continue;
     }
     const [winner, loser] = better(job, existing) ? [job, existing] : [existing, job];
-    byPosting.set(key, withAlternates(winner, [loser]));
+    byLabel.set(key, withAlternates(winner, [loser]));
   }
+  return [...byLabel.values()];
+}
 
-  return [...byPosting.values()];
+/** Both passes, for callers that check nothing per requisition in between. */
+export function dedupe(jobs: Job[]): Job[] {
+  return groupRequisitions(dedupeExact(jobs));
 }

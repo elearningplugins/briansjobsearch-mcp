@@ -1,7 +1,7 @@
 import { enrich } from "../enrich/index.js";
 import { log } from "../log.js";
 import { createProviderAsync, type SearchProvider } from "../providers/index.js";
-import { dedupe } from "./dedupe.js";
+import { dedupeExact, groupRequisitions } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
 import { RateLimitedError, BlockedError, TransientError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
@@ -467,7 +467,8 @@ async function runPipeline(
   // --- dedupe / freshness / liveness --------------------------------------
   // Board records carry an authoritative timestamp, so dedupe's authority rules
   // keep them over the search-derived copy of the same posting.
-  const deduped = dedupe([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter(
+  // Exact duplicates only here: requisitions sharing a label are grouped after each has passed its own checks.
+  const deduped = dedupeExact([...openJobs, ...boardJobs, ...vendorJobs, ...catalogJobs, ...wellfoundJobs]).filter(
     (job) => !excluded(job, input.exclude ?? []) && (input.remote === undefined || job.remote === input.remote),
   );
   const fresh = filterFreshness(deduped, freshnessHours, now);
@@ -502,10 +503,18 @@ async function runPipeline(
     warnings.push(`Dropped ${liveness.dead.length} posting(s) whose apply link no longer resolves to a live posting.`);
   }
 
-  const jobs = liveness.live.slice(0, limit);
   // The tool promises every apply_url was checked, so a posting the host refused to confirm has to say so rather than pass as verified.
   const blockedLive = new Set(liveness.blockedUrls);
-  const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
+  // Each job carries its own result, as verify_jobs does, so a report rendered from these marks what was not confirmed.
+  const jobs = groupRequisitions(
+    liveness.live.map((job): Job => ({
+      ...job,
+      link_status: deps.skipLiveness ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
+    })),
+  ).slice(0, limit);
+  const unverifiedUrls = jobs
+    .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
+    .filter((url) => blockedLive.has(url));
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(

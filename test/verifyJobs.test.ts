@@ -428,3 +428,64 @@ test("each returned posting says whether its link was confirmed, refused or not 
     ["unchecked", "unchecked"],
   );
 });
+
+// Staff review finding 1: requisitions sharing a company, title and location were grouped before the date and link checks, so whichever came first decided the outcome.
+
+/** Greenhouse postings that share one title, each with its own age and its own answer to the liveness fetch. */
+function stubTwins(postings: Record<string, { posted: string; live: number }>) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    const id = Object.keys(postings).find((key) => url.includes(key));
+    const posting = id ? postings[id] : undefined;
+    if (!posting) return new Response("", { status: 404 });
+    if (url.startsWith(GH)) {
+      return Response.json({
+        title: "Senior SDET",
+        company_name: "Acme",
+        absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+        location: { name: "Austin, TX" },
+        first_published: posting.posted,
+        content: "A job.",
+      });
+    }
+    if (posting.live !== 200) return new Response("", { status: posting.live });
+    return new Response("<h1>Senior SDET</h1> Apply now", { status: 200 });
+  }) as typeof fetch;
+}
+
+const twinUrl = (id: string) => `https://job-boards.greenhouse.io/acme/jobs/${id}`;
+
+/** Every returned link with its status, primary and alternates alike, sorted so order cannot matter. */
+function eligible(jobs: Array<{ apply_url: string; alternate_urls?: string[]; link_status?: string }>) {
+  return jobs
+    .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])].map((url) => `${url} ${job.link_status}`))
+    .sort();
+}
+
+for (const [label, postings] of [
+  ["a stale twin", { "501": { posted: hoursAgo(90), live: 200 }, "502": { posted: hoursAgo(2), live: 200 } }],
+  ["a dead twin", { "501": { posted: hoursAgo(3), live: 404 }, "502": { posted: hoursAgo(2), live: 200 } }],
+] as const) {
+  test(`${label} never hides the live requisition, whichever comes first`, async () => {
+    stubTwins(postings);
+    const forward = await verifyJobs({ urls: [twinUrl("501"), twinUrl("502")], freshness_hours: 24 });
+    const reverse = await verifyJobs({ urls: [twinUrl("502"), twinUrl("501")], freshness_hours: 24 });
+    assert.deepEqual(eligible(forward.jobs), [`${twinUrl("502")} confirmed`]);
+    assert.deepEqual(eligible(reverse.jobs), eligible(forward.jobs), "order changes nothing");
+  });
+}
+
+test("a refused check on one twin leaves each link with its own status, in either order", async () => {
+  stubTwins({ "501": { posted: hoursAgo(3), live: 429 }, "502": { posted: hoursAgo(2), live: 200 } });
+  const forward = await verifyJobs({ urls: [twinUrl("501"), twinUrl("502")], freshness_hours: 24 });
+  const reverse = await verifyJobs({ urls: [twinUrl("502"), twinUrl("501")], freshness_hours: 24 });
+  assert.deepEqual(eligible(forward.jobs), [`${twinUrl("501")} unconfirmed`, `${twinUrl("502")} confirmed`]);
+  assert.deepEqual(eligible(reverse.jobs), eligible(forward.jobs));
+});
+
+test("two live, confirmed twins are grouped into one row that keeps both links", async () => {
+  stubTwins({ "501": { posted: hoursAgo(3), live: 200 }, "502": { posted: hoursAgo(2), live: 200 } });
+  const result = await verifyJobs({ urls: [twinUrl("501"), twinUrl("502")], freshness_hours: 24 });
+  assert.equal(result.jobs.length, 1);
+  assert.deepEqual(eligible(result.jobs), [`${twinUrl("501")} confirmed`, `${twinUrl("502")} confirmed`]);
+});

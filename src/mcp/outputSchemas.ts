@@ -14,6 +14,8 @@ export const jobOutputShape = {
   apply_url: z.string(),
   snippet: z.string(),
   salary: z.string().nullable(),
+  link_status: z.enum(["confirmed", "unconfirmed", "unchecked"]).optional(),
+  alternate_urls: z.array(z.string()).optional(),
 };
 
 const jobSchema = z.object(jobOutputShape).passthrough();

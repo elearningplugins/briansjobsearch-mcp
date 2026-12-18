@@ -340,15 +340,23 @@ test("the payload cursor and the instruction beside it agree", async () => {
   assert.equal(Number(quoted[1]), page.next_cursor, "the instruction quotes the same cursor");
 });
 
-test("a second requisition with the same label is kept as an alternate link, not dropped", () => {
+test("a second requisition with the same label is its own row in the stream, not a duplicate", () => {
   const stream = new JobStream();
   stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
-  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/2" }));
+  const second = stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/2" }));
+  assert.equal(second.outcome, "added", "grouping for display happens after each requisition is checked");
+  assert.deepEqual(
+    stream.jobs.map((j) => j.apply_url),
+    ["https://boards.greenhouse.io/acme/jobs/1", "https://boards.greenhouse.io/acme/jobs/2"],
+  );
+});
+
+test("a careers-page mirror still folds into the ATS posting it copies", () => {
+  const stream = new JobStream();
+  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  const mirror = stream.add(
+    job({ source: "web", apply_url: "https://acme.com/careers/qa", freshness_confidence: "low" }),
+  );
+  assert.notEqual(mirror.outcome, "added");
   assert.equal(stream.jobs.length, 1);
-  const held = stream.jobs[0]!;
-  assert.deepEqual([held.apply_url, ...(held.alternate_urls ?? [])].sort(), [
-    "https://boards.greenhouse.io/acme/jobs/1",
-    "https://boards.greenhouse.io/acme/jobs/2",
-  ]);
-  assert.ok(stream.revision > 0, "a client that read the first copy learns the row changed");
 });

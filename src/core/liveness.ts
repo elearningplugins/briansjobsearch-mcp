@@ -2,6 +2,7 @@ import { httpFetch, mapLimit, RateLimitedError, TransientError, BlockedError } f
 import { looksClosed } from "../enrich/page.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
+import { POSTING_ID_PARAMS, postingIdOf } from "./normalize.js";
 
 export interface LivenessVerdict {
   live: boolean;
@@ -27,11 +28,33 @@ function redirectedAway(from: string, to: string): boolean {
   }
 }
 
+/** The posting id a redirect dropped: named by an identity parameter on the way in and found nowhere in the URL it landed on. */
+function lostPostingId(from: string, to: string): string | null {
+  try {
+    const before = new URL(from);
+    const named = [...before.searchParams].some(([key]) => POSTING_ID_PARAMS.includes(key.toLowerCase()));
+    if (!named) return null;
+    const id = postingIdOf(from);
+    if (!id) return null;
+    return postingIdOf(to) === id || to.toLowerCase().includes(id) ? null : id;
+  } catch {
+    return null;
+  }
+}
+
+/** True when a page still shows the posting: its id, or its title, appears in the text. */
+function showsPosting(text: string, id: string, title?: string): boolean {
+  const flat = text.replace(/\s+/g, " ").toLowerCase();
+  if (flat.includes(id.toLowerCase())) return true;
+  const wanted = title?.replace(/\s+/g, " ").trim().toLowerCase();
+  return Boolean(wanted && wanted.length >= 4 && flat.includes(wanted));
+}
+
 /**
  * Confirms a posting is still open. A returned job that 404s is worse than a
  * job we never returned, so anything we cannot confirm is dropped.
  */
-export async function checkLiveness(url: string): Promise<LivenessVerdict> {
+export async function checkLiveness(url: string, title?: string): Promise<LivenessVerdict> {
   try {
     const response = await httpFetch(url, {
       headers: { accept: "text/html" },
@@ -60,6 +83,11 @@ export async function checkLiveness(url: string): Promise<LivenessVerdict> {
     }
 
     const body = (await response.text()).slice(0, 60_000);
+    // A careers page reached from ?gh_jid=123 that no longer names the posting is a listing, not the job, even though the path did not change.
+    const lost = lostPostingId(url, finalUrl);
+    if (lost && !showsPosting(body.replace(/<[^>]+>/g, " "), lost, title)) {
+      return { live: false, reason: `redirected to ${finalUrl}, which no longer shows posting ${lost}` };
+    }
     if (looksClosed(body.replace(/<[^>]+>/g, " "))) {
       return { live: false, reason: "page says the posting is closed" };
     }
@@ -93,7 +121,7 @@ export interface LivenessResult {
 
 /** Checks a batch with bounded concurrency. */
 export async function filterLive(jobs: Job[], concurrency = 6): Promise<LivenessResult> {
-  const verdicts = await mapLimit(jobs, concurrency, (job) => checkLiveness(job.apply_url));
+  const verdicts = await mapLimit(jobs, concurrency, (job) => checkLiveness(job.apply_url, job.title));
   const live: Job[] = [];
   const dead: Array<{ job: Job; reason: string }> = [];
 
