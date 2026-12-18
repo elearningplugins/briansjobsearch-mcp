@@ -594,3 +594,38 @@ test("the search that produced a report is shown on it, escaped", () => {
   assert.match(html, /id="query">Search: QA &lt;remote&gt; &amp; US</);
   assert.doesNotMatch(renderReport({ jobs: [job()], now: NOW }), /id="query"/);
 });
+
+test("a row grouping several requisitions links each of them", () => {
+  const html = renderReport({
+    jobs: [
+      job({ alternate_urls: ["https://boards.greenhouse.io/acme/jobs/2", "https://boards.greenhouse.io/acme/jobs/3"] }),
+    ],
+    now: NOW,
+    title: "QA",
+    window: "all",
+  });
+  assert.match(html, /Also posted/);
+  assert.match(html, /href="https:\/\/boards\.greenhouse\.io\/acme\/jobs\/2"/);
+  assert.match(html, /href="https:\/\/boards\.greenhouse\.io\/acme\/jobs\/3"/);
+});
+
+test("an alternate link that is not a web address is left out of the report", () => {
+  const html = renderReport({
+    jobs: [job({ alternate_urls: ["javascript:alert(1)"] })],
+    now: NOW,
+    title: "QA",
+    window: "all",
+  });
+  assert.doesNotMatch(html, /javascript:alert/);
+  assert.doesNotMatch(html, /Also posted/);
+});
+
+test("alternate links sit above the card-wide title link so they can be clicked", () => {
+  const html = renderReport({
+    jobs: [job({ alternate_urls: ["https://boards.greenhouse.io/acme/jobs/2"] })],
+    now: NOW,
+    title: "QA",
+    window: "all",
+  });
+  assert.match(html, /\.also a \{[^}]*position: relative;[^}]*z-index: 1/);
+});

@@ -19,6 +19,8 @@ export interface Job {
   snippet: string;
   /** Pay as the posting states it, verbatim — "$135,000-$170,000", "€70K - €95K", "$35 - $42 per hour". */
   salary: string | null;
+  /** Other first-party postings with the same company, title and location: grouped as suspected duplicates, but possibly separate requisitions. */
+  alternate_urls?: string[];
 }
 
 export interface FindJobsInput {

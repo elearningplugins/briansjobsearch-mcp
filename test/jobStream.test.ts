@@ -338,3 +338,16 @@ test("the payload cursor and the instruction beside it agree", async () => {
   const quoted = /since: (\d+)/.exec(page.next_step)!;
   assert.equal(Number(quoted[1]), page.next_cursor, "the instruction quotes the same cursor");
 });
+
+test("a second requisition with the same label is kept as an alternate link, not dropped", () => {
+  const stream = new JobStream();
+  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/1" }));
+  stream.add(job({ apply_url: "https://boards.greenhouse.io/acme/jobs/2" }));
+  assert.equal(stream.jobs.length, 1);
+  const held = stream.jobs[0]!;
+  assert.deepEqual([held.apply_url, ...(held.alternate_urls ?? [])].sort(), [
+    "https://boards.greenhouse.io/acme/jobs/1",
+    "https://boards.greenhouse.io/acme/jobs/2",
+  ]);
+  assert.ok(stream.revision > 0, "a client that read the first copy learns the row changed");
+});

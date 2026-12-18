@@ -204,6 +204,8 @@ a.title { font-weight: 600; color: var(--linktext); display: inline-block; margi
 a.title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 a.title:hover { text-decoration: underline; }
 .meta { color: var(--text-light); font-size: .85rem; }
+/* Alternate requisition links sit above the stretched title link, like the checkbox, so each opens its own posting. */
+.also a { position: relative; z-index: 1; color: var(--linktext); }
 .meta .company { color: var(--text); font-weight: 600; }
 .meta .age { color: var(--text-light); }
 .tag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -311,6 +313,12 @@ function jobRow(job: Job, now: number): string {
   // as a duplicate.
   const snippet = job.snippet && job.snippet.trim() ? `<p class="snippet">${esc(trimSnippet(job.snippet))}</p>` : "";
 
+  // Other requisitions grouped under this label, each still reachable; anything but a web address is dropped.
+  const alternates = (job.alternate_urls ?? []).filter(isWebUrl);
+  const also = alternates.length
+    ? `<div class="meta also">Also posted: ${alternates.map((url, i) => `<a href="${esc(url)}" target="_blank" rel="noopener">posting ${i + 2}</a>`).join(", ")}</div>`
+    : "";
+
   // A job passed without an id is keyed by its link, so two of them never share one reviewed tick.
   return `      <li class="job" data-id="${esc(job.id || job.apply_url)}" data-age="${Number.isFinite(ageHours) ? String(ageHours) : ""}">
         <input type="checkbox" aria-label="Mark reviewed">
@@ -318,6 +326,7 @@ function jobRow(job: Job, now: number): string {
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
           <div class="meta"><span class="company">${esc(job.company || "Employer not named")}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
           ${snippet}
+          ${also}
           <div class="tag-row">${arrangement}${engagementBadge}${confidence}</div>
         </div>
         <div class="job-side">

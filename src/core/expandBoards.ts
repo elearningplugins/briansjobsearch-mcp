@@ -2881,12 +2881,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // A role repeated across dozens of cities is one opening advertised widely,
   // and left alone it crowds real employers out of any capped answer. Said
   // out loud rather than done quietly: the rows are gone from the results.
-  const spread = collapseLocationSpread(unique);
+  const spread = collapseLocationSpread(unique, undefined, input.companies ?? []);
   if (spread.collapsed > 0) {
     warnings.push(
       `Collapsed ${spread.collapsed} posting(s) of ${spread.roles.length} role(s) advertised in more ` +
         `than ${LOCATION_SPREAD_MAX} locations each, to one row apiece: ${spread.roles.slice(0, 3).join("; ")}` +
-        `${spread.roles.length > 3 ? ", …" : ""}. Ask for that company by name to see every location.`,
+        `${spread.roles.length > 3 ? ", …" : ""}. Name the company in companies to see every location.`,
     );
   }
 
