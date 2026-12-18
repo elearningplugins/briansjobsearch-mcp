@@ -5,7 +5,7 @@ import { classifyWorkplace } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
-import { dedupe } from "./dedupe.js";
+import { dedupe, dedupeExact } from "./dedupe.js";
 import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
 import { currentDeadline, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
@@ -178,6 +178,8 @@ export interface VendorSearchInput {
   widen_roles?: boolean;
   /** Give up after this many milliseconds and return what has been found. */
   budget_ms?: number;
+  /** False for internal callers that check each posting themselves, so same-labelled requisitions are not grouped before those checks. */
+  group_requisitions?: boolean;
 }
 
 export interface VendorSearchDeps {
@@ -433,7 +435,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const uniqueBoards = [...new Map(boards.map((b) => [`${b.source}:${b.token}`, b])).values()];
   if (uniqueBoards.length) record(uniqueBoards.map((b) => ({ ...b, name: "" })));
 
-  const unique = dedupe(jobs);
+  const unique = input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
   // Pay, for the postings actually returned.
   const returned = unique.slice(0, limit);

@@ -1,0 +1,5 @@
+---
+"briansjobsearch-mcp": patch
+---
+
+Each requisition keeps its own identity until it has passed its own checks. Board and index readers no longer group same-labelled requisitions before `find_jobs` and the background sweep check them, so a dead posting can no longer hide a live one or ride along as an unchecked alternate; `expand_boards` still groups them for display. Workable `apply.workable.com` links are recognised as Workable and identified by their shortcode, and two first-party links count as one posting only when both state the same id, so pay can no longer move from one Workable job to another and `verify_jobs` no longer depends on submission order. `render_report` with a `sweep_id` keeps the submitted links, alternates, pay and link status, and only fills in pay the sweep found for the same link; jobs without a `link_status` are marked as not checked. A redirect to a different posting id is now closed even when the title matches, and a listing page that shows only the title is unconfirmed rather than live.

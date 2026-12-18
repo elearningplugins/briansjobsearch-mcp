@@ -1,7 +1,15 @@
 /** One logical posting, published once, whichever leg found it. */
 import { authority, sameRequisition, withAlternates } from "./dedupe.js";
-import { fuzzyKeyOrNull, normalizeUrl } from "./normalize.js";
+import { fuzzyKeyOrNull, normalizeUrl, postingIdOf } from "./normalize.js";
 import type { Job } from "./types.js";
+
+/** True when two records are provably one posting: the same link, a link held as an alternate, or two links stating the same id. */
+function provenSame(held: Job, job: Job): boolean {
+  const url = normalizeUrl(job.apply_url);
+  if (normalizeUrl(held.apply_url) === url) return true;
+  const id = postingIdOf(job.apply_url);
+  return Boolean(id && id === postingIdOf(held.apply_url));
+}
 
 /** Ties break toward a real timestamp, then a longer snippet — as dedupe does. */
 function better(candidate: Job, incumbent: Job): boolean {
@@ -119,8 +127,8 @@ export class JobStream {
       .find((slot) => slot !== undefined);
     const held = at === undefined ? null : this.slots[at];
     if (at === undefined || !held) return undefined;
-    // Pay belongs to one requisition: a label match with a different requisition is not this job.
-    if (!sameRequisition(held, job)) return undefined;
+    // Pay belongs to one requisition, so it moves only onto the same link or a link stating the same id; a label match proves neither.
+    if (!sameRequisition(held, job) || !provenSame(held, job)) return undefined;
     // The stream may hold a better copy from another leg, so only the pay is carried across, and never over pay already stated.
     const next = held === job ? job : held.salary || !job.salary ? held : { ...held, salary: job.salary };
     if (next === held && held !== job) return undefined;

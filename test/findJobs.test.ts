@@ -436,6 +436,8 @@ test("the caller's window and filters reach the index rather than being applied 
     widen_roles: true,
     budget_ms: 8_000,
     limit: 50,
+    // Grouped only after liveness, so a dead requisition cannot hide a live one.
+    group_requisitions: false,
   });
 });
 

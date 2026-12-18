@@ -56,7 +56,8 @@ export const SOURCES: SourceDef[] = [
   {
     slug: "workable",
     label: "Workable",
-    domains: ["jobs.workable.com"],
+    // Postings live on apply.workable.com; jobs.workable.com is the cross-employer index.
+    domains: ["jobs.workable.com", "apply.workable.com"],
     siteClause: "site:jobs.workable.com",
     structured: true,
   },
