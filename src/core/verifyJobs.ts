@@ -250,7 +250,10 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
     warnings.push("Liveness checking was disabled; these links have not been confirmed to still work.");
   }
 
-  const jobs = live.slice(0, limit);
+  const jobs = live.slice(0, limit).map((job): Job => ({
+    ...job,
+    link_status: !requireLive ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
+  }));
   // Counted against what is actually returned, because the limit can cut away the very postings the host refused to confirm.
   const unverifiedUrls = jobs.filter((job) => blockedLive.has(job.apply_url)).map((job) => job.apply_url);
   const unverifiedLive = unverifiedUrls.length;

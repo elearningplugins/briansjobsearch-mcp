@@ -228,3 +228,10 @@ test("a report built from a sweep uses the sweep's final copy of each job", () =
   assert.equal(merged.jobs.length, 3, "jobs from outside the sweep stay");
   assert.equal(merged.updated, 1);
 });
+
+test("the sweep's final copy keeps the link status verify_jobs gave the caller's copy", () => {
+  const final = [job(1, { salary: "$100,000" })];
+  const merged = reconcileWithSweep([job(1, { link_status: "unconfirmed" })], final);
+  assert.equal(merged.jobs[0]?.salary, "$100,000");
+  assert.equal(merged.jobs[0]?.link_status, "unconfirmed");
+});

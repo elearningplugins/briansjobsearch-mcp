@@ -10,9 +10,11 @@ export function reconcileWithSweep(jobs: Job[], final: Job[]): { jobs: Job[]; up
     const match = jobKeys(job)
       .map((key) => byKey.get(key))
       .find((found) => found !== undefined);
-    if (!match || match === job || JSON.stringify(match) === JSON.stringify(job)) return job;
+    // The sweep never checks links, so what verify_jobs found about this one stays with it.
+    const merged = job.link_status && !match?.link_status && match ? { ...match, link_status: job.link_status } : match;
+    if (!merged || merged === job || JSON.stringify(merged) === JSON.stringify(job)) return job;
     updated++;
-    return match;
+    return merged;
   });
   return { jobs: out, updated };
 }
