@@ -39,6 +39,17 @@ const HTML_NAME = /^[A-Za-z0-9_][A-Za-z0-9 _.-]{0,122}\.html$/i;
 /** O_NOFOLLOW where the platform has it, so the final open never follows a link even if one appears after the checks. */
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 
+/** True when anything, a dangling link included, already occupies the path. */
+function existsAsAnything(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /** Creates the report root if needed, owner-only, and returns its real path; the root itself may be a link, nothing beneath it may. */
 function prepareRoot(root: string): string {
   mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -87,6 +98,10 @@ function descend(root: string, folders: string[]): string {
 
 /** Creates `file` exclusively, owner-only, and writes `html`; an existing file or link of that name is never touched. */
 function createExclusive(file: string, html: string): void {
+  // Windows has no O_NOFOLLOW, and an exclusive create there follows a dangling link planted at the target, so anything already at the path is refused first.
+  if (!NOFOLLOW && existsAsAnything(file)) {
+    throw new ReportPathError(`A file already exists at ${file}; reports never overwrite, so choose another path`);
+  }
   let fd: number;
   try {
     fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, 0o600);

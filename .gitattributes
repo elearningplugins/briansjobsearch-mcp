@@ -1,0 +1,5 @@
+# Checked out with LF everywhere, Windows included: generated README sections and source scans compare text byte for byte.
+* text=auto eol=lf
+*.gz binary
+*.png binary
+*.jpg binary

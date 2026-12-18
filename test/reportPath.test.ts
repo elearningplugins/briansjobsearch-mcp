@@ -27,7 +27,7 @@ function withEnv<T>(env: { dir?: string; arbitrary?: string }, fn: () => T): T {
 }
 
 test("a default report lands under the report directory, readable only by its owner", () => {
-  const dir = realpathSync(tempDir("bjs-report-"));
+  const dir = realpathSync.native(tempDir("bjs-report-"));
   const path = withEnv({ dir }, () => writeReport(undefined, "QA jobs", "<html>1</html>"));
   assert.ok(path.startsWith(dir));
   assert.match(path, /bjs-qa-jobs-.*\.html$/);
@@ -36,7 +36,7 @@ test("a default report lands under the report directory, readable only by its ow
 });
 
 test("two reports with the same title in the same second get different files", () => {
-  const dir = realpathSync(tempDir("bjs-report-"));
+  const dir = realpathSync.native(tempDir("bjs-report-"));
   const [a, b] = withEnv({ dir }, () => [writeReport(undefined, "QA", "<a>"), writeReport(undefined, "QA", "<b>")]);
   assert.notEqual(a, b);
   assert.equal(readFileSync(a, "utf8"), "<a>");
@@ -44,14 +44,14 @@ test("two reports with the same title in the same second get different files", (
 });
 
 test("a report directory that does not exist yet is created, privately", () => {
-  const dir = join(realpathSync(tempDir("bjs-report-")), "new", "reports");
+  const dir = join(realpathSync.native(tempDir("bjs-report-")), "new", "reports");
   const path = withEnv({ dir }, () => writeReport(undefined, "QA", "<html>"));
   assert.ok(path.startsWith(dir));
   if (POSIX) assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
 
 test("an empty title still names the file", () => {
-  const dir = realpathSync(tempDir("bjs-report-"));
+  const dir = realpathSync.native(tempDir("bjs-report-"));
   assert.match(
     withEnv({ dir }, () => writeReport(undefined, "!!!", "<html>")),
     /bjs-jobs-/,
@@ -59,7 +59,7 @@ test("an empty title still names the file", () => {
 });
 
 test("a relative path under the report directory is allowed", () => {
-  const dir = realpathSync(tempDir("bjs-report-"));
+  const dir = realpathSync.native(tempDir("bjs-report-"));
   const path = withEnv({ dir }, () => writeReport("nested/out.html", undefined, "<html>"));
   assert.equal(path, join(dir, "nested", "out.html"));
 });
@@ -70,7 +70,7 @@ test("traversal out of the report directory is refused", () => {
 });
 
 test("an existing file is never overwritten", () => {
-  const dir = realpathSync(tempDir("bjs-report-"));
+  const dir = realpathSync.native(tempDir("bjs-report-"));
   writeFileSync(join(dir, "keep.html"), "original");
   assert.throws(() => withEnv({ dir }, () => writeReport("keep.html", undefined, "replacement")), ReportPathError);
   assert.equal(readFileSync(join(dir, "keep.html"), "utf8"), "original");
@@ -110,7 +110,7 @@ test("only .html files are written", () => {
 });
 
 test("arbitrary paths are written when opted in, still exclusively and still as .html", () => {
-  const dir = realpathSync(tempDir("bjs-arb-"));
+  const dir = realpathSync.native(tempDir("bjs-arb-"));
   const prevCwd = process.cwd();
   try {
     process.chdir(dir);
@@ -130,7 +130,7 @@ test("arbitrary paths are written when opted in, still exclusively and still as 
 });
 
 test("the configured report directory may itself be a link", () => {
-  const real = realpathSync(tempDir("bjs-real-"));
+  const real = realpathSync.native(tempDir("bjs-real-"));
   const holder = tempDir("bjs-holder-");
   const link = join(holder, "reports");
   symlinkSync(real, link);

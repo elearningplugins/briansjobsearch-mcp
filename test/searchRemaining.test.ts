@@ -19,13 +19,16 @@ import type { SweepView } from "../src/core/sweepJobs.js";
 
 /** Regression tests for the remaining parts of review findings 12, 14, 16 and 18. */
 
+/** Fixed, so two copies of one job built a millisecond apart are still identical. */
+const POSTED = new Date(Date.now() - 3_600_000).toISOString();
+
 const job = (n: number, extra: Partial<Job> = {}): Job => ({
   id: `j${n}`,
   title: `Engineer ${n}`,
   company: `Company ${n}`,
   location: "Remote",
   remote: true,
-  posted_at: new Date().toISOString(),
+  posted_at: POSTED,
   freshness_confidence: "high",
   source: "greenhouse",
   apply_url: `https://job-boards.greenhouse.io/c${n}/jobs/${n}`,
