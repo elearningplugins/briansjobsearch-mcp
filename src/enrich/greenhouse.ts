@@ -1,4 +1,5 @@
 import { httpFetch } from "../core/http.js";
+import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
 /** boards/job-boards.greenhouse.io/<token>/jobs/<id>, or an embed with ?gh_jid=<id>. */
@@ -42,7 +43,9 @@ export async function enrichGreenhouse(url: string): Promise<EnrichedFields | nu
 
   const job = (await response.json()) as GreenhouseJob;
   if (!job.title) return null;
-  const posted = job.first_published ?? job.updated_at ?? null;
+  // updated_at moves on every edit; reading it as the publish date made a years-old posting look new.
+  const posted = job.first_published ?? null;
+  const description = textFromHtml(job.content ?? "");
 
   return {
     title: job.title,
@@ -51,7 +54,9 @@ export async function enrichGreenhouse(url: string): Promise<EnrichedFields | nu
     posted_at: posted ? new Date(posted).toISOString() : null,
     freshness_confidence: posted ? "high" : "low",
     apply_url: job.absolute_url ?? url,
-    snippet: textFromHtml(job.content ?? "").slice(0, 400),
+    snippet: description.slice(0, 400),
+    // Read from the whole description before the snippet is cut: pay is usually stated at the end.
+    salary: extractSalary(description) || null,
     source: "greenhouse",
   };
 }

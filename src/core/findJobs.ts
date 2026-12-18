@@ -420,6 +420,7 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         // Raw, not widened: expand_boards widens for itself, and widening an already-widened list is not idempotent.
         roles,
+        role_breadth: input.role_breadth,
         exclude: input.exclude,
         remote: input.remote,
         limit: Math.max(limit * 2, 50),

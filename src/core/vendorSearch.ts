@@ -305,6 +305,8 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
       const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
       // An undated posting is still an opening; it comes back flagged rather than dropped, and only a *dated* one can be ruled out by the window.
       if (!Number.isNaN(stamp) && stamp < cutoff) continue;
+      // A release date more than an hour ahead is a broken feed, not a very fresh job, as expand_boards already treats it.
+      if (!Number.isNaN(stamp) && stamp > now() + 3_600_000) continue;
       if (input.remote === false && job.remote) continue;
       if (input.remote === true && !job.remote) continue;
       const haystack = `${job.title} ${job.company}`.toLowerCase();
