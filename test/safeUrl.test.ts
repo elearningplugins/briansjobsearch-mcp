@@ -164,18 +164,30 @@ test("property: a plain subdomain of the platform's own domain is accepted witho
   );
 });
 
+/** Listens, rejecting on a bind failure such as EPERM in a sandbox, so a restricted runner fails at once with the cause rather than hanging. */
+function listen(server: Server, host: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+}
+
 describe("the guarded dispatcher checks addresses as each socket opens", () => {
   let server: Server;
   let port = 0;
   before(async () => {
     server = createServer((_request, response) => response.end("inside"));
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await listen(server, "127.0.0.1");
     port = (server.address() as AddressInfo).port;
     setAllowedPortsForTests([port]);
   });
   after(async () => {
     setAllowedPortsForTests(null);
-    await new Promise((resolve) => server.close(resolve));
+    // Closed only if it started, since close() on a server that never listened would wait for nothing.
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
   });
 
   test("the local server answers without the guard, so a refusal below is the guard's", async () => {
@@ -492,7 +504,7 @@ test("the guarded dispatcher refuses a private IPv6 literal on an allowed port",
 
 test("the guarded dispatcher refuses a service bound to the unspecified address, by literal and by name", async () => {
   const server = createServer((_request, response) => response.end("LOCAL"));
-  await new Promise<void>((resolve) => server.listen(0, "::", resolve));
+  await listen(server, "::");
   const port = (server.address() as AddressInfo).port;
   setAllowedPortsForTests([port]);
   try {

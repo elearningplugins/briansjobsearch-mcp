@@ -524,12 +524,7 @@ async function runPipeline(
     .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
     .filter((url) => blockedLive.has(url));
   const unverifiedLive = unverifiedUrls.length;
-  if (unverifiedLive) {
-    warnings.push(
-      `${unverifiedLive} of the returned posting(s) could not be liveness-checked, because the host refused the check or the link redirected to a page that shows the title but not the posting: ` +
-        `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`,
-    );
-  }
+  if (unverifiedLive) warnings.push(unverifiedWarning(unverifiedUrls));
   if (!jobs.length) warnings.push("No live postings matched this search in the requested window.");
 
   return {
@@ -581,24 +576,48 @@ function emptyResult(
 
 const resultBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value, null, 2), "utf8");
 
-/** Trims a find_jobs answer to fit the response cap, lowest-ranked jobs first and then warnings, so a started sweep's id always reaches the caller; null when even the minimum does not fit. */
+/** The warning naming returned links that were not confirmed, built from exactly the links an answer carries. */
+export function unverifiedWarning(urls: string[]): string {
+  return (
+    `${urls.length} of the returned posting(s) could not be liveness-checked, because the host refused the check or the link redirected to a page that shows the title but not the posting: ` +
+    `${urls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`
+  );
+}
+
+/** Trims a find_jobs answer to fit the response cap, keeping the most jobs that fit with every count, link list and warning recomputed from what is kept, so a started sweep's id always reaches the caller; null when even no jobs do not fit. */
 export function fitFindJobs(result: FindJobsResult, maxBytes: number): FindJobsResult | null {
   if (resultBytes(result) <= maxBytes) return result;
-  const out: FindJobsResult = {
-    ...result,
-    jobs: [...result.jobs],
-    warnings: [...result.warnings],
-    meta: { ...result.meta },
+  const unverified = new Set(result.meta.unverified_urls);
+  const oldNotice = result.meta.unverified_urls.length ? unverifiedWarning(result.meta.unverified_urls) : null;
+  const others = result.warnings.filter((w) => w !== oldNotice);
+  // The answer with only its first `kept` jobs and `warningCount` of the other warnings, every derived field rebuilt from those jobs.
+  const build = (kept: number, warningCount: number): FindJobsResult => {
+    const jobs = result.jobs.slice(0, kept);
+    const omitted = result.jobs.length - kept;
+    const urls = jobs
+      .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
+      .filter((url) => unverified.has(url));
+    const notice =
+      `${omitted} job(s) were left off this answer to fit the ${maxBytes}-byte response size limit. ` +
+      `Raise BJS_MAX_TOOL_RESULT_BYTES or narrow the search to see them${result.meta.sweep ? `, or poll sweep_results for sweep ${result.meta.sweep.id}` : ""}.`;
+    return {
+      ...result,
+      jobs,
+      warnings: [notice, ...(urls.length ? [unverifiedWarning(urls)] : []), ...others.slice(0, warningCount)],
+      meta: {
+        ...result.meta,
+        counts: { ...result.meta.counts, returned: jobs.length, unverified_live: urls.length },
+        unverified_urls: urls,
+        omitted_jobs: omitted,
+      },
+    };
   };
-  const note = () =>
-    `${out.meta.omitted_jobs} job(s) were left off this answer to fit the response size limit. Pass a lower limit${out.meta.sweep ? `, or poll sweep_results for sweep ${out.meta.sweep.id}` : ""} to see them.`;
-  while (resultBytes(out) > maxBytes && out.jobs.length) {
-    out.jobs.pop();
-    out.meta.omitted_jobs = (out.meta.omitted_jobs ?? 0) + 1;
+  // Most jobs first; for each, as many warnings as fit, so a larger cap never fits fewer jobs than a smaller one.
+  for (let kept = result.jobs.length - 1; kept >= 0; kept--) {
+    for (let warningCount = others.length; warningCount >= 0; warningCount--) {
+      const candidate = build(kept, warningCount);
+      if (resultBytes(candidate) <= maxBytes) return candidate;
+    }
   }
-  if (out.meta.omitted_jobs) out.warnings.unshift(note());
-  // The omission note and the sweep note come first, so they survive the cut.
-  while (resultBytes(out) > maxBytes && out.warnings.length > 1) out.warnings.pop();
-  if (out.meta.omitted_jobs) out.warnings[0] = note();
-  return resultBytes(out) <= maxBytes ? out : null;
+  return null;
 }
