@@ -523,16 +523,20 @@ test("a successful response clears the host's cool-off", async () => {
 function concurrencyRecorder(delayMs = 20) {
   const inFlight = new Map<string, number>();
   const peak = new Map<string, number>();
+  // Across every host, so overlap is measured directly rather than inferred from a wall clock a slow runner can stretch.
+  const total = { now: 0, peak: 0 };
   const stub = (async (input: RequestInfo | URL) => {
     const host = new URL(urlOf(input)).hostname;
     const now = (inFlight.get(host) ?? 0) + 1;
     inFlight.set(host, now);
     peak.set(host, Math.max(peak.get(host) ?? 0, now));
+    total.peak = Math.max(total.peak, ++total.now);
     await new Promise((r) => setTimeout(r, delayMs));
+    total.now--;
     inFlight.set(host, (inFlight.get(host) ?? 1) - 1);
     return new Response("ok", { status: 200 });
   }) as typeof fetch;
-  return { stub, peak };
+  return { stub, peak, total };
 }
 
 async function withHostLimit<T>(limit: string, run: () => Promise<T>): Promise<T> {
@@ -575,18 +579,16 @@ test("a slow host does not hold up a different one", async (t) => {
   t.after(() => {
     globalThis.fetch = original;
   });
-  const { stub, peak } = concurrencyRecorder(30);
+  const { stub, peak, total } = concurrencyRecorder(30);
   globalThis.fetch = stub;
 
   await withHostLimit("1", async () => {
-    const started = Date.now();
     await Promise.all([
       httpFetch("https://one.example/a", { retries: 0 }),
       httpFetch("https://two.example/a", { retries: 0 }),
       httpFetch("https://three.example/a", { retries: 0 }),
     ]);
-    // Serialised these would cost 90ms; in parallel across hosts, about 30.
-    assert.ok(Date.now() - started < 75, `three hosts ran concurrently (${Date.now() - started}ms)`);
+    assert.equal(total.peak, 3, "three hosts were in flight at once");
   });
   for (const host of ["one.example", "two.example", "three.example"]) {
     assert.equal(peak.get(host), 1, host);
