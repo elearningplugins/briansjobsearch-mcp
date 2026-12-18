@@ -767,3 +767,39 @@ test("a tool call with more argument elements than the server accepts is refused
     await close();
   }
 });
+
+// Review finding 17: scan_site and expand_career_page ran on regardless when the client cancelled the call.
+for (const [name, args] of [
+  ["scan_site", { sites: ["cancel-me.example"] }],
+  ["expand_career_page", { urls: ["https://cancel-me.example/careers"] }],
+] as const) {
+  test(`cancelling the ${name} call aborts the requests it has in flight`, async (t) => {
+    const original = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = original;
+    });
+    let sawAbort = false;
+    let started!: () => void;
+    const inFlight = new Promise<void>((resolve) => (started = resolve));
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        started();
+        init?.signal?.addEventListener("abort", () => {
+          sawAbort = true;
+          reject(init.signal!.reason);
+        });
+      })) as typeof fetch;
+    const { client, close } = await connect();
+    try {
+      const controller = new AbortController();
+      const call = client.callTool({ name, arguments: args }, undefined, { signal: controller.signal });
+      await inFlight;
+      controller.abort();
+      await call.catch(() => undefined);
+      for (let i = 0; i < 50 && !sawAbort; i++) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(sawAbort, "the request in flight saw the client's cancellation");
+    } finally {
+      await close();
+    }
+  });
+}
