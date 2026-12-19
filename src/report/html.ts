@@ -1,6 +1,7 @@
 import type { Job } from "../core/types.js";
 import { normalizeUrl } from "../core/normalize.js";
 import { SITE_CSS } from "./siteCss.js";
+import { isDayOnly } from "../core/isoDate.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
 import { locationLabel, parseLocation } from "../core/location.js";
 
@@ -21,7 +22,7 @@ export function relativeAge(postedAt: string | null, now: number): string {
   const hours = (now - Date.parse(postedAt)) / 3_600_000;
   if (!Number.isFinite(hours)) return "date unknown";
   // A date with no time supports an age in days and nothing finer.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(postedAt)) {
+  if (isDayOnly(postedAt)) {
     const days = Math.floor(hours / 24);
     return days < 1 ? "today" : days === 1 ? "yesterday" : `${days}d ago`;
   }
@@ -109,22 +110,14 @@ export function snapWindow(requested: string | undefined): ReportWindow | undefi
   return (wider === undefined ? "all" : String(wider)) as ReportWindow;
 }
 
-/** How many of these jobs fall inside a window. */
-/**
- * A posting's age in hours, at the one precision both the count and the page
- * agree on.
- *
- * The dropdown counted on the exact age while the row carried `toFixed(1)`, so
- * a posting 1.04 hours old was excluded from "past hour" (1.04 > 1) and shown
- * by it (rounds to "1.0", which is <= 1). Every row inside that rounding band
- * appeared without being counted — a list of six under a heading saying four.
- * One rounding, used by both, cannot disagree with itself.
- */
+/** A posting's age in hours, rounded once for both the count and the page so they cannot disagree; a day with no time counts as at least 24, since it cannot show that a job went up in the past hour. */
 export function ageInHours(postedAt: string | null, now: number): number {
   const age = (now - Date.parse(postedAt ?? "")) / 3_600_000;
-  return Number.isFinite(age) ? Number(age.toFixed(3)) : Number.NaN;
+  if (!Number.isFinite(age)) return Number.NaN;
+  return Number((isDayOnly(postedAt) ? Math.max(24, age) : age).toFixed(3));
 }
 
+/** How many of these jobs fall inside a window. */
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {
   if (w === "all") return jobs.length;
   const olderThan = OLDER_THAN_HOURS[w];
@@ -157,8 +150,7 @@ export function pickWindow(jobs: Job[], now: number): ReportWindow {
   for (const w of ESCALATION) {
     const hours = Number(w);
     const found = jobs.some((job) => {
-      if (!job.posted_at) return false;
-      const age = (now - Date.parse(job.posted_at)) / 3_600_000;
+      const age = ageInHours(job.posted_at, now);
       return Number.isFinite(age) && age <= hours;
     });
     if (found) return w;

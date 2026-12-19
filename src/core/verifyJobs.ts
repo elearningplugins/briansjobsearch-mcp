@@ -2,6 +2,7 @@ import { enrich } from "../enrich/index.js";
 import type { ClosedReason } from "../enrich/types.js";
 import { log } from "../log.js";
 import { dedupeExact, groupRequisitions } from "./dedupe.js";
+import { currentDeadline } from "./deadline.js";
 import { filterFreshness } from "./freshness.js";
 import { mapLimit, withRequestCount, RateLimitedError, BlockedError, TransientError } from "./http.js";
 import { filterLive } from "./liveness.js";
@@ -50,6 +51,8 @@ export interface VerifyJobsResult {
     blocked_rate_limited: number;
     /** Network requests this call actually issued, counted where they are sent — retries and redirect hops included. */
     requests: number;
+    /** Postings the caller's time limit left unread. */
+    unread?: number;
     /** Returned but not liveness-checked, because the host refused the check. */
     unverified_live: number;
     /** How many of the refused liveness checks were a 429, so a caller can report rate limiting rather than a plain refusal. */
@@ -113,7 +116,17 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
     warnings.push(`Verified the first ${MAX_VERIFY_URLS} of ${normalized.length} URLs.`);
   }
   const safe: Array<{ url: string; title: string; snippet: string }> = [];
+  let unread = 0;
+  const outOfTime = () => currentDeadline()?.aborted === true;
+  const leftUnread = (url: string) => {
+    unread++;
+    rejected.push({ url, reason: "not read before the time limit; run verify_jobs on it again" });
+  };
   for (const candidate of candidates) {
+    if (outOfTime()) {
+      leftUnread(candidate.url);
+      continue;
+    }
     try {
       await assertPublicHttpUrl(candidate.url);
       safe.push(candidate);
@@ -122,15 +135,15 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       rejected.push({ url: candidate.url, reason });
     }
   }
-  if (safe.length !== candidates.length) {
-    warnings.push(`Rejected ${candidates.length - safe.length} URL(s) that failed outbound safety checks.`);
+  if (safe.length + unread !== candidates.length) {
+    warnings.push(`Rejected ${candidates.length - safe.length - unread} URL(s) that failed outbound safety checks.`);
   }
   if (normalized.length !== input.urls.length) {
     warnings.push(
       `Ignored ${input.urls.length - normalized.length} entr(ies) that were duplicates or not http(s) URLs.`,
     );
   }
-  if (!safe.length) {
+  if (!safe.length && !unread) {
     return empty(warnings.concat("No usable URLs were supplied."), rejected, 0, started);
   }
 
@@ -145,6 +158,15 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
   const enrichment = await withRequestCount(() =>
     mapLimit(examined, concurrency, async (candidate) => {
+      const notRead = {
+        job: null,
+        closed: undefined,
+        detail: undefined,
+        url: candidate.url,
+        blocked: false,
+        unread: true,
+      };
+      if (outOfTime()) return notRead;
       let fields;
       try {
         fields = await enrich({
@@ -157,10 +179,12 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         if (error instanceof RateLimitedError || error instanceof BlockedError || error instanceof TransientError) {
           blocked++;
           if (error instanceof RateLimitedError) blockedRateLimited++;
-          return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true };
+          return { job: null, closed: undefined, detail: undefined, url: candidate.url, blocked: true, unread: false };
         }
         throw error;
       }
+      // A page cut off mid-read comes back as the link alone, which is not a posting anyone read.
+      if (outOfTime()) return notRead;
       const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
       const job: Job = {
         id: jobId(fields.apply_url),
@@ -180,7 +204,14 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
         salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
       };
-      return { job, closed: fields.closed, detail: fields.closedDetail, url: candidate.url, blocked: false };
+      return {
+        job,
+        closed: fields.closed,
+        detail: fields.closedDetail,
+        url: candidate.url,
+        blocked: false,
+        unread: false,
+      };
     }),
   );
   const enriched = enrichment.result;
@@ -188,13 +219,19 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
 
   const open: Job[] = [];
   for (const entry of enriched) {
-    if (entry.blocked || !entry.job) {
+    if (entry.unread) leftUnread(entry.url);
+    else if (entry.blocked || !entry.job) {
       rejected.push({ url: entry.url, reason: "the host refused or failed the request; try again later" });
     } else if (entry.closed) rejected.push({ url: entry.url, reason: closedReason(entry.closed, entry.detail) });
     else if (!entry.job.title) rejected.push({ url: entry.url, reason: "no job posting could be read from the page" });
     else open.push(entry.job);
   }
 
+  if (unread) {
+    warnings.push(
+      `${unread} posting(s) were not read before the time limit, so this result is incomplete. They are not closed; run verify_jobs on them to check.`,
+    );
+  }
   if (blocked) {
     // Worth saying loudly: these postings are not gone, and a caller who reads the rejections as "dead" will wrongly drop live jobs.
     warnings.push(
@@ -265,7 +302,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(
-      `${unverifiedLive} of the returned posting(s) could not be confirmed, because the host refused the check, the page did not show the job, or the link redirected to a page that shows the title but not the posting: ` +
+      `${unverifiedLive} of the returned posting(s) could not be confirmed, because the host refused the check, time ran out, the page did not show the job, or the link redirected to a page that shows the title but not the posting: ` +
         `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their links are unconfirmed; retry later if you need certainty.`,
     );
   }
@@ -284,6 +321,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       blocked,
       blocked_rate_limited: blockedRateLimited,
       requests,
+      ...(unread ? { unread } : {}),
       unverified_live: unverifiedLive,
       unverified_rate_limited: livenessRateLimited,
       unverified_urls: unverifiedUrls,

@@ -3632,3 +3632,51 @@ test("a Zoho detail page is not asked for once its host resolves privately", asy
     setDnsLookupForTests(publicDns);
   }
 });
+
+test("a Workday job posted today is read ahead of one 23 hours old at any time of day", async (t) => {
+  for (const clock of ["2026-12-19T00:30:00Z", "2026-12-19T12:00:00Z", "2026-12-19T23:30:00Z"]) {
+    await t.test(clock, async (t) => {
+      const now = Date.parse(clock);
+      t.mock.timers.enable({ apis: ["Date"], now });
+      resetBoardCache();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = urlOf(input);
+        const body = url.includes("ashbyhq")
+          ? {
+              jobs: [
+                {
+                  id: "older",
+                  title: "QA Engineer",
+                  location: "Chicago",
+                  publishedAt: new Date(now - 23 * 3_600_000).toISOString(),
+                  jobUrl: "https://jobs.ashbyhq.com/clock-ashby/older",
+                },
+              ],
+            }
+          : url.includes("/job/")
+            ? { jobPostingInfo: {} }
+            : {
+                total: 1,
+                jobPostings: [
+                  {
+                    title: "QA Engineer",
+                    externalPath: "/job/Chicago/qa-1",
+                    locationsText: "Chicago",
+                    postedOn: "Posted Today",
+                  },
+                ],
+              };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }) as typeof fetch;
+      const result = await expandBoards({
+        boards: [
+          { source: "ashby", token: "clock-ashby" },
+          { source: "workday", token: "clock-workday.wd5/careers" },
+        ],
+        limit: 1,
+        freshness_hours: 48,
+      });
+      assert.equal(result.jobs[0]?.source, "workday");
+    });
+  }
+});

@@ -42,6 +42,10 @@ const SEARCH_BUDGET_MS = (() => {
 /** The whole call's limit, and the share of it kept back from the longest search leg for reading and checking what was found. */
 const TOTAL_BUDGET_MS = 45_000;
 const FOLLOW_UP_MS = 25_000;
+/** The most of the call the index, Wellfound and catalog legs may use, so reading and link checks always get a turn. */
+const LEG_SHARE = 0.75;
+/** Slack past a leg's own budget, so a leg ends on its own clock and keeps what it found. */
+const LEG_GRACE_MS = 3_000;
 
 export interface FindJobsDeps {
   /** The whole call's time limit. Only for tests. */
@@ -353,9 +357,12 @@ async function runPipeline(
     }
   };
   // The other legs use their own hosts and their own clocks, so they run while the searches do rather than after them.
-  const vendorLeg = runVendorLeg();
-  const wellfoundRun = runWellfoundLeg();
-  const catalogLeg = runCatalogLeg();
+  const legLimitMs =
+    Math.max(totalBudget * LEG_SHARE, Math.min(longestLeg + LEG_GRACE_MS, totalBudget)) - (Date.now() - started);
+  const onClock = (leg: () => Promise<string[]>) => withDeadline(Math.max(1, legLimitMs), leg);
+  const vendorLeg = onClock(runVendorLeg);
+  const wellfoundRun = onClock(runWellfoundLeg);
+  const catalogLeg = onClock(runCatalogLeg);
   const hitBatches = await withDeadline(Math.max(1, searchEnds - Date.now()), () =>
     mapLimit(queries, searchConcurrency, runQuery),
   );

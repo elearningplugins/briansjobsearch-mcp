@@ -4,6 +4,7 @@ import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { decodeEntities } from "../core/entities.js";
 import { cleanTitle, normalizeUrl } from "../core/normalize.js";
 import { compareIdentity, postingIdOf } from "../core/postingIdentity.js";
+import { isDayOnly } from "../core/isoDate.js";
 import { rec, text } from "../core/json.js";
 import type { RawHit } from "../core/types.js";
 import { parseZohoDateOpened, parseZohoField } from "../core/zoho.js";
@@ -97,10 +98,45 @@ export function plainWords(value: string): string {
     .trim();
 }
 
+/** Whether one run of plain words holds another as whole words, so "qa engineer" is not found inside "qa engineering". */
+function hasWords(text: string, wanted: string): boolean {
+  return Boolean(wanted) && ` ${text} `.includes(` ${wanted} `);
+}
+
+/** Markup without scripts, styles and comments, whose contents are not evidence of what the page shows. */
+function shownMarkup(html: string): string {
+  return (
+    html
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+      // A script cut off before its closing tag still shows nothing.
+      .replace(/<(?:script|style|template)\b[\s\S]*$/i, " ")
+  );
+}
+
+/** The text a reader sees on the page. */
+function visibleText(html: string): string {
+  return plainWords(
+    shownMarkup(html)
+      .replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+  );
+}
+
+/** Headings of the given levels, as written. */
+function tagged(html: string, tags: string): string[] {
+  const found = shownMarkup(html).matchAll(new RegExp(`<(${tags})\\b[^>]*>([\\s\\S]*?)</\\1>`, "gi"));
+  return [...found].map((m) => decodeEntities(stripTags(m[2]!)));
+}
+
+/** What the server calls the page: its title tag and its shared title, as written. */
+function pageTitles(html: string): string[] {
+  return [...tagged(html, "title"), metaContent(html, "og:title") ?? ""];
+}
+
 /** What a page calls itself: its title tag, its shared title and its main headings. */
 function pageHeadings(html: string): string[] {
-  const tags = [...html.matchAll(/<(title|h1)[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => stripTags(m[2]!));
-  return [...tags, metaContent(html, "og:title") ?? ""].map(plainWords).filter(Boolean);
+  return [...tagged(html, "h1"), ...pageTitles(html)].map(plainWords).filter(Boolean);
 }
 
 /** Whether a title names a page rather than a job: "Careers at Acme", or "Apply | Dayforce Jobs". */
@@ -112,74 +148,145 @@ export function isPageTitle(title: string): boolean {
 }
 
 const GATE =
-  /^(?:please )?(?:sign|log) ?in\b|^login\b|^just a moment\b|^access denied\b|^attention required\b|^(?:security check|captcha)\b|\bare you (?:a )?(?:human|robot)\b|^verify(?:ing)? you are human\b|^checking your browser\b|^pardon our interruption\b/;
+  /^(?:please |you must |you need to )?(?:sign|log) ?in\b|^login\b|^(?:create|register) (?:an? |your )?(?:free )?account\b|^authentication required\b|^(?:your )?session (?:has )?(?:expired|timed out)\b|^just a moment\b|^access denied\b|^attention required\b|^(?:security check|captcha)\b|\bare you (?:a )?(?:human|robot)\b|^verify(?:ing)? you are human\b|^checking your browser\b|^pardon our interruption\b/;
 
 /** Whether a page is a sign-in or challenge screen standing where the posting should be, rather than a posting that also offers a sign-in link. */
 export function isGatePage(html: string, title?: string): boolean {
-  const headings = pageHeadings(html);
-  const wanted = plainWords(title ?? "");
-  // A job can itself be called "Login Support Specialist".
-  if (wanted && !/^(?:sign|log) ?in$/.test(wanted) && headings.some((heading) => heading.includes(wanted)))
-    return false;
-  return headings.some((heading) => GATE.test(heading));
+  const asked = plainWords(title ?? "");
+  // A title that is itself a sign-in prompt came from such a screen, not from a job.
+  const wanted = /^(?:sign|log) ?in(?: to\b.*)?$/.test(asked) ? "" : asked;
+  // A job can itself be called "Login Support Specialist", but "Sign in to apply for QA Engineer" is still a sign-in screen.
+  const gate = (heading: string) => GATE.test(heading) && !(GATE.test(wanted) && heading.startsWith(wanted));
+  const names = (heading: string) => hasWords(heading, wanted) && !gate(heading);
+  const main = tagged(html, "h1").map(plainWords);
+  const lesser = tagged(html, "h2|h3").map(plainWords);
+  if ([...main, ...lesser].some(names)) return false;
+  if (main.some(gate)) return true;
+  const titles = pageTitles(html);
+  // "QA Engineer | Sign in" says what the screen is in the part that does not name the job.
+  if (titles.some((t) => t.split(/\s[|–—·-]\s/).some((part) => /^(?:(?:sign|log) ?in|login)$/.test(plainWords(part)))))
+    return true;
+  if (titles.map(plainWords).some(names)) return false;
+  return [...titles.map(plainWords), ...lesser].some(gate);
 }
 
-/** The links a posting's markup gives for itself. */
-function statedLinks(node: JsonLdJobPosting, base: string | undefined): string[] {
-  const raw = node as Record<string, unknown>;
-  const main = raw.mainEntityOfPage;
-  return [raw.url, raw["@id"], typeof main === "string" ? main : rec(main)["@id"]]
-    .filter((link): link is string => typeof link === "string" && /^(?:https?:|\/)/i.test(link.trim()))
-    .flatMap((link) => {
-      try {
-        return [new URL(decodeEntities(link.trim()), base).href];
-      } catch {
-        return [];
-      }
-    });
+/** Whether a page shows this job where a reader or the server's own page title would state it; script contents and sign-in prompts do not count. */
+export function showsTitle(html: string, title: string): boolean {
+  const wanted = plainWords(title);
+  if (!wanted || isPageTitle(title)) return false;
+  return [...pageTitles(html).map(plainWords), visibleText(html)].some((shown) => hasWords(shown, wanted));
 }
 
-/** The JobPosting describing the page at `urls` (the link asked for and where it landed); null when the page holds none, or several with nothing to say which is meant. */
-export function parseJobPostingJsonLd(html: string, urls: string[] = []): JsonLdJobPosting | null {
+/** A link in a posting's markup as a full address, or null when it is none. */
+function statedLink(link: unknown, base: string | undefined): string | null {
+  if (typeof link !== "string" || !/^(?:https?:|\/)/i.test(link.trim())) return null;
+  try {
+    return new URL(decodeEntities(link.trim()), base).href;
+  } catch {
+    return null;
+  }
+}
+
+/** The folder and last word-like part of a link's path, ignoring a trailing action such as /apply. */
+function slugOf(link: string): { host: string; folder: string; slug: string } {
+  const url = new URL(link);
+  const segments = url.pathname.split("/").filter(Boolean);
+  while (segments.length > 1 && /^(?:apply|application|details?)$/i.test(segments.at(-1)!)) segments.pop();
+  const slug = segments.pop() ?? "";
+  return {
+    host: url.hostname.toLowerCase().replace(/^www\./, ""),
+    folder: segments.join("/").toLowerCase(),
+    slug: plainWords(slug.replace(/\.[a-z]{3,5}$/i, "").replace(/%[0-9a-f]{2}/gi, " ")),
+  };
+}
+
+/** Whether two links name different postings: by id where both state one, otherwise by two different title slugs in one folder. */
+function namesAnotherPosting(a: string, b: string): boolean {
+  if (normalizeUrl(a) === normalizeUrl(b)) return false;
+  const ids = compareIdentity(a, b);
+  if (ids) return !ids.same && !ids.unrelated;
+  // One stating an id and the other not, such as a numbered link beside a title slug, decides nothing.
+  if (postingIdOf(a) || postingIdOf(b)) return false;
+  const [x, y] = [slugOf(a), slugOf(b)];
+  return x.host === y.host && x.folder !== "" && x.folder === y.folder && x.slug !== y.slug;
+}
+
+/** Whether a page was reached by a redirect to what its address says is a different posting. */
+function movedElsewhere(urls: string[]): boolean {
+  return urls.length > 1 && namesAnotherPosting(urls[0]!, urls[1]!);
+}
+
+/** The JobPosting describing the page at `urls` (the link asked for and where it landed); null when the page holds none, or when nothing settles which job its markup means. `title` is the job the caller expects there. */
+export function parseJobPostingJsonLd(html: string, urls: string[] = [], title?: string): JsonLdJobPosting | null {
   const all = parseJobPostingsJsonLd(html);
   if (!all.length) return null;
   const canonical = html.match(/<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)["']/i)?.[1];
   const own = [...urls];
   // A canonical link to a different posting describes that posting, not this page.
-  if (
-    canonical &&
-    /^https?:/i.test(canonical) &&
-    !urls.some((url) => compareIdentity(url, canonical)?.same === false)
-  ) {
-    own.push(decodeEntities(canonical));
+  if (canonical && /^https?:/i.test(canonical)) {
+    const link = statedLink(canonical, undefined);
+    if (link && !urls.some((url) => namesAnotherPosting(url, link))) own.push(link);
   }
+  const titleOf = (node: JsonLdJobPosting) => plainWords(text(node.title));
+  const label = (node: JsonLdJobPosting) => `${titleOf(node)}|${text(node.datePosted)}`;
+  /** The one posting a set of candidates describes, or null when they differ. */
+  const only = (nodes: JsonLdJobPosting[]) => (new Set(nodes.map(label)).size === 1 ? nodes[0]! : null);
+
+  // What the caller or the link itself says the job is called, as far as the page agrees that is what it shows.
+  const headings = pageHeadings(html);
+  const asked = title && !isPageTitle(title) ? plainWords(title) : "";
+  const slugs = own.slice(0, 1).map((url) => slugOf(url).slug);
+  const shown = headings.filter(
+    (heading) =>
+      !isPageTitle(heading) &&
+      (hasWords(heading, asked) || hasWords(asked, heading) || slugs.some((slug) => hasWords(slug, heading))),
+  );
+  const alike = (a: string, b: string) => hasWords(a, b) || hasWords(b, a);
+  const moved = movedElsewhere(urls);
+  /** Whether a posting's title is unlike the job the page shows, whichever of the two is the longer wording. */
+  const contradicts = (node: JsonLdJobPosting) => {
+    const name = titleOf(node);
+    // After a redirect to another address, only the job asked for may lend its details to the link.
+    if (moved) return ![asked, ...slugs].some((other) => alike(other, name));
+    if (!name || !shown.length) return false;
+    return ![...headings, asked].some((other) => alike(other, name));
+  };
+
+  /** What a posting says its own address is; the page it is the main entity of is only a fallback, since a listing can give every posting the same one. */
+  const addressOf = (node: JsonLdJobPosting): string | null => {
+    const raw = node as Record<string, unknown>;
+    const main = raw.mainEntityOfPage;
+    return (
+      statedLink(raw.url, own[0]) ??
+      statedLink(raw["@id"], own[0]) ??
+      statedLink(typeof main === "string" ? main : rec(main)["@id"], own[0])
+    );
+  };
+  const mainPageOf = (node: JsonLdJobPosting): string | null => {
+    const main = (node as Record<string, unknown>).mainEntityOfPage;
+    return statedLink(typeof main === "string" ? main : rec(main)["@id"], own[0]);
+  };
+  const isPage = (link: string | null) =>
+    link !== null && own.some((url) => normalizeUrl(link) === normalizeUrl(url) || compareIdentity(link, url)?.same);
+
+  const exact = all.filter((node) => isPage(addressOf(node)) && !contradicts(node));
+  if (exact.length)
+    return only(exact) ?? only(exact.filter((node) => headings.some((h) => hasWords(h, titleOf(node)))));
+
+  const open = all.filter((node) => {
+    const address = addressOf(node);
+    return !contradicts(node) && !(address && own.some((url) => namesAnotherPosting(address, url)));
+  });
   const ids = new Set(own.map((url) => postingIdOf(url)).filter(Boolean));
-  const isOwn = (node: JsonLdJobPosting) => {
+  const tied = open.filter((node) => {
     const identifier = (node as Record<string, unknown>).identifier;
     const value = typeof identifier === "object" ? rec(identifier).value : identifier;
     if ((typeof value === "string" || typeof value === "number") && ids.has(String(value).toLowerCase())) return true;
-    return statedLinks(node, own[0]).some((link) =>
-      own.some((url) => normalizeUrl(link) === normalizeUrl(url) || compareIdentity(link, url)?.same),
-    );
-  };
-  const matched = all.find(isOwn);
-  if (matched) return matched;
-  const isOther = (node: JsonLdJobPosting) =>
-    statedLinks(node, own[0]).some((link) =>
-      own.some((url) => {
-        const ids = compareIdentity(link, url);
-        return ids !== null && !ids.same && !ids.unrelated;
-      }),
-    );
-  const open = all.filter((node) => !isOther(node));
-  const label = (node: JsonLdJobPosting) => `${plainWords(text(node.title))}|${text(node.datePosted)}`;
-  if (open.length === all.length && new Set(open.map(label)).size === 1) return open[0]!;
-  const headings = pageHeadings(html);
-  const headed = open.filter((node) => {
-    const title = plainWords(text(node.title));
-    return title && headings.some((heading) => heading.includes(title));
+    return isPage(mainPageOf(node));
   });
-  return new Set(headed.map(label)).size === 1 ? headed[0]! : null;
+  if (tied.length) return only(tied);
+  if (open.length === all.length && only(open)) return open[0]!;
+  return only(open.filter((node) => headings.some((heading) => hasWords(heading, titleOf(node)))));
 }
 
 function locationText(value: unknown): string {
@@ -244,9 +351,10 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     ? [parseZohoField(fullHtml, "City"), parseZohoField(fullHtml, "Country")].filter(Boolean).join(", ")
     : "";
   const html = fullHtml.slice(0, 400_000);
-  const ld = parseJobPostingJsonLd(html, [hit.url, response.url].filter(Boolean));
-  // A sign-in or challenge screen says nothing about the job, so its own title and name must not become the job's.
-  if (!ld && isGatePage(html, hit.title)) return fallback(hit);
+  const urls = [hit.url, response.url].filter(Boolean);
+  const ld = parseJobPostingJsonLd(html, urls, hit.title);
+  // A sign-in or challenge screen, or another posting's page, says nothing about the job, so its own title and name must not become the job's.
+  if (!ld && (isGatePage(html, hit.title) || movedElsewhere(urls))) return fallback(hit);
   const bodyText = stripTags(html);
 
   const marker = closedMarker(bodyText.slice(0, 8000));
@@ -260,7 +368,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const posted = zohoOpened ? new Date(zohoOpened) : ld?.datePosted ? statedDate(hit.url, ld.datePosted) : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
   // A page that gives only a day keeps only a day, so no reader is told an hour nobody stated.
-  const dayOnly = Boolean(zohoOpened) || /^\d{4}-\d{2}-\d{2}$/.test(ld?.datePosted?.trim() ?? "");
+  const dayOnly = Boolean(zohoOpened) || isDayOnly(ld?.datePosted);
 
   const company = employerName(hit.url, org && decodeEntities(org), metaContent(html, "og:site_name"), html);
   const shared = metaContent(html, "og:title");

@@ -197,7 +197,8 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
     // A rate limit during verification resolves rather than throwing, so without this a run whose every posting was refused reported completion.
     const blocked = verified.meta.blocked;
     // Against what was submitted, not what survived: freshness and exclusions also empty `jobs`, and calling that a failure reported an outage the host never had.
-    const allBlocked = blocked > 0 && blocked >= verified.meta.submitted;
+    const missed = blocked + (verified.meta.unread ?? 0);
+    const allBlocked = missed > 0 && missed >= urls.length;
     const refused = new Set(verified.meta.unverified_urls);
     // verify_jobs has no remote filter, so this leg applies the one every other leg applies rather than merging unfiltered jobs into the result.
     const kept = verified.jobs.filter((job) => {
