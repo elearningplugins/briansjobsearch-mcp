@@ -71,6 +71,8 @@ test("a posting whose title hides instructions reaches the host without them", a
   const client = new Client({ name: "test", version: "0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(b), client.connect(a)]);
+  // Listing first arms the client\'s output validation, as a real host does.
+  await client.listTools();
   try {
     const result = (await client.callTool({
       name: "expand_boards",

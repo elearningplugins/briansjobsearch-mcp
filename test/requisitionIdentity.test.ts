@@ -228,6 +228,8 @@ test("render_report with a sweep id keeps the passed links and pay", async () =>
   const client = new Client({ name: "test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);
+  // Listing first arms the client\'s output validation, as a real host does.
+  await client.listTools();
   try {
     const handle = startSweep({ roles: ["QA Engineer"], sources: ["greenhouse"] }, async ({ onJob }) => {
       onJob(job(gh(token, 111), { alternate_urls: [gh(token, 222)] }));

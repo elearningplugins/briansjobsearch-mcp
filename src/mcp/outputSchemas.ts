@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** An output object that allows undeclared fields: a plain z.object lists as additionalProperties: false, and a validating client then rejects any reply carrying a field its schema has not caught up with. */
+export const open = <T extends z.ZodRawShape>(shape: T) => z.object(shape).passthrough();
+
 /** Shared job object shape for tool output schemas. */
 export const jobOutputShape = {
   id: z.string(),
@@ -18,7 +21,7 @@ export const jobOutputShape = {
   alternate_urls: z.array(z.string()).optional(),
 };
 
-const jobSchema = z.object(jobOutputShape).passthrough();
+const jobSchema = open(jobOutputShape);
 
 const boardRefShape = {
   source: z.string(),
@@ -28,7 +31,7 @@ const boardRefShape = {
 const findJobsMetaShape = {
   queried_sources: z.array(z.string()),
   provider: z.string(),
-  counts: z.object({
+  counts: open({
     raw_hits: z.number(),
     after_dedupe: z.number(),
     after_freshness: z.number(),
@@ -42,58 +45,54 @@ const findJobsMetaShape = {
   /** Exactly which returned postings those were, so a client can mark those links unconfirmed. */
   unverified_urls: z.array(z.string()),
   elapsed_ms: z.number(),
-  vendor: z
-    .object({
-      queries: z.number(),
-      platforms: z.array(z.string()),
-      elapsed_ms: z.number(),
-      exhausted: z.boolean(),
-      truncated: z.boolean().optional(),
-      jobs_found: z.number(),
-      per_platform: z
-        .record(
-          z.string(),
-          z.object({
-            queries: z.number(),
-            jobs: z.number(),
-            exhausted: z.boolean(),
-            failed: z.boolean(),
-            warnings: z.array(z.string()),
-          }),
-        )
-        .optional(),
-    })
-    .optional(),
-  catalog: z
-    .object({
-      boards_read: z.number(),
-      boards_failed: z.number().optional(),
-      boards_partial: z.number().optional(),
-      stopped_by: z.string().optional(),
-      slice_total: z.number(),
-      pages: z.number(),
-      exhausted: z.boolean(),
-      jobs_found: z.number(),
-      elapsed_ms: z.number(),
-    })
-    .optional(),
-  wellfound: z
-    .object({
-      pages_read: z.number(),
-      urls_found: z.number(),
-      jobs_found: z.number(),
-      rate_limited: z.boolean(),
-      unverified_live: z.number(),
-      requests: z.number(),
-      elapsed_ms: z.number(),
-    })
-    .optional(),
-  sweep: z
-    .object({
-      id: z.string(),
-      status: z.string(),
-    })
-    .optional(),
+  vendor: open({
+    queries: z.number(),
+    platforms: z.array(z.string()),
+    elapsed_ms: z.number(),
+    exhausted: z.boolean(),
+    truncated: z.boolean().optional(),
+    matched: z.number().optional(),
+    returned: z.number().optional(),
+    jobs_found: z.number(),
+    per_platform: z
+      .record(
+        z.string(),
+        open({
+          queries: z.number(),
+          jobs: z.number(),
+          exhausted: z.boolean(),
+          failed: z.boolean(),
+          truncated: z.boolean().optional(),
+          warnings: z.array(z.string()),
+        }),
+      )
+      .optional(),
+  }).optional(),
+  catalog: open({
+    boards_read: z.number(),
+    boards_answered: z.number().optional(),
+    boards_failed: z.number().optional(),
+    boards_partial: z.number().optional(),
+    stopped_by: z.string().optional(),
+    slice_total: z.number(),
+    pages: z.number(),
+    exhausted: z.boolean(),
+    jobs_found: z.number(),
+    elapsed_ms: z.number(),
+  }).optional(),
+  wellfound: open({
+    pages_read: z.number(),
+    urls_found: z.number(),
+    jobs_found: z.number(),
+    rate_limited: z.boolean(),
+    unverified_live: z.number(),
+    requests: z.number(),
+    elapsed_ms: z.number(),
+  }).optional(),
+  sweep: open({
+    id: z.string(),
+    status: z.string(),
+  }).optional(),
   /** Jobs left off the end of this answer to fit the response size limit; absent when none were. */
   omitted_jobs: z.number().optional(),
 };
@@ -111,33 +110,31 @@ const plannedSearchShape = {
 };
 
 export const planSearchOutputSchema = {
-  searches: z.array(z.object(plannedSearchShape)),
-  board_discovery: z.array(z.object(plannedSearchShape)),
+  searches: z.array(open(plannedSearchShape)),
+  board_discovery: z.array(open(plannedSearchShape)),
   omitted_searches: z.number().optional(),
   omitted_discovery: z.number().optional(),
-  catalog: z
-    .object({
-      tool: z.string(),
-      filter: z.object({
-        sources: z.array(z.string()),
-        country: z.string().optional(),
-        industry: z.string().optional(),
-        include_unclassified: z.boolean().optional(),
-        limit: z.number(),
-        offset: z.number(),
-      }),
-      why: z.string(),
-      then: z.string(),
-    })
-    .optional(),
-  next_step: z.object({
+  catalog: open({
+    tool: z.string(),
+    filter: open({
+      sources: z.array(z.string()),
+      country: z.string().optional(),
+      industry: z.string().optional(),
+      include_unclassified: z.boolean().optional(),
+      limit: z.number(),
+      offset: z.number(),
+    }),
+    why: z.string(),
+    then: z.string(),
+  }).optional(),
+  next_step: open({
     tool: z.string(),
     first: z.string(),
     why: z.string(),
     then: z.string(),
   }),
   suggested_adjacent_roles: z.array(z.string()),
-  instructions: z.object({
+  instructions: open({
     target_results: z.number(),
     freshness_hours: z.number(),
     deduplicate: z.boolean(),
@@ -151,16 +148,16 @@ export const planSearchOutputSchema = {
   sweep_id: z.string().optional(),
   sweep_status: z.string().optional(),
   sweep_rejection_reason: z.string().optional(),
-  sweep_slice: z.object({ boards: z.number(), unclassified: z.number(), include_unclassified: z.boolean() }).optional(),
+  sweep_slice: open({ boards: z.number(), unclassified: z.number(), include_unclassified: z.boolean() }).optional(),
   active_sweeps: z.array(z.string()).optional(),
   sweep_filter_contract: z.record(z.string(), z.unknown()).optional(),
 };
 
 export const verifyJobsOutputSchema = {
-  jobs: z.array(z.object(jobOutputShape).passthrough()),
-  rejected: z.array(z.object({ url: z.string(), reason: z.string() })),
+  jobs: z.array(open(jobOutputShape)),
+  rejected: z.array(open({ url: z.string(), reason: z.string() })),
   warnings: z.array(z.string()),
-  meta: z.object({
+  meta: open({
     submitted: z.number(),
     after_dedupe: z.number(),
     after_freshness: z.number(),
@@ -179,11 +176,11 @@ export const verifyJobsOutputSchema = {
 };
 
 export const expandBoardsOutputSchema = {
-  jobs: z.array(z.object(jobOutputShape).passthrough()),
+  jobs: z.array(open(jobOutputShape)),
   warnings: z.array(z.string()),
-  meta: z.object({
+  meta: open({
     boards: z.array(
-      z.object({
+      open({
         source: z.string(),
         token: z.string(),
         postings: z.number(),
@@ -204,7 +201,7 @@ export const expandBoardsOutputSchema = {
 };
 
 export const catalogBoardsOutputSchema = {
-  boards: z.array(z.object({ source: z.string(), token: z.string() })),
+  boards: z.array(open({ source: z.string(), token: z.string() })),
   catalog_exported: z.string().optional(),
   rows: z.array(z.record(z.string(), z.unknown())).optional(),
   total: z.number(),
@@ -212,7 +209,7 @@ export const catalogBoardsOutputSchema = {
   offset: z.number().nullable().optional(),
   next_offset: z.number().nullable().optional(),
   warnings: z.array(z.string()).optional(),
-  industries: z.array(z.object({ industry: z.string(), boards: z.number() })).optional(),
+  industries: z.array(open({ industry: z.string(), boards: z.number() })).optional(),
   catalog: z.record(z.string(), z.unknown()).optional(),
   complete: z.boolean().optional(),
   catalog_version: z.string().optional(),
@@ -222,7 +219,7 @@ export const catalogBoardsOutputSchema = {
 export const findJobsOutputSchema = {
   jobs: z.array(jobSchema),
   warnings: z.array(z.string()),
-  meta: z.object(findJobsMetaShape).passthrough(),
+  meta: open(findJobsMetaShape),
 };
 
 export const renderReportOutputSchema = {
@@ -237,7 +234,7 @@ export const discoverWellfoundOutputSchema = {
   urls: z.array(z.string()),
   count: z.number(),
   pages: z.array(
-    z.object({
+    open({
       url: z.string(),
       status: z.number(),
       postings: z.number(),
@@ -249,7 +246,7 @@ export const discoverWellfoundOutputSchema = {
 
 export const listSourcesOutputSchema = {
   sources: z.array(
-    z.object({
+    open({
       slug: z.string(),
       label: z.string(),
       searched_by_default: z.boolean(),
@@ -260,7 +257,7 @@ export const listSourcesOutputSchema = {
   default_sources: z.array(z.string()),
   /** Every route in the registry, not only the web-search domains. */
   routes: z.array(
-    z.object({
+    open({
       id: z.string(),
       label: z.string(),
       kind: z.string(),
@@ -284,12 +281,12 @@ export const listSourcesOutputSchema = {
   source_tokens: z.array(z.string()),
   everything_means: z.string(),
   /** The board-discovery refresh schedule: cadence, staleness, cost, failures. */
-  board_refresh: z.object({
+  board_refresh: open({
     enabled: z.boolean(),
     ttl_ms: z.number(),
     stale: z.array(z.string()),
     sources: z.array(
-      z.object({
+      open({
         source: z.string(),
         current: z.boolean(),
         last_run_at: z.string().nullable(),
@@ -309,17 +306,15 @@ export const listSourcesOutputSchema = {
 
 export const scanSiteOutputSchema = {
   sites: z.array(
-    z
-      .object({
-        site: z.string(),
-        boards: z.array(z.object(boardRefShape)),
-        pages_read: z.number().optional(),
-        scripts_read: z.number().optional(),
-        elapsed_ms: z.number().optional(),
-      })
-      .passthrough(),
+    open({
+      site: z.string(),
+      boards: z.array(open(boardRefShape)),
+      pages_read: z.number().optional(),
+      scripts_read: z.number().optional(),
+      elapsed_ms: z.number().optional(),
+    }),
   ),
-  boards: z.array(z.object(boardRefShape)),
+  boards: z.array(open(boardRefShape)),
   warnings: z.array(z.string()),
   next_step: z.string(),
 };
@@ -328,7 +323,7 @@ export const expandCareerPageOutputSchema = {
   jobs: z.array(jobSchema),
   warnings: z.array(z.string()),
   meta: z.array(
-    z.object({
+    open({
       url: z.string(),
       postings_seen: z.number(),
       returned: z.number(),
@@ -341,9 +336,9 @@ export const expandCareerPageOutputSchema = {
 
 export const vendorSearchOutputSchema = {
   jobs: z.array(jobSchema),
-  boards: z.array(z.object(boardRefShape)),
+  boards: z.array(open(boardRefShape)),
   warnings: z.array(z.string()),
-  meta: z.object({
+  meta: open({
     queries: z.number(),
     platforms: z.array(z.string()),
     elapsed_ms: z.number(),
@@ -354,7 +349,7 @@ export const vendorSearchOutputSchema = {
     per_platform: z
       .record(
         z.string(),
-        z.object({
+        open({
           queries: z.number(),
           jobs: z.number(),
           exhausted: z.boolean(),
@@ -390,7 +385,7 @@ const sweepViewMetaShape = {
   merged: z.number(),
   revised: z.number().optional(),
   legs: z.array(
-    z.object({
+    open({
       leg: z.string(),
       label: z.string(),
       state: z.enum(["pending", "running", "complete", "capped", "failed", "skipped"]),
@@ -423,17 +418,17 @@ export const sweepResultsOutputSchema = {
   next_cursor: z.number(),
   revision: z.number().optional(),
   // Same shape as `jobs`, declared loosely: repeating the job schema here cost the listing over a kilobyte.
-  revised: z.array(z.object({}).passthrough()).optional(),
+  revised: z.array(open({})).optional(),
   revised_cursors: z.array(z.number()).optional(),
   retired: z.array(z.number()).optional(),
-  meta: z.object(sweepViewMetaShape),
+  meta: open(sweepViewMetaShape),
   next_step: z.string(),
 };
 
 export const discoverHackerNewsOutputSchema = {
-  boards: z.array(z.object(boardRefShape)),
+  boards: z.array(open(boardRefShape)),
   warnings: z.array(z.string()),
-  meta: z.object({
+  meta: open({
     queries: z.number(),
     succeeded: z.number(),
     comments: z.number(),
@@ -445,9 +440,9 @@ export const discoverHackerNewsOutputSchema = {
 };
 
 export const discoverBlueskyOutputSchema = {
-  boards: z.array(z.object(boardRefShape)),
+  boards: z.array(open(boardRefShape)),
   warnings: z.array(z.string()),
-  meta: z.object({
+  meta: open({
     feeds: z.number(),
     requests: z.number(),
     succeeded: z.number(),

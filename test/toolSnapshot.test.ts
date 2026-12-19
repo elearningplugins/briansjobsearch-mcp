@@ -38,6 +38,8 @@ async function listings(): Promise<Record<string, unknown>> {
       const client = new Client({ name: "snapshot", version: "0" });
       const [a, b] = InMemoryTransport.createLinkedPair();
       await Promise.all([server.connect(b), client.connect(a)]);
+      // Listing first arms the client\'s output validation, as a real host does.
+      await client.listTools();
       const { tools } = await client.listTools();
       out[mode] = contractOf(tools);
       resetSweeps();
