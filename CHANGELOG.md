@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.10
+
+### Patch Changes
+
+- [#204](https://github.com/elearningplugins/briansjobsearch-mcp/pull/204) [`83c93fc`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/83c93fcaa322c55da6cb7488c5adb22b0f874eaa) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Verification keeps Oracle and regional Zoho posting dates, names Oracle employers instead of their server codes, decodes `&amp;` in titles, and reads Paylocity's times and hybrid jobs correctly. The CLI answers `--help` and refuses mistyped flags and platforms, and sweeps report how many jobs have no known date.
+
+- [#206](https://github.com/elearningplugins/briansjobsearch-mcp/pull/206) [`8b06858`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/8b06858928e64a0895e127f760f9d06e8e574ec9) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `verify_jobs` reads a Workable job from its own record, so a hybrid job is no longer reported as remote and a remote job keeps its location. Links to an employer's Workable board now verify with the job's title, employer, place, date and pay. Hybrid Breezy jobs are reported as hybrid.
+  
+  Breezy jobs are dated from their own pages. The board feed gives the date an employer last republished a job, which could make a job first posted months or years ago look new.
+  
+  A search with a location asks the SmartRecruiters and Workable indexes for jobs there first. "Product Manager" no longer matches "Product Marketing Manager" or "Engineering Manager, Product", and "Data Analyst" widens to business intelligence titles instead of machine learning ones.
+  
+  The command line refuses a blank list such as `--sources=`, a one-dash flag such as `-sources`, a repeated flag, and an unquoted `--roles Software Engineer`, instead of running a wider search. Search warnings no longer recommend an option the caller does not have, and a report requested while a sweep is checking pay says so.
+  
+  Adds 13 boards to the catalog, including the Veolia board now in use, which lists more than 2,000 openings.
+
+- [#200](https://github.com/elearningplugins/briansjobsearch-mcp/pull/200) [`1c2a921`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/1c2a92103c28f8a2fa818020c2d0166a739edb68) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix `find_jobs` failing in clients that validate tool results. Published output schemas forbade fields the server returned, so every ordinary search was rejected with "Structured content does not match the tool's output schema". Output schemas now allow additional fields.
+
+- [#205](https://github.com/elearningplugins/briansjobsearch-mcp/pull/205) [`2e09542`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/2e09542be9b442adca5a738cc252d40339e80566) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Job identity is read the way each platform writes its links, so two UltiPro openings on one board, or two Dayforce tenants or ADP customers sharing a number, are never mistaken for one job. A redirect to another employer's job no longer confirms the original link, and a canonical redirect that keeps the job's id is no longer called dead. A closure notice on a list page only closes the job whose listing it is in.
+  
+  One unreadable date no longer discards a whole board. JOIN spends its date lookups on the jobs that match the search. `find_jobs` reports boards it found through search but could not read in full. Under a small response limit, `find_jobs` shortens warnings before dropping jobs, and `plan_search` keeps the reason a sweep did not start.
+  
+  UltiPro postings can now be verified: `verify_jobs` reads the job from its page, and a posting that is gone, which UltiPro still answers with a working page, is rejected instead of confirmed. UltiPro board listings keep the place name when no city is given.
+
+- [#207](https://github.com/elearningplugins/briansjobsearch-mcp/pull/207) [`fd0c814`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/fd0c81421246845c06e1772bc9a92acd026fed3c) Thanks [@elearningplugins](https://github.com/elearningplugins)! - A `catalog_boards` search that matches nothing returns its answer instead of a validation error, and a plan has no catalog step for a platform the catalog holds no boards for.
+  
+  A link that redirects to another employer on Greenhouse, Lever, Ashby, SmartRecruiters, Rippling or GoHire counts as closed, even when the job number is the same.
+  
+  `bjs expand` accepts `--role-breadth`, `--no-widen` and `--drop-undated`. A `sweep_results` page under a size limit carries as many warnings as fit. The README's links work from the npm package.
+
+- [#201](https://github.com/elearningplugins/briansjobsearch-mcp/pull/201) [`e5e7233`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/e5e72333b7f1d897962e41191ba04ef25e072eed) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `verify_jobs` keeps the posting date and location SmartRecruiters states. `find_jobs` ranks the requested location, titles and seniority first, leaves out postings in another country, and reads an undated posting's own page for its date before returning it.
+
+- [#203](https://github.com/elearningplugins/briansjobsearch-mcp/pull/203) [`2dc4f66`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/2dc4f662c14065961d763d5dc837ce6711d11ebe) Thanks [@elearningplugins](https://github.com/elearningplugins)! - A sweep that has tried every board now says what it is still doing (`meta.phase`: retrying rate-limited boards, then checking pay) instead of sitting at 100%, and the closing line states coverage gaps and asks for dates to be rechecked.
+
 ## 0.4.9
 
 ### Patch Changes
