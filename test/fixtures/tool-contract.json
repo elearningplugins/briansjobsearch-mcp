@@ -247,6 +247,11 @@
                 ],
                 "type": "object"
               },
+              "discovered_boards": {
+                "additionalProperties": {},
+                "properties": {},
+                "type": "object"
+              },
               "elapsed_ms": {
                 "type": "number"
               },
@@ -2584,6 +2589,11 @@
                   "returned",
                   "unverified_live"
                 ],
+                "type": "object"
+              },
+              "discovered_boards": {
+                "additionalProperties": {},
+                "properties": {},
                 "type": "object"
               },
               "elapsed_ms": {

@@ -40,99 +40,13 @@ export function normalizeUrl(raw: string): string {
   return url.toString();
 }
 
-/** Query parameters that name one posting; losing one in a redirect means the posting is no longer what the page shows. */
-export const POSTING_ID_PARAMS = [
-  "gh_jid",
-  "jobid",
-  "job_id",
-  "jid",
-  "requisitionid",
-  "req_id",
-  "reqid",
-  "postingid",
-  "posting_id",
-];
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Workable's posting shortcode from apply.workable.com/<account>/j/<code> or /j/<code>, which has no long digit run for the generic rule to find. */
-function workableShortcode(url: URL): string | null {
-  if (!url.hostname.toLowerCase().endsWith(".workable.com")) return null;
-  const match = /\/j\/([a-z0-9]{6,})(?:\/|$)/i.exec(url.pathname);
-  return match ? match[1]!.toLowerCase() : null;
-}
-
-/** A path segment's posting id: the whole segment when it is a number or UUID, the whole reference after the last underscore, otherwise every digit run in it. */
-function segmentId(segment: string): string | null {
-  if (UUID.test(segment) || /^\d+$/.test(segment)) return segment.toLowerCase();
-  // A requisition reference after the last underscore, as Workday writes it (R12345, JR-0042, REQ-0042, 2026-101), read whole so JR-0042 and REQ-0042 differ.
-  const suffix = /_([a-z0-9-]*\d[a-z0-9-]*)$/i.exec(segment);
-  if (suffix) return suffix[1]!.toLowerCase();
-  const runs = segment.match(/\d+/g) ?? [];
-  return runs.some((run) => run.length >= 4) ? runs.join("-") : null;
-}
-
-/** Where a URL states its posting id, and the namespace that id belongs to, so two providers' numbers are never compared as one. */
-export interface PostingIdentity {
-  /** Who issued the id: a provider for ids it issues across employers, otherwise the host that served the URL. */
-  namespace: string;
-  id: string;
-}
-
-/** The posting's identity as the URL states it, or null when the URL carries none. */
-export function postingIdentity(raw: string): PostingIdentity | null {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
-  }
-  const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  for (const [key, value] of url.searchParams) {
-    const name = key.toLowerCase();
-    if (!POSTING_ID_PARAMS.includes(name) || !value.trim()) continue;
-    // gh_jid is Greenhouse's own id wherever an employer embeds it, so it shares the board URL's namespace.
-    return { namespace: name === "gh_jid" ? "greenhouse" : host, id: value.trim().toLowerCase() };
-  }
-  const workable = workableShortcode(url);
-  if (workable) return { namespace: "workable", id: workable };
-  const segments = url.pathname.split("/").filter(Boolean);
-  // JOIN's id is the number its slug starts with; the words after it, and any -2 a renamed posting gains, are not part of it.
-  if (host === "join.com" && segments[0] === "companies" && segments[2]) {
-    const lead = /^(\d{4,})(?:-|$)/.exec(segments[2]);
-    if (lead) return { namespace: "join", id: lead[1]! };
-  }
-  // Greenhouse ids are global across its board hosts, which is what makes a board URL equal to the employer's gh_jid page.
-  if (/(^|\.)greenhouse\.io$/.test(host)) {
-    const at = segments.indexOf("jobs");
-    const id = at >= 0 ? segments[at + 1] : undefined;
-    if (id && /^\d+$/.test(id)) return { namespace: "greenhouse", id };
-  }
-  for (let at = segments.length - 1; at >= Math.max(0, segments.length - 3); at--) {
-    const id = segmentId(segments[at]!);
-    // Scoped to the path before the id, locale aside, so two tenants on one host (dayforcehcm.com/en-US/acme and /acme2) never share a number.
-    const tenant = segments
-      .slice(0, at)
-      .filter((s) => !/^[a-z]{2}(?:[-_][a-z]{2})?$/i.test(s))
-      .join("/")
-      .toLowerCase();
-    if (id) return { namespace: `${host}/${tenant}`, id };
-  }
-  return null;
-}
-
-/** The posting's own id as the URL states it, from an identity parameter or the path, or null when the URL carries none. */
-export function postingIdOf(raw: string): string | null {
-  return postingIdentity(raw)?.id ?? null;
-}
-
-/** Whether two URLs' stated ids agree: `same` when one issuer states equal ids, `different` when one issuer states different ids, `unrelated` when both state ids from different issuers, null when either states none. */
-export function compareIdentity(a: string, b: string): { same: boolean; unrelated?: true } | null {
-  const [x, y] = [postingIdentity(a), postingIdentity(b)];
-  if (!x || !y) return null;
-  if (x.namespace !== y.namespace) return { same: false, unrelated: true };
-  return { same: x.id === y.id };
-}
+export {
+  compareIdentity,
+  postingIdentity,
+  postingIdOf,
+  POSTING_ID_PARAMS,
+  type PostingIdentity,
+} from "./postingIdentity.js";
 
 export function jobId(applyUrl: string): string {
   return createHash("sha256").update(normalizeUrl(applyUrl)).digest("hex").slice(0, 16);

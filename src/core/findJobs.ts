@@ -415,6 +415,9 @@ async function runPipeline(
 
   // Without this step nothing published today can ever be returned, however many queries ran.
   let boardJobs: Job[] = [];
+  // What this run could not read on the boards search led it to, since dropping that would make a gap look like an empty board.
+  const boardGaps: string[] = [];
+  let discovered: FindJobsResult["meta"]["discovered_boards"];
   const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])];
   if (input.expand_boards !== false && expandableUrls.length) {
     try {
@@ -429,8 +432,15 @@ async function runPipeline(
         limit: legLimit,
         // Grouped after liveness, below, so a dead requisition cannot hide a live one.
         group_requisitions: false,
+        onGap: (warning) => boardGaps.push(warning),
       });
       boardJobs = expanded.jobs;
+      discovered = {
+        expanded: expanded.meta.boards_expanded,
+        answered: expanded.meta.boards.filter((board) => board.reachable).length,
+        ...(expanded.meta.boards_partial ? { partial: expanded.meta.boards_partial.length } : {}),
+      };
+      if (boardGaps.length) warnings.push(...boardGaps.map((gap) => `Of the boards found through search: ${gap}`));
       log.info("expanded boards during find", {
         boards: expanded.meta.boards_expanded,
         seen: expanded.meta.postings_seen,
@@ -438,6 +448,7 @@ async function runPipeline(
       });
     } catch (error) {
       // Discovery already produced results; losing the expansion should degrade the run, not fail it — but say so, because the run is now blind to anything posted today.
+      boardGaps.push(String(error));
       warnings.push(
         "Board expansion failed, so this run cannot include postings published in the last day or so: " + String(error),
       );
@@ -554,16 +565,11 @@ async function runPipeline(
   const jobs = groupRequisitions(liveness.live.map(verdict).sort(byFit)).slice(0, limit);
   const undated = jobs.filter((job) => !job.posted_at).length;
   if (undated) {
-    warnings.push(
-      `${undated} posting(s) carry no trustworthy timestamp; they are returned with ` +
-        `posted_at: null and freshness_confidence: "low" so you can judge them yourself.`,
-    );
+    warnings.push(undatedWarning(undated));
   }
   const offPlace = jobs.filter((job) => !["match", null].includes(fit.location(job))).length;
   if (offPlace) {
-    warnings.push(
-      `${offPlace} of the ${jobs.length} returned posting(s) do not name "${input.location?.trim()}" as their location; they are listed after those that do. Check each one before recommending it.`,
-    );
+    warnings.push(offPlaceWarning(offPlace, jobs.length, input.location?.trim() ?? ""));
   }
   const unverifiedUrls = jobs
     .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
@@ -571,7 +577,13 @@ async function runPipeline(
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) warnings.push(unverifiedWarning(unverifiedUrls));
   // Only an exhausted candidate list may be called empty; with candidates left unchecked, the warning above already says the search is incomplete.
-  if (!jobs.length && !stoppedShort) warnings.push("No live postings matched this search in the requested window.");
+  if (!jobs.length && !stoppedShort) {
+    warnings.push(
+      boardGaps.length || catalogMetaOut?.boards_partial
+        ? "No live postings matched on what could be read, but some boards were not read in full, so this is not evidence that none exist."
+        : "No live postings matched this search in the requested window.",
+    );
+  }
 
   return {
     jobs,
@@ -592,6 +604,7 @@ async function runPipeline(
       vendor: vendorMetaOut,
       wellfound: wellfoundMetaOut,
       catalog: catalogMetaOut,
+      ...(discovered ? { discovered_boards: discovered } : {}),
       sweep: sweepMeta,
       elapsed_ms: Date.now() - started,
     },
@@ -630,38 +643,83 @@ export function unverifiedWarning(urls: string[]): string {
   );
 }
 
-/** Trims a find_jobs answer to fit the response cap, keeping the most jobs that fit with every count, link list and warning recomputed from what is kept, so a started sweep's id always reaches the caller; null when even no jobs do not fit. */
+/** The warning counting returned jobs whose age is unknown. */
+export function undatedWarning(count: number): string {
+  return (
+    `${count} posting(s) carry no trustworthy timestamp; they are returned with ` +
+    `posted_at: null and freshness_confidence: "low" so you can judge them yourself.`
+  );
+}
+
+/** The warning counting returned jobs that do not name the place asked for, which are always listed last. */
+function offPlaceWarning(count: number, total: number, place: string): string {
+  return `${count} of the ${total} returned posting(s) do not name "${place}" as their location; they are listed after those that do. Check each one before recommending it.`;
+}
+
+const OFF_PLACE = /^(\d+) of the (\d+) returned posting\(s\) do not name "(.*)" as their location;/;
+
+/** Warnings that say the search itself is incomplete, which a size limit drops last. */
+const COVERAGE =
+  /sweep|in part|could not be read|not read|rate-limited|incomplete|not evidence|failed|no usable results/i;
+
+/** How much of a long warning survives when the whole of it would cost a job its place. */
+const SHORT_WARNING = 240;
+
+const shorten = (warning: string) =>
+  warning.length > SHORT_WARNING ? `${warning.slice(0, SHORT_WARNING).trimEnd()}… (shortened to fit)` : warning;
+
+/** Trims a find_jobs answer to fit the response cap, shortening and then dropping warnings before any job, with every count, link list and warning recomputed from what is kept, so a started sweep's id always reaches the caller; null when even no jobs do not fit. */
 export function fitFindJobs(result: FindJobsResult, maxBytes: number): FindJobsResult | null {
   if (resultBytes(result) <= maxBytes) return result;
   const unverified = new Set(result.meta.unverified_urls);
-  const oldNotice = result.meta.unverified_urls.length ? unverifiedWarning(result.meta.unverified_urls) : null;
-  const others = result.warnings.filter((w) => w !== oldNotice);
-  // The answer with only its first `kept` jobs and `warningCount` of the other warnings, every derived field rebuilt from those jobs.
-  const build = (kept: number, warningCount: number): FindJobsResult => {
+  // Warnings about the returned rows are rebuilt for the rows that are kept; the rest describe the search and stand as they are.
+  const perRow = new Set<string>();
+  if (unverified.size) perRow.add(unverifiedWarning(result.meta.unverified_urls));
+  perRow.add(undatedWarning(result.jobs.filter((job) => !job.posted_at).length));
+  const offPlace = result.warnings.map((w) => OFF_PLACE.exec(w)).find(Boolean);
+  if (offPlace) perRow.add(offPlace.input);
+  const others = result.warnings
+    .filter((w) => !perRow.has(w))
+    .sort((a, b) => Number(COVERAGE.test(b)) - Number(COVERAGE.test(a)));
+  const short = others.map(shorten);
+  // The answer with only its first `kept` jobs and the given warnings, every derived field rebuilt from those jobs.
+  const build = (kept: number, carried: string[]): FindJobsResult => {
     const jobs = result.jobs.slice(0, kept);
     const omitted = result.jobs.length - kept;
     const urls = jobs
       .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
       .filter((url) => unverified.has(url));
+    const undated = jobs.filter((job) => !job.posted_at).length;
+    const placed = offPlace ? Number(offPlace[2]) - Number(offPlace[1]) : 0;
     const notice =
       `${omitted} job(s) were left off this answer to fit the ${maxBytes}-byte response size limit. ` +
       `Raise BJS_MAX_TOOL_RESULT_BYTES or narrow the search to see them${result.meta.sweep ? `, or poll sweep_results for sweep ${result.meta.sweep.id}` : ""}.`;
+    const dropped = others.length - carried.length;
     return {
       ...result,
       jobs,
-      warnings: [notice, ...(urls.length ? [unverifiedWarning(urls)] : []), ...others.slice(0, warningCount)],
+      warnings: [
+        ...(omitted ? [notice] : []),
+        ...(urls.length ? [unverifiedWarning(urls)] : []),
+        ...(undated ? [undatedWarning(undated)] : []),
+        ...(offPlace && kept > placed ? [offPlaceWarning(kept - placed, kept, offPlace[3]!)] : []),
+        ...carried,
+        ...(dropped ? [`${dropped} more warning(s) did not fit the response size limit.`] : []),
+      ],
       meta: {
         ...result.meta,
         counts: { ...result.meta.counts, returned: jobs.length, unverified_live: urls.length },
         unverified_urls: urls,
-        omitted_jobs: omitted,
+        ...(omitted ? { omitted_jobs: omitted } : {}),
       },
     };
   };
   // Most jobs first; for each, as many warnings as fit, so a larger cap never fits fewer jobs than a smaller one.
-  for (let kept = result.jobs.length - 1; kept >= 0; kept--) {
-    for (let warningCount = others.length; warningCount >= 0; warningCount--) {
-      const candidate = build(kept, warningCount);
+  for (let kept = result.jobs.length; kept >= 0; kept--) {
+    const whole = build(kept, others);
+    if (resultBytes(whole) <= maxBytes) return whole;
+    for (let count = short.length; count >= 0; count--) {
+      const candidate = build(kept, short.slice(0, count));
       if (resultBytes(candidate) <= maxBytes) return candidate;
     }
   }

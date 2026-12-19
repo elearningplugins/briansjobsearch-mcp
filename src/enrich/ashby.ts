@@ -1,3 +1,4 @@
+import { isoDate } from "../core/isoDate.js";
 import { httpFetch } from "../core/http.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import type { EnrichedFields } from "./types.js";
@@ -67,7 +68,7 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
     title: (job.title ?? "").trim(),
     company: ref.board.replace(/[-_]/g, " "),
     location: job.location ?? "",
-    posted_at: job.publishedAt ? new Date(job.publishedAt).toISOString() : null,
+    posted_at: isoDate(job.publishedAt),
     freshness_confidence: job.publishedAt ? "high" : "low",
     apply_url: job.jobUrl ?? job.applyUrl ?? url,
     snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),

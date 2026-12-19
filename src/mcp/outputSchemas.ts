@@ -80,6 +80,7 @@ const findJobsMetaShape = {
     jobs_found: z.number(),
     elapsed_ms: z.number(),
   }).optional(),
+  discovered_boards: open({}).optional(),
   wellfound: open({
     pages_read: z.number(),
     urls_found: z.number(),

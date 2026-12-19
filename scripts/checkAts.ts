@@ -15,6 +15,7 @@
  *   npm run check:ats greenhouse just one
  */
 import { expandBoards, type BoardSource } from "../src/core/expandBoards.js";
+import { postingIdentity } from "../src/core/postingIdentity.js";
 
 interface Probe {
   source: BoardSource;
@@ -48,6 +49,7 @@ interface Result {
   titled: number;
   linked: number;
   reachable: boolean;
+  sharedIds?: number;
   warnings: string[];
   error?: string;
 }
@@ -60,8 +62,14 @@ async function check(probe: Probe): Promise<Result> {
       freshness_hours: 24 * 365 * 5,
       limit: 200,
       defer_salary: true,
+      group_requisitions: false,
     });
     const jobs = result.jobs;
+    const links = [...new Set(jobs.flatMap((j) => [j.apply_url, ...(j.alternate_urls ?? [])]))];
+    const ids = links.flatMap((link) => {
+      const identity = postingIdentity(link);
+      return identity ? [`${identity.namespace} ${identity.id}`] : [];
+    });
     return {
       probe,
       postings: result.meta.postings_seen,
@@ -70,6 +78,8 @@ async function check(probe: Probe): Promise<Result> {
       linked: jobs.filter((j) => /^https?:\/\//.test(j.apply_url)).length,
       reachable: result.meta.boards.some((b) => b.reachable),
       warnings: result.warnings,
+      // One board's links are separate openings, so two that read as one id mean the identity parser is wrong for this platform.
+      sharedIds: ids.length - new Set(ids).size,
     };
   } catch (error) {
     return { probe, postings: 0, dated: 0, titled: 0, linked: 0, reachable: false, warnings: [], error: String(error) };
@@ -93,6 +103,7 @@ function verdict(r: Result): { outcome: Outcome; why: string } {
   if (r.postings === 0) return { outcome: "empty", why: "board answered with no postings; pick a busier probe board" };
   if (r.titled === 0) return { outcome: "contract", why: "no posting carried a title" };
   if (r.linked === 0) return { outcome: "contract", why: "no posting carried an apply URL" };
+  if (r.sharedIds) return { outcome: "contract", why: `${r.sharedIds} link(s) read as the id of another posting` };
   if (r.dated === 0 && said(/refused this network/)) {
     return { outcome: "blocked", why: `${r.postings} postings, but every date page refused this network` };
   }

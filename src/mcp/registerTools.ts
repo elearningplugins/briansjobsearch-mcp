@@ -190,7 +190,7 @@ const PLAN_SEARCH_DESCRIPTION = [
 const SWEEP_RESULTS_DESCRIPTION = [
   "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` counts jobs with a better copy found later. `meta.duplicates` counts repeat postings.",
   "",
-  "Report `boards_read` of `slice_total`, then `phase`, as progress. Results are partial while running. After retries, `meta.throttle_recovered` counts boards that answered and `meta.throttled` counts boards still rate-limited, by platform.",
+  "Report `boards_read` of `slice_total`, then `phase`, as progress. After retries, `meta.throttle_recovered` counts boards that answered and `meta.throttled` counts boards still rate-limited, by platform.",
   "",
   "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete means the leg finished its intended search. Capped means partial coverage. Skipped means no search.",
   "",

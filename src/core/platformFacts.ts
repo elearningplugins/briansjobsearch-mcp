@@ -147,7 +147,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     pay: "salaryAmountFrom/To",
     remote: "remoteType, workplaceType",
     notes:
-      "Reads up to 20 listing pages and dates up to 40 postings a board from their own pages; a board cut short by either limit, or by a later page that fails (body included), cannot be parsed, comes back empty or repeats an earlier page, keeps the pages it read and is reported as partly read: in expand_boards meta.boards_partial, as a count in a sweep's meta.boards_partial, and as a capped catalog leg.",
+      "Reads up to 20 listing pages and dates up to 40 postings a board from their own pages, those matching the search first; a board cut short by either limit, or by a later page that fails (body included), cannot be parsed, comes back empty or repeats an earlier page, keeps the pages it read and is reported as partly read: in expand_boards meta.boards_partial, as a count in a sweep's meta.boards_partial, and as a capped catalog leg.",
   },
   ultipro: {
     label: "UKG / UltiPro",
