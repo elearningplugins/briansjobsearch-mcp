@@ -190,9 +190,9 @@ const PLAN_SEARCH_DESCRIPTION = [
 const SWEEP_RESULTS_DESCRIPTION = [
   "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` counts jobs with a better copy found later. `meta.duplicates` counts repeat postings.",
   "",
-  "Report `boards_read` of `slice_total` as progress. Results are partial while running. After retries, `meta.throttle_recovered` counts boards that answered and `meta.throttled` counts boards still rate-limited, by platform.",
+  "Report `boards_read` of `slice_total`, then `phase`, as progress. Results are partial while running. After retries, `meta.throttle_recovered` counts boards that answered and `meta.throttled` counts boards still rate-limited, by platform.",
   "",
-  "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete means the leg finished its intended search. Capped means partial coverage. Skipped means no search. One leg can fail while others continue.",
+  "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete means the leg finished its intended search. Capped means partial coverage. Skipped means no search.",
   "",
   "`meta.filter_contract` lists filters applied by each leg (roles, freshness, sources, catalog filters) and those left to web searches (keywords, location, seniority).",
   "",
@@ -385,6 +385,28 @@ function terminalGapNote(view: SweepView): string | undefined {
   return notes.length ? notes.join(" ") : undefined;
 }
 
+/** Where a running sweep has got to; once every board was tried, the work left is named, because a full board count there reads as finished. */
+function sweepReach(meta: { boards_read: number; slice_total: number; phase?: string }): string {
+  if (!meta.slice_total)
+    return "reading the cross-company indexes; the board catalog has not started, so there is no total yet";
+  return meta.phase
+    ? `it has tried all ${meta.slice_total} boards once and is now ${meta.phase}`
+    : `${meta.boards_read} of ${meta.slice_total} boards read (${sweepPercent(meta)}%)`;
+}
+
+/** What to tell a client polling a sweep that has not finished. */
+function runningLine(view: SweepView, cursor: number): string {
+  const missing = view.meta.phase
+    ? "postings on rate-limited boards and pay may still be added"
+    : "most of the catalog may be unread, and the sweep's own pay pass has not run";
+  return (
+    `Still running — ${sweepReach(view.meta)}. These are PARTIAL results. Show them as progress if the user is waiting, ` +
+    `but do not treat them as the answer and do not call render_report yet — ${missing}. ` +
+    `Call again with since: ${cursor} until status is no longer "running". ` +
+    "If the user explicitly asks for a report before then, pass allow_partial: true to render_report."
+  );
+}
+
 /** How a sweep that is no longer running ended, so a cancelled or failed sweep never reads as a finished one. */
 function endedLine(view: SweepView): string {
   const reach = `${view.meta.found} match(es) across ${view.meta.boards_read} of ${view.meta.slice_total} boards`;
@@ -392,15 +414,21 @@ function endedLine(view: SweepView): string {
     return `Cancelled: stopped at ${reach}; the boards it had not reached were not read, so this is not a complete search.`;
   if (view.status === "failed")
     return `Failed: ${reach} before it stopped${view.error ? ` (${view.error})` : ""}; postings on the rest are missing.`;
-  return `Finished: ${reach}.`;
+  const { found, undated = 0, boards_read, slice_total } = view.meta;
+  const gaps = terminalGapNote(view);
+  const leads = found
+    ? ` These are leads: ${undated} of ${found} have no known posting date, and others may have aged out or closed during the sweep, so pass the ones you plan to show to verify_jobs.`
+    : "";
+  return `Finished: ${found} match(es), ${boards_read} of ${slice_total} boards attempted.${gaps ? ` ${gaps}` : ""}${leads}`;
 }
 
 /** The sweep still running in this session, if there is one. */
-function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number } | null {
+function runningSweep(id?: string): { id: string; boards_read: number; slice_total: number; phase?: string } | null {
   for (const view of listSweeps()) {
     if (id !== undefined && view.id !== id) continue;
     if (view.status === "running") {
-      return { id: view.id, boards_read: view.meta.boards_read, slice_total: view.meta.slice_total };
+      const { boards_read, slice_total, phase } = view.meta;
+      return { id: view.id, boards_read, slice_total, phase };
     }
   }
   return null;
@@ -702,7 +730,7 @@ export function registerTools(server: McpServer): void {
           .boolean()
           .optional()
           .describe(
-            `Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: ${UNDATED_SOURCE_COUNT} of the ${SOURCE_COUNT} sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.`,
+            `Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — listed openings, with the date reported as unknown rather than guessed. **Default true**: ${UNDATED_SOURCE_COUNT} of the ${SOURCE_COUNT} sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.`,
           ),
       },
     },
@@ -740,8 +768,8 @@ export function registerTools(server: McpServer): void {
         if (running && args.allow_partial !== true) {
           const pct = sweepPercent(running);
           return errorResult(
-            `Sweep ${running.id} is still running — ${running.boards_read} of ${running.slice_total} boards read (${pct}%). ` +
-              `A report rendered now would omit the other ${100 - pct}% of the catalog while looking complete, and its postings ` +
+            `Sweep ${running.id} is still running — ${sweepReach(running)}. ` +
+              `A report rendered now would omit ${running.phase ? "what that pass adds" : running.slice_total ? `the other ${100 - pct}% of the catalog` : "the whole board catalog"} while looking complete, and its postings ` +
               'have not been through the sweep\'s salary pass. Poll sweep_results until status is no longer "running", then render. ' +
               "If the user has asked for a report before the sweep finishes, pass allow_partial: true and it will be rendered with its coverage stated on the page.",
           );
@@ -759,7 +787,7 @@ export function registerTools(server: McpServer): void {
           window: snapWindow(args.window),
           query: args.query,
           coverage_note: running
-            ? `Partial results: this was built while a catalog sweep was still running, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%). Postings on the boards not yet read are missing, and pay may not have been checked.`
+            ? `Partial results: this was built while a catalog sweep was still running${running.phase || !running.slice_total ? `: ${sweepReach(running)}` : `, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%)`}. Postings on the boards not yet read are missing, and pay may not have been checked.`
             : finalView?.kind === "found"
               ? terminalGapNote(finalView.view)
               : finalView?.kind === "expired"
@@ -1346,7 +1374,7 @@ export function registerTools(server: McpServer): void {
         return sweepResultsStructured(shown, {
           next_step: (cursor) =>
             shown.status === "running"
-              ? `Still reading — ${shown.meta.boards_read} of ${shown.meta.slice_total} boards (${sweepPercent(shown.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
+              ? runningLine(shown, cursor)
               : `${endedLine(shown)}${staleNote(shown, since, since_revision)}`,
         });
       }
@@ -1366,7 +1394,7 @@ export function registerTools(server: McpServer): void {
       return sweepResultsStructured(shown.view, {
         next_step: (cursor) =>
           shown.view.status === "running"
-            ? `Still reading — ${shown.view.meta.boards_read} of ${shown.view.meta.slice_total} boards (${sweepPercent(shown.view.meta)}%). These are PARTIAL results. Show them as progress if the user is waiting, but do not treat them as the answer and do not call render_report yet — most of the catalog is unread, and the sweep\u0027s own pay pass has not run. Call again with since: ${cursor} until status is no longer "running". If the user explicitly asks for a report before then, pass allow_partial: true to render_report.`
+            ? runningLine(shown.view, cursor)
             : `${endedLine(shown.view)}${staleNote(shown.view, since, since_revision)}`,
       });
     },

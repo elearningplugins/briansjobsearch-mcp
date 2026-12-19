@@ -26,6 +26,7 @@ interface SweepRecord {
   finished_at?: number;
   boards_read: number;
   slice_total: number;
+  phase?: string;
   throttled?: Record<string, number>;
   throttle_recovered?: Record<string, number>;
   boards_partial?: number;
@@ -108,7 +109,9 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
       roles: record.input.roles,
       boards_read: record.boards_read,
       slice_total: record.slice_total,
+      ...(record.status === "running" && record.phase ? { phase: record.phase } : {}),
       found: record.stream.jobs.length,
+      undated: record.stream.jobs.filter((job) => !job.posted_at).length,
       // Cross-leg duplicates, resolved rather than published.
       legs: record.legs.list(),
       superseded: record.stream.superseded,
@@ -246,11 +249,12 @@ export class InMemorySweepStore {
         if (abort.signal.aborted) return;
         record.stream.revise(job);
       },
-      onProgress: ({ boards_read, slice_total }) => {
+      onProgress: ({ boards_read, slice_total, phase }) => {
         // Frozen at cancellation, so two polls after cancel_sweep agree.
         if (abort.signal.aborted) return;
         record.boards_read = boards_read;
         record.slice_total = slice_total;
+        record.phase = phase;
       },
       onLeg: (leg, label, update) => {
         if (abort.signal.aborted) return;

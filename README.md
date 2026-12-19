@@ -235,7 +235,9 @@ status and metadata alone exceed the limit, the error says so and does not sugge
 job.
 
 - While `status` is `"running"`, results are partial. Report `meta.boards_read` out of
-  `meta.slice_total` for the catalog and inspect `meta.legs` for each source's status.
+  `meta.slice_total` for the catalog. Once every board has been tried, `meta.phase` says what
+  is still running: retries of rate-limited boards, then the pay pass, which together can take
+  longer than the first pass. Also inspect `meta.legs` for each source's status.
 - A later match can replace or merge an earlier row, and the final pass can add pay.
   For incremental updates, pass the last `revision` as `since_revision`. Apply `revised`
   at the matching `revised_cursors` and remove slots listed in `retired`. If the changes do

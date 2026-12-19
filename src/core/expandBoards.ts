@@ -36,6 +36,7 @@ import {
   zohoTitleSlug,
 } from "./zoho.js";
 import { assertBoardHost } from "./safeUrl.js";
+import { oracleEmployer } from "./oracle.js";
 import type { Job, Workplace } from "./types.js";
 
 // Re-exported so the readers that already import these from here keep working.
@@ -1166,7 +1167,12 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
   if (!/JobId|jobDetails|Available-Positions/i.test(html)) return null;
 
   return parsePaylocityJobs(html).map((job) => {
-    const location = text(job.LocationName);
+    const place = rec(job.JobLocation);
+    // LocationName is the employer's internal label, such as "Rochester New York Location".
+    const location =
+      [text(place.City), text(place.State), text(place.Country)].filter(Boolean).join(", ") || text(job.LocationName);
+    // Paylocity flags hybrid work as remote too; type 1 is what its page labels "Hybrid Remote" and type 2 "Fully Remote".
+    const workplace = job.IsRemote === true ? (job.IndeedRemoteType === 1 ? "hybrid" : "remote") : undefined;
     return {
       title: text(job.JobTitle),
       company: companyFromToken(token),
@@ -1183,8 +1189,9 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
       // location text, which names a city even for remote work.
       remote:
         typeof job.IsRemote === "boolean"
-          ? job.IsRemote
-          : /remote|work from home/i.test(`${text(job.IndeedRemoteType)} ${location}`),
+          ? job.IsRemote && workplace !== "hybrid"
+          : /remote|work from home/i.test(`${text(job.IndeedRemoteType)} ${text(job.LocationName)}`),
+      ...(workplace ? { workplace } : {}),
     };
   });
 }
@@ -1571,9 +1578,11 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
 
   const payload = rec(await response.json());
   const requisitions = records(rec(list(payload.items)[0]).requisitionList);
+  // The hostname is a server code ("fa-evmr" is Nokia), so it never stands in for the employer.
+  const company = requisitions.length ? await oracleEmployer(host, site) : "";
   return requisitions.map((job) => ({
     title: text(job.Title),
-    company: companyFromToken(host.split(".")[0].replace(/-[a-z0-9]+$/, "")),
+    company,
     location: text(job.PrimaryLocation),
     // Oracle dates by day, not by timestamp.
     posted_at: job.PostedDate ? new Date(`${text(job.PostedDate)}T00:00:00Z`).toISOString() : null,
@@ -3207,8 +3216,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
   if (undatedCount) {
     warnings.push(
-      `${undatedCount} posting(s) carry no date from their platform. They are real openings, ` +
-        `but nothing is known about when they went up — do not describe them as new.`,
+      `${undatedCount} posting(s) carry no date from their platform. They are listed on their boards, ` +
+        `but nothing is known about when they went up and some may have expired — run verify_jobs before recommending one, and do not describe them as new.`,
     );
   }
 

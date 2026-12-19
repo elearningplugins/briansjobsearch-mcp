@@ -63,6 +63,47 @@ export function parseArgs(argv: string[]): ParsedArgs {
   return { flags, positionals };
 }
 
+const SEARCH_FLAGS =
+  "roles keywords location remote no-remote freshness seniority sources exclude limit no-catalog catalog-budget catalog-country catalog-industry include-unclassified json";
+
+/** Every flag each command reads, so a misspelled one is refused instead of quietly running a different search. */
+const COMMAND_FLAGS: Record<string, string> = {
+  find: SEARCH_FLAGS,
+  plan: SEARCH_FLAGS,
+  queries: SEARCH_FLAGS,
+  verify: "urls freshness no-liveness drop-undated exclude limit json",
+  expand: "urls boards companies roles keywords exclude freshness limit remote no-remote json",
+  catalog:
+    "sources country industry company limit offset industries export-learned out report file-issue yes allow-unfiltered include-unclassified json",
+  scan: "sites json",
+  sweep: "roles all sources country industry concurrency offset freshness widen remote no-remote limit",
+  page: "urls roles freshness no-follow limit json",
+  report: "in out title window query sponsors",
+  sources: "",
+};
+
+/** Whether two words differ by one edit, or by two neighbouring letters swapped. */
+function nearly(a: string, b: string): boolean {
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const left = a.slice(start, a.length - end);
+  const right = b.slice(start, b.length - end);
+  return (left.length <= 1 && right.length <= 1) || (left.length === 2 && left[0] === right[1] && left[1] === right[0]);
+}
+
+/** Refuses flags a command does not read, naming the likely one. */
+export function checkFlags(command: string, flags: Flags): void {
+  const allowed = COMMAND_FLAGS[command]?.split(" ").filter(Boolean);
+  if (!allowed) return;
+  for (const flag of Object.keys(flags)) {
+    if (flag === "help" || allowed.includes(flag)) continue;
+    const meant = allowed.find((name) => nearly(flag, name));
+    throw new CliUsageError(`${command} has no --${flag} flag${meant ? `; did you mean --${meant}?` : ""}`);
+  }
+}
+
 /** A string flag's value, or undefined when absent. */
 export function stringFlag(flags: Flags, key: string): string | undefined {
   const value = flags[key];

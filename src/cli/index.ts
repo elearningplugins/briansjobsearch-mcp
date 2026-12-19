@@ -2,6 +2,7 @@
 import { findJobs, MAX_LIMIT } from "../core/findJobs.js";
 import { SOURCES, DEFAULT_SOURCES } from "../core/sources.js";
 import { buildQueries } from "../core/queries.js";
+import { selectRoutes } from "../core/routeRegistry.js";
 import { buildSearchPlan } from "../core/searchPlan.js";
 import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards, boardFromUrl } from "../core/expandBoards.js";
@@ -25,7 +26,7 @@ import { renderReport, snapWindow } from "../report/html.js";
 import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
-import { CliUsageError, numberFlag, parseArgs, stringFlag, type Flags } from "./args.js";
+import { checkFlags, CliUsageError, numberFlag, parseArgs, stringFlag, type Flags } from "./args.js";
 import { expandInputFromFlags, remoteFlag } from "./inputs.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
@@ -205,11 +206,18 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
-  const { flags, positionals } = parseArgs(rest);
-
-  if (!command || command === "help" || flags.help) {
+  if (!command || ["help", "--help", "-h"].includes(command) || rest.includes("--help") || rest.includes("-h")) {
     process.stdout.write(USAGE);
     return;
+  }
+  const { flags, positionals } = parseArgs(rest);
+  checkFlags(command, flags);
+  // A mistyped platform otherwise drops out silently, leaving a narrower or empty search that still exits 0.
+  const unknownSources = selectRoutes(list(flags.sources)).unknown;
+  if (unknownSources.length) {
+    throw new CliUsageError(
+      `--sources names ${unknownSources.join(", ")}, which is not a platform; see \`bjs sources\``,
+    );
   }
 
   if (command === "sources") {
@@ -277,7 +285,11 @@ async function main() {
           process.stdout.write(
             `${(job.posted_at ?? "undated").slice(0, 10)}  ${job.source.padEnd(16)} ${job.company.slice(0, 28).padEnd(30)} ${job.title}\n    ${job.apply_url}\n`,
           ),
-        onProgress: ({ boards_read, slice_total, jobs }) => {
+        onProgress: ({ boards_read, slice_total, jobs, phase }) => {
+          if (phase) {
+            process.stderr.write(`  … ${phase}\n`);
+            return;
+          }
           if (boards_read % 2000 !== 0) return;
           const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
           process.stderr.write(

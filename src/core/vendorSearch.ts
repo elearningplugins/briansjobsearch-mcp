@@ -449,7 +449,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const cutFrom = new Set(unique.slice(returned.length).map((job) => job.source));
   if (truncated) {
     warnings.push(
-      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, newest kept. Raise limit, or pass 0, for all of them.`,
+      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, newest kept. A higher limit returns more of them.`,
     );
   }
   if (returned.length) {
