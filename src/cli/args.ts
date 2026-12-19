@@ -38,9 +38,19 @@ export interface ParsedArgs {
 export function parseArgs(argv: string[]): ParsedArgs {
   const flags: Flags = {};
   const positionals: string[] = [];
+  const set = (key: string, value: string) => {
+    if (key in flags)
+      throw new CliUsageError(`--${key} is given more than once; put several values in one, separated by commas`);
+    // A blank value used to count as no filter at all, which ran a far wider search than the one asked for.
+    if (!value.replace(/[\s,]/g, "")) throw new CliUsageError(`--${key} needs a value`);
+    flags[key] = value;
+  };
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
     if (!token.startsWith("--")) {
+      // Read as a stray word, a one-dash flag would be dropped and the search silently widened.
+      const name = token.match(/^-([a-z][\w-]*)/i)?.[1];
+      if (name) throw new CliUsageError(`${token} is not a flag; did you mean --${name}?`);
       positionals.push(token);
       continue;
     }
@@ -48,7 +58,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     const key = token.slice(2, eq < 0 ? undefined : eq);
     if (eq >= 0) {
       if (BOOLEAN_FLAGS.has(key)) throw new CliUsageError(`--${key} is a switch and takes no value`);
-      flags[key] = token.slice(eq + 1);
+      set(key, token.slice(eq + 1));
       continue;
     }
     if (BOOLEAN_FLAGS.has(key)) {
@@ -57,7 +67,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     }
     const next = argv[i + 1];
     if (next === undefined || next.startsWith("--")) throw new CliUsageError(`--${key} needs a value`);
-    flags[key] = next;
+    set(key, next);
     i++;
   }
   return { flags, positionals };
@@ -102,6 +112,18 @@ export function checkFlags(command: string, flags: Flags): void {
     const meant = allowed.find((name) => nearly(flag, name));
     throw new CliUsageError(`${command} has no --${flag} flag${meant ? `; did you mean --${meant}?` : ""}`);
   }
+}
+
+/** Commands whose plain words are sites or links; anywhere else a plain word is a value whose quotes are missing. */
+const TAKES_WORDS = new Set(["verify", "expand", "scan", "page"]);
+
+/** Refuses stray words, so an unquoted `--roles Software Engineer` is not run as a search for "Software". */
+export function checkPositionals(command: string, { flags, positionals }: ParsedArgs): void {
+  if (!positionals.length || !(command in COMMAND_FLAGS) || TAKES_WORDS.has(command)) return;
+  const words = positionals.join(" ");
+  const hint =
+    typeof flags.roles === "string" ? `; quote a value with spaces, as in --roles "${flags.roles} ${words}"` : "";
+  throw new CliUsageError(`${command} does not take "${words}"${hint}`);
 }
 
 /** A string flag's value, or undefined when absent. */

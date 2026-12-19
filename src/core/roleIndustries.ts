@@ -91,6 +91,7 @@ export const FAMILY_INDUSTRIES: Readonly<Record<string, readonly string[]>> = {
   devops: TECH,
   qa: TECH,
   "data scientist": TECH,
+  "data analyst": TECH,
   security: [...TECH, "security and investigations"],
   "product manager": TECH,
   designer: [...TECH, "design", "marketing and advertising"],

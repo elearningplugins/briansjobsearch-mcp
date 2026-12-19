@@ -242,6 +242,7 @@ async function runPipeline(
         roles,
         freshness_hours: freshnessHours,
         exclude: input.exclude,
+        location: input.location,
         remote: input.remote,
         // The selected platforms, not every platform then filtered afterwards: filtering cannot undo the requests made or the boards learned from a platform the caller did not ask for.
         sources: input.sources,

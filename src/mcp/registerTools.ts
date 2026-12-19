@@ -394,10 +394,25 @@ function sweepReach(meta: { boards_read: number; slice_total: number; phase?: st
     : `${meta.boards_read} of ${meta.slice_total} boards read (${sweepPercent(meta)}%)`;
 }
 
+/** What the passes after the first can still add: a pay check adds no postings, while a retry round adds both. */
+function stillToCome(phase: string): string {
+  return /^checking pay/.test(phase)
+    ? "pay may still be added"
+    : "postings on rate-limited boards and pay may still be added";
+}
+
+/** What a report built from an unfinished sweep is missing, for the note on its page. */
+function partialGap(phase?: string): string {
+  if (!phase) return "Postings on the boards not yet read are missing, and pay may not have been checked.";
+  return /^checking pay/.test(phase)
+    ? "Pay may be missing on some postings, and boards the sweep could not read are not included."
+    : "Postings on the boards still being retried are missing, and pay has not been checked.";
+}
+
 /** What to tell a client polling a sweep that has not finished. */
 function runningLine(view: SweepView, cursor: number): string {
   const missing = view.meta.phase
-    ? "postings on rate-limited boards and pay may still be added"
+    ? stillToCome(view.meta.phase)
     : "most of the catalog may be unread, and the sweep's own pay pass has not run";
   return (
     `Still running — ${sweepReach(view.meta)}. These are PARTIAL results. Show them as progress if the user is waiting, ` +
@@ -769,8 +784,10 @@ export function registerTools(server: McpServer): void {
           const pct = sweepPercent(running);
           return errorResult(
             `Sweep ${running.id} is still running — ${sweepReach(running)}. ` +
-              `A report rendered now would omit ${running.phase ? "what that pass adds" : running.slice_total ? `the other ${100 - pct}% of the catalog` : "the whole board catalog"} while looking complete, and its postings ` +
-              'have not been through the sweep\'s salary pass. Poll sweep_results until status is no longer "running", then render. ' +
+              (running.phase
+                ? `A report rendered now would look complete while ${stillToCome(running.phase)}. `
+                : `A report rendered now would omit ${running.slice_total ? `the other ${100 - pct}% of the catalog` : "the whole board catalog"} while looking complete, and its postings have not been through the sweep's salary pass. `) +
+              'Poll sweep_results until status is no longer "running", then render. ' +
               "If the user has asked for a report before the sweep finishes, pass allow_partial: true and it will be rendered with its coverage stated on the page.",
           );
         }
@@ -787,7 +804,7 @@ export function registerTools(server: McpServer): void {
           window: snapWindow(args.window),
           query: args.query,
           coverage_note: running
-            ? `Partial results: this was built while a catalog sweep was still running${running.phase || !running.slice_total ? `: ${sweepReach(running)}` : `, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%)`}. Postings on the boards not yet read are missing, and pay may not have been checked.`
+            ? `Partial results: this was built while a catalog sweep was still running${running.phase || !running.slice_total ? `: ${sweepReach(running)}` : `, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%)`}. ${partialGap(running.phase)}`
             : finalView?.kind === "found"
               ? terminalGapNote(finalView.view)
               : finalView?.kind === "expired"

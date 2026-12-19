@@ -126,7 +126,6 @@ const GROUPS: SynonymGroup[] = [
       "data scientist",
       "data engineer",
       "analytics",
-      "data analyst",
       "machine learning",
       "ml",
       "ai engineer",
@@ -139,11 +138,22 @@ const GROUPS: SynonymGroup[] = [
     titles: [
       "Data Engineer",
       "Data Scientist",
-      "Data Analyst",
       "Analytics Engineer",
       "Machine Learning Engineer",
       "AI Engineer",
       "Research Engineer",
+    ],
+  },
+  {
+    // Apart from the group above, which answered an analyst search with machine learning and research engineers and never with a BI title.
+    triggers: ["data analyst", "business intelligence", "bi analyst", "reporting analyst"],
+    titles: [
+      "Data Analyst",
+      "Business Intelligence Analyst",
+      "BI Analyst",
+      "Reporting Analyst",
+      "Insights Analyst",
+      "Analytics Engineer",
     ],
   },
   {
