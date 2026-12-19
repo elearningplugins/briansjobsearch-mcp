@@ -92,11 +92,13 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     how: "public board API",
     endpoint: "<token>.breezy.hr/json",
     keyless: true,
-    perPosting: false,
-    date: "published_date",
-    precision: "time",
+    perPosting: true,
+    date: "datePosted (page)",
+    precision: "day",
     pay: "salary",
-    remote: "location.is_remote",
+    remote: "location.remote_details",
+    notes:
+      "The feed's `published_date` moves when an employer republishes a job, so matching jobs inside the window are dated from their own pages, up to 40 a board.",
   },
   workday: {
     label: "Workday",

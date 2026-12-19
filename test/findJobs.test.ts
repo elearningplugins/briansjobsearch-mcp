@@ -429,6 +429,7 @@ test("the caller's window and filters reach the index rather than being applied 
     roles: ["QA Engineer"],
     freshness_hours: 48,
     exclude: ["Crypto"],
+    location: undefined,
     remote: true,
     // The selected platforms, so an unnamed one is never contacted at all.
     sources: undefined,

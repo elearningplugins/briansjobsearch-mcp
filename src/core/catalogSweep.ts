@@ -614,7 +614,7 @@ export async function catalogSweep(
       const copies = jobs.map(enrichableCopy);
       const enrichmentTimedOut = await withAbortSignal(deps.signal, () =>
         withDeadline(remaining, async () => {
-          const paying = (done: number) => progress(`checking pay on ${done} of ${copies.length} jobs`);
+          const paying = (done: number) => progress(`checking pay on ${done} of ${copies.length} catalog candidates`);
           paying(0);
           // In slices, so a pass over thousands of jobs shows movement to whoever is polling.
           for (let at = 0; at < copies.length; at += PAY_PROGRESS_SLICE) {

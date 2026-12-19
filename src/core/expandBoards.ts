@@ -1,4 +1,4 @@
-import { postedDate } from "./isoDate.js";
+import { isoDate, postedDate } from "./isoDate.js";
 import { ultiproLocation } from "./ultipro.js";
 import { dedupe, dedupeExact, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
@@ -593,6 +593,8 @@ interface RawPosting {
   date_refused?: boolean;
   /** True when the reader's per-board detail budget ran out before this posting's date page was read. */
   date_skipped?: boolean;
+  /** When the employer last republished it: the posting is at least this old, and how much older only its own page says. */
+  republished_at?: string | null;
   /** True when the feed states a date that is not one, so the posting is undated through bad data. */
   date_invalid?: boolean;
 }
@@ -982,7 +984,15 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
     url?: string;
     published_date?: string;
     salary?: unknown;
-    location?: { name?: string; is_remote?: boolean; city?: string; country?: { name?: string } } | string;
+    location?:
+      | {
+          name?: string;
+          is_remote?: boolean;
+          remote_details?: { value?: string };
+          city?: string;
+          country?: { name?: string };
+        }
+      | string;
     company?: { name?: string };
   }>;
   if (!Array.isArray(body)) return [];
@@ -995,9 +1005,14 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
       title: job.name ?? "",
       company: job.company?.name ?? companyFromToken(token),
       location: locationText,
-      posted_at: job.published_date ?? null,
+      // published_date moves each time the employer republishes, so it only bounds the age; the posting's page states when it first went up.
+      posted_at: null,
+      republished_at: isoDate(job.published_date),
+      dayResolutionOnly: true,
       apply_url: job.url ?? "",
       snippet: "",
+      // is_remote is true for hybrid jobs too; only remote_details tells the two apart.
+      workplace: typeof loc === "object" ? classifyWorkplace(loc?.remote_details?.value) : null,
       remote: typeof loc === "object" ? Boolean(loc?.is_remote) : /remote/i.test(locationText),
       salary: typeof job.salary === "string" && job.salary.trim() ? job.salary.trim() : null,
     };
@@ -2503,6 +2518,33 @@ export function companyFromToken(token: string): string {
     .join(" ");
 }
 
+/** Functions with managers of their own, so "Product Marketing Manager" and "Engineering Manager, Product" are not product managers. */
+const OTHER_FUNCTIONS = new Set(
+  "marketing engineering sales account accounts design finance support recruiting legal hr program project".split(" "),
+);
+const MANAGES = /^(?:manager|director|lead|head)s?$/;
+
+/** Whether a title holding all of a management role's words names the manager of a different function. */
+function managesSomethingElse(title: string, role: string): boolean {
+  const split = (value: string): string[] => [
+    ...(value
+      .toLowerCase()
+      .replace(/&|\//g, " and ")
+      .match(/[\p{L}\p{N}+#]+/gu) ?? []),
+  ];
+  const [words, asked] = [split(title), split(role)];
+  if (!asked.some((word) => MANAGES.test(word))) return false;
+  const other = (word?: string) => word !== undefined && OTHER_FUNCTIONS.has(word) && !asked.includes(word);
+  const follows = (at: number) => asked.every((word, i) => [word, `${word}s`].includes(words[at + i] ?? ""));
+  // The role written out settles it, unless it runs on into another function, as "Director of Product Marketing" does.
+  if (words.some((_, at) => follows(at) && !(asked.includes("of") && other(words[at + asked.length])))) return false;
+  return words.some((word, at) =>
+    MANAGES.test(word)
+      ? other(words[at - 1]) && words[at - 2] !== "and"
+      : asked.includes(word) && word !== "of" && other(words[at + 1]),
+  );
+}
+
 /** Loose title match: every word of some role term appears in the title. */
 /**
  * Company names implied by URLs that embed an ATS board on their own site.
@@ -2601,7 +2643,9 @@ export function titleMatches(title: string, roles: string[]): boolean {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
   };
-  return roles.some((role) => role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord));
+  return roles.some(
+    (role) => role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord) && !managesSomethingElse(title, role),
+  );
 }
 
 /**
@@ -2931,6 +2975,40 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     },
   );
 
+  // Breezy's feed gives only the republish date, so the jobs that match and could still be in the window are dated from their own pages.
+  await mapLimit(
+    perBoard.filter((row) => row.board.source === "breezy"),
+    4,
+    async (row) => {
+      const unsettled = row.postings.filter(
+        (p) => p.apply_url && !p.posted_at && p.republished_at && Date.parse(p.republished_at) >= cutoff,
+      );
+      const wanted = wantedListings(unsettled, (p) => p.title, roles, keywords).sort((a, b) =>
+        b.republished_at!.localeCompare(a.republished_at!),
+      );
+      const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+      try {
+        const looked = await datesFromDetailPages(
+          toDate,
+          (p) => p.apply_url,
+          (html) => isoDate(parseJobPostingJsonLd(html)?.datePosted),
+        );
+        toDate.forEach((posting, i) => {
+          posting.posted_at = looked[i]!.date;
+          posting.date_refused = looked[i]!.refused;
+          posting.date_skipped = false;
+        });
+        for (const posting of wanted.slice(toDate.length)) posting.date_skipped = true;
+      } catch (error) {
+        if (!isAbortError(error)) throw error;
+        // Cut off by the caller's deadline before its dates were known, which is the same gap as a board not read in time.
+        unread.add(`${row.board.source}:${row.board.token}`);
+        row.postings = [];
+        row.reachable = false;
+      }
+    },
+  );
+
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
   /** What each board says it is called, where its payload names the employer rather than echoing the token. */
@@ -2960,6 +3038,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (!posting.apply_url || !posting.title) continue;
       const stamp = posting.posted_at ? Date.parse(posting.posted_at) : Number.NaN;
       const undated = Number.isNaN(stamp);
+      // Republished before the window opened means first posted before it too, so no page read is needed to rule it out.
+      if (undated && posting.republished_at && Date.parse(posting.republished_at) < cutoff) continue;
 
       // An undated posting cannot be called fresh, but it can be offered as
       // undated. Anything genuinely outside the window still goes.

@@ -153,6 +153,7 @@ const COUNTRIES = new Map<string, string>([
   ["croatia", "Croatia"],
   ["ma", "Morocco"],
   ["morocco", "Morocco"],
+  ["tunisia", "Tunisia"],
   ["lt", "Lithuania"],
   ["lithuania", "Lithuania"],
   ["lv", "Latvia"],
@@ -340,6 +341,7 @@ const COUNTRY_CODES = new Map<string, string>([
   ["Israel", "IL"],
   ["South Africa", "ZA"],
   ["Egypt", "EG"],
+  ["Tunisia", "TN"],
   ["Nigeria", "NG"],
   ["Kenya", "KE"],
   ["United Arab Emirates", "AE"],
@@ -966,6 +968,15 @@ function countryIsSure(parsed: ParsedLocation): boolean {
 }
 
 /** Judges postings against a requested place, or returns null when the request names no place to judge by. */
+/** The places a search names, as an index can be asked for them; a string that names no place, such as "Remote", gives none. */
+export function searchPlaces(wanted: string | null | undefined): Array<{ text: string; country: boolean }> {
+  return String(wanted ?? "")
+    .split(MULTI_LOC_SPLIT)
+    .map((part) => part.trim())
+    .filter((part) => part && !NON_PLACES.test(part) && !isRemoteOnly(parseLocationSegment(part)))
+    .map((text) => ({ text, country: !US_STATES.has(text.toLowerCase()) && COUNTRIES.has(text.toLowerCase()) }));
+}
+
 export function locationJudge(
   wanted: string | null | undefined,
 ): ((raw: string, remote: boolean) => LocationFit) | null {

@@ -1,7 +1,8 @@
 import { httpText, isAbortError } from "./http.js";
-import { jobId } from "./normalize.js";
+import { decodeEntities } from "./entities.js";
+import { cleanTitle, jobId } from "./normalize.js";
 import { rec, records, text } from "./json.js";
-import { classifyWorkplace } from "./location.js";
+import { classifyWorkplace, searchPlaces } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
@@ -19,6 +20,10 @@ import type { Job } from "./types.js";
 export const MAX_VENDOR_PAGES = 3;
 /** Total requests a search may make, across every role and both platforms. */
 export const MAX_VENDOR_QUERIES = 24;
+
+/** Bounds on the place-first requests, so they cannot use up the cap above. */
+const MAX_LOCAL_PLACES = 2;
+const MAX_LOCAL_ROLES = 2;
 
 const PLATFORM_LABEL: Record<VendorIndexPlatform, string> = {
   smartrecruiters: "SmartRecruiters",
@@ -82,7 +87,7 @@ export function parseSmartRecruiters(payload: Record<string, unknown>): ParsedPa
     const location = rec(raw.location);
     jobs.push({
       id: jobId(applyUrl),
-      title: text(raw.name),
+      title: cleanTitle(decodeEntities(text(raw.name))),
       company: text(company.name) || token,
       location: srLocation(location),
       // `hybrid` is not remote, whatever a hopeful reader would like it to mean.
@@ -112,7 +117,7 @@ function fullText(html: unknown): string {
     .trim();
 }
 
-function snippetFrom(html: unknown): string {
+export function snippetFrom(html: unknown): string {
   if (typeof html !== "string") return "";
   return html
     .replace(/<[^>]*>/g, " ")
@@ -121,6 +126,21 @@ function snippetFrom(html: unknown): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 400);
+}
+
+/** Pay from Workable's own fields when the currency is stated with it, else from any section of the posting. */
+export function workablePay(raw: Record<string, unknown>, sections: unknown[]): string | null {
+  // The site-wide record and the employer board's record spell the same fields differently.
+  const currency = text(raw.salaryCurrencyIsoCode) || text(raw.salary_currency_iso_code);
+  const period = text(raw.salaryFrequency) || text(raw.salary_frequency);
+  const amounts = [raw.salaryFrom ?? raw.salary_from, raw.salaryTo ?? raw.salary_to].filter(
+    (n): n is number => typeof n === "number" && n > 0,
+  );
+  if (currency && amounts.length) {
+    const range = [...new Set(amounts)].map((n) => n.toLocaleString("en-US")).join(" – ");
+    return `${currency} ${range}${period ? ` per ${period}` : ""}`;
+  }
+  return extractSalary(sections.map(fullText).filter(Boolean).join(" ")) || null;
 }
 
 export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
@@ -140,7 +160,7 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
 
     jobs.push({
       id: jobId(url),
-      title: text(raw.title),
+      title: cleanTitle(decodeEntities(text(raw.title))),
       company: text(rec(raw.company).title),
       location,
       remote: raw.workplace === "remote",
@@ -152,7 +172,7 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
       apply_url: url,
       snippet: snippetFrom(raw?.description),
       // `snippetFrom` keeps the first 400 characters — the "About us" opening — and pay is stated at the bottom of a description.
-      salary: extractSalary(fullText(raw?.description)) || null,
+      salary: workablePay(raw, [raw.description, raw.requirementsSection, raw.benefitsSection]),
     });
   }
 
@@ -172,6 +192,8 @@ export interface VendorSearchInput {
   remote?: boolean;
   // Maximum jobs to return; zero means no result-count limit, and omission defaults to 50.
   limit?: number;
+  /** Where the caller wants to work; each index is asked for matches there before the wider search. */
+  location?: string;
   /** When set, only query vendor indexes for these sources (smartrecruiters, workable). */
   sources?: string[];
   /** Match adjacent titles too. Default true, as everywhere else here. */
@@ -330,13 +352,37 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
     if (meta) meta.jobs += jobs.length - before;
   };
 
+  // The caller's own titles in the caller's own place first, because a worldwide index can fill every page with jobs elsewhere.
+  for (const { text: place, country } of searchPlaces(input.location).slice(0, MAX_LOCAL_PLACES)) {
+    for (const role of asked.slice(0, MAX_LOCAL_ROLES)) {
+      const [term, at] = [encodeURIComponent(role), encodeURIComponent(place)];
+      // SmartRecruiters has no place filter and matches the word in its location, which works for a city and not for a country.
+      const local: Array<[VendorIndexPlatform, string, (payload: Record<string, unknown>) => ParsedPage]> = [
+        ["smartrecruiters", `${SMARTRECRUITERS}?keyword=${term}%20${at}&limit=100&offset=0`, parseSmartRecruiters],
+        ["workable", `${WORKABLE}?query=${term}&location=${at}`, parseWorkable],
+      ];
+      for (const [platform, url, parse] of local) {
+        if (!platforms.includes(platform) || (country && platform === "smartrecruiters") || outOfTime()) continue;
+        try {
+          queries++;
+          perPlatform[platform]!.queries++;
+          keep(parse(await timed(url)), platform);
+        } catch (error) {
+          if (cancelled?.aborted) throw cancelled.reason;
+          // The wider search asks the same host next and reports its failure, so this extra request does not report it twice.
+          if (isAbortError(error)) budgetStopped = true;
+        }
+      }
+    }
+  }
+
   for (const role of roles) {
     if (outOfTime()) break;
     if (queries >= MAX_VENDOR_QUERIES) {
       globalExhausted = false;
       warnings.push(
-        `Stopped after ${queries} requests, with ${roles.length - roles.indexOf(role)} widened title(s) unsearched. ` +
-          "Pass fewer roles, or widen_roles: false, to spend the budget where you want it.",
+        `Stopped after ${queries} requests, with ${roles.length - roles.indexOf(role)} title(s) unsearched: ${roles.slice(roles.indexOf(role)).join(", ")}. ` +
+          "Search for those titles on their own to cover them.",
       );
       break;
     }
@@ -429,7 +475,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
     globalExhausted = false;
     warnings.push(
       `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${roles.length - searchedRoles} of ` +
-        `${roles.length} title(s) unsearched. Raise budget_ms, or pass fewer roles, to search the rest. This is a ` +
+        `${roles.length} title(s) unsearched. Search for the missing titles on their own to cover them. This is a ` +
         "sample of the platform indexes, not a search of them.",
     );
   }

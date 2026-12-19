@@ -1,0 +1,67 @@
+[
+  {
+    "source": "smartrecruiters",
+    "token": "VESTASWINDSYSTEMSAS1",
+    "name": "VESTAS WIND SYSTEMS A/S"
+  },
+  {
+    "source": "ashby",
+    "token": "3ive",
+    "name": "3ive"
+  },
+  {
+    "source": "ashby",
+    "token": "equall",
+    "name": "Equall"
+  },
+  {
+    "source": "ashby",
+    "token": "GDI",
+    "name": "Global Development Incubator"
+  },
+  {
+    "source": "ashby",
+    "token": "prowork.ai",
+    "name": "Prowork"
+  },
+  {
+    "source": "ashby",
+    "token": "sheerhealth",
+    "name": "Sheer Health"
+  },
+  {
+    "source": "ashby",
+    "token": "thundercompute",
+    "name": "Thunder Compute"
+  },
+  {
+    "source": "workable",
+    "token": "stride-health-1",
+    "name": "Stride Health"
+  },
+  {
+    "source": "workable",
+    "token": "topoteretes-ug-haftungsbeschrankt",
+    "name": "Topoteretes UG (haftungsbeschränkt)"
+  },
+  {
+    "source": "workable",
+    "token": "yassi",
+    "name": "YASSI"
+  },
+  {
+    "source": "smartrecruiters",
+    "token": "SoftpersInteractive",
+    "name": "Softpers Interactive"
+  },
+  {
+    "source": "smartrecruiters",
+    "token": "KelvionHoldingGmbH",
+    "name": "Kelvion Holding GmbH"
+  },
+  {
+    "source": "smartrecruiters",
+    "token": "Veolia",
+    "name": "Veolia"
+  }
+]

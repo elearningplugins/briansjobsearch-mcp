@@ -10,6 +10,7 @@ import { enrichPage, fallback } from "./page.js";
 import { enrichSmartRecruiters } from "./smartrecruiters.js";
 import type { EnrichedFields } from "./types.js";
 import { enrichUltipro } from "./ultipro.js";
+import { enrichWorkable } from "./workable.js";
 
 export type { EnrichedFields } from "./types.js";
 export { looksClosed, parseJobPostingJsonLd, companyFromHost } from "./page.js";
@@ -35,7 +36,9 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
                 ? await enrichOracle(hit.url)
                 : slug === "ultipro"
                   ? await enrichUltipro(hit.url)
-                  : null;
+                  : slug === "workable"
+                    ? await enrichWorkable(hit.url)
+                    : null;
     if (structured) return merge(hit, structured);
 
     const page = await enrichPage(hit);

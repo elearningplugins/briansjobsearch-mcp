@@ -121,7 +121,7 @@ function stripTags(html: string): string {
     .trim();
 }
 
-function metaContent(html: string, property: string): string | null {
+export function metaContent(html: string, property: string): string | null {
   const re = new RegExp(`<meta[^>]+(?:property|name)=["']${property}["'][^>]+content=["']([^"']+)["']`, "i");
   const content = html.match(re)?.[1];
   return content === undefined ? null : decodeEntities(content);
@@ -188,8 +188,17 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const label = /\/\/recruiting\.paylocity\.com\//i.test(hit.url)
     ? html.match(/\b(Hybrid|Fully) Remote\s*<span>/i)?.[1]?.toLowerCase()
     : undefined;
-  const workplace =
-    label === "hybrid" ? "hybrid" : label ? "remote" : classifyWorkplace(ld?.jobLocationType, `${location} ${title}`);
+  // Pages mark hybrid jobs TELECOMMUTE as well, so a page or title that says hybrid is believed over the markup.
+  const breezyLabel = /\.breezy\.hr\//i.test(hit.url)
+    ? html.match(/fa-wifi"><\/i>\s*<span[^>]*>([^<]*)/i)?.[1]
+    : undefined;
+  const saysHybrid =
+    label === "hybrid" || /\bh[yíi]brid/i.test(breezyLabel ?? "") || /\bhybrid\b/i.test(`${location} ${title}`);
+  const workplace = saysHybrid
+    ? "hybrid"
+    : label
+      ? "remote"
+      : classifyWorkplace(ld?.jobLocationType, `${location} ${title}`);
 
   return {
     // Platforms that put the employer in the <title> leave it on the front of

@@ -117,7 +117,10 @@ test("the catalog sweep reports its retry and pay passes as they run", async () 
         ? { jobs: [], warnings: [], throttled: { greenhouse: 1 }, throttled_boards: boards, boards: [] }
         : { jobs: [JOB], warnings: [], boards: boards.map((board) => ({ ...board, reachable: true })) },
   });
-  assert.deepEqual(phases, ["retrying 0 of 1 rate-limited boards, round 1", "checking pay on 0 of 1 jobs"]);
+  assert.deepEqual(phases, [
+    "retrying 0 of 1 rate-limited boards, round 1",
+    "checking pay on 0 of 1 catalog candidates",
+  ]);
 });
 
 test("a sweep whose catalog has not started says so instead of 0 of 0", async () => {

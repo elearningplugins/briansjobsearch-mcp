@@ -26,7 +26,7 @@ import { renderReport, snapWindow } from "../report/html.js";
 import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
-import { checkFlags, CliUsageError, numberFlag, parseArgs, stringFlag, type Flags } from "./args.js";
+import { checkFlags, checkPositionals, CliUsageError, numberFlag, parseArgs, stringFlag, type Flags } from "./args.js";
 import { expandInputFromFlags, remoteFlag } from "./inputs.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
@@ -210,8 +210,10 @@ async function main() {
     process.stdout.write(USAGE);
     return;
   }
-  const { flags, positionals } = parseArgs(rest);
+  const parsed = parseArgs(rest);
+  const { flags, positionals } = parsed;
   checkFlags(command, flags);
+  checkPositionals(command, parsed);
   // A mistyped platform otherwise drops out silently, leaving a narrower or empty search that still exits 0.
   const unknownSources = selectRoutes(list(flags.sources)).unknown;
   if (unknownSources.length) {
