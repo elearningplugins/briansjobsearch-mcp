@@ -5,6 +5,7 @@ import { dedupeExact, groupRequisitions } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
 import { RateLimitedError, BlockedError, TransientError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
+import { searchFit } from "./searchFit.js";
 import { filterLive } from "./liveness.js";
 import { jobId, normalizeRoles } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
@@ -148,6 +149,10 @@ async function runPipeline(
     }
   }
 
+  const fit = searchFit({ roles, location: input.location, seniority: input.seniority });
+  // The indexes and the catalog keep the newest matches and know nothing of place or level, so a search naming either reads deeper before ranking.
+  const legLimit = Math.max(limit * 2, input.location?.trim() || input.seniority ? 200 : 50);
+
   const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
 
   // --- discovery -----------------------------------------------------------
@@ -246,7 +251,7 @@ async function runPipeline(
         budget_ms: input.vendor_budget_ms ?? VENDOR_BUDGET_MS,
         // Grouped after liveness, below, so a dead requisition cannot hide a live one.
         group_requisitions: false,
-        limit: Math.max(limit * 2, 50),
+        limit: legLimit,
       });
       // The index answers for both platforms at once, so a caller who named only one of them still has to be given only that one.
       vendorJobs = input.sources?.length
@@ -318,7 +323,7 @@ async function runPipeline(
         exclude: input.exclude,
         remote: input.remote,
         role_breadth: input.role_breadth,
-        limit,
+        limit: input.location?.trim() ? legLimit : limit,
         budget_ms: input.catalog_budget_ms,
       });
       catalogJobs = swept.jobs;
@@ -421,7 +426,7 @@ async function runPipeline(
         role_breadth: input.role_breadth,
         exclude: input.exclude,
         remote: input.remote,
-        limit: Math.max(limit * 2, 50),
+        limit: legLimit,
         // Grouped after liveness, below, so a dead requisition cannot hide a live one.
         group_requisitions: false,
       });
@@ -448,14 +453,15 @@ async function runPipeline(
   );
   const fresh = filterFreshness(deduped, freshnessHours, now);
 
-  if (fresh.unknown.length) {
+  // Only a posting that states another country is left out; any other mismatch ranks lower, since place names are too loose to exclude on.
+  const eligible = fresh.kept.filter((job) => fit.location(job) !== "abroad");
+  if (eligible.length < fresh.kept.length) {
     warnings.push(
-      `${fresh.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
-        `posted_at: null and freshness_confidence: "low" so you can judge them yourself.`,
+      `Left out ${fresh.kept.length - eligible.length} posting(s) stated to be in another country than "${input.location?.trim()}".`,
     );
   }
-
-  const allRanked = [...fresh.kept].sort(rank);
+  const byFit = (a: Job, b: Job) => fit.compare(a, b) || rank(a, b);
+  const allRanked = eligible.sort(byFit);
   // Checked in batches and refilled after dead links, so a short limit is never answered "nothing live" while live candidates sit unchecked; bounded, so a board of dead links cannot cost unbounded requests.
   const checkBudget = Math.min(allRanked.length, Math.max(limit * 6, 30));
   const liveness = {
@@ -471,6 +477,22 @@ async function runPipeline(
     ...job,
     link_status: deps.skipLiveness ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
   });
+  let outdated = 0;
+  /** Asks an undated posting's own page for the date its board omits, and drops it when that page shows it closed or outside the window. */
+  const dateFromPage = async (job: Job): Promise<Job | null> => {
+    if (job.posted_at) return job;
+    let fields;
+    try {
+      fields = await enrich({ url: job.apply_url, title: job.title, snippet: job.snippet, source: job.source });
+    } catch {
+      // A refused page leaves the date unknown, which is what the posting already says.
+      return job;
+    }
+    if (fields.closed) return null;
+    if (!fields.posted_at || fields.freshness_confidence === "low") return job;
+    const dated = { ...job, posted_at: fields.posted_at, freshness_confidence: fields.freshness_confidence };
+    return filterFreshness([dated], freshnessHours, now).kept[0] ?? null;
+  };
   const rows = () => groupRequisitions(liveness.live.map(verdict)).length;
   if (deps.skipLiveness) {
     liveness.live = allRanked.slice(0, limit * 2);
@@ -478,8 +500,13 @@ async function runPipeline(
   } else {
     // Rows, not links, are what the limit counts, so a group of same-label requisitions fills one slot.
     while (considered < checkBudget && rows() < limit) {
-      const batch = allRanked.slice(considered, Math.min(checkBudget, considered + Math.max(limit * 2 - rows(), 2)));
-      considered += batch.length;
+      const taken = allRanked.slice(considered, Math.min(checkBudget, considered + Math.max(limit * 2 - rows(), 2)));
+      considered += taken.length;
+      const dated = await mapLimit(taken, 6, (job) =>
+        wellfoundVerified.has(job.apply_url) ? Promise.resolve(job) : dateFromPage(job),
+      );
+      const batch = dated.filter((job): job is Job => job !== null);
+      outdated += taken.length - batch.length;
       const toCheck = batch.filter((job) => !wellfoundVerified.has(job.apply_url));
       const outcome = toCheck.length
         ? await filterLive(toCheck)
@@ -517,8 +544,27 @@ async function runPipeline(
     warnings.push(`Dropped ${liveness.dead.length} posting(s) whose apply link no longer resolves to a live posting.`);
   }
 
+  if (outdated) {
+    warnings.push(
+      `Dropped ${outdated} undated posting(s) whose own page shows they have closed or went up before the ${freshnessHours}h window.`,
+    );
+  }
+
   // Each job carries its own result, as verify_jobs does, so a report rendered from these marks what was not confirmed.
-  const jobs = groupRequisitions(liveness.live.map(verdict)).slice(0, limit);
+  const jobs = groupRequisitions(liveness.live.map(verdict).sort(byFit)).slice(0, limit);
+  const undated = jobs.filter((job) => !job.posted_at).length;
+  if (undated) {
+    warnings.push(
+      `${undated} posting(s) carry no trustworthy timestamp; they are returned with ` +
+        `posted_at: null and freshness_confidence: "low" so you can judge them yourself.`,
+    );
+  }
+  const offPlace = jobs.filter((job) => !["match", null].includes(fit.location(job))).length;
+  if (offPlace) {
+    warnings.push(
+      `${offPlace} of the ${jobs.length} returned posting(s) do not name "${input.location?.trim()}" as their location; they are listed after those that do. Check each one before recommending it.`,
+    );
+  }
   const unverifiedUrls = jobs
     .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
     .filter((url) => blockedLive.has(url));

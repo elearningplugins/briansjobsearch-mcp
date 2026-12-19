@@ -952,3 +952,60 @@ export function locationLabel(raw: string | null | undefined, jobIsRemote = fals
   if (parsed.remote || jobIsRemote) return place ? `Remote · ${place}` : "Remote";
   return place || where;
 }
+
+/** How a posting's stated place sits against the one a search asked for. */
+export type LocationFit = "match" | "possible" | "elsewhere" | "abroad";
+
+/** Whether the text itself names the country it parsed to, or a lone city makes it certain, so a guess from "London, ON" never counts as abroad. */
+function countryIsSure(parsed: ParsedLocation): boolean {
+  if (!parsed.country) return false;
+  if (parsed.country === "United States" || !parsed.region) return true;
+  return parsed.raw
+    .split(/[,;|/·]|\s[-–—]\s/)
+    .some((part) => COUNTRIES.get(part.trim().toLowerCase()) === parsed.country);
+}
+
+/** Judges postings against a requested place, or returns null when the request names no place to judge by. */
+export function locationJudge(
+  wanted: string | null | undefined,
+): ((raw: string, remote: boolean) => LocationFit) | null {
+  const places = String(wanted ?? "")
+    .split(MULTI_LOC_SPLIT)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const key = part.toLowerCase();
+      // A bare "CA" or "Georgia" is read as the state, the American convention the parser follows too.
+      const state = US_STATES.get(key) ?? null;
+      const country = state ? "United States" : (COUNTRIES.get(key) ?? null);
+      const parsed = parseLocationSegment(part);
+      if (state || country) return { state, city: null, country, countryStated: true, wholeCountry: !state };
+      if (isRemoteOnly(parsed) || !parsed.city) return null;
+      const countryStated = parsed.region !== null || part.includes(",");
+      return { state: null, city: parsed.city, country: parsed.country, countryStated, wholeCountry: false };
+    })
+    .filter((place) => place !== null);
+  if (!places.length) return null;
+
+  const judgeOne = (place: (typeof places)[number], raw: string, remote: boolean): LocationFit => {
+    const parsed = parseLocation(raw);
+    const sure = countryIsSure(parsed);
+    const abroad = sure && place.country !== null && parsed.country !== place.country;
+    if (abroad && place.countryStated) return "abroad";
+    if (place.wholeCountry) return parsed.country === place.country ? "match" : "possible";
+    const segments = raw.split(MULTI_LOC_SPLIT).map((part) => parseLocationSegment(part.trim()));
+    if (place.state && segments.some((s) => s.region === place.state && s.country === "United States")) return "match";
+    if (place.city) {
+      const city = place.city.toLowerCase();
+      const named = new RegExp(`(^|[^\\p{L}])${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}])`, "iu");
+      if (named.test(raw) || segments.some((s) => s.city?.toLowerCase() === city)) return "match";
+    }
+    if (abroad) return "abroad";
+    // Remote work, or a posting that names no city, may still be open to someone there.
+    return remote || (!parsed.city && !parsed.region) ? "possible" : "elsewhere";
+  };
+
+  const order: LocationFit[] = ["match", "possible", "elsewhere", "abroad"];
+  return (raw, remote) =>
+    places.map((place) => judgeOne(place, raw, remote)).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!;
+}

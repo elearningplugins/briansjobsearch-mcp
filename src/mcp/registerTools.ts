@@ -82,7 +82,7 @@ const findJobsShape = {
     .string()
     .optional()
     .describe(
-      'Optional location term, e.g. "United States", "London", "Texas". Appended to the query as a plain term.',
+      'Optional location term, e.g. "United States", "London", "Texas". Added to web queries; find_jobs ranks by it.',
     ),
   role_breadth: z
     .enum(["near", "broad"])
