@@ -100,7 +100,7 @@ test("a Zoho posting on a regional host keeps its date, title and city", async (
   const job = await enrich(
     hit("https://bbinsight.zohorecruit.in/jobs/careers/54361000012648409/Python-Developer", "zoho"),
   );
-  assert.equal(job.posted_at, "2026-12-19T00:00:00.000Z");
+  assert.equal(job.posted_at, "2026-12-19");
   assert.equal(job.title, "Python Developer -R&D");
   assert.equal(job.location, "Bengaluru, India");
   assert.equal(parseZohoField(record, "State"), "");

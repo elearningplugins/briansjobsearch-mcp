@@ -282,7 +282,7 @@ test("enrichPage reads Zoho Date_Opened from the full body past 400k", async () 
     snippet: "",
     source: "zoho",
   });
-  assert.equal(result?.posted_at, "2026-08-25T00:00:00.000Z");
+  assert.equal(result?.posted_at, "2026-08-25");
   assert.equal(result?.freshness_confidence, "medium");
   assert.equal(result?.source, "zoho");
 });

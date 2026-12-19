@@ -23,7 +23,7 @@ export interface PlanSearchRunDeps {
 }
 
 export interface PlanSearchResult extends SearchPlan {
-  /** False when the caller passed full_sweep: false and got a plan only. */
+  /** True only when a background sweep is running for this plan. */
   full_sweep: boolean;
   sweep_id?: string;
   sweep_status?: string;
@@ -35,20 +35,12 @@ export interface PlanSearchResult extends SearchPlan {
   sweep_filter_contract?: SweepFilterContract;
 }
 
-/** Full sweep is on by default, but not when the caller asked for search-only. */
+/** A full sweep sends requests to thousands of employers for an hour or more, so it runs only when asked for. */
 export function planSearchFullSweep(input: FindJobsInput): boolean {
-  if (input.full_sweep === false) return false;
-  if (input.full_sweep === true) return true;
-  return input.use_catalog !== false;
+  return input.full_sweep === true;
 }
 
-/**
- * Build the search plan and, by default, start a full catalog sweep server-side.
- *
- * Agents skip deep_sweep constantly because plan_search used to return only
- * instructions. Starting the sweep here makes the catalog leg automatic; the
- * caller still runs board_discovery and precise searches with its own web search.
- */
+/** Builds the search plan and, when asked, starts a full catalog sweep server-side; the caller still runs board_discovery and the searches itself. */
 export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}): PlanSearchResult {
   const roles = normalizeRoles(input.roles);
   // Every answer is fitted, an explanation of why no sweep started above all, so a small cap shortens the plan rather than replacing it with a size error.
@@ -76,16 +68,24 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
   const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
 
-  if (!fullSweep) {
-    return fitted({ ...plan, full_sweep: false, guidance: [...sourceNotes, ...plan.guidance] });
-  }
-
   if (!roles.length) {
     return fitted({
       ...plan,
       full_sweep: false,
-      guidance: ["No roles were provided after trimming whitespace; no catalog sweep was started.", ...plan.guidance],
+      guidance: ["No roles were provided after trimming whitespace.", ...plan.guidance],
     });
+  }
+
+  if (!fullSweep) {
+    // Offered with its size, so the choice to spend an hour of requests is the user's and an informed one.
+    const boards =
+      input.use_catalog === false ? 0 : sweepSlicePreview(sweepInputFromFindJobs(normalized), deps.catalog).boards;
+    const offer = boards
+      ? [
+          `No background sweep was started. If this is not enough, offer the user a full sweep: full_sweep: true reads ${boards} board(s), which can take over an hour and send that many requests from their network.`,
+        ]
+      : [];
+    return fitted({ ...plan, full_sweep: false, guidance: [...sourceNotes, ...offer, ...plan.guidance] });
   }
 
   // Counted before kickoff, so a filter that matches nothing but unclassified boards is visible before an hour is spent reading them.

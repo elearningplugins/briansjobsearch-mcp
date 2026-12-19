@@ -3,6 +3,7 @@ import { log } from "../log.js";
 import { JobStream } from "./jobStream.js";
 import { isTerminal, LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
+import { allDefaultSources } from "./sources.js";
 import type { SweepHandle, SweepLookup, SweepLookupOptions, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
 
 /** Default 24h; sweeps expire from memory after this unless still running. */
@@ -51,17 +52,20 @@ function runningSweepIds(sweeps: Map<string, SweepRecord>): string[] {
     .map((r) => r.id);
 }
 
+/** What a sweep will actually do, with every default filled in and every spelling folded, so two requests for one search share one sweep. */
 function sweepInputKey(input: CatalogSweepInput): string {
+  const fold = (value?: string) => value?.trim().toLowerCase() || null;
+  const folded = (values?: string[]) => [...new Set((values ?? []).map(fold).filter(Boolean))].sort();
   return JSON.stringify({
-    roles: [...input.roles].sort(),
-    sources: input.sources?.slice().sort() ?? null,
-    location: input.location ?? null,
-    country: input.country ?? null,
-    industry: input.industry ?? null,
-    freshness_hours: input.freshness_hours ?? null,
-    exclude: input.exclude?.slice().sort() ?? null,
+    roles: folded(input.roles),
+    sources: allDefaultSources(input.sources) ? null : folded(input.sources),
+    location: fold(input.location),
+    country: fold(input.country),
+    industry: fold(input.industry),
+    freshness_hours: input.freshness_hours ?? 24,
+    exclude: folded(input.exclude),
     remote: input.remote ?? null,
-    role_breadth: input.role_breadth ?? null,
+    role_breadth: input.role_breadth ?? "broad",
     widen_roles: input.widen_roles ?? false,
     exhaustive: input.exhaustive ?? false,
     // Resolved to its default, as the slice does, so an omitted flag reuses an explicit true and never a strict sweep.

@@ -265,7 +265,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) {
     warnings.push(
-      `${unverifiedLive} of the returned posting(s) were not liveness-checked, because the host refused the check or the link redirected to a page that shows the title but not the posting: ` +
+      `${unverifiedLive} of the returned posting(s) could not be confirmed, because the host refused the check, the page did not show the job, or the link redirected to a page that shows the title but not the posting: ` +
         `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their links are unconfirmed; retry later if you need certainty.`,
     );
   }

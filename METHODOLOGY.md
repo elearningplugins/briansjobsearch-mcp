@@ -101,8 +101,8 @@ Because the methodology _is_ the product, there are two honest ways to execute
 it, and this server exposes both.
 
 **Delegated (`plan_search` then `verify_jobs`).** The server returns the
-queries and, by default, starts an exhaustive catalog sweep in the background
-(`sweep_id` → poll `sweep_results`). The host AI runs the web searches with its
+queries and, when asked with `full_sweep: true`, starts an exhaustive catalog sweep
+in the background (`sweep_id` → poll `sweep_results`). The host AI runs the web searches with its
 own search tool and hands the URLs back for verification. This is closest to what
 BJS itself does — generate the searches, let someone else execute them — and it
 is the more reliable path, since a host's search tool is not fighting a rate

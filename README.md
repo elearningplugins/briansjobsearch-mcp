@@ -9,8 +9,9 @@ the employer's current board and find roles that haven't appeared in search resu
 posting dates where available and can verify individual apply links.
 
 **Start with [Install](#install).** For a quick test, call `list_sources` with `{}`.
-**By default, `plan_search` also starts a background sweep** that can send requests to thousands of
-employers and run for over an hour. Pass `full_sweep: false` for a plan alone. See
+A first search is small: `plan_search` only writes a plan, and `find_jobs` stops searching after about
+20 seconds. A full sweep, which can send requests to tens of thousands of employers and run for over an
+hour, starts only when you pass `full_sweep: true`. See
 [Privacy](#privacy) and [Limitations](#limitations) before running a large search.
 
 [Search workflows](#two-ways-to-run-it) · [Tools](#tools) · [Reports](#html-report) ·
@@ -76,8 +77,7 @@ Ask your assistant to call `list_sources` with `{}`. Look for `sources`, `routes
 ```json
 {
   "roles": ["Product Manager"],
-  "sources": ["greenhouse"],
-  "full_sweep": false
+  "sources": ["greenhouse"]
 }
 ```
 
@@ -99,7 +99,7 @@ describes the package for the MCP Registry. See the
 
 | Workflow      | Who runs the web queries                                                                                                        | What you get                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `plan_search` | Your assistant, using its own search service                                                                                    | A query plan and, by default, a background sweep you can poll                  |
+| `plan_search` | Your assistant, using its own search service                                                                                    | A query plan, with an optional background sweep you can poll                   |
 | `find_jobs`   | The server, using a [search backend](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/search-backends.md) | Ranked jobs, warnings and coverage metadata, with an optional background sweep |
 
 The first workflow needs no search API key on the server. Your assistant's service may have
@@ -119,8 +119,9 @@ arguments and search queries. For example, you can ask your assistant to do the 
 
 ### The full delegated pipeline
 
-1. Call `plan_search` with the target roles. Keep `full_sweep: false` for a small search.
-   For a broader run, omit that flag and poll [`sweep_results`](#sweep_results) if a sweep starts.
+1. Call `plan_search` with the target roles and read the boards in its `catalog` step.
+   For a broader run, add `full_sweep: true` and poll [`sweep_results`](#sweep_results).
+   Stop it with `cancel_sweep` when you have enough.
 2. Use the assistant's web search for `board_discovery` and then `searches` in priority order.
    Collect the posting URLs. The server doesn't run these web queries for you in this workflow.
 3. Pass supported URLs or board references to [`expand_boards`](#expand_boards).
@@ -132,12 +133,13 @@ arguments and search queries. For example, you can ask your assistant to do the 
 
 ## Tools
 
-The default listing contains ten tools. `list_sources`, `plan_search` and `catalog_boards`
-support local lookups and planning. `sweep_results` reads a sweep in the same server process.
+The default listing contains eleven tools. `list_sources`, `plan_search` and `catalog_boards`
+support local lookups and planning. `sweep_results` reads a sweep in the same server process
+and `cancel_sweep` stops one.
 `find_jobs`, `expand_boards`, `verify_jobs`, `scan_site` and `expand_career_page` can contact
 external sites. `render_report` writes a file and can open it in a browser.
 
-Set `BJS_ADVANCED_TOOLS=1` to also list `cancel_sweep`, `deep_sweep`, `discover_bluesky`,
+Set `BJS_ADVANCED_TOOLS=1` to also list `deep_sweep`, `discover_bluesky`,
 `discover_hacker_news`, `discover_wellfound`, `refine_search` and `vendor_search`.
 The server accepts calls to these tools by name even when hidden. Clients that restrict
 calls to listed tools may need this setting.
@@ -168,7 +170,7 @@ lack a domain list. For example, the local preview above returns these fields on
 A plan contains at most 60 entries in `searches` and 40 in `board_discovery`.
 Check `omitted_searches` and `omitted_discovery` for overflow. Split a large request by role
 or source to cover the remaining queries. Follow the returned `next_step` and `guidance`.
-The optional `catalog` section appears only when no sweep is running (`full_sweep: false`),
+The optional `catalog` section appears only when the plan started no sweep,
 because a running sweep already reads the catalog. It is also absent when the catalog is
 disabled or holds no matching boards. The shipped catalog has none for Apple or JobDiva, so
 those appear only after a run on your machine has read one. Its `filter` carries `country`, `industry` and `include_unclassified`
@@ -197,8 +199,10 @@ narrower slice **and starts network activity**.
 }
 ```
 
-- `full_sweep: false` always suppresses the background sweep. `use_catalog: false` also
-  suppresses the default sweep unless you explicitly set `full_sweep: true`.
+- A sweep starts only with `full_sweep: true`. Without it, `guidance` says how many boards
+  one would read.
+- Requests for the same search share one running sweep, whichever tool made them and whether
+  or not they spell out the defaults. Two different sweeps can run at once.
 - Check `sweep_slice.boards` and `sweep_slice.unclassified`. By default, a sweep includes
   boards missing the selected country or industry. Set `catalog_include_unclassified: false`
   for a strict match. These fields describe employers and can differ from a job's location.
@@ -211,7 +215,7 @@ narrower slice **and starts network activity**.
   usable. Read `sweep_rejection_reason` and any `active_sweeps` before trying again.
 - When the plan would exceed `BJS_MAX_TOOL_RESULT_BYTES`, the lowest-priority searches are left
   out (counted in `omitted_searches` and `omitted_discovery`) so `sweep_id` still fits. If even
-  a minimal answer cannot fit, no sweep is started. A plan-only call (`full_sweep: false`) is
+  a minimal answer cannot fit, no sweep is started. A plan-only call is
   trimmed the same way, keeping at least one search and one discovery query until every
   optional field is gone. A `find_jobs` answer over the limit leaves its lowest-ranked jobs off
   (counted in `meta.omitted_jobs`) and keeps `meta.sweep`; `returned`, `unverified_live`,
@@ -219,7 +223,7 @@ narrower slice **and starts network activity**.
   cannot fit, the error names the running sweep's id.
 - When the client disconnects (stdin closes) or the process receives `SIGINT`, `SIGTERM` or
   `SIGHUP`, the server stops every sweep, aborts requests in flight and exits within two
-  seconds. A host that keeps one server alive can stop a single sweep with `cancel_sweep`.
+  seconds. Stop a single sweep with `cancel_sweep`.
   A cancelled sweep or tool call starts no further requests, including salary lookups, and
   aborts the ones in flight. A cancelled sweep's results, progress counts and timing stop
   changing at the moment of cancellation, any leg still running is marked `capped` with the
@@ -350,20 +354,23 @@ Pass `urls` as an array of posting URLs or objects with `url` and optional `titl
 `snippet`. The server processes up to 100 inputs per call. It returns `jobs`, `rejected`,
 `warnings` and `meta`. Duplicates and jobs beyond the result limit can be absent from both lists.
 
-| Argument          | Default | Effect                                                                                 |
-| ----------------- | ------- | -------------------------------------------------------------------------------------- |
-| `freshness_hours` | `24`    | Zero disables the age cutoff.                                                          |
-| `drop_undated`    | `false` | Set to `true` to exclude unknown dates even with the cutoff disabled.                  |
-| `require_live`    | `true`  | Attempts a liveness check. Inspect `meta.unverified_urls` for checks the host refused. |
-| `exclude`         | none    | Filters out terms or companies.                                                        |
-| `limit`           | `25`    | Returns up to 100 jobs.                                                                |
-| `concurrency`     | `6`     | Reads up to 16 postings at a time. Lower this if a host throttles requests.            |
+| Argument          | Default | Effect                                                                                    |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `freshness_hours` | `24`    | Zero disables the age cutoff.                                                             |
+| `drop_undated`    | `false` | Set to `true` to exclude unknown dates even with the cutoff disabled.                     |
+| `require_live`    | `true`  | Attempts a liveness check. Inspect `meta.unverified_urls` for links it could not confirm. |
+| `exclude`         | none    | Filters out terms or companies.                                                           |
+| `limit`           | `25`    | Returns up to 100 jobs.                                                                   |
+| `concurrency`     | `6`     | Reads up to 16 postings at a time. Lower this if a host throttles requests.               |
 
 A host can refuse the initial page fetch or a later liveness check. A blocked page is
 inconclusive. A returned link listed under `meta.unverified_urls` remains unconfirmed.
-Each returned job also carries `link_status`: `"confirmed"` when the link answered the
-check, `"unconfirmed"` when the host refused it or a redirect showed only the title, and
-`"unchecked"` when `require_live` was `false`. `render_report` marks every job that is not
+Each returned job also carries `link_status`: `"confirmed"` when the page shows the job
+(in its structured data or by title) or the platform's own API listed it, `"unconfirmed"` when
+the host refused the check, the page was a sign-in or challenge screen or showed no sign of the
+job, or a redirect showed only the title, and `"unchecked"` when `require_live` was `false` or
+`find_jobs` ran out of time. A page that describes several jobs lends its date only to the one
+its link, id or heading names; if none does, the date stays unknown. `render_report` marks every job that is not
 confirmed, a missing `link_status` included, and its summary counts the same jobs. Each requisition is checked
 for date, exclusions and liveness on its own before same-label postings are grouped, and
 only postings with the same `link_status` share a row. Two links on the employer's ATS are
@@ -416,7 +423,13 @@ query cross-company indexes and read a sample of the catalog. Try this bounded s
   answer groups them, link verdict included. `meta.catalog` reports `boards_partial` and,
   for a sample that stopped early, `stopped_by` (`"enough"` or `"budget"`).
 - The default catalog and vendor index budgets are 12,000 ms (`catalog_budget_ms`) and
-  8,000 ms (`vendor_budget_ms`). Other steps can take additional time.
+  8,000 ms (`vendor_budget_ms`). Web searching stops after 20,000 ms (`BJS_SEARCH_BUDGET_MS`,
+  or `--search-budget` on the command line) and runs alongside them. The whole call aims to
+  finish within 45 seconds, since many clients give up at 60; raising a budget raises that too.
+  A warning and `meta.counts.searches_not_run` say what was cut, and jobs found too late to
+  check come back `"unchecked"`.
+- Web results follow the same title rules as board reads, described under
+  [`expand_boards`](#expand_boards).
 - `full_sweep` defaults to `false` here. Set it to `true` to request a background sweep.
   If accepted, poll `sweep_results` with `meta.sweep.id` even if the initial `jobs` array
   is empty. The initial response skips the separate catalog sample in this case.
@@ -447,7 +460,8 @@ neither of the two recorded discovery strategies surfaced a job under 24 hours o
 The same report compares the order of searches across ten timed trials. These are
 historical samples. Today's results will depend on the role, provider and boards available.
 
-Check `posted_at` and `freshness_confidence` together. Greenhouse uses `first_published`,
+Check `posted_at` and `freshness_confidence` together. A `posted_at` with no time, such as
+`2026-12-19`, means the platform states only the day, so treat it as a day and never as hours. Greenhouse uses `first_published`,
 Lever uses `createdAt` and Ashby uses `publishedAt`. Greenhouse edits alone do not
 establish a new posting date. Some sources provide a calendar day, others provide
 structured data on a detail page, and some provide no usable date. For a strict 24-hour
@@ -706,6 +720,7 @@ ending in `_MS` are in milliseconds.
 | `BJS_HOST_COOLOFF_MS`       | `1500`                | Initial pause after HTTP 429.                                       |
 | `BJS_HOST_COOLOFF_MAX_MS`   | `60000`               | Maximum per-host pause.                                             |
 | `BJS_HOST_MAX_WAIT_MS`      | `10000`               | Maximum wait for a host's pause to end.                             |
+| `BJS_SEARCH_BUDGET_MS`      | `20000`               | How long `find_jobs` spends on web searches.                        |
 | `BJS_SWEEP_RETRY_PAUSE_MS`  | `60000`               | Base pause before retrying throttled boards in a full sweep.        |
 | `BJS_POOL_RECYCLE_ORIGINS`  | `1000`                | Distinct origins before connection pool recycling.                  |
 | `BJS_POOL_RECYCLE`          | automatic             | Set to `off` to disable recycling.                                  |

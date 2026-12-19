@@ -8,6 +8,7 @@ import { wellfoundLeg } from "./wellfoundLeg.js";
 import { selectRoutes, routeById, normalizeSources } from "./routeRegistry.js";
 import { refreshBoardSourcesInBackground, boardRefreshStatus } from "./boardRefresh.js";
 import { normalizeRoles } from "./normalize.js";
+import { allDefaultSources } from "./sources.js";
 import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
 import { withAbortSignal } from "./deadline.js";
 import type { FindJobsInput } from "./types.js";
@@ -265,16 +266,18 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
 
 export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput {
   const roles = searchRolesForFullSweep(normalizeRoles(input.roles));
+  const sources = normalizeSources(input.sources);
   const sweep: CatalogSweepInput = {
     roles,
-    sources: normalizeSources(input.sources),
+    // The whole default list is the same request as naming none, and reads the same routes.
+    sources: allDefaultSources(sources) ? undefined : sources,
     location: input.location?.trim() || undefined,
     country: input.catalog_country,
     industry: input.catalog_industry,
     ...(input.catalog_include_unclassified === undefined
       ? {}
       : { include_unclassified: input.catalog_include_unclassified }),
-    freshness_hours: input.freshness_hours,
+    freshness_hours: input.freshness_hours ?? 24,
     exclude: input.exclude,
     remote: input.remote,
     role_breadth: "broad",

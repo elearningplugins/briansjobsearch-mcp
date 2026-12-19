@@ -20,6 +20,11 @@ export function relativeAge(postedAt: string | null, now: number): string {
   if (!postedAt) return "date unknown";
   const hours = (now - Date.parse(postedAt)) / 3_600_000;
   if (!Number.isFinite(hours)) return "date unknown";
+  // A date with no time supports an age in days and nothing finer.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(postedAt)) {
+    const days = Math.floor(hours / 24);
+    return days < 1 ? "today" : days === 1 ? "yesterday" : `${days}d ago`;
+  }
   if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m ago`;
   if (hours < 24) return `${Math.round(hours)}h ago`;
   return `${Math.round(hours / 24)}d ago`;

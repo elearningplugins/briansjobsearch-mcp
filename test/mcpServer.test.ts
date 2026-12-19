@@ -240,11 +240,13 @@ test("a deep sweep does not widen titles behind the caller's back", async () => 
   }
 });
 
-test("the server's instructions tell a host the catalog sweep starts with plan_search", async () => {
+test("the server's instructions tell a host the catalog sweep is opt-in and how to start and stop it", async () => {
   const { client, close } = await connect();
   try {
     const instructions = client.getInstructions() ?? "";
-    assert.match(instructions, /plan_search starts a full catalog sweep/i);
+    assert.match(instructions, /full catalog sweep is opt-in/i);
+    assert.match(instructions, /full_sweep: true/);
+    assert.match(instructions, /cancel_sweep/);
     assert.match(instructions, /sweep_results/i);
     assert.match(instructions, /assistant's service/i);
     assert.match(instructions, /not your browser/i);

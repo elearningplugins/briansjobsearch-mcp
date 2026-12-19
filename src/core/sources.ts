@@ -485,6 +485,13 @@ export function normalizeSources(sources?: string[]): string[] | undefined {
 
 export const DEFAULT_SOURCES = SOURCES.filter((s) => !s.aggregator).map((s) => s.slug);
 
+/** Whether a source list selects exactly what naming none does. */
+export function allDefaultSources(sources: string[] | undefined): boolean {
+  if (!sources?.length) return true;
+  const named = new Set(sources);
+  return named.size === DEFAULT_SOURCES.length && DEFAULT_SOURCES.every((slug) => named.has(slug));
+}
+
 const BY_SLUG = new Map(SOURCES.map((s) => [s.slug, s]));
 
 export function getSource(slug: string): SourceDef | undefined {

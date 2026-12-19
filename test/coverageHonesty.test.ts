@@ -263,7 +263,7 @@ test("a trimmed answer counts only the undated jobs it still carries", () => {
 const CAP = 4_500;
 test("a rejected sweep keeps its reason and the running ids under a small cap", () => {
   const plan = runPlanSearch(
-    { roles: ["QA Engineer"] },
+    { roles: ["QA Engineer"], full_sweep: true },
     {
       maxBytes: CAP,
       startFullSweep: () => ({
@@ -280,10 +280,10 @@ test("a rejected sweep keeps its reason and the running ids under a small cap", 
 });
 
 test("unknown sources and blank roles keep their explanation under a small cap", () => {
-  const bad = runPlanSearch({ roles: ["QA Engineer"], sources: ["nonesuch"] }, { maxBytes: CAP });
+  const bad = runPlanSearch({ roles: ["QA Engineer"], sources: ["nonesuch"], full_sweep: true }, { maxBytes: CAP });
   assert.ok(size(bad) <= CAP, `${size(bad)} bytes`);
   assert.match(bad.guidance[0]!, /No catalog sweep was started/);
-  const blank = runPlanSearch({ roles: [" "] }, { maxBytes: CAP });
+  const blank = runPlanSearch({ roles: [" "], full_sweep: true }, { maxBytes: CAP });
   assert.ok(size(blank) <= CAP, `${size(blank)} bytes`);
   assert.match(blank.guidance[0]!, /No roles were provided/);
 });

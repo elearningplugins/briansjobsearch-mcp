@@ -3,6 +3,7 @@ import { log } from "../log.js";
 import { createProviderAsync, type SearchProvider } from "../providers/index.js";
 import { dedupeExact, groupRequisitions } from "./dedupe.js";
 import { filterFreshness } from "./freshness.js";
+import { currentDeadline, withDeadline } from "./deadline.js";
 import { RateLimitedError, BlockedError, TransientError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
 import { searchFit } from "./searchFit.js";
@@ -10,7 +11,8 @@ import { filterLive } from "./liveness.js";
 import { jobId, normalizeRoles } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
-import { expandBoards } from "./expandBoards.js";
+import { expandBoards, titleMatches } from "./expandBoards.js";
+import { widenRoles } from "./roleSynonyms.js";
 import { catalogSweep } from "./catalogSweep.js";
 import { searchRolesForFullSweep } from "./planSearchRun.js";
 import { startFullSweep } from "./sweepRunner.js";
@@ -32,7 +34,18 @@ const MAX_CANDIDATES = (() => {
   return Number.isFinite(configured) && configured > 0 ? configured : 120;
 })();
 
+/** How long web searching may run: MCP clients commonly give up on a call after 60 seconds, and a paced keyless engine would need minutes for the whole list. */
+const SEARCH_BUDGET_MS = (() => {
+  const configured = Number(process.env.BJS_SEARCH_BUDGET_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 20_000;
+})();
+/** The whole call's limit, and the share of it kept back from the longest search leg for reading and checking what was found. */
+const TOTAL_BUDGET_MS = 45_000;
+const FOLLOW_UP_MS = 25_000;
+
 export interface FindJobsDeps {
+  /** The whole call's time limit. Only for tests. */
+  totalBudgetMs?: number;
   provider?: SearchProvider;
   now?: number;
   /** Skip the network liveness pass. Only for tests. */
@@ -110,6 +123,12 @@ async function runPipeline(
   const started = Date.now();
   const now = deps.now ?? Date.now();
   const warnings: string[] = [];
+  const searchBudget = input.search_budget_ms ?? SEARCH_BUDGET_MS;
+  // A caller who allows one leg longer has accepted a longer call.
+  const longestLeg = Math.max(searchBudget, input.catalog_budget_ms ?? 0, input.vendor_budget_ms ?? 0);
+  const totalBudget = deps.totalBudgetMs ?? Math.max(TOTAL_BUDGET_MS, longestLeg + FOLLOW_UP_MS);
+  /** Time left for a stage, less what later stages need. */
+  const remaining = (reserve = 0) => Math.max(0, started + totalBudget - Date.now() - reserve);
 
   const freshnessHours = input.freshness_hours ?? 24;
   const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
@@ -155,77 +174,6 @@ async function runPipeline(
 
   const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
 
-  // --- discovery -----------------------------------------------------------
-  const queries = buildQueries({ ...input, roles: searchRoles, sources: sources.map((s) => s.slug) });
-  let rateLimited = 0;
-  // Nothing found yet means nothing to lose by stopping.
-  let producedSomething = false;
-  const failedSources = new Set<string>();
-  /** Queries that errored or were refused, so an outage is never reported as an empty answer. */
-  let failedQueries = 0;
-
-  const searchConcurrency = provider.concurrency ?? 4;
-  const pacer = pacerFor(provider.minIntervalMs);
-  let abandoned = false;
-
-  const hitBatches = await mapLimit(queries, searchConcurrency, async (query) => {
-    // Once the engine has made up its mind, more queries only dig the hole deeper.
-    if (abandoned) return [] as RawHit[];
-    try {
-      await pacer.wait();
-      if (abandoned) return [] as RawHit[];
-      const hits = await provider.search(query);
-      if (hits.length) producedSomething = true;
-      return hits;
-    } catch (error) {
-      if (error instanceof RateLimitedError) {
-        rateLimited++;
-        // A provider that has blocked the first few queries and produced nothing has made up its mind.
-        if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
-          abandoned = true;
-          pacer.cancel();
-          return [] as RawHit[];
-        }
-        // Standing down first would make the next query wait out a five-minute cooloff before it could confirm the block, so the fast exit gets its chance before any cooloff.
-        if (producedSomething && !(await pacer.challenged())) abandoned = true;
-      } else if (abandoned) {
-        return [] as RawHit[];
-      } else {
-        log.warn("search failed", { source: query.source, error: String(error) });
-      }
-      failedSources.add(query.source);
-      failedQueries++;
-      return [] as RawHit[];
-    }
-  });
-
-  if (abandoned) {
-    warnings.push(
-      `Stopped searching: ${provider.name} rate-limited or challenged the first ${rateLimited} ` +
-        `quer${rateLimited === 1 ? "y" : "ies"} and returned nothing. This is what a scraped search engine does to a ` +
-        `sweep, and waiting it out takes tens of minutes for the same result. ` +
-        `Set BRAVE_API_KEY (free tier, and the provider this tool prefers) or SERPER_API_KEY to search reliably; ` +
-        `until then the catalog and the cross-company platform indexes are the routes that do not depend on a search engine.`,
-    );
-  }
-
-  // Anything the provider needed a human for belongs in the run's warnings.
-  warnings.push(...(provider.drainNotices?.() ?? []));
-
-  const rawHits = hitBatches
-    .flat()
-    .filter((hit) => looksLikeJobPosting(hit.url) && matchesTargetSource(hit.url, hit.source));
-  log.info("discovery complete", { queries: queries.length, hits: rawHits.length });
-
-  if (rateLimited > 0 && !abandoned) {
-    warnings.push(
-      `The ${provider.name} search provider rate-limited or challenged ${rateLimited} of ${queries.length} queries; ` +
-        `coverage for this run is incomplete. Set BRAVE_API_KEY or SERPER_API_KEY for a provider that will answer.`,
-    );
-  }
-  if (failedSources.size) {
-    warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
-  }
   // --- cross-company indexes ------------------------------------------------
 
   // SmartRecruiters and Workable are the only two platforms that run a public index across every company on them, so one request each answers for all of them, with the platform's own timestamps.
@@ -236,7 +184,9 @@ async function runPipeline(
     (!input.sources?.length || sources.some((s) => vendorPlatforms.includes(s.slug)));
   let vendorJobs: Job[] = [];
   let vendorMetaOut: FindJobsResult["meta"]["vendor"];
-  if (vendorAsked) {
+  async function runVendorLeg(): Promise<string[]> {
+    const warnings: string[] = [];
+    if (!vendorAsked) return warnings;
     try {
       const vendor = await (deps.vendorSearch ?? vendorSearch)({
         roles,
@@ -267,6 +217,7 @@ async function runPipeline(
         `The cross-company platform indexes (SmartRecruiters, Workable) failed, so this run did not see them: ${String(error)}`,
       );
     }
+    return warnings;
   }
 
   // --- Wellfound role pages -------------------------------------------------
@@ -279,7 +230,9 @@ async function runPipeline(
     !backgroundSweepRunning &&
     roles.length > 0 &&
     selectRoutes(input.sources).routes.some((route) => route.id === "wellfound-roles");
-  if (wellfoundAsked) {
+  async function runWellfoundLeg(): Promise<string[]> {
+    const warnings: string[] = [];
+    if (!wellfoundAsked) return warnings;
     // wellfoundLeg never throws: a leg that fails comes back as a warning.
     const found = await (deps.wellfound ?? wellfoundLeg)({
       roles,
@@ -303,6 +256,7 @@ async function runPipeline(
       requests: found.meta.requests,
       elapsed_ms: found.meta.elapsed_ms,
     };
+    return warnings;
   }
 
   // --- catalog sweep --------------------------------------------------------
@@ -310,7 +264,9 @@ async function runPipeline(
   // The half of the run that does not depend on ranking at all.
   let catalogJobs: Job[] = [];
   let catalogMetaOut: FindJobsResult["meta"]["catalog"];
-  if (!backgroundSweepRunning && input.use_catalog !== false && input.expand_boards !== false) {
+  async function runCatalogLeg(): Promise<string[]> {
+    const warnings: string[] = [];
+    if (backgroundSweepRunning || input.use_catalog === false || input.expand_boards === false) return warnings;
     try {
       const swept = await (deps.sweep ?? catalogSweep)({
         roles,
@@ -334,16 +290,119 @@ async function runPipeline(
       // Search already produced results; a failed sweep degrades the run.
       warnings.push(`The catalog sweep failed, so this run saw only what search revealed: ${String(error)}`);
     }
+    return warnings;
   }
+
+  // --- discovery -----------------------------------------------------------
+  // Every title on the first platform before any title on the next, so a search cut short has covered each role.
+  const order = new Map(sources.map((source, at) => [source.slug, at]));
+  const queries = buildQueries({ ...input, roles: searchRoles, sources: sources.map((s) => s.slug) }).sort(
+    (a, b) => order.get(a.source)! - order.get(b.source)!,
+  );
+  let searchesNotRun = 0;
+  let rateLimited = 0;
+  // Nothing found yet means nothing to lose by stopping.
+  let producedSomething = false;
+  const failedSources = new Set<string>();
+  /** Queries that errored or were refused, so an outage is never reported as an empty answer. */
+  let failedQueries = 0;
+
+  const searchConcurrency = provider.concurrency ?? 4;
+  const pacer = pacerFor(provider.minIntervalMs);
+  let abandoned = false;
+
+  const searchEnds = started + Math.min(searchBudget, totalBudget);
+  const searchOver = () => Date.now() >= searchEnds;
+  const runQuery = async (query: (typeof queries)[number]): Promise<RawHit[]> => {
+    // Once the engine has made up its mind, more queries only dig the hole deeper.
+    if (abandoned) return [] as RawHit[];
+    if (searchOver()) {
+      searchesNotRun++;
+      return [];
+    }
+    try {
+      await pacer.wait();
+      if (abandoned) return [] as RawHit[];
+      const hits = await provider.search(query);
+      if (hits.length) producedSomething = true;
+      return hits;
+    } catch (error) {
+      // Cut off by the time limit, so nothing was learned about this source either way.
+      if (currentDeadline()?.aborted) {
+        searchesNotRun++;
+        return [];
+      }
+      if (error instanceof RateLimitedError) {
+        rateLimited++;
+        // A provider that has blocked the first few queries and produced nothing has made up its mind.
+        if (!producedSomething && rateLimited >= FAIL_FAST_CHALLENGES) {
+          abandoned = true;
+          pacer.cancel();
+          return [] as RawHit[];
+        }
+        // Standing down first would make the next query wait out a five-minute cooloff before it could confirm the block, so the fast exit gets its chance before any cooloff.
+        if (producedSomething && !(await pacer.challenged())) abandoned = true;
+      } else if (abandoned) {
+        return [] as RawHit[];
+      } else {
+        log.warn("search failed", { source: query.source, error: String(error) });
+      }
+      failedSources.add(query.source);
+      failedQueries++;
+      return [] as RawHit[];
+    }
+  };
+  // The other legs use their own hosts and their own clocks, so they run while the searches do rather than after them.
+  const vendorLeg = runVendorLeg();
+  const wellfoundRun = runWellfoundLeg();
+  const catalogLeg = runCatalogLeg();
+  const hitBatches = await withDeadline(Math.max(1, searchEnds - Date.now()), () =>
+    mapLimit(queries, searchConcurrency, runQuery),
+  );
+
+  if (searchesNotRun && !abandoned) {
+    warnings.push(
+      `Ran ${queries.length - searchesNotRun} of ${queries.length} web searches in the ${Math.round(searchBudget / 1000)}s allowed, so web coverage is incomplete. ` +
+        `Name fewer roles or sources, set BRAVE_API_KEY or SERPER_API_KEY for a faster provider, or pass full_sweep: true to read whole job boards in the background.`,
+    );
+  }
+  if (abandoned) {
+    warnings.push(
+      `Stopped searching: ${provider.name} rate-limited or challenged the first ${rateLimited} ` +
+        `quer${rateLimited === 1 ? "y" : "ies"} and returned nothing. This is what a scraped search engine does to a ` +
+        `sweep, and waiting it out takes tens of minutes for the same result. ` +
+        `Set BRAVE_API_KEY (free tier, and the provider this tool prefers) or SERPER_API_KEY to search reliably; ` +
+        `until then the catalog and the cross-company platform indexes are the routes that do not depend on a search engine.`,
+    );
+  }
+
+  // Anything the provider needed a human for belongs in the run's warnings.
+  warnings.push(...(provider.drainNotices?.() ?? []));
+
+  const rawHits = hitBatches
+    .flat()
+    .filter((hit) => looksLikeJobPosting(hit.url) && matchesTargetSource(hit.url, hit.source));
+  log.info("discovery complete", { queries: queries.length, hits: rawHits.length });
+
+  if (rateLimited > 0 && !abandoned) {
+    warnings.push(
+      `The ${provider.name} search provider rate-limited or challenged ${rateLimited} of ${queries.length} queries; ` +
+        `coverage for this run is incomplete. Set BRAVE_API_KEY or SERPER_API_KEY for a provider that will answer.`,
+    );
+  }
+  if (failedSources.size) {
+    warnings.push(`Sources with no usable results this run: ${[...failedSources].sort().join(", ")}.`);
+  }
+  for (const leg of [vendorLeg, wellfoundRun, catalogLeg]) warnings.push(...(await leg));
 
   if (!rawHits.length && !catalogJobs.length && !vendorJobs.length && !wellfoundJobs.length) {
     // Abandoned queries never ran, so they count as failed: neither kind is evidence that nothing was posted.
-    const unanswered = abandoned ? queries.length : failedQueries;
+    const unanswered = abandoned ? queries.length : failedQueries + searchesNotRun;
     const verdict =
       queries.length && unanswered >= queries.length
-        ? `Search did not complete: all ${queries.length} queries failed or were refused, so this is not evidence that no postings exist.`
+        ? `Search did not complete: all ${queries.length} queries failed, were refused or ran out of time, so this is not evidence that no postings exist.`
         : unanswered
-          ? `No postings found, but ${unanswered} of ${queries.length} queries failed, so coverage is incomplete.`
+          ? `No postings found, but ${unanswered} of ${queries.length} queries ${searchesNotRun ? "failed or were not run" : "failed"}, so coverage is incomplete.`
           : "No postings matched this search.";
     return emptyResult(
       provider.name,
@@ -368,7 +427,12 @@ async function runPipeline(
   }
 
   let refusedEnrichment = 0;
-  const enriched = await mapLimit(uniqueHits, 6, async (hit) => {
+  let unreadInTime = 0;
+  const readHit = async (hit: RawHit) => {
+    if (currentDeadline()?.aborted) {
+      unreadInTime++;
+      return null;
+    }
     let fields;
     try {
       fields = await enrich(hit);
@@ -379,6 +443,11 @@ async function runPipeline(
         return null;
       }
       throw error;
+    }
+    // A page cut off mid-read comes back as the search hit alone, which is not a posting anyone read.
+    if (currentDeadline()?.aborted) {
+      unreadInTime++;
+      return null;
     }
     const workplace = fields.workplace ?? classifyWorkplace(null, `${fields.location} ${fields.title}`);
     const job: Job = {
@@ -400,17 +469,32 @@ async function runPipeline(
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
     return { job, closed: Boolean(fields.closed) };
-  });
+  };
+  // Half of what is left, so boards and link checks always get a turn.
+  const enriched = await withDeadline(Math.max(1, remaining() / 2), () => mapLimit(uniqueHits, 6, readHit));
 
+  if (unreadInTime) {
+    warnings.push(
+      `${unreadInTime} search result(s) were not opened before this call's time limit, so this search is incomplete.`,
+    );
+  }
   if (refusedEnrichment) {
     warnings.push(
       `${refusedEnrichment} candidate posting(s) could not be read because the host refused or failed the request. ` +
         "They are not closed — they are simply unread, and retrying later may return them.",
     );
   }
-  const openJobs = enriched
+  const readable = enriched
     .filter((entry) => entry !== null && !entry.closed && entry.job.title)
     .map((entry) => entry!.job);
+  // The board readers' own title rule, so a job ruled out on its board cannot return through a web result.
+  const titles = widenRoles(searchRoles, input.role_breadth ?? "broad");
+  const openJobs = readable.filter((job) => titleMatches(job.title, titles));
+  if (openJobs.length < readable.length) {
+    warnings.push(
+      `Left out ${readable.length - openJobs.length} web result(s) whose job title does not match the roles.`,
+    );
+  }
 
   // --- board expansion ------------------------------------------------------
 
@@ -419,22 +503,24 @@ async function runPipeline(
   // What this run could not read on the boards search led it to, since dropping that would make a gap look like an empty board.
   const boardGaps: string[] = [];
   let discovered: FindJobsResult["meta"]["discovered_boards"];
-  const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...openJobs.map((j) => j.apply_url)])];
+  const expandableUrls = [...new Set([...uniqueHits.map((h) => h.url), ...readable.map((j) => j.apply_url)])];
   if (input.expand_boards !== false && expandableUrls.length) {
     try {
-      const expanded = await expandBoards({
-        urls: expandableUrls,
-        freshness_hours: freshnessHours,
-        // Raw, not widened: expand_boards widens for itself, and widening an already-widened list is not idempotent.
-        roles,
-        role_breadth: input.role_breadth,
-        exclude: input.exclude,
-        remote: input.remote,
-        limit: legLimit,
-        // Grouped after liveness, below, so a dead requisition cannot hide a live one.
-        group_requisitions: false,
-        onGap: (warning) => boardGaps.push(warning),
-      });
+      const expanded = await withDeadline(Math.max(1, (remaining() * 2) / 3), () =>
+        expandBoards({
+          urls: expandableUrls,
+          freshness_hours: freshnessHours,
+          // Raw, not widened: expand_boards widens for itself, and widening an already-widened list is not idempotent.
+          roles,
+          role_breadth: input.role_breadth,
+          exclude: input.exclude,
+          remote: input.remote,
+          limit: legLimit,
+          // Grouped after liveness, below, so a dead requisition cannot hide a live one.
+          group_requisitions: false,
+          onGap: (warning) => boardGaps.push(warning),
+        }),
+      );
       boardJobs = expanded.jobs;
       discovered = {
         expanded: expanded.meta.boards_expanded,
@@ -485,9 +571,17 @@ async function runPipeline(
   let considered = 0;
   // Each live job carries its verdict as soon as its batch is checked, so the stopping rule, the shortfall and the answer all group the same rows.
   const blockedLive = new Set<string>();
+  const unchecked = new Set<string>();
+  /** Links a platform's own API returned in this run, which is evidence of the job that a page drawn by script cannot give. */
+  const listed = new Set([...boardJobs, ...vendorJobs, ...catalogJobs].map((job) => job.apply_url));
   const verdict = (job: Job): Job => ({
     ...job,
-    link_status: deps.skipLiveness ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
+    link_status:
+      deps.skipLiveness || unchecked.has(job.apply_url)
+        ? "unchecked"
+        : blockedLive.has(job.apply_url)
+          ? "unconfirmed"
+          : "confirmed",
   });
   let outdated = 0;
   /** Asks an undated posting's own page for the date its board omits, and drops it when that page shows it closed or outside the window. */
@@ -511,32 +605,47 @@ async function runPipeline(
     considered = liveness.live.length;
   } else {
     // Rows, not links, are what the limit counts, so a group of same-label requisitions fills one slot.
-    while (considered < checkBudget && rows() < limit) {
-      const taken = allRanked.slice(considered, Math.min(checkBudget, considered + Math.max(limit * 2 - rows(), 2)));
-      considered += taken.length;
-      const dated = await mapLimit(taken, 6, (job) =>
-        wellfoundVerified.has(job.apply_url) ? Promise.resolve(job) : dateFromPage(job),
+    const checkAll = async () => {
+      while (considered < checkBudget && rows() < limit && !currentDeadline()?.aborted) {
+        const taken = allRanked.slice(considered, Math.min(checkBudget, considered + Math.max(limit * 2 - rows(), 2)));
+        considered += taken.length;
+        const dated = await mapLimit(taken, 6, (job) =>
+          wellfoundVerified.has(job.apply_url) ? Promise.resolve(job) : dateFromPage(job),
+        );
+        const batch = dated.filter((job): job is Job => job !== null);
+        outdated += taken.length - batch.length;
+        const toCheck = batch.filter((job) => !wellfoundVerified.has(job.apply_url));
+        const outcome = toCheck.length
+          ? await filterLive(toCheck, 6, listed)
+          : {
+              live: [] as Job[],
+              dead: [] as Array<{ job: Job; reason: string }>,
+              blocked: 0,
+              blockedUrls: [] as string[],
+            };
+        // Restored in rank order, because the leg's postings skipped the check rather than failing it.
+        liveness.live.push(
+          ...batch.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)),
+        );
+        liveness.dead.push(...outcome.dead);
+        liveness.blocked += outcome.blocked;
+        liveness.blockedUrls.push(
+          ...outcome.blockedUrls,
+          ...batch.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url),
+        );
+        for (const url of liveness.blockedUrls) blockedLive.add(url);
+      }
+    };
+    await withDeadline(Math.max(1, remaining()), checkAll);
+    // Out of time with room left: a job nobody had time to check is still worth returning, marked as such.
+    if (remaining() < 1 && considered < allRanked.length && rows() < limit) {
+      const rest = allRanked.slice(considered, considered + limit - rows());
+      considered += rest.length;
+      for (const job of rest) unchecked.add(job.apply_url);
+      liveness.live.push(...rest);
+      warnings.push(
+        `${rest.length} posting(s) were not link-checked before this call's time limit; they are marked unchecked. Run verify_jobs on the ones you want.`,
       );
-      const batch = dated.filter((job): job is Job => job !== null);
-      outdated += taken.length - batch.length;
-      const toCheck = batch.filter((job) => !wellfoundVerified.has(job.apply_url));
-      const outcome = toCheck.length
-        ? await filterLive(toCheck)
-        : {
-            live: [] as Job[],
-            dead: [] as Array<{ job: Job; reason: string }>,
-            blocked: 0,
-            blockedUrls: [] as string[],
-          };
-      // Restored in rank order, because the leg's postings skipped the check rather than failing it.
-      liveness.live.push(...batch.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)));
-      liveness.dead.push(...outcome.dead);
-      liveness.blocked += outcome.blocked;
-      liveness.blockedUrls.push(
-        ...outcome.blockedUrls,
-        ...batch.filter((job) => wellfoundUnverified.has(job.apply_url)).map((job) => job.apply_url),
-      );
-      for (const url of liveness.blockedUrls) blockedLive.add(url);
     }
   }
   // Counted only when the search fell short, since leaving candidates unchecked once the limit is met is the point of checking in batches.
@@ -594,6 +703,7 @@ async function runPipeline(
       provider: provider.name,
       counts: {
         raw_hits: rawHits.length,
+        ...(searchesNotRun ? { searches_not_run: searchesNotRun } : {}),
         after_dedupe: deduped.length,
         after_freshness: fresh.kept.length,
         after_liveness: liveness.live.length,
@@ -639,7 +749,7 @@ const resultBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value, 
 /** The warning naming returned links that were not confirmed, built from exactly the links an answer carries. */
 export function unverifiedWarning(urls: string[]): string {
   return (
-    `${urls.length} of the returned posting(s) could not be liveness-checked, because the host refused the check or the link redirected to a page that shows the title but not the posting: ` +
+    `${urls.length} of the returned posting(s) could not be confirmed, because the host refused the check, the page did not show the job, or the link redirected to a page that shows the title but not the posting: ` +
     `${urls.join(", ")}. They are not confirmed dead, but their apply links are unverified; retry later if you need certainty.`
   );
 }

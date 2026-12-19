@@ -125,7 +125,7 @@ const findJobsShape = {
     .boolean()
     .optional()
     .describe(
-      "Read shipped catalog boards and SmartRecruiters/Workable indexes too. Default true. false selects search-only; on plan_search it also skips the default full_sweep crawl.",
+      "Read shipped catalog boards and SmartRecruiters/Workable indexes too. Default true. false selects search-only; on plan_search it also drops the catalog step.",
     ),
   catalog_budget_ms: z
     .number()
@@ -161,14 +161,14 @@ const findJobsShape = {
     .boolean()
     .optional()
     .describe(
-      "Start an exhaustive background sweep to poll with sweep_results. Default true on plan_search (false: plan only); on find_jobs, true replaces the 12s catalog sample.",
+      "Start an exhaustive background sweep to poll with sweep_results. Default false: ask the user first. On find_jobs it replaces the 12s catalog sample.",
     ),
 };
 
 const PLAN_SEARCH_DESCRIPTION = [
   "Get the Brian's Job Search search plan for a set of roles — the exact ATS-targeted queries to run — and execute them yourself with your own web search tool.",
   "",
-  "By default this also starts a full catalog sweep server-side (same as deep_sweep) and returns sweep_id, sweep_slice and sweep_filter_contract. Poll sweep_results every few seconds while you run the web searches. Pass full_sweep: false for a plan only, or use_catalog: false for search-only.",
+  "This sends no job-site requests. Pass full_sweep: true, once the user agrees, to also read every catalogued board in the background; you get sweep_id, sweep_slice and sweep_filter_contract. Poll sweep_results while you run the web searches, and stop it with cancel_sweep.",
   "",
   FULL_SWEEP_NETWORK_WARNING,
   "",
@@ -178,11 +178,11 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "Each search comes with `allowed_domains`. If your web search tool accepts a domain filter, pass `query` plus `allowed_domains` rather than the `site:`-style `site_query` — it returns about twice as many usable results with far less noise, because the filter is applied before ranking instead of matched as text.",
   "",
-  "Then pass every URL you found to expand_boards. Greenhouse, Lever and Ashby publish whole boards with real publish timestamps, so a stale hit still reveals a company whose brand-new postings you can then read directly — that is how you find jobs posted in the last few hours, which ranking will never show you.",
+  "Then pass every URL you found to expand_boards. Greenhouse, Lever and Ashby publish whole boards with real publish timestamps, so a stale hit still reveals a company whose brand-new postings you can then read directly.",
   "",
   "Run the searches exactly as given — do not add dates or recency words to them, which measurably makes results older, and do not trust negative operators, which are commonly ignored. Ask the search to report each result's page_age, and use it only to discard: it understates age (it is a crawl date), so a small value proves nothing, but a large one reliably marks a posting that is already gone.",
   "",
-  "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open, which is the part you cannot do from search results alone.",
+  "You get back `searches` (each already scoped to one ATS and to the freshness window, ordered by priority) plus `instructions` and `guidance`. Run the searches, collect the posting URLs, then pass them to verify_jobs — it reads the authoritative ATS timestamps, deduplicates, and confirms each posting is still open.",
   "",
   "Resume workflow: read the resume yourself, derive target titles (adjacent ones too), seniority, skills and location, call this with freshness_hours: 24, then present the best few with a one-line fit rationale and the apply URL on its own line.",
 ].join("\n");
@@ -196,7 +196,7 @@ const SWEEP_RESULTS_DESCRIPTION = [
   "",
   "`meta.filter_contract` lists filters applied by each leg (roles, freshness, sources, catalog filters) and those left to web searches (keywords, location, seniority).",
   "",
-  "Use plan_search to start a sweep by default and get `sweep_id`. Results include `search_id` as an alias for `id`. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
+  "Start a sweep with plan_search and full_sweep: true. Results include `search_id` as an alias for `id`. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
 ].join("\n");
 
 const LIST_SOURCES_DESCRIPTION = [
@@ -214,13 +214,13 @@ const LIST_SOURCES_DESCRIPTION = [
 const EXPAND_BOARDS_DESCRIPTION = [
   "Turn search results into the *whole* job board they came from, and return only what was genuinely posted inside the freshness window. This is the most reliable way to find jobs posted today.",
   "",
-  "Why it works: search engines rank by relevance, which rewards the links and engagement a posting only accumulates over time — so a job posted an hour ago almost never appears, while the company that posted it does. Greenhouse, Lever, Ashby and the other expandable platforms each publish their entire board (with an authoritative publish timestamp per posting). So a stale search hit is not a dead end, it is a pointer: one 11-day-old result led to a posting 0.9 hours old that no search would return.",
+  "Why it works: search engines rank by relevance, which rewards the links and engagement a posting only accumulates over time — so a job posted an hour ago almost never appears, while the company that posted it does. Greenhouse, Lever, Ashby and the other expandable platforms each publish their entire board (with an authoritative publish timestamp per posting). So a stale search hit is a pointer, not a dead end.",
   "",
-  "Zoho Recruit is expandable the same way: any `*.zohorecruit.com` URL identifies the employer portal. The Careers page lists every open role; `Date_Opened` is read from detail pages for role matches. Do not stop at a single Zoho posting URL — expand it.",
+  "Zoho Recruit is expandable the same way: any `*.zohorecruit.com` URL identifies the employer portal. The Careers page lists every open role; `Date_Opened` is read from detail pages for role matches.",
   "",
   "Use it right after plan_search: run the searches, pass every resulting URL here, and you get back every fresh posting from those companies — not just the ones that ranked. Combine with verify_jobs for platforms that still have no board expansion.",
   "",
-  "Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is invisible along with every role on its board — Alteva RCM's board carried 39 postings, almost all medical coding, so no QA search ever reached it while two QA roles sat there unseen. There is no board index to enumerate on any of these platforms, so a name is the only other way in. Name resolve probes Greenhouse, Lever, Ashby, Workable, BambooHR and Zoho Recruit and reads the name each board states. A guessed token is used only when that name is the company's or, if the board states none, when the token spells the whole name — never the first word alone. A board the shipped list pairs with the company needs a related name (\"AIB\"); one from the company dataset is used even under a legal name. A board naming another company is reported in warnings instead.",
+  'Pass `companies` whenever a company is named rather than searched for. Search reveals a board only when that company has an indexed posting matching your query, so one hiring outside your search terms is invisible along with every role on its board. Name resolve probes Greenhouse, Lever, Ashby, Workable, BambooHR and Zoho Recruit and reads the name each board states. A guessed token is used only when that name is the company\'s or, if the board states none, when the token spells the whole name — never the first word alone. A board the shipped list pairs with the company needs a related name ("AIB"); one from the company dataset is used even under a legal name. A board naming another company is reported in warnings instead.',
   "",
   'Results from time-stamped ATS APIs carry freshness_confidence "high"; day-resolution boards (including Zoho\'s Date_Opened) are "medium". No posting is stored between calls. Each board reached is remembered on disk (platform, token, name), so it is one request away next time; BJS_LEARNED_BOARDS=off turns that off.',
 ].join("\n");
@@ -228,13 +228,13 @@ const EXPAND_BOARDS_DESCRIPTION = [
 const CATALOG_BOARDS_DESCRIPTION = [
   "Get a page of ATS board tokens to expand, without needing a search engine to reveal them first.",
   "",
-  'There is no global "search Ashby for QA" API. Ashby, Greenhouse, Lever, Zoho Recruit and the rest publish one board per company and nothing else, so a role can only reach an ATS once something has revealed which boards exist. Search was that something — and search ranks on accumulated links, so a board nobody has linked to is invisible and so is every posting on it.',
+  'There is no global "search Ashby for QA" API. Ashby, Greenhouse, Lever, Zoho Recruit and the rest publish one board per company and nothing else, so a role can only reach an ATS once something has revealed which boards exist.',
   "",
   "This tool is the board list. Filter by platform, country and industry; pass `boards` straight to expand_boards with your roles. Catalog first, search second: search is now the way to reach employers the catalog does not know, rather than the only way in.",
   "",
-  "It takes no job title, deliberately. Titles are matched against postings that have actually been fetched, inside expand_boards, where widening a role costs nothing because the whole board is already in memory. A title here would only filter company names.",
+  "It takes no job title, deliberately. Titles are matched against postings that have actually been fetched, inside expand_boards, where widening a role costs nothing because the whole board is already in memory.",
   "",
-  'The catalog is a partial list of employers and always will be. It never claims completeness: every response carries `total` for the slice and a warning naming the page it actually covered. Say "the catalog knows 608 Ashby software boards in the US and I read the first 50" — never "there are no QA jobs".',
+  'The catalog is a partial list of employers: every response carries `total` for the slice and a warning naming the page it actually covered. Report the page you read, never "there are no QA jobs".',
   "",
   "It holds boards, never postings: no titles, no dates, no salaries. Every posting and every timestamp still comes from a live ATS fetch, so a stale row costs one wasted request, not a wrong answer.",
   "",
@@ -296,7 +296,7 @@ const VERIFY_JOBS_DESCRIPTION = [
   "",
   'Anything discarded comes back in `rejected` with a reason, so you can tell the user "3 of those are already closed" instead of silently dropping them. Present only what comes back in `jobs`, with the apply_url on its own line so it is easy to copy.',
   "",
-  "Not every returned posting was confirmed: when a host refuses the liveness check the posting is kept, because a refusal is not evidence the job is gone. `meta.unverified_urls` names those links — call them unconfirmed, not open.",
+  "Not every returned posting was confirmed: when a host refuses the check, or the page shows a sign-in screen or no sign of the job, the posting is kept, because neither proves it gone. `meta.unverified_urls` names those links — call them unconfirmed, not open.",
 ].join("\n");
 
 const FIND_JOBS_DESCRIPTION = [
@@ -308,7 +308,7 @@ const FIND_JOBS_DESCRIPTION = [
   "",
   "Resume workflow: read the resume yourself, derive target titles (adjacent ones too), seniority, skills and location, call this with freshness_hours: 24, then present the best few with a one-line fit rationale and the apply_url on its own line.",
   "",
-  'Each job\'s link_status says whether its link was confirmed live, the host refused the check ("unconfirmed") or no check ran ("unchecked"); call anything but "confirmed" unconfirmed. posted_at is trustworthy only when freshness_confidence is "high"; "low" means the date is unknown, so say so. Never present a job this tool did not return.',
+  'Each job\'s link_status says whether its link was confirmed live, the check was refused or the page did not show the job ("unconfirmed") or no check ran ("unchecked"); call anything but "confirmed" unconfirmed. posted_at with no time is only a day. It is trustworthy only when freshness_confidence is "high"; "low" means the date is unknown, so say so. Never present a job this tool did not return.',
 ].join("\n");
 
 const discoverWellfoundShape = {
@@ -517,19 +517,19 @@ export const SERVER_INSTRUCTIONS = [
   "",
   "The intended flow, when you have a web search tool of your own, is four steps and every one of them earns its place:",
   "",
-  "  plan_search -> (poll sweep_results; run the searches yourself) -> expand_boards -> verify_jobs -> render_report",
+  "  plan_search -> run the searches yourself -> expand_boards -> verify_jobs -> render_report",
   "",
-  "**plan_search starts a full catalog sweep by default** and returns `sweep_id`. Poll sweep_results every few seconds while you run web searches — the cross-company indexes answer in seconds, the catalog takes longer. You do not need to call deep_sweep yourself unless you want a second sweep. Pass full_sweep: false for a plan only.",
+  "**A full catalog sweep is opt-in.** Start with the plan, its searches and its `catalog` step, which take minutes. When that is not enough, offer the user a full sweep and, if they agree, call plan_search with full_sweep: true. Poll sweep_results every few seconds — the cross-company indexes answer in seconds, the catalog can take over an hour — and call cancel_sweep when the user has what they need.",
   "",
   FULL_SWEEP_NETWORK_WARNING,
   "",
-  "**Start with catalog_boards only when plan_search did not run.** When you called plan_search, the catalog leg is already underway.",
+  "**Run the plan's `catalog` step** when it has one: catalog_boards, then expand_boards. A plan with a sweep has none, because the sweep reads the same boards.",
   "",
   "**expand_boards is not optional.** Pass it every URL your searches returned, stale ones included. Search engines rank on accumulated links, so a job posted today is effectively invisible to them — but the company that posted it ranks fine, and expand_boards turns that pointer into the company's whole board with authoritative timestamps. Skip it and you will silently miss every posting published today, which is exactly the job this tool exists to find, and the run will still look like it succeeded. A stale search hit is a pointer to a board, not a dead end.",
   "",
   'plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses "Software Development Engineer in Test" and "Playwright Specialist Sales Engineer" entirely. Then run the precise `searches`.',
   "",
-  "Widen the roles before you start. plan_search includes adjacent titles in `searches` automatically when full_sweep is on (default) and still lists `suggested_adjacent_roles` for anything you may want to add. The background sweep widens the same way. expand_boards widens automatically, because there it costs nothing.",
+  "Widen the roles before you start. plan_search lists `suggested_adjacent_roles` to add; with full_sweep: true it and the sweep include adjacent titles automatically. expand_boards widens automatically, because there it costs nothing.",
   "",
   "The background sweep returns sweep_filter_contract on plan_search and meta.filter_contract on sweep_results — roles and freshness it applied vs keywords/location/seniority left to web searches.",
   "",
@@ -1377,11 +1377,11 @@ export function registerTools(server: McpServer): void {
       if (sweep_id) {
         const lookup = lookupSweep(sweep_id, { since, since_revision });
         if (lookup.kind === "expired") {
-          return errorResult(`Sweep "${sweep_id}" has expired. Start a new sweep with plan_search or deep_sweep.`);
+          return errorResult(`Sweep "${sweep_id}" has expired. Start a new one with plan_search and full_sweep: true.`);
         }
         if (lookup.kind === "missing") {
           return errorResult(
-            `No sweep with id "${sweep_id}" in this session. Start one with plan_search (default) or deep_sweep.`,
+            `No sweep with id "${sweep_id}" in this session. Start one with plan_search and full_sweep: true.`,
           );
         }
         const shown = lookup.view;
@@ -1396,13 +1396,13 @@ export function registerTools(server: McpServer): void {
       const recent = listSweeps()[0];
       if (!recent) {
         return errorResult(
-          "No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.",
+          "No sweep has been started in this session. Start one with plan_search and full_sweep: true.",
         );
       }
       const shown = lookupSweep(recent.id, { since, since_revision });
       if (shown.kind !== "found") {
         return errorResult(
-          "No sweep has been started in this session. Start one with plan_search (default) or deep_sweep.",
+          "No sweep has been started in this session. Start one with plan_search and full_sweep: true.",
         );
       }
       return sweepResultsStructured(shown.view, {

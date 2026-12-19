@@ -9,9 +9,9 @@ test.afterEach(() => {
   resetSweeps();
 });
 
-test("runPlanSearch starts a full sweep by default", () => {
+test("runPlanSearch starts a full sweep when asked", () => {
   const result = runPlanSearch(
-    { roles: ["QA Engineer"], freshness_hours: 168 },
+    { roles: ["QA Engineer"], freshness_hours: 168, full_sweep: true },
     { startFullSweep: () => ({ id: "abc12345", status: "running" }) },
   );
   assert.equal(result.full_sweep, true);
@@ -58,7 +58,7 @@ test("use_catalog false returns a search-only plan with no sweep", () => {
 
 test("runPlanSearch documents what the background sweep honors", () => {
   const result = runPlanSearch(
-    { roles: ["QA"], freshness_hours: 24, keywords: ["playwright"], location: "Chicago" },
+    { roles: ["QA"], freshness_hours: 24, keywords: ["playwright"], location: "Chicago", full_sweep: true },
     { startFullSweep: () => ({ id: "sweep1", status: "running" }) },
   );
   assert.ok(result.sweep_filter_contract);
@@ -70,7 +70,7 @@ test("runPlanSearch documents what the background sweep honors", () => {
 test("runPlanSearch with blank roles does not start a sweep", () => {
   let started = 0;
   const result = runPlanSearch(
-    { roles: [" "] },
+    { roles: [" "], full_sweep: true },
     {
       startFullSweep: () => {
         started++;
@@ -85,7 +85,7 @@ test("runPlanSearch with blank roles does not start a sweep", () => {
 
 test("runPlanSearch reports when the concurrency cap rejects a new sweep", () => {
   const result = runPlanSearch(
-    { roles: ["QA"] },
+    { roles: ["QA"], full_sweep: true },
     {
       startFullSweep: () => ({
         id: "",

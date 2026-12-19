@@ -3,6 +3,7 @@ import { log } from "../log.js";
 import { sourceForUrl } from "../core/sources.js";
 import type { RawHit } from "../core/types.js";
 import { enrichAshby } from "./ashby.js";
+import { enrichDayforce } from "./dayforce.js";
 import { enrichGreenhouse } from "./greenhouse.js";
 import { enrichLever } from "./lever.js";
 import { enrichOracle } from "./oracle.js";
@@ -38,7 +39,9 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
                   ? await enrichUltipro(hit.url)
                   : slug === "workable"
                     ? await enrichWorkable(hit.url)
-                    : null;
+                    : slug === "dayforce"
+                      ? await enrichDayforce(hit.url)
+                      : null;
     if (structured) return merge(hit, structured);
 
     const page = await enrichPage(hit);

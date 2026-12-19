@@ -257,7 +257,7 @@ test("verify_jobs reads Zoho Date_Opened without expand_boards", async () => {
   const job = result.jobs[0];
   assert.match(job.title, /senior qa automation/i);
   assert.ok(job.posted_at, "Date_Opened should populate posted_at");
-  assert.equal(job.posted_at, `${EMBRACE_DATE_OPENED}T00:00:00.000Z`);
+  assert.equal(job.posted_at, EMBRACE_DATE_OPENED);
   assert.equal(job.freshness_confidence, "medium");
   assert.equal(job.source, "zoho");
 });
@@ -310,14 +310,14 @@ test("unverified_live counts only the postings actually returned", async () => {
   const capped = await verifyJobs({ urls, limit: 1 });
   assert.equal(capped.jobs.length, 1, "the limit kept one");
   assert.equal(capped.meta.unverified_live, 0, "and the refused posting was not it");
-  assert.ok(!capped.warnings.some((w) => w.includes("not liveness-checked")), "so there is nothing to disclose");
+  assert.ok(!capped.warnings.some((w) => w.includes("could not be confirmed")), "so there is nothing to disclose");
 
   stubAtsRefusingLiveness(fixture, "222");
   const both = await verifyJobs({ urls, limit: 25 });
   assert.equal(both.jobs.length, 2, "both are returned, the refused one included");
   assert.equal(both.meta.unverified_live, 1, "and now it counts");
   assert.ok(
-    both.warnings.some((w) => w.includes("not liveness-checked")),
+    both.warnings.some((w) => w.includes("could not be confirmed")),
     "and is disclosed",
   );
 });
