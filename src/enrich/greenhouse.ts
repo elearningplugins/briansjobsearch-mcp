@@ -1,3 +1,4 @@
+import { isoDate } from "../core/isoDate.js";
 import { httpFetch } from "../core/http.js";
 import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
@@ -51,7 +52,7 @@ export async function enrichGreenhouse(url: string): Promise<EnrichedFields | nu
     title: job.title,
     company: job.company_name ?? ref.token.replace(/[-_]/g, " "),
     location: job.location?.name ?? "",
-    posted_at: posted ? new Date(posted).toISOString() : null,
+    posted_at: isoDate(posted),
     freshness_confidence: posted ? "high" : "low",
     apply_url: job.absolute_url ?? url,
     snippet: description.slice(0, 400),

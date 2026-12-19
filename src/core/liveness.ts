@@ -1,8 +1,7 @@
 import { httpFetch, mapLimit, RateLimitedError, TransientError, BlockedError } from "./http.js";
 import { closedMarker, looksClosed } from "../enrich/page.js";
-
-/** How far, in characters of page text, a closure notice may sit from the title and still be about this posting rather than another listing. */
-const CLOSURE_NEAR_TITLE = 300;
+import { closureForTitle } from "./listingClosure.js";
+import { isUltiproPosting, readUltiproPage } from "./ultipro.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import { postingIdentity } from "./normalize.js";
@@ -38,9 +37,11 @@ function redirectedId(from: string, to: string): { id: string; outcome: "kept" |
   const { id } = before;
   if (from === to) return { id, outcome: "kept" };
   const after = postingIdentity(to);
-  if (after && after.namespace === before.namespace) {
-    return { id, outcome: after.id === id ? "kept" : "switched" };
+  if (after && (after.namespace === before.namespace || (before.provider && after.provider === before.provider))) {
+    // One platform's link to another tenant is another employer's job, even when the number matches.
+    return { id, outcome: after.namespace === before.namespace && after.id === id ? "kept" : "switched" };
   }
+  if (after?.id === id) return { id, outcome: "kept" };
   try {
     if (mentionsId(new URL(to).pathname, id)) return { id, outcome: "kept" };
   } catch {
@@ -83,12 +84,17 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
     if (!response.ok) return { live: false, reason: `http ${response.status}` };
 
     const finalUrl = response.url || url;
-    if (redirectedAway(url, finalUrl)) {
+    const redirect = redirectedId(url, finalUrl);
+    // A short destination that still states the posting's id is a canonical link, not a board root, unless its path says the posting ended.
+    if (
+      redirectedAway(url, finalUrl) &&
+      (redirect?.outcome !== "kept" || /\/(expired|closed)\/?$/i.test(new URL(finalUrl).pathname))
+    ) {
       return { live: false, reason: `redirected to ${finalUrl}` };
     }
 
-    const body = (await response.text()).slice(0, 60_000);
-    const redirect = redirectedId(url, finalUrl);
+    const html = await response.text();
+    const body = html.slice(0, 60_000);
     // Landing on another posting's id is that posting, whatever title the page shares with this one.
     if (redirect?.outcome === "switched") {
       return { live: false, reason: `redirected to ${finalUrl}, a different posting than ${redirect.id}` };
@@ -101,11 +107,9 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
         .toLowerCase();
       const wanted = title?.replace(/\s+/g, " ").trim().toLowerCase();
       const at = wanted && wanted.length >= 4 ? flat.indexOf(wanted) : -1;
-      // A closure notice beside this title is about this posting; one elsewhere on a list may belong to another listing, so it decides nothing.
-      const marker = closedMarker(flat);
-      if (marker && (at < 0 || Math.abs(flat.indexOf(marker) - at) <= CLOSURE_NEAR_TITLE)) {
-        return { live: false, reason: `redirected to ${finalUrl}, which says "${marker}"` };
-      }
+      // A notice in this title's own listing is about this posting; one in another listing decides nothing.
+      const marker = at < 0 ? closedMarker(flat) : closureForTitle(body, title!);
+      if (marker) return { live: false, reason: `redirected to ${finalUrl}, which says "${marker}"` };
       // The title alone may belong to a different requisition on the same list, so it earns an unconfirmed link, never a confirmed one.
       if (at >= 0) {
         return {
@@ -116,6 +120,14 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
         };
       }
       return { live: false, reason: `redirected to ${finalUrl}, which no longer shows posting ${redirect.id}` };
+    }
+    // UltiPro answers 200 for a posting that is gone, so only the posting's own data on the page confirms it.
+    if (isUltiproPosting(finalUrl)) {
+      const page = readUltiproPage(html.slice(0, 1_000_000));
+      if (page === "gone") return { live: false, reason: "the board no longer shows this posting" };
+      if (page === "unreadable") {
+        return { live: true, blocked: true, reason: "unverified (the page could not be read)", finalUrl };
+      }
     }
     if (looksClosed(body.replace(/<[^>]+>/g, " "))) {
       return { live: false, reason: "page says the posting is closed" };

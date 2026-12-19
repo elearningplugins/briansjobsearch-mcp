@@ -51,6 +51,9 @@ export function planSearchFullSweep(input: FindJobsInput): boolean {
  */
 export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}): PlanSearchResult {
   const roles = normalizeRoles(input.roles);
+  // Every answer is fitted, an explanation of why no sweep started above all, so a small cap shortens the plan rather than replacing it with a size error.
+  const fitted = (result: PlanSearchResult): PlanSearchResult =>
+    deps.maxBytes === undefined ? result : (fitPlan(result, deps.maxBytes, true) ?? result);
   // Resolved once, as find_jobs does, so the plan, the preview and the sweep all read the same runnable list and a typo never runs as an empty sweep.
   const named = normalizeSources(input.sources);
   const resolved = resolveSources(named);
@@ -59,7 +62,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   if (named && !resolved.length) {
     // Planned from the names as given, so nothing searchable plans no searches rather than falling back to every platform.
     const plan = buildSearchPlan({ ...input, roles });
-    return {
+    return fitted({
       ...plan,
       full_sweep: false,
       guidance: [
@@ -67,24 +70,22 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
         ...sourceNotes,
         ...plan.guidance,
       ],
-    };
+    });
   }
   const fullSweep = planSearchFullSweep(normalized);
   const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
   const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
 
   if (!fullSweep) {
-    const planOnly: PlanSearchResult = { ...plan, full_sweep: false, guidance: [...sourceNotes, ...plan.guidance] };
-    // A plan-only answer gives way the same way, so a small cap returns a shorter plan rather than a bare size error.
-    return deps.maxBytes === undefined ? planOnly : (fitPlan(planOnly, deps.maxBytes, true) ?? planOnly);
+    return fitted({ ...plan, full_sweep: false, guidance: [...sourceNotes, ...plan.guidance] });
   }
 
   if (!roles.length) {
-    return {
+    return fitted({
       ...plan,
       full_sweep: false,
       guidance: ["No roles were provided after trimming whitespace; no catalog sweep was started.", ...plan.guidance],
-    };
+    });
   }
 
   // Counted before kickoff, so a filter that matches nothing but unclassified boards is visible before an hour is spent reading them.
@@ -127,15 +128,15 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
 
   if (handle.status === "rejected") {
     const reason = handle.rejection_reason ?? "Could not start a catalog sweep.";
-    return {
+    return fitted({
       ...plan,
       full_sweep: false,
       sweep_status: "rejected",
       sweep_rejection_reason: reason,
       sweep_slice: slice,
       active_sweeps: handle.active_sweeps,
-      guidance: [reason, ...plan.guidance],
-    };
+      guidance: [reason, ...sourceNotes, ...plan.guidance],
+    });
   }
 
   const sweepFilterContract = buildSweepFilterContract(normalized, {
@@ -177,7 +178,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     ],
   };
   // Already running, so the id must reach the caller: optional plan content gives way first.
-  return maxBytes === undefined ? result : (fitPlan(result, maxBytes, true) ?? result);
+  return fitted(result);
 }
 
 const byteSize = (value: unknown) => Buffer.byteLength(JSON.stringify(value, null, 2), "utf8");

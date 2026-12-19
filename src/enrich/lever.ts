@@ -1,3 +1,4 @@
+import { isoDate } from "../core/isoDate.js";
 import { httpFetch } from "../core/http.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import type { EnrichedFields } from "./types.js";
@@ -50,7 +51,7 @@ export async function enrichLever(url: string): Promise<EnrichedFields | null> {
     title: posting.text,
     company: ref.company.replace(/[-_]/g, " "),
     location,
-    posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
+    posted_at: isoDate(posting.createdAt),
     freshness_confidence: posting.createdAt ? "high" : "low",
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? url,
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),

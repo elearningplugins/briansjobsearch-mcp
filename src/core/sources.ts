@@ -98,7 +98,7 @@ export const SOURCES: SourceDef[] = [
   {
     slug: "ultipro",
     label: "UKG / UltiPro",
-    domains: ["recruiting.ultipro.com"],
+    domains: ["recruiting.ultipro.com", "recruiting2.ultipro.com"],
     siteClause: "site:recruiting.ultipro.com",
     structured: true,
   },

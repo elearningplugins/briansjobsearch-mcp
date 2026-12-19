@@ -1,3 +1,5 @@
+import { postedDate } from "./isoDate.js";
+import { ultiproLocation } from "./ultipro.js";
 import { dedupe, dedupeExact, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
@@ -113,7 +115,7 @@ const MAX_JOIN_PAGES = 20;
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
 /** Readers whose result depends on the titles asked for, so a cached read is only reused for the same titles. */
-const ROLE_SHAPED_READS = new Set<string>(["apple", "rippling"]);
+const ROLE_SHAPED_READS = new Set<string>(["apple", "rippling", "join"]);
 
 /** BambooHR dates postings only on the detail endpoint, so likewise. */
 const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
@@ -276,6 +278,8 @@ export interface ExpandBoardsInput {
   defer_salary?: boolean;
   /** False for internal callers that check each posting themselves: same-labelled requisitions stay separate rows until those checks have run. */
   group_requisitions?: boolean;
+  /** Receives each warning about a board that was not fully read, so a caller that keeps only the jobs can still report the gap. */
+  onGap?: (warning: string) => void;
   /** Let a sweep collect refused boards and report any remaining gaps after retries. */
   onThrottled?: (board: BoardRef) => void;
   /**
@@ -589,6 +593,8 @@ interface RawPosting {
   date_refused?: boolean;
   /** True when the reader's per-board detail budget ran out before this posting's date page was read. */
   date_skipped?: boolean;
+  /** True when the feed states a date that is not one, so the posting is undated through bad data. */
+  date_invalid?: boolean;
 }
 
 /** The board answered, but in markup this version cannot read: a parser gap, never evidence that the board is empty. */
@@ -839,7 +845,7 @@ async function fetchLever(token: string, _roles?: string[], wantText = false): P
     title: posting.text ?? "",
     company: companyFromToken(token),
     location: posting.categories?.location ?? "",
-    posted_at: posting.createdAt ? new Date(posting.createdAt).toISOString() : null,
+    ...postedDate(posting.createdAt),
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? "",
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
     // The snippet is the first 300 characters and pay is stated at the end, so
@@ -1090,10 +1096,7 @@ async function fetchRippling(
 
   // Every listing is kept; only the detail budget is bounded, and it is spent first on listings the search accepts, by title or by keyword, as the filter does.
   const listed = body.filter((job) => job.url && job.name);
-  const terms = (keywords ?? []).map((k) => k.toLowerCase());
-  const accepted = (name: string) =>
-    (roles?.length ? titleMatches(name, roles) : false) || terms.some((k) => name.toLowerCase().includes(k));
-  const wanted = roles?.length || terms.length ? listed.filter((job) => accepted(job.name!)) : listed;
+  const wanted = wantedListings(listed, (job) => job.name!, roles, keywords);
   const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
   const dates = await datesFromDetailPages(toDate, (job) => job.url!, parseRipplingCreatedOn);
   const dateOf = new Map(toDate.map((job, index) => [job, dates[index]!]));
@@ -1177,7 +1180,7 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
       title: text(job.JobTitle),
       company: companyFromToken(token),
       location,
-      posted_at: job.PublishedDate ? new Date(text(job.PublishedDate)).toISOString() : null,
+      ...postedDate(text(job.PublishedDate)),
       apply_url: job.JobId ? `https://recruiting.paylocity.com/recruiting/jobs/Details/${text(job.JobId)}` : "",
       snippet: text(job.Description)
         .replace(/<[^>]+>/g, " ")
@@ -1265,7 +1268,22 @@ export function joinPay(job: JsonRecord): string | null {
     .join(" ");
 }
 
-async function fetchJoin(token: string): Promise<RawPosting[] | null> {
+/** The listings a search accepts, by title or by keyword as the filter does, so a bounded detail budget is spent on those; every listing when nothing is asked for. */
+function wantedListings<T>(listed: T[], nameOf: (item: T) => string, roles?: string[], keywords?: string[]): T[] {
+  const terms = (keywords ?? []).map((k) => k.toLowerCase());
+  if (!roles?.length && !terms.length) return listed;
+  return listed.filter((item) => {
+    const name = nameOf(item);
+    return (roles?.length ? titleMatches(name, roles) : false) || terms.some((k) => name.toLowerCase().includes(k));
+  });
+}
+
+async function fetchJoin(
+  token: string,
+  roles?: string[],
+  _wantText?: boolean,
+  keywords?: string[],
+): Promise<RawPosting[] | null> {
   // join.com serves five jobs a page and states the page count, so follow it; a single page would silently miss four fifths of a busy board.
   const items: JsonRecord[] = [];
   let pageCount = 1;
@@ -1320,9 +1338,14 @@ async function fetchJoin(token: string): Promise<RawPosting[] | null> {
   const urlOfJob = (job: JsonRecord) => `https://join.com/companies/${token}/${text(job.idParam)}`;
   const listed = items.filter((job) => text(job.idParam) && text(job.title));
   // The current listing carries no dates, so each posting's own page is read for one, within the same cap as other detail-dated readers.
-  const undated = listed
-    .filter((job) => Number.isNaN(Date.parse(text(job.createdAt))))
-    .slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+  const wanted = wantedListings(listed, (job) => text(job.title), roles, keywords).filter((job) =>
+    Number.isNaN(Date.parse(text(job.createdAt))),
+  );
+  const undated = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+  if (wanted.length > undated.length) {
+    const why = `only ${undated.length} of ${wanted.length} postings could be dated within the date lookup limit`;
+    shortRead = shortRead ? `${shortRead}; ${why}` : why;
+  }
   const looked = await datesFromDetailPages(undated, urlOfJob, parseJoinPostedAt);
   const detailDates = new Map(undated.map((job, i) => [job, looked[i]!]));
 
@@ -1380,20 +1403,17 @@ async function fetchUltipro(token: string): Promise<RawPosting[] | null> {
       Title?: string;
       PostedDate?: string;
       BriefDescription?: string;
-      Locations?: Array<{ LocalizedDescription?: string }>;
+      Locations?: unknown;
       JobLocationType?: string;
     }>;
   };
   return (body.opportunities ?? []).map((job) => {
-    const location =
-      job.Locations?.map((l) => l.LocalizedDescription)
-        .filter(Boolean)
-        .join("; ") ?? "";
+    const location = ultiproLocation(job.Locations);
     return {
       title: job.Title ?? "",
       company: companyFromToken(tenant),
       location,
-      posted_at: job.PostedDate ? new Date(job.PostedDate).toISOString() : null,
+      ...postedDate(job.PostedDate),
       apply_url: job.Id ? `${base}/OpportunityDetail?opportunityId=${job.Id}` : "",
       snippet: (job.BriefDescription ?? "")
         .replace(/<[^>]+>/g, " ")
@@ -1438,7 +1458,7 @@ async function fetchPersonio(token: string): Promise<RawPosting[] | null> {
     title: job.name,
     company: companyFromToken(token),
     location: job.office,
-    posted_at: job.createdAt ? new Date(job.createdAt).toISOString() : null,
+    ...postedDate(job.createdAt),
     apply_url: job.id ? `https://${token}.jobs.personio.de/job/${job.id}` : "",
     snippet: job.description.slice(0, 300),
     remote: /remote/i.test(`${job.office} ${job.name}`),
@@ -1470,7 +1490,7 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
         title,
         company: companyFromToken(token),
         location,
-        posted_at: ld ? new Date(ld).toISOString() : null,
+        ...postedDate(ld),
         apply_url: url,
         snippet: "",
         remote: /remote/i.test(`${location} ${title}`),
@@ -1527,7 +1547,7 @@ async function fetchAdp(token: string): Promise<RawPosting[] | null> {
       title: job.requisitionTitle ?? "",
       company: companyFromToken(token),
       location,
-      posted_at: job.postDate ? new Date(job.postDate).toISOString() : null,
+      ...postedDate(job.postDate),
       apply_url: job.itemID
         ? `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${encodeURIComponent(token)}&jobId=${encodeURIComponent(job.itemID)}`
         : "",
@@ -1585,7 +1605,7 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
     company,
     location: text(job.PrimaryLocation),
     // Oracle dates by day, not by timestamp.
-    posted_at: job.PostedDate ? new Date(`${text(job.PostedDate)}T00:00:00Z`).toISOString() : null,
+    ...postedDate(job.PostedDate && `${text(job.PostedDate)}T00:00:00Z`),
     apply_url: `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${text(job.Id)}`,
     snippet: text(job.ShortDescriptionStr).slice(0, 400),
     // Oracle states this outright on about a fifth of postings, as
@@ -1714,7 +1734,7 @@ async function fetchJobscore(token: string): Promise<RawPosting[] | null> {
       title: text(job.title),
       company,
       location: text(job.location) || where,
-      posted_at: job.opened_date ? new Date(text(job.opened_date)).toISOString() : null,
+      ...postedDate(text(job.opened_date)),
       apply_url: text(job.detail_url) || text(job.share_url) || text(job.apply_url),
       snippet: text(job.description)
         .replace(/<[^>]+>/g, " ")
@@ -2862,7 +2882,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         log.debug("board fetch failed transiently", { ...board, error: String(error) });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
-      if (error instanceof UnparseableBoardError) {
+      // A reader that broke on what the board sent is a gap in the reader too, and must not blacklist the board; a failed connection also throws a TypeError, and is not one.
+      const readerBroke =
+        error instanceof RangeError || (error instanceof TypeError && !error.cause && !/fetch/i.test(error.message));
+      if (error instanceof UnparseableBoardError || readerBroke) {
         unparseable.add(`${board.source}:${board.token}`);
         log.warn("board answered in an unreadable format", { ...board });
         return { board, postings: [] as RawPosting[], reachable: false };
@@ -2914,6 +2937,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const statedNames = new Map<string, string>();
   let seen = 0;
 
+  const invalidDates = perBoard.flatMap((row) => row.postings).filter((posting) => posting.date_invalid).length;
+  if (invalidDates) {
+    warnings.push(
+      `${invalidDates} posting(s) state a date that could not be read, so they are treated as undated; the rest of each board was kept.`,
+    );
+  }
   if (malformed) {
     warnings.push(
       `Skipped ${malformed} malformed posting record(s) whose title or link was not text; the rest of each board was kept.`,
@@ -3049,6 +3078,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       }),
   );
 
+  const gap = (warning: string) => {
+    warnings.push(warning);
+    input.onGap?.(warning);
+  };
   // "We could not read this board" and "this company has no openings" are very
   // different facts for a caller, and collapsing them hides broken expansions.
   const unreachable = boardStats.filter(
@@ -3060,7 +3093,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       !unparseable.has(`${b.source}:${b.token}`),
   );
   if (unreachable.length) {
-    warnings.push(
+    gap(
       `${unreachable.length} board(s) could not be read — the token may be wrong, or the board may not be public: ${unreachable.map((b) => b.token).join(", ")}.`,
     );
   }
@@ -3068,7 +3101,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // coverage, and saying "could not be read" about it would send the caller
   // looking for a broken token that is not broken.
   if (unread.size) {
-    warnings.push(
+    gap(
       `${unread.size} board(s) were not read before the time budget ran out. That is a gap in this run, not a ` +
         "problem with those boards — raise the budget, or narrow the slice, to reach them.",
     );
@@ -3078,7 +3111,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // go looking at individual tokens.
   if (throttled.size && !input.onThrottled) {
     const platforms = [...new Set([...throttled].map((k) => k.split(":")[0]))].sort();
-    warnings.push(
+    gap(
       `${throttled.size} board(s) were rate-limited (HTTP 429) by ${platforms.join(", ")} and could not be read. ` +
         "Those boards are fine — this run asked too fast. Their postings are missing from these results; " +
         "sweep that platform in smaller batches, or retry after a pause, before treating this as its full contents.",
@@ -3086,21 +3119,21 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   }
   if (failed.size) {
     const platforms = [...new Set([...failed].map((k) => k.split(":")[0]))].sort();
-    warnings.push(
+    gap(
       `${failed.size} board(s) could not be read because ${platforms.join(", ")} returned a server error (5xx) ` +
         "after every retry. Nothing is known about those boards either way — they are not missing or private, " +
         "and their postings are absent from these results. Retry them before treating this as the full contents.",
     );
   }
   if (partlyRead.size) {
-    warnings.push(
-      `${partlyRead.size} board(s) were read only in part, so postings on them are missing here: ` +
+    gap(
+      `${partlyRead.size} board(s) were read only in part, so postings or dates on them are missing here: ` +
         `${[...partlyRead].map(([key, why]) => `${key} (${why})`).join("; ")}.`,
     );
   }
   if (unparseable.size) {
     const platforms = [...new Set([...unparseable].map((k) => k.split(":")[0]))].sort();
-    warnings.push(
+    gap(
       `${unparseable.size} board(s) on ${platforms.join(", ")} answered, but in a page format this version could not parse: ` +
         `${[...unparseable].map((k) => k.split(":").slice(1).join(":")).join(", ")}. That is a gap in this reader, not an empty board; their postings are missing here.`,
     );
@@ -3197,7 +3230,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     const platforms = [...new Set(skippedDates.map((job) => job.source))].sort();
     warnings.push(
       `${skippedDates.length} posting(s) on ${platforms.join(", ")} are undated because the reader's per-board limit of ${MAX_RIPPLING_DATE_LOOKUPS} date lookups ran out before their page was read. ` +
-        "Narrow roles to date the ones you want. Do not describe them as new.",
+        "Narrow roles further, or run verify_jobs on the ones you want. Do not describe them as new.",
     );
   }
   if (unreadDatesDropped.refused || unreadDatesDropped.skipped) {

@@ -97,6 +97,8 @@ export interface FindJobsMeta {
     jobs_found: number;
     elapsed_ms: number;
   };
+  /** The boards behind this run's search hits: how many were read, how many answered, and how many only in part. */
+  discovered_boards?: { expanded: number; answered: number; partial?: number };
   /** The Wellfound role-page leg, when it ran. */
   wellfound?: {
     pages_read: number;
