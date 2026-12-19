@@ -57,6 +57,7 @@ import {
   cancelSweepOutputSchema,
   vendorSearchOutputSchema,
   verifyJobsOutputSchema,
+  open,
 } from "./outputSchemas.js";
 
 const FULL_SWEEP_NETWORK_WARNING =
@@ -518,7 +519,7 @@ export function registerTools(server: McpServer): void {
       description: FIND_JOBS_DESCRIPTION,
       annotations: TOOL_ANNOTATIONS.find_jobs,
       inputSchema: findJobsShape,
-      outputSchema: findJobsOutputSchema,
+      outputSchema: open(findJobsOutputSchema),
     },
     async (args, extra) =>
       guarded(
@@ -552,7 +553,7 @@ export function registerTools(server: McpServer): void {
       description: PLAN_SEARCH_DESCRIPTION,
       annotations: TOOL_ANNOTATIONS.plan_search,
       inputSchema: findJobsShape,
-      outputSchema: planSearchOutputSchema,
+      outputSchema: open(planSearchOutputSchema),
     },
     async (args) =>
       guarded("plan_search", undefined, () => runPlanSearch(args, { maxBytes: maxToolResultBytes() }), {
@@ -566,7 +567,7 @@ export function registerTools(server: McpServer): void {
       title: "Verify job postings you found",
       annotations: TOOL_ANNOTATIONS.verify_jobs,
       description: VERIFY_JOBS_DESCRIPTION,
-      outputSchema: verifyJobsOutputSchema,
+      outputSchema: open(verifyJobsOutputSchema),
       inputSchema: {
         urls: z
           .array(
@@ -631,7 +632,7 @@ export function registerTools(server: McpServer): void {
       title: "Expand search hits into full ATS boards",
       annotations: TOOL_ANNOTATIONS.expand_boards,
       description: EXPAND_BOARDS_DESCRIPTION,
-      outputSchema: expandBoardsOutputSchema,
+      outputSchema: open(expandBoardsOutputSchema),
       inputSchema: {
         urls: z
           .array(z.string())
@@ -720,7 +721,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.render_report,
       description: RENDER_REPORT_DESCRIPTION,
       inputSchema: renderReportShape,
-      outputSchema: renderReportOutputSchema,
+      outputSchema: open(renderReportOutputSchema),
     },
     async (args) => {
       try {
@@ -795,7 +796,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.discover_wellfound,
       description: DISCOVER_WELLFOUND_DESCRIPTION,
       inputSchema: discoverWellfoundShape,
-      outputSchema: discoverWellfoundOutputSchema,
+      outputSchema: open(discoverWellfoundOutputSchema),
     },
     async (args, extra) =>
       guarded(
@@ -821,7 +822,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.list_sources,
       description: LIST_SOURCES_DESCRIPTION,
       inputSchema: z.object({}).strict(),
-      outputSchema: listSourcesOutputSchema,
+      outputSchema: open(listSourcesOutputSchema),
     },
     async () =>
       guarded(
@@ -881,7 +882,7 @@ export function registerTools(server: McpServer): void {
       title: "List ATS boards to expand, without search",
       annotations: TOOL_ANNOTATIONS.catalog_boards,
       description: CATALOG_BOARDS_DESCRIPTION,
-      outputSchema: catalogBoardsOutputSchema,
+      outputSchema: open(catalogBoardsOutputSchema),
       inputSchema: {
         sources: z
           .array(z.string())
@@ -988,7 +989,7 @@ export function registerTools(server: McpServer): void {
       title: "Find a company's ATS from its website",
       annotations: TOOL_ANNOTATIONS.scan_site,
       description: SCAN_SITE_DESCRIPTION,
-      outputSchema: scanSiteOutputSchema,
+      outputSchema: open(scanSiteOutputSchema),
       inputSchema: {
         sites: z
           .array(z.string())
@@ -1025,7 +1026,7 @@ export function registerTools(server: McpServer): void {
       title: "Read an employer's own careers page",
       annotations: TOOL_ANNOTATIONS.expand_career_page,
       description: CAREER_PAGE_DESCRIPTION,
-      outputSchema: expandCareerPageOutputSchema,
+      outputSchema: open(expandCareerPageOutputSchema),
       inputSchema: {
         urls: z
           .array(z.string())
@@ -1101,7 +1102,7 @@ export function registerTools(server: McpServer): void {
       title: "Search whole ATS platforms at once",
       annotations: TOOL_ANNOTATIONS.vendor_search,
       description: VENDOR_SEARCH_DESCRIPTION,
-      outputSchema: vendorSearchOutputSchema,
+      outputSchema: open(vendorSearchOutputSchema),
       inputSchema: {
         roles: z
           .array(z.string())
@@ -1172,7 +1173,7 @@ export function registerTools(server: McpServer): void {
       title: "Sweep every catalogued board (long-running)",
       annotations: TOOL_ANNOTATIONS.deep_sweep,
       description: DEEP_SWEEP_DESCRIPTION,
-      outputSchema: deepSweepOutputSchema,
+      outputSchema: open(deepSweepOutputSchema),
       inputSchema: {
         roles: z
           .array(z.string())
@@ -1296,7 +1297,7 @@ export function registerTools(server: McpServer): void {
       description:
         "Stops a sweep that is still running, so it sends no more requests. Jobs it already found stay readable through sweep_results.",
       inputSchema: { sweep_id: z.string().describe("The id plan_search or deep_sweep returned.") },
-      outputSchema: cancelSweepOutputSchema,
+      outputSchema: open(cancelSweepOutputSchema),
     },
     async ({ sweep_id }, extra) =>
       guarded("cancel_sweep", extra, () => ({ sweep_id, outcome: cancelSweep(sweep_id) }), { structured: true }),
@@ -1307,7 +1308,7 @@ export function registerTools(server: McpServer): void {
     {
       title: "Read what a sweep has found so far",
       annotations: TOOL_ANNOTATIONS.sweep_results,
-      outputSchema: sweepResultsOutputSchema,
+      outputSchema: open(sweepResultsOutputSchema),
       description: SWEEP_RESULTS_DESCRIPTION,
       inputSchema: {
         sweep_id: z
@@ -1406,7 +1407,7 @@ export function registerTools(server: McpServer): void {
             "Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever.",
           ),
       },
-      outputSchema: discoverHackerNewsOutputSchema,
+      outputSchema: open(discoverHackerNewsOutputSchema),
     },
     async (args, extra) =>
       guarded(
@@ -1456,7 +1457,7 @@ export function registerTools(server: McpServer): void {
           .optional()
           .describe("Pages read per feed, 100 posts each. Default 5."),
       },
-      outputSchema: discoverBlueskyOutputSchema,
+      outputSchema: open(discoverBlueskyOutputSchema),
     },
     async (args, extra) =>
       guarded(
@@ -1482,7 +1483,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.refine_search,
       description:
         'Take the input you passed to find_jobs and a directive ("broaden", "narrow", or "more_recent") and get back an adjusted input to run again. Use it when the first pass returned too few or too many jobs. It does not search — call find_jobs with the returned input.',
-      outputSchema: refineSearchOutputSchema,
+      outputSchema: open(refineSearchOutputSchema),
       inputSchema: {
         previous_input: z.object(findJobsShape).describe("The exact input object from the previous find_jobs call."),
         directive: z

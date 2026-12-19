@@ -36,6 +36,8 @@ async function connect() {
   const client = new Client({ name: "test", version: "0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  // Listing first arms the client\'s output validation, as a real host does.
+  await client.listTools();
   return {
     client,
     close: () => {
