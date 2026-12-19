@@ -75,7 +75,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
 }
 
 const SEARCH_FLAGS =
-  "roles keywords location remote no-remote freshness seniority sources exclude limit no-catalog catalog-budget catalog-country catalog-industry include-unclassified json";
+  "roles keywords location remote no-remote freshness seniority sources exclude limit no-catalog search-budget catalog-budget catalog-country catalog-industry include-unclassified json";
 
 /** Every flag each command reads, so a misspelled one is refused instead of quietly running a different search. */
 const COMMAND_FLAGS: Record<string, string> = {

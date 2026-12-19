@@ -49,7 +49,7 @@ test("ending stdin mid-sweep stops new requests and lets the server exit", { tim
     jsonrpc: "2.0",
     id: 2,
     method: "tools/call",
-    params: { name: "plan_search", arguments: { roles: ["QA Engineer"] } },
+    params: { name: "plan_search", arguments: { roles: ["QA Engineer"], full_sweep: true } },
   });
 
   for (let i = 0; i < 200 && fetches < 3; i++) await wait(50);

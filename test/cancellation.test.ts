@@ -135,7 +135,7 @@ test("a budgeted index search stops when the caller is cancelled", async () => {
 test("plan_search under a small response cap still returns the id of the sweep it started", () => {
   let started = 0;
   const plan = runPlanSearch(
-    { roles: ["QA Engineer"], sources: ["greenhouse"] },
+    { roles: ["QA Engineer"], sources: ["greenhouse"], full_sweep: true },
     {
       maxBytes: 4_500,
       startFullSweep: () => {
@@ -153,7 +153,7 @@ test("plan_search under a small response cap still returns the id of the sweep i
 test("plan_search starts nothing when even a minimal answer would not fit", () => {
   let started = 0;
   const plan = runPlanSearch(
-    { roles: ["QA Engineer"], sources: ["greenhouse"] },
+    { roles: ["QA Engineer"], sources: ["greenhouse"], full_sweep: true },
     {
       maxBytes: 600,
       startFullSweep: () => {

@@ -164,7 +164,7 @@ test("JOIN's remoteType and stated pay range are read", async () => {
 const noStart = () => ({ id: "s", status: "running" as const });
 
 test("a plan whose sweep is running does not also hand out a narrower manual catalog step", () => {
-  const plan = runPlanSearch({ roles: ["QA Engineer"] }, { startFullSweep: noStart });
+  const plan = runPlanSearch({ roles: ["QA Engineer"], full_sweep: true }, { startFullSweep: noStart });
   assert.equal(plan.catalog, undefined);
   assert.ok(plan.guidance.some((g) => /sweep/i.test(g) && /catalog/i.test(g)));
 });
@@ -194,7 +194,7 @@ test("a plan-only default catalog step says it is narrower than a sweep and when
 test("a misspelt only source starts no sweep and names the typo", () => {
   let started = 0;
   const plan = runPlanSearch(
-    { roles: ["QA Engineer"], sources: ["ghreenhouse"] },
+    { roles: ["QA Engineer"], sources: ["ghreenhouse"], full_sweep: true },
     {
       startFullSweep: () => {
         started++;
@@ -211,7 +211,7 @@ test("a misspelt only source starts no sweep and names the typo", () => {
 test("a mixed source list runs only the known sources and names the ignored ones", () => {
   const seen: FindJobsInput[] = [];
   const plan = runPlanSearch(
-    { roles: ["QA Engineer"], sources: ["greenhouse", "ghreenhouse"] },
+    { roles: ["QA Engineer"], sources: ["greenhouse", "ghreenhouse"], full_sweep: true },
     {
       startFullSweep: (input) => {
         seen.push(input);
@@ -231,7 +231,7 @@ for (const [token, tool] of [
   test(`naming only ${token} starts no sweep and says what to do instead`, () => {
     let started = 0;
     const plan = runPlanSearch(
-      { roles: ["QA Engineer"], sources: [token] },
+      { roles: ["QA Engineer"], sources: [token], full_sweep: true },
       {
         startFullSweep: () => {
           started++;

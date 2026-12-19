@@ -1,7 +1,15 @@
-import { httpFetch, mapLimit, RateLimitedError, TransientError, BlockedError } from "./http.js";
-import { closedMarker, looksClosed } from "../enrich/page.js";
+import { httpFetch, isAbortError, mapLimit, RateLimitedError, TransientError, BlockedError } from "./http.js";
+import {
+  closedMarker,
+  isGatePage,
+  isPageTitle,
+  looksClosed,
+  parseJobPostingJsonLd,
+  plainWords,
+} from "../enrich/page.js";
 import { closureForTitle } from "./listingClosure.js";
 import { isUltiproPosting, readUltiproPage } from "./ultipro.js";
+import { currentDeadline } from "./deadline.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import { postingIdentity } from "./normalize.js";
@@ -57,11 +65,17 @@ function mentionsId(text: string, id: string): boolean {
   return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, "i").test(text);
 }
 
-/**
- * Confirms a posting is still open. A returned job that 404s is worse than a
- * job we never returned, so anything we cannot confirm is dropped.
- */
-export async function checkLiveness(url: string, title?: string): Promise<LivenessVerdict> {
+/** Whether the page shows the posting: its own markup, or the job's title somewhere in it. An answered request alone proves only that a server is up. */
+function showsPosting(html: string, urls: string[], title: string | undefined, listed: boolean): boolean {
+  if (parseJobPostingJsonLd(html, urls)) return true;
+  if (isGatePage(html, title)) return false;
+  const wanted = plainWords(title ?? "");
+  if (listed || !wanted) return true;
+  return !isPageTitle(title ?? "") && plainWords(html).includes(wanted);
+}
+
+/** Confirms a posting is still open: a dead link is dropped, and a page that does not show the job leaves it unconfirmed. `listed` means the platform's own API returned the posting moments ago, which is the evidence a script-drawn page lacks. */
+export async function checkLiveness(url: string, title?: string, listed = false): Promise<LivenessVerdict> {
   try {
     const response = await httpFetch(url, {
       headers: { accept: "text/html" },
@@ -137,9 +151,16 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
     if (looksClosed(body.replace(/<[^>]+>/g, " "))) {
       return { live: false, reason: "page says the posting is closed" };
     }
+    if (!isUltiproPosting(finalUrl) && !showsPosting(html, [url, finalUrl], title, listed)) {
+      return { live: true, blocked: true, reason: "unverified (the page does not show this job)", finalUrl };
+    }
     return { live: true, finalUrl };
   } catch (error) {
     log.debug("liveness check failed", { url, error: String(error) });
+    // Cut off by the caller's own time limit, which says nothing about the posting.
+    if (isAbortError(error) && currentDeadline()?.aborted) {
+      return { live: true, blocked: true, reason: "unverified (out of time)" };
+    }
     // A refusal or a server outage that outlived its retries says nothing about the posting, and dropping it for either called a host's bad day a dead link.
     if (error instanceof RateLimitedError) {
       return { live: true, blocked: true, rateLimited: true, reason: "unverified (rate limited)" };
@@ -165,9 +186,11 @@ export interface LivenessResult {
   rateLimited: number;
 }
 
-/** Checks a batch with bounded concurrency. */
-export async function filterLive(jobs: Job[], concurrency = 6): Promise<LivenessResult> {
-  const verdicts = await mapLimit(jobs, concurrency, (job) => checkLiveness(job.apply_url, job.title));
+/** Checks a batch with bounded concurrency. `listed` holds the links a platform's own API returned in this run; a high-confidence date comes only from one. */
+export async function filterLive(jobs: Job[], concurrency = 6, listed?: Set<string>): Promise<LivenessResult> {
+  const verdicts = await mapLimit(jobs, concurrency, (job) =>
+    checkLiveness(job.apply_url, job.title, job.freshness_confidence === "high" || listed?.has(job.apply_url)),
+  );
   const live: Job[] = [];
   const dead: Array<{ job: Job; reason: string }> = [];
 

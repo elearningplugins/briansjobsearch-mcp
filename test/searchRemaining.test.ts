@@ -56,7 +56,7 @@ const twelveRoles = [
 
 test("a twelve-role plan fits the default result cap and keeps its sweep handle", () => {
   const plan = runPlanSearch(
-    { roles: twelveRoles, sources: ["greenhouse", "lever", "ashby", "workday"] },
+    { roles: twelveRoles, sources: ["greenhouse", "lever", "ashby", "workday"], full_sweep: true },
     { startFullSweep: () => ({ id: "sweep-12", status: "running" }) },
   );
   assert.equal(plan.sweep_id, "sweep-12");
@@ -64,7 +64,10 @@ test("a twelve-role plan fits the default result cap and keeps its sweep handle"
 });
 
 test("a one-role plan is capped at a runnable number of searches and says how many it left out", () => {
-  const plan = runPlanSearch({ roles: ["QA Engineer"] }, { startFullSweep: () => ({ id: "s", status: "running" }) });
+  const plan = runPlanSearch(
+    { roles: ["QA Engineer"], full_sweep: true },
+    { startFullSweep: () => ({ id: "s", status: "running" }) },
+  );
   assert.ok(plan.searches.length <= MAX_PLANNED_SEARCHES, `${plan.searches.length} searches`);
   assert.ok(plan.board_discovery.length <= MAX_PLANNED_DISCOVERY, `${plan.board_discovery.length} sweeps`);
   assert.ok((plan.omitted_searches ?? 0) > 0, "the cut is stated");
@@ -106,7 +109,7 @@ test("a sweep preview counts the slice and the unclassified boards it keeps", ()
 
 test("plan_search states the sweep's slice size before work starts", () => {
   const plan = runPlanSearch(
-    { roles: ["QA Engineer"], sources: ["greenhouse"], catalog_country: "atlantis" },
+    { roles: ["QA Engineer"], sources: ["greenhouse"], catalog_country: "atlantis", full_sweep: true },
     { startFullSweep: () => ({ id: "s", status: "running" }), catalog: rows },
   );
   assert.deepEqual(plan.sweep_slice, { boards: 1, unclassified: 1, include_unclassified: true });

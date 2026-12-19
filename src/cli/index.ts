@@ -59,6 +59,7 @@ Options for \`find\`:
   --exclude <a,b>        Terms or companies to filter out.
   --limit <n>            Default 25, cap ${MAX_LIMIT}.
   --no-catalog           Search only; skip the shipped board catalog.
+  --search-budget <ms>   How long web searching may spend. Default 20000.
   --catalog-budget <ms>  How long the catalog sweep may spend. Default 12000.
   --catalog-country <t>  e.g. "united states". Narrows the catalog slice.
   --catalog-industry <t> e.g. "computer software". Narrows it further.
@@ -144,6 +145,7 @@ function inputFromFlags(flags: Flags): FindJobsInput {
     exclude: list(flags.exclude),
     limit: numberFlag(flags, "limit", { min: 1, max: MAX_LIMIT, integer: true }),
     use_catalog: flags["no-catalog"] ? false : undefined,
+    search_budget_ms: numberFlag(flags, "search-budget", { min: 1, max: 3_600_000, integer: true }),
     catalog_budget_ms: numberFlag(flags, "catalog-budget", { min: 1, max: 120_000, integer: true }),
     catalog_country: stringFlag(flags, "catalog-country"),
     catalog_industry: stringFlag(flags, "catalog-industry"),
@@ -165,9 +167,7 @@ function renderJobs(jobs: Awaited<ReturnType<typeof findJobs>>["jobs"]): string 
   if (!jobs.length) lines.push("No live postings found.");
 
   jobs.forEach((job, index) => {
-    const when = job.posted_at
-      ? `${new Date(job.posted_at).toISOString()} (${job.freshness_confidence} confidence)`
-      : "posted date unknown";
+    const when = job.posted_at ? `${job.posted_at} (${job.freshness_confidence} confidence)` : "posted date unknown";
     lines.push(`${index + 1}. ${job.title} — ${job.company}`);
     lines.push(`   ${job.location || "location not stated"}${job.remote ? " · remote" : ""} · ${job.source} · ${when}`);
     lines.push(`   ${job.apply_url}`);

@@ -43,6 +43,8 @@ export interface FindJobsInput {
   expand_boards?: boolean;
   /** Read the shipped catalog and the cross-company platform indexes as well as the boards search hits reveal. */
   use_catalog?: boolean;
+  /** How long web searching may spend, in milliseconds. Default 20000, or BJS_SEARCH_BUDGET_MS. */
+  search_budget_ms?: number;
   /** How long the catalog sweep may spend, in milliseconds. Default 12000. */
   catalog_budget_ms?: number;
   /** How long the cross-company index leg may spend, in milliseconds. */
@@ -62,6 +64,8 @@ export interface FindJobsMeta {
   provider: string;
   counts: {
     raw_hits: number;
+    /** Web searches the time limit left unrun; absent when every one ran. */
+    searches_not_run?: number;
     after_dedupe: number;
     after_freshness: number;
     after_liveness: number;

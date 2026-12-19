@@ -130,7 +130,7 @@ test("Dayforce expands its anonymous feed with dates, pay and virtual location",
   // Calendar-day timestamps from an hour ago can be over 24h old just after UTC midnight.
   const result = await expandBoards({ boards: [{ source: "dayforce", token: "acams" }], freshness_hours: 48 });
   assert.deepEqual(seen, ["https://www.dayforcehcm.com/api/acams/V1/JobFeeds"]);
-  assert.equal(result.jobs[0].posted_at, `${postedDay}T00:00:00.000Z`);
+  assert.equal(result.jobs[0].posted_at, postedDay);
   assert.equal(result.jobs[0].freshness_confidence, "medium");
   assert.equal(result.jobs[0].remote, true);
   assert.equal(result.jobs[0].salary, "95,000 – 110,000");
@@ -793,7 +793,7 @@ test("BambooHR postings take their date and pay from the detail endpoint", async
   });
   const job = result.jobs.find((j) => j.title === "QA Engineer");
   assert.ok(job, "the posting should survive the board expansion");
-  assert.equal(job!.posted_at, "2026-08-14T00:00:00.000Z");
+  assert.equal(job!.posted_at, "2026-08-14");
   assert.equal(job!.location, "Akron, Ohio, United States");
   assert.match(String(job!.salary), /55,000/);
 });
@@ -884,7 +884,7 @@ test("ApplicantPro postings take date, workplace type and pay from the board fee
   });
   const job = result.jobs.find((j) => j.title === "QA Analyst");
   assert.ok(job, "the posting should survive the board expansion");
-  assert.equal(job!.posted_at, "2026-07-29T00:00:00.000Z");
+  assert.equal(job!.posted_at, "2026-07-29");
   // The platform states remoteness outright, and the location names a street.
   // Reading the words instead would call this job onsite.
   assert.equal(job!.remote, true);
@@ -924,7 +924,7 @@ test("a Trakstar feed item yields a dated posting on the live host", async () =>
   assert.ok(job, "the feed item should survive the board expansion");
   assert.equal(job!.location, "Anaheim, California, United States");
   // +0530 midnight is the previous day in UTC; the feed dates by day only.
-  assert.equal(job!.posted_at, "2026-01-27T18:30:00.000Z");
+  assert.equal(job!.posted_at, "2026-01-27");
   // The old host still appears in the feed, but only the live one serves.
   assert.equal(job!.apply_url, "https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4");
   assert.equal(job!.remote, true);
@@ -1142,7 +1142,7 @@ test("a Workable posting is dated when it went live and named by the feed", asyn
   const job = result.jobs.find((j) => j.title === "QA Engineer");
   assert.ok(job, "the posting should survive the board expansion");
   // created_at is five weeks earlier; the question is when it went live.
-  assert.equal(job!.posted_at, "2026-08-09T00:00:00.000Z");
+  assert.equal(job!.posted_at, "2026-08-09");
   // The feed names the employer, which beats un-slugging the token.
   assert.equal(job!.company, "Exec");
   // Stated remote despite naming a city — reading the location would say onsite.
@@ -1272,7 +1272,7 @@ test("expand_boards reads Embrace Zoho portal and dates the Senior QA role", asy
   assert.ok(hit, `expected Senior QA among ${result.jobs.map((j) => j.title).join(", ") || "(none)"}`);
   assert.equal(hit?.source, "zoho");
   assert.ok(hit?.posted_at, "Date_Opened should be attached from the detail page");
-  assert.equal(hit?.posted_at, `${EMBRACE_DATE_OPENED}T00:00:00.000Z`);
+  assert.equal(hit?.posted_at, EMBRACE_DATE_OPENED);
   // Day-resolution ATS dates are medium everywhere (BambooHR, Workday day stamps, …).
   assert.equal(hit?.freshness_confidence, "medium");
   assert.match(hit?.apply_url ?? "", /720166000044120234/);
@@ -1460,7 +1460,7 @@ test("a day-resolution Zoho date one day ahead of UTC is kept, not read as a bro
   assert.ok(job, `expected the future-dated posting to survive: ${result.warnings.join("; ")}`);
   assert.equal(job!.freshness_confidence, "medium");
   // Reported, though, as no later than now — "posted in 12 hours" helps nobody.
-  assert.equal(job!.posted_at, new Date(pinned).toISOString());
+  assert.equal(job!.posted_at, new Date(pinned).toISOString().slice(0, 10));
 });
 
 // ---------------------------------------------------------------------------
@@ -3007,7 +3007,7 @@ test("a calendar date does not become an hours-old claim", async () => {
   }) as typeof fetch;
   try {
     const r = await expandBoards({ boards: [{ source: "workday", token: "acme.wd5/acme_careers" }] });
-    assert.equal(r.jobs[0]!.posted_at, `${today}T00:00:00.000Z`, "the sharper date is still taken");
+    assert.equal(r.jobs[0]!.posted_at, today, "the sharper date is still taken");
     assert.equal(r.jobs[0]!.freshness_confidence, "medium", "but only to the day");
   } finally {
     globalThis.fetch = original;

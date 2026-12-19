@@ -438,7 +438,7 @@ test("find_jobs discloses an apply link the host refused to check", async () => 
     assert.equal(result.jobs.length, 1, "a refused check is not a dead posting");
     assert.equal(result.meta.counts.unverified_live, 1, "and the caller can see it structurally");
     assert.ok(
-      result.warnings.some((w) => w.includes("could not be liveness-checked")),
+      result.warnings.some((w) => w.includes("could not be confirmed")),
       `expected a disclosure, got ${JSON.stringify(result.warnings)}`,
     );
   } finally {

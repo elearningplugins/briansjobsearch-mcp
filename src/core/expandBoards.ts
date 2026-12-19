@@ -623,7 +623,7 @@ const DETAIL_REFUSALS_BEFORE_STOP = 3;
 async function datesFromDetailPages<T>(
   items: T[],
   urlOf: (item: T) => string,
-  parse: (html: string) => string | null,
+  parse: (html: string, url: string) => string | null,
 ): Promise<Array<{ date: string | null; refused: boolean }>> {
   let refusals = 0;
   let answered = 0;
@@ -637,7 +637,7 @@ async function datesFromDetailPages<T>(
       }
       if (!page.ok) return { date: null, refused: false };
       answered++;
-      return { date: parse((await page.text()).slice(0, 400_000)), refused: false };
+      return { date: parse((await page.text()).slice(0, 400_000), urlOf(item)), refused: false };
     } catch (error) {
       if (isAbortError(error)) throw error;
       // A rate limit or a block is the host refusing; anything else says nothing about the posting's date either way.
@@ -1019,24 +1019,24 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/**
- * Workday. The token is "<tenant>.<wdN>/<site>", as the dataset stores it.
- * Its dates are day-resolution prose, so postings from here are reported at
- * medium confidence rather than high.
- */
+/** How many postings one Workday board is read for, at 20 a request. */
+const MAX_WORKDAY_POSTINGS = 200;
+
+/** Workday, whose token is "<tenant>.<wdN>/<site>" and whose dates are day-resolution prose, so never high confidence. */
 async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
   const [host, site] = token.split("/");
   const tenant = host?.split(".")[0];
   if (!host || !site || !tenant) return [];
 
   const base = `https://${host}.myworkdayjobs.com`;
-  // Workday rejects a page size above 20 with a bare HTTP 400, so page through
-  // rather than asking for the lot. Newest first, so stop once we are past the
-  // window the caller asked about.
+  // Workday answers a page size above 20 with HTTP 400, so the board is paged; its order is not reliably newest first, so age never ends the read.
   type WorkdayPosting = { title?: string; externalPath?: string; locationsText?: string; postedOn?: string };
   const collected: WorkdayPosting[] = [];
+  // Only the first page reliably states the total: later ones usually say 0, which once ended every board at 40 postings.
+  let total = 0;
+  let refusedAt: number | undefined;
 
-  for (let offset = 0; offset < 200; offset += 20) {
+  for (let offset = 0; offset < MAX_WORKDAY_POSTINGS; offset += 20) {
     const response = await httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
@@ -1046,22 +1046,20 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
       retries: 1,
     });
     if (!response.ok) {
-      // A refusal on the very first page is not an empty board. Some tenants
-      // lock the CXS API down entirely and answer 403 "permission denied";
-      // returning [] there reported them as reachable with no jobs, which reads
-      // exactly like a company that is not hiring. Later pages are different: we
-      // already have postings, so keep them and stop.
+      // A refused first page is a board nobody could read, never an empty one; a refused later page leaves a partial read.
       if (offset === 0) return null;
+      refusedAt = response.status;
       break;
     }
 
     const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
     const postings = page.jobPostings ?? [];
     collected.push(...postings);
-    if (postings.length < 20 || collected.length >= (page.total ?? 0)) break;
+    total = Math.max(total, page.total ?? 0);
+    if (postings.length < 20 || (total > 0 && collected.length >= total)) break;
   }
 
-  return collected.map((job) => ({
+  const read = collected.map((job) => ({
     title: job.title ?? "",
     // Every other platform routes its token through companyFromToken; these
     // two used the raw tenant, so a Workday board came back as "adient" and a
@@ -1074,6 +1072,9 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
     remote: /remote/i.test(job.locationsText ?? ""),
     dayResolutionOnly: true,
   }));
+  if (refusedAt !== undefined) return partialRead(read, `a later page answered HTTP ${refusedAt}`);
+  const full = collected.length >= MAX_WORKDAY_POSTINGS && (total > collected.length || total === 0);
+  return full ? partialRead(read, `read ${collected.length} of ${total || "an unstated number of"} postings`) : read;
 }
 
 /** Rippling's board carries no dates, but each posting page states createdOn. */
@@ -1249,12 +1250,12 @@ export function parseJoinListing(html: string): { items: JsonRecord[]; pageCount
 }
 
 /** A JOIN posting page's own date, from its JobPosting markup or the job object in its island payload; never a loose match, which could read the company's creation date. */
-export function parseJoinPostedAt(html: string): string | null {
+export function parseJoinPostedAt(html: string, url?: string): string | null {
   const toIso = (value: unknown) => {
     const stamp = typeof value === "string" ? Date.parse(value) : Number.NaN;
     return Number.isNaN(stamp) ? null : new Date(stamp).toISOString();
   };
-  const fromLd = toIso(parseJobPostingJsonLd(html)?.datePosted);
+  const fromLd = toIso(parseJobPostingJsonLd(html, url ? [url] : [])?.datePosted);
   if (fromLd) return fromLd;
   const island = html.match(/<script[^>]*id="island-page-data"[^>]*>([\s\S]*?)<\/script>/);
   if (!island) return null;
@@ -2075,7 +2076,7 @@ async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
     if (!url) return null;
     try {
       const page = await httpFetch(url, { timeoutMs: 15_000, retries: 0 });
-      return page.ok ? parseJobPostingJsonLd((await page.text()).slice(0, 400_000)) : null;
+      return page.ok ? parseJobPostingJsonLd((await page.text()).slice(0, 400_000), [url]) : null;
     } catch {
       return null;
     }
@@ -2991,7 +2992,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         const looked = await datesFromDetailPages(
           toDate,
           (p) => p.apply_url,
-          (html) => isoDate(parseJobPostingJsonLd(html)?.datePosted),
+          (html, url) => isoDate(parseJobPostingJsonLd(html, [url])?.datePosted),
         );
         toDate.forEach((posting, i) => {
           posting.posted_at = looked[i]!.date;
@@ -3124,10 +3125,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         location: posting.location,
         remote,
         workplace,
-        // Never report a posting as published in the future: a day-resolution
-        // stamp can legitimately sit ahead of `now` (see the skew note above),
-        // and "posted in two hours" is not an answer a caller can use.
-        posted_at: undated ? null : new Date(Math.min(stamp, now)).toISOString(),
+        // Never in the future, which a day-resolution stamp can be, and a day stays a day: a time of day nobody stated would read as an age in minutes.
+        posted_at: undated
+          ? null
+          : new Date(Math.min(stamp, now)).toISOString().slice(0, posting.dayResolutionOnly ? 10 : undefined),
         // Straight from the ATS — but only "high" when the ATS gave a real
         // timestamp. Workday says "Posted 2 Days Ago", which cannot support an
         // hours-old claim, and an undated posting supports none at all.
@@ -3225,9 +3226,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     );
   }
 
-  // A board commonly carries one role several times, once per location, each
-  // with its own posting id — so URL equality is not enough to collapse them.
-  const unique = input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs);
+  // A remote filter on Workday is settled by each posting's own page, so there one posting must not stand in for others until after that.
+  const groupLater = (job: Job) => job.source === "workday" && input.remote !== undefined;
+  const group = input.group_requisitions === false ? dedupeExact : dedupe;
+  const unique = [...group(jobs.filter((job) => !groupLater(job))), ...dedupeExact(jobs.filter(groupLater))];
   const collapsed = jobs.length - unique.length;
   if (collapsed > 0) {
     warnings.push(`Collapsed ${collapsed} duplicate posting(s) of the same role.`);
@@ -3236,16 +3238,22 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // A role repeated across dozens of cities is one opening advertised widely,
   // and left alone it crowds real employers out of any capped answer. Said
   // out loud rather than done quietly: the rows are gone from the results.
-  const spread = collapseLocationSpread(unique, undefined, input.companies ?? []);
-  if (spread.collapsed > 0) {
+  const spreadWarning = (spread: ReturnType<typeof collapseLocationSpread>) => {
+    if (!spread.collapsed) return;
     warnings.push(
       `Collapsed ${spread.collapsed} posting(s) of ${spread.roles.length} role(s) advertised in more ` +
         `than ${LOCATION_SPREAD_MAX} locations each, to one row apiece: ${spread.roles.slice(0, 3).join("; ")}` +
         `${spread.roles.length > 3 ? ", …" : ""}. Name the company in companies to see every location.`,
     );
-  }
+  };
+  const spread = collapseLocationSpread(
+    unique.filter((job) => !groupLater(job)),
+    undefined,
+    input.companies ?? [],
+  );
+  spreadWarning(spread);
 
-  const kept = spread.jobs;
+  const kept = [...spread.jobs, ...unique.filter(groupLater)];
   kept.sort(newestFirst);
   // The board pass's own window, checked again once Workday detail pages have replaced a list's "Posted Today" with a real date.
   const inWindow = (job: Job): boolean => {
@@ -3253,7 +3261,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     if (Number.isNaN(stamp)) return input.include_undated !== false;
     return stamp >= cutoff && stamp <= now + MAX_DAY_RESOLUTION_SKEW_MS;
   };
-  const returned: Job[] = [];
+  let returned: Job[] = [];
   let candidatesRead = 0;
   let excludedByWorkplace = 0;
   let excludedByDate = 0;
@@ -3276,12 +3284,20 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       }
       batch.push(job);
     }
-    await sharpenWorkdayPostings(batch);
+    const dated = await sharpenWorkdayPostings(batch);
     for (const job of batch) {
-      if (!inWindow(job)) excludedByDate++;
+      // A date the board gave already passed the window; only one its detail page replaced needs checking again.
+      if (job.source === "workday" ? dated.has(job) && !inWindow(job) : !inWindow(job)) excludedByDate++;
       else if (input.remote !== undefined && job.remote !== input.remote) excludedByWorkplace++;
       else returned.push(job);
     }
+    // Grouped inside the loop, so a slot freed by grouping is refilled.
+    if (returned.some(groupLater)) returned = group(returned);
+  }
+  if (returned.some(groupLater)) {
+    const settled = collapseLocationSpread(returned, undefined, input.companies ?? []);
+    spreadWarning(settled);
+    returned = settled.jobs;
   }
   returned.sort(newestFirst);
   if (uncheckedWorkday) {
@@ -3475,9 +3491,10 @@ function newestFirst(a: Job, b: Job): number {
  * Done here rather than during the board read because it costs a request per
  * posting: the survivors are few, the whole board is not.
  */
-async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
+async function sharpenWorkdayPostings(jobs: Job[]): Promise<Set<Job>> {
+  const dated = new Set<Job>();
   const workday = jobs.filter((job) => job.source === "workday" && job.apply_url);
-  if (!workday.length) return;
+  if (!workday.length) return dated;
 
   await mapLimit(workday, 5, async (job) => {
     try {
@@ -3505,13 +3522,9 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
         // it would make a posting look newer than it is.
         const tomorrow = Date.now() + 36 * 3_600_000;
         if (Number.isFinite(exact.getTime()) && exact.getTime() <= tomorrow) {
-          job.posted_at = exact.toISOString();
-          // A calendar day, not a timestamp — `slice(0, 10)` is the proof, and
-          // the missing time is filled in as midnight. It is a real improvement
-          // on "Posted 2 Days Ago" and worth keeping, but it cannot support an
-          // hours-old claim, which is exactly what "high" promises. Calling it
-          // high put 197 Workday postings on one report at the confidence
-          // reserved for a stated timestamp, all of them dated midnight.
+          // A calendar day, not a timestamp, so it is kept as one and never called high confidence.
+          job.posted_at = new Date(Math.min(exact.getTime(), Date.now())).toISOString().slice(0, 10);
+          dated.add(job);
           job.freshness_confidence = "medium";
         }
       }
@@ -3557,6 +3570,7 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<void> {
       // The relative date already in place is good enough to fall back on.
     }
   });
+  return dated;
 }
 
 /**

@@ -13,7 +13,6 @@ export const HIDDEN_TOOLS: Record<string, string> = {
   deep_sweep: "plan_search starts the same sweep by default and returns its id; call this only to start a second one.",
   refine_search:
     "Its policy is expressible in ordinary find_jobs and plan_search inputs; it spent 4,935 bytes of listing on a helper.",
-  cancel_sweep: "For hosts that keep one server alive across conversations; a disconnect already stops every sweep.",
 };
 
 /** True when the caller has asked to see the internal legs. */

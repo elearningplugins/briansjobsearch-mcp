@@ -11,7 +11,7 @@ or reserved scope contract is planned. Local stdio does not enforce OAuth scopes
 | `jobs:plan` | `plan_search`, `list_sources`, `catalog_boards`, `refine_search` | No outbound ATS fetch |
 | `jobs:read` | `expand_boards`, `verify_jobs`, `sweep_results` | ATS outbound reads |
 | `jobs:search` | `find_jobs`, `vendor_search` | May bill search providers |
-| `jobs:sweep` | `deep_sweep`, background sweeps from `plan_search` | Highest cost |
+| `jobs:sweep` | `deep_sweep`, `cancel_sweep`, background sweeps from `plan_search` | Highest cost |
 | `jobs:discover` | `scan_site`, `expand_career_page`, `discover_*` | Aggressive discovery |
 | `reports:write` | `render_report` | Disk write + optional browser open |
 
