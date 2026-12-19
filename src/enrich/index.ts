@@ -6,6 +6,7 @@ import { enrichAshby } from "./ashby.js";
 import { enrichGreenhouse } from "./greenhouse.js";
 import { enrichLever } from "./lever.js";
 import { enrichPage, fallback } from "./page.js";
+import { enrichSmartRecruiters } from "./smartrecruiters.js";
 import type { EnrichedFields } from "./types.js";
 
 export type { EnrichedFields } from "./types.js";
@@ -26,7 +27,9 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
           ? await enrichLever(hit.url)
           : slug === "ashby"
             ? await enrichAshby(hit.url)
-            : null;
+            : slug === "smartrecruiters"
+              ? await enrichSmartRecruiters(hit.url)
+              : null;
     if (structured) return merge(hit, structured);
 
     const page = await enrichPage(hit);

@@ -388,8 +388,13 @@ query cross-company indexes and read a sample of the catalog. Try this bounded s
 }
 ```
 
-- `limit` defaults to 25 and is capped at 50. `keywords`, `location` and `seniority`
-  influence discovery. Check each posting for fit. Omitting `remote` allows both types of
+- `limit` defaults to 25 and is capped at 50. `keywords` influences web discovery only.
+- `location` leaves out postings stated to be in another country, then lists the ones that
+  name the place first, remote and unstated ones next and other places last. A warning counts
+  the returned postings that do not name it. `seniority` and the exact `roles` you typed also
+  raise a posting's rank. Check each posting for fit.
+- An undated posting's own page is read for a date, and the posting is dropped when that page
+  shows it closed or outside the window. Omitting `remote` allows both types of
   results, although generated web queries include the word `remote` unless it is `false`.
 - Links are checked in rank order, in batches that refill after dead links, until `limit`
   rows are live or the candidates run out, up to `max(limit × 6, 30)` checks. When that
