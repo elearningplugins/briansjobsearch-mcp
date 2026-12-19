@@ -26,6 +26,10 @@ for (const file of required) if (!files.includes(file)) problems.push(`missing r
 if (!files.some((file) => file.startsWith("data/catalog/")))
   problems.push("missing the board catalog under data/catalog/");
 
+// npm shows this README beside the package, where a relative link to a file that was not packed leads nowhere.
+for (const [, target] of readFileSync("README.md", "utf8").matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g))
+  if (!files.includes(target)) problems.push(`README.md links to ${target}, which is not in the package`);
+
 if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);

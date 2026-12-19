@@ -30,6 +30,40 @@ const TENANT_FIRST = new Set([
   "jobs.gohire.io",
 ]);
 
+/** Those hosts' platforms, where one runs several hosts. */
+const PLATFORM_OF: Record<string, string> = {
+  "jobs.eu.lever.co": "jobs.lever.co",
+  "careers.smartrecruiters.com": "jobs.smartrecruiters.com",
+};
+
+/** The employer a link names on a platform that puts it in the path, or null where the link names none. */
+function employerOf(raw: string): { platform: string; employer: string } | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (/(^|\.)greenhouse\.io$/.test(host)) {
+    const employer = segments[0] === "embed" ? param(url, "for") : segments[0];
+    return employer ? { platform: "greenhouse", employer: employer.toLowerCase() } : null;
+  }
+  if (!TENANT_FIRST.has(host)) return null;
+  // Rippling can put a language such as en-US first; a bare two-letter segment is an employer.
+  const employer = segments.find((s) => !(LOCALE.test(s) && s.length > 2));
+  // SmartRecruiters' apply form starts with its own name and puts the employer further on.
+  if (!employer || /^(?:oneclick-ui|ni)$/i.test(employer)) return null;
+  return { platform: PLATFORM_OF[host] ?? host, employer: employer.toLowerCase() };
+}
+
+/** Whether two links on one platform name different employers; Lever, Ashby, Greenhouse and SmartRecruiters never move a job from one to another. */
+export function namesAnotherEmployer(from: string, to: string): boolean {
+  const [a, b] = [employerOf(from), employerOf(to)];
+  return a !== null && b !== null && a.platform === b.platform && a.employer !== b.employer;
+}
+
 /** Path words that are followed by a posting's own number. */
 const BEFORE_ID = /^(?:jobs?|details?|view|postings?|positions?|openings?|requisitions?|vacanc(?:y|ies))$/i;
 

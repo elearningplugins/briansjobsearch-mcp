@@ -935,10 +935,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             'ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.',
           ),
-        country: z
-          .string()
-          .optional()
-          .describe('Country as the dataset spells it, lowercased, e.g. "united states". Omit for every country.'),
+        country: z.string().optional().describe('Country as the dataset spells it, lowercased, e.g. "united states".'),
         industry: z
           .string()
           .optional()

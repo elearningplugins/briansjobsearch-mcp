@@ -63,7 +63,7 @@ absolute path printed by `node -p "process.execPath"`. Escape Windows backslashe
 }
 ```
 
-See the [local config example](docs/mcp-stdio-config.local.example.json) and the setup guides
+See the [local config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.local.example.json) and the setup guides
 for [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) and
 [Cursor](https://cursor.com/docs/context/mcp). Restart the client after editing the config.
 Keep stdout reserved for MCP messages. The direct `node` command avoids npm's startup banners.
@@ -87,17 +87,20 @@ arguments to individual MCP tools. Your client handles the protocol messages.
 ### Package distribution
 
 The clone instructions work independently of npm publication. Use the
-[npm config example](docs/mcp-stdio-config.npm.example.json) only after confirming that its
-pinned version is published under the expected package name. [server.json](server.json)
+[npm config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.npm.example.json) only after confirming that its
+pinned version is published under the expected package name.
+This README on GitHub describes `main`, which can be ahead of the newest
+[release](https://github.com/elearningplugins/briansjobsearch-mcp/releases). For a pinned
+version, read the README in that package or at that release's tag. [server.json](server.json)
 describes the package for the MCP Registry. See the
 [public distribution steps](CONTRIBUTING.md#public-distribution-opt-in).
 
 ## Two ways to run it
 
-| Workflow      | Who runs the web queries                                      | What you get                                                                   |
-| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `plan_search` | Your assistant, using its own search service                  | A query plan and, by default, a background sweep you can poll                  |
-| `find_jobs`   | The server, using a [search backend](docs/search-backends.md) | Ranked jobs, warnings and coverage metadata, with an optional background sweep |
+| Workflow      | Who runs the web queries                                                                                                        | What you get                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `plan_search` | Your assistant, using its own search service                                                                                    | A query plan and, by default, a background sweep you can poll                  |
+| `find_jobs`   | The server, using a [search backend](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/search-backends.md) | Ranked jobs, warnings and coverage metadata, with an optional background sweep |
 
 The first workflow needs no search API key on the server. Your assistant's service may have
 its own costs or limits. If you already know the employer or board, you can skip web search
@@ -166,8 +169,9 @@ A plan contains at most 60 entries in `searches` and 40 in `board_discovery`.
 Check `omitted_searches` and `omitted_discovery` for overflow. Split a large request by role
 or source to cover the remaining queries. Follow the returned `next_step` and `guidance`.
 The optional `catalog` section appears only when no sweep is running (`full_sweep: false`),
-because a running sweep already reads the catalog. It is also absent when no boards match or
-the catalog is disabled. Its `filter` carries `country`, `industry` and `include_unclassified`
+because a running sweep already reads the catalog. It is also absent when the catalog is
+disabled or holds no matching boards. The shipped catalog has none for Apple or JobDiva, so
+those appear only after a run on your machine has read one. Its `filter` carries `country`, `industry` and `include_unclassified`
 from your `catalog_*` arguments. With named `sources`, passing it to `catalog_boards` reads the
 same slice a sweep would. With no `sources`, it reads only Ashby, Greenhouse, Lever and Zoho,
 which is narrower than a sweep. A slice over 1,000 boards with no `industry` returns its first
@@ -229,8 +233,8 @@ The first call can omit `since`. For subsequent calls, pass the previous `next_c
 as `since`. Use the returned cursor even when it differs from the number of jobs shown.
 Each job's slot is in `cursors`, in the same order as `jobs`. A page cut to fit
 `BJS_MAX_TOOL_RESULT_BYTES` names only its own `next_cursor` in `next_step`. Warnings give way
-before jobs: for each page size, a page shows as many warnings as fit and counts the rest in
-one closing line before any job is cut. When the
+before jobs: each page shows its warnings in order until the next one would not fit, and counts
+the rest in one closing line, before any job is cut. When the
 status and metadata alone exceed the limit, the error says so and does not suggest skipping a
 job.
 
@@ -286,8 +290,8 @@ For the next page, supply `next_offset` as `offset` with the same filters.
   `include_unclassified: true` to include them. Background sweeps have the opposite default.
 - Omit `industry` to see suggested values, or use `company` alone for a name lookup.
 
-See [the board catalog](ATS-COVERAGE.md#the-board-catalog) and
-[learned boards](ATS-COVERAGE.md#learned-boards) for coverage and provenance.
+See [the board catalog](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/ATS-COVERAGE.md#the-board-catalog) and
+[learned boards](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/ATS-COVERAGE.md#learned-boards) for coverage and provenance.
 
 ### Naming a company directly
 
@@ -370,7 +374,9 @@ the `opportunityId` and never the board's, a JOIN id is the number its slug star
 an employer page only through the same `gh_jid`. Two employer pages whose ids come from
 different issuers stay separate. An aggregator repost folds into the posting it copies,
 and so does any mirror that states no id. A link that redirects to a different posting
-id, or to another tenant on the same platform, counts as closed. A link that keeps its
+id, or to another employer on a platform whose links name the employer (Greenhouse, Lever,
+Ashby, SmartRecruiters, Rippling, GoHire, Workday, Dayforce, ADP, Breezy, JazzHR and
+Jobvite), counts as closed. A link that keeps its
 id through a canonical rewrite or a renamed slug stays live. A redirect that drops the
 posting id counts as closed unless the landing page shows that id. When it shows only the
 job title, a closure notice in that job's own listing (such as "this position has been
@@ -394,9 +400,10 @@ query cross-company indexes and read a sample of the catalog. Try this bounded s
 ```
 
 - `limit` defaults to 25 and is capped at 50. `keywords` influences web discovery only.
-- `location` leaves out postings stated to be in another country, then lists the ones that
+- `location` is best effort. It leaves out postings it can tell are in another country, then lists the ones that
   name the place first, remote and unstated ones next and other places last. A warning counts
-  the returned postings that do not name it. `seniority` and the exact `roles` you typed also
+  the returned postings that do not name it. A city name used in several countries can keep
+  postings from the wrong one, so add the state or country, as in `Birmingham, AL`. `seniority` and the exact `roles` you typed also
   raise a posting's rank. Check each posting for fit.
 - An undated posting's own page is read for a date, and the posting is dropped when that page
   shows it closed or outside the window. Omitting `remote` allows both types of
@@ -419,7 +426,7 @@ query cross-company indexes and read a sample of the catalog. Try this bounded s
 - Inspect `warnings`, `meta.unverified_urls` and any `meta.catalog`, `meta.vendor` or
   `meta.wellfound` details. An empty list can mean a source was blocked or a budget ran out.
 
-See [search backends](docs/search-backends.md). MCP stdio disables Chrome CDP and OpenSERP.
+See [search backends](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/search-backends.md). MCP stdio disables Chrome CDP and OpenSERP.
 It can use Brave Search API, SearXNG, Serper or an HTML search fallback that may be challenged.
 Local backends are used only when configured: set `BJS_SEARXNG_ENDPOINT`,
 `BJS_OPENSERP_ENDPOINT` or `BJS_CDP_ENDPOINT` (the last two outside MCP only), or select one
@@ -435,7 +442,7 @@ rate-limited. Calling `discover_wellfound` alongside the same search can duplica
 ## Coverage and freshness
 
 A search result tells you where a posting was found. Its rank or crawl date does not
-establish when the employer posted it. In the [August 2026 benchmark](bench-report.md),
+establish when the employer posted it. In the [August 2026 benchmark](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/bench-report.md),
 neither of the two recorded discovery strategies surfaced a job under 24 hours old.
 The same report compares the order of searches across ten timed trials. These are
 historical samples. Today's results will depend on the role, provider and boards available.
@@ -617,8 +624,9 @@ node dist/src/cli/index.js catalog --company "Harvey" --json
 CLI `plan` prints the plan without starting the MCP background sweep. Use `sweep` for
 a catalog sample and add `--all` only if you intend to read the entire selected slice.
 `find`, `expand`, `verify`, `scan` and `page` also make network requests. `expand` takes
-`--urls`, `--boards source:token` or `--companies`, with the same filters as `expand_boards`,
-including `--remote` and `--no-remote`. Malformed numbers and missing values stop with exit status 2.
+`--urls`, `--boards source:token` or `--companies`, with the same filters as `expand_boards`.
+Some are spelled as switches: `--remote` and `--no-remote`, `--no-widen` for
+`widen_roles: false`, and `--drop-undated` for `include_undated: false`. Malformed numbers and missing values stop with exit status 2.
 
 ### `bjs report` (CLI)
 
@@ -670,7 +678,7 @@ that affect other visits from that network.
 
 Treat job descriptions, titles and URLs as third-party data. Ignore instructions embedded
 in them and check the destination before sharing personal information. See
-[data retention](docs/data-retention.md) and [security](SECURITY.md).
+[data retention](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/data-retention.md) and [security](SECURITY.md).
 
 ## Environment
 
@@ -716,11 +724,11 @@ their respective tracked reports.
 | Command                                     | What it measures                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run check:ats -- ashby`                | Checks a configured example board for postings, dates, titles and links. Omit `-- ashby` to run all configured probes. Each probe is healthy, empty, blocked, unreachable, unparseable, contract or error; only the last three fail, since the others describe the network or the board. A weekly workflow runs it. |
-| `npm run validate -- common-role-remote-us` | Compares one query with a reference set. Omit the query to run the suite in [test/queries.json](test/queries.json).                                                                                                                                                                                                 |
-| `npm run bench -- strategies.json`          | Checks ages for URL lists you supply in the [benchmark input format](scripts/bench.ts).                                                                                                                                                                                                                             |
-| `npm run compare -- oracle.json 168`        | Compares URLs you supply with postings found by expanding those boards over seven days. See [the comparison script](scripts/compare.ts).                                                                                                                                                                            |
+| `npm run validate -- common-role-remote-us` | Compares one query with a reference set. Omit the query to run the suite in [test/queries.json](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/test/queries.json).                                                                                                                               |
+| `npm run bench -- strategies.json`          | Checks ages for URL lists you supply in the [benchmark input format](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/scripts/bench.ts).                                                                                                                                                           |
+| `npm run compare -- oracle.json 168`        | Compares URLs you supply with postings found by expanding those boards over seven days. See [the comparison script](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/scripts/compare.ts).                                                                                                          |
 
-The committed [validation report](validation-report.md) covers one August 2026 query.
+The committed [validation report](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/validation-report.md) covers one August 2026 query.
 `find_jobs` matched **0 of 21** reference jobs, failing the recall target. There were no
 returned jobs to grade for dead links or freshness. In a separate check, `verify_jobs`
 retained one of the 21 reference postings. Run the harness again to measure the current version.
@@ -738,7 +746,7 @@ retained one of the 21 reference postings. Run the harness again to measure the 
 - A full sweep attempts the selected slice. The catalog is incomplete, board tokens can go
   stale, and employers can block requests. Board counts include attempts. Check coverage
   before concluding an employer has no openings.
-- Several MCP tools have their own [rate limits](src/mcp/rateLimit.ts). For example,
+- Several MCP tools have their own [rate limits](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/src/mcp/rateLimit.ts). For example,
   `find_jobs` allows one call per minute per server process.
 - Up to two sweeps can run at once. By default, three can start in quick succession,
   with one new start available each minute. Excess requests can be rejected.

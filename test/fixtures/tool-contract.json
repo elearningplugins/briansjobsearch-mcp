@@ -1709,11 +1709,14 @@
             "type": "array"
           },
           "catalog": {
-            "additionalProperties": {},
-            "propertyNames": {
-              "type": "string"
+            "items": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
             },
-            "type": "object"
+            "type": "array"
           },
           "catalog_exported": {
             "type": "string"
@@ -4128,11 +4131,14 @@
             "type": "array"
           },
           "catalog": {
-            "additionalProperties": {},
-            "propertyNames": {
-              "type": "string"
+            "items": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
             },
-            "type": "object"
+            "type": "array"
           },
           "catalog_exported": {
             "type": "string"
