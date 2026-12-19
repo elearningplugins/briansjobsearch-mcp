@@ -113,8 +113,8 @@ export interface CatalogSweepDeps {
   onJob?: (job: Job) => void;
   /** A job already passed to onJob changed in place, such as pay found by the final pass. */
   onRevise?: (job: Job) => void;
-  /** Called after each page, for progress. */
-  onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+  /** Called after each page, and through the retry and pay passes that follow the first pass, which `phase` names. */
+  onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number; phase?: string }) => void;
   /**
    * Called for every warning as it is raised, rather than only in the result.
    *
@@ -199,6 +199,9 @@ function retryPauseMs(): number {
   const raw = Number(process.env.BJS_SWEEP_RETRY_PAUSE_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 60_000;
 }
+
+/** How many jobs the final pay pass checks between progress updates. */
+const PAY_PROGRESS_SLICE = 250;
 
 export async function catalogSweep(
   input: CatalogSweepInput,
@@ -407,6 +410,8 @@ export async function catalogSweep(
       } else unreadableBoards.add(key);
     }
   };
+  const progress = (phase?: string) =>
+    deps.onProgress?.({ boards_read: boardsRead, slice_total: total, jobs: jobs.length, ...(phase ? { phase } : {}) });
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
@@ -443,7 +448,7 @@ export async function catalogSweep(
       pagesRead++;
       boardsRead += ordered.length;
       slowestPage = Math.max(slowestPage, now() - pageStarted);
-      deps.onProgress?.({ boards_read: boardsRead, slice_total: total, jobs: jobs.length });
+      progress();
 
       if (input.exhaustive) continue;
       // A budgeted sweep is a sample: it stops when it has enough, or when the
@@ -481,12 +486,16 @@ export async function catalogSweep(
     await withAbortSignal(deps.signal, async () => {
       for (let round = 1; round <= SWEEP_RETRY_ROUNDS && refused.size; round++) {
         retryRounds = round;
-        await wait(retryPauseMs() * round);
         const batch = [...refused.values()];
+        const retrying = (done: number) =>
+          progress(`retrying ${done} of ${batch.length} rate-limited boards, round ${round}`);
+        retrying(0);
+        await wait(retryPauseMs() * round);
         refused.clear();
         // One page at a time: these are exactly the platforms that refused concurrency.
         for (let at = 0; at < batch.length; at += CATALOG_SWEEP_PAGE) {
           if (deps.signal?.aborted) return;
+          if (at) retrying(at);
           const ordered = batch.slice(at, at + CATALOG_SWEEP_PAGE);
           try {
             const result = await expand({ boards: ordered, roles: sweepRoles });
@@ -605,7 +614,13 @@ export async function catalogSweep(
       const copies = jobs.map(enrichableCopy);
       const enrichmentTimedOut = await withAbortSignal(deps.signal, () =>
         withDeadline(remaining, async () => {
-          await attachSalaries(copies);
+          const paying = (done: number) => progress(`checking pay on ${done} of ${copies.length} jobs`);
+          paying(0);
+          // In slices, so a pass over thousands of jobs shows movement to whoever is polling.
+          for (let at = 0; at < copies.length; at += PAY_PROGRESS_SLICE) {
+            if (at) paying(at);
+            await attachSalaries(copies.slice(at, at + PAY_PROGRESS_SLICE));
+          }
           return currentDeadline()?.aborted === true;
         }),
       ).catch(() => true);

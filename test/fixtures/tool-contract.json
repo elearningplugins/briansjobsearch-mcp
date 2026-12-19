@@ -161,7 +161,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -904,7 +903,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -1188,7 +1186,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -1989,7 +1986,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -2151,7 +2147,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -2240,6 +2235,9 @@
               },
               "merged": {
                 "type": "number"
+              },
+              "phase": {
+                "type": "string"
               },
               "revised": {
                 "type": "number"
@@ -2499,7 +2497,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -3242,7 +3239,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -3526,7 +3522,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -4402,7 +4397,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -4591,7 +4585,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -4923,7 +4916,6 @@
                 "company",
                 "location",
                 "remote",
-                "workplace",
                 "posted_at",
                 "freshness_confidence",
                 "source",
@@ -5012,6 +5004,9 @@
               },
               "merged": {
                 "type": "number"
+              },
+              "phase": {
+                "type": "string"
               },
               "revised": {
                 "type": "number"

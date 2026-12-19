@@ -277,7 +277,11 @@ async function main() {
           process.stdout.write(
             `${(job.posted_at ?? "undated").slice(0, 10)}  ${job.source.padEnd(16)} ${job.company.slice(0, 28).padEnd(30)} ${job.title}\n    ${job.apply_url}\n`,
           ),
-        onProgress: ({ boards_read, slice_total, jobs }) => {
+        onProgress: ({ boards_read, slice_total, jobs, phase }) => {
+          if (phase) {
+            process.stderr.write(`  … ${phase}\n`);
+            return;
+          }
           if (boards_read % 2000 !== 0) return;
           const secs = Math.max(1, Math.round((Date.now() - started) / 1000));
           process.stderr.write(

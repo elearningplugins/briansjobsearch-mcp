@@ -17,7 +17,7 @@ export interface SweepRunner {
     onJob: (job: Job) => void;
     /** A job already handed to onJob changed in place, such as pay found by the final pass. */
     onRevise?: (job: Job) => void;
-    onProgress: (progress: { boards_read: number; slice_total: number; jobs: number }) => void;
+    onProgress: (progress: { boards_read: number; slice_total: number; jobs: number; phase?: string }) => void;
     /** Something the caller should know now rather than at the end. */
     onWarning?: (warning: string) => void;
     /** A leg reporting on itself, so a run of five legs is not described by the catalog's board count alone. */
@@ -64,6 +64,8 @@ export interface SweepView {
     roles: string[];
     boards_read: number;
     slice_total: number;
+    /** What a running sweep is doing after every board was tried once, such as retrying refused boards; absent otherwise. */
+    phase?: string;
     found: number;
     elapsed_ms: number;
     exhaustive: boolean;
