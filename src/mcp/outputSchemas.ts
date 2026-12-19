@@ -211,7 +211,7 @@ export const catalogBoardsOutputSchema = {
   next_offset: z.number().nullable().optional(),
   warnings: z.array(z.string()).optional(),
   industries: z.array(open({ industry: z.string(), boards: z.number() })).optional(),
-  catalog: z.record(z.string(), z.unknown()).optional(),
+  catalog: z.array(z.record(z.string(), z.unknown())).optional(),
   complete: z.boolean().optional(),
   catalog_version: z.string().optional(),
   next_step: z.string().optional(),

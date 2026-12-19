@@ -250,8 +250,8 @@ function plannedCatalog(input: FindJobsInput): PlannedCatalog | undefined {
   const classified = country || industry ? { include_unclassified: input.catalog_include_unclassified ?? true } : {};
   const filter = { sources, ...(country ? { country } : {}), ...(industry ? { industry } : {}), ...classified };
   const total = catalogSliceRows({ ...filter, include_unclassified: filter.include_unclassified ?? false }).length;
-  // A filter that matches no board is no step at all: followed literally, the old step read the whole platform instead.
-  if ((country || industry) && !total) return undefined;
+  // A slice with no board in it is no step at all, whether a filter emptied it or the catalog holds none for the platform, as for Apple.
+  if (!total) return undefined;
   // Stated, because a caller comparing this with a sweep would otherwise read the difference as missing boards.
   const scope = asked
     ? ""

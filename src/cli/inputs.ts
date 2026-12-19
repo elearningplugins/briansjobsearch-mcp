@@ -1,5 +1,5 @@
 import { BOARD_SOURCES, type BoardRef, type BoardSource, type ExpandBoardsInput } from "../core/expandBoards.js";
-import { CliUsageError, listFlag, numberFlag, type Flags } from "./args.js";
+import { CliUsageError, listFlag, numberFlag, stringFlag, type Flags } from "./args.js";
 
 /** The remote filter both ways, as the MCP tools take it: --remote keeps remote jobs, --no-remote the rest, neither keeps both. */
 export function remoteFlag(flags: Flags): boolean | undefined {
@@ -29,11 +29,18 @@ export function expandInputFromFlags(flags: Flags, urls: string[]): ExpandBoards
   if (!allUrls.length && !boards?.length && !companies?.length) {
     throw new CliUsageError("expand needs --urls, --boards or --companies, or URLs on stdin");
   }
+  const breadth = stringFlag(flags, "role-breadth");
+  if (breadth !== undefined && breadth !== "near" && breadth !== "broad") {
+    throw new CliUsageError(`--role-breadth must be near or broad, got "${breadth}"`);
+  }
   return {
     ...(allUrls.length ? { urls: allUrls } : {}),
     ...(boards?.length ? { boards } : {}),
     ...(companies?.length ? { companies } : {}),
     roles: listFlag(flags, "roles"),
+    ...(breadth ? { role_breadth: breadth } : {}),
+    ...(flags["no-widen"] ? { widen_roles: false } : {}),
+    ...(flags["drop-undated"] ? { include_undated: false } : {}),
     keywords: listFlag(flags, "keywords"),
     exclude: listFlag(flags, "exclude"),
     remote: remoteFlag(flags),

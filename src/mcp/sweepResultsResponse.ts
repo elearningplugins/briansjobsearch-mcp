@@ -125,17 +125,24 @@ function buildPayload(
 export function sweepResultsStructured(view: SweepView, opts: SweepResultsStructuredOptions) {
   const limit = opts.max_bytes ?? Number(process.env.BJS_MAX_TOOL_RESULT_BYTES ?? 2_000_000);
   const changes = changesOf(view);
-  // Warnings are metadata, so for every page of jobs and changes they give way first: all of them, then halves, then a count alone, before any job does.
-  const warningCuts = jobCuts(view.warnings.length);
   for (const changeCount of changeCuts(changes)) {
     for (const jobCount of jobCuts(view.jobs.length)) {
       // A page that moves the client nowhere is no page, unless there was nothing to move.
       const progress = jobCount + changeCount > 0 || (!view.jobs.length && !changes.length);
       if (!progress) continue;
-      for (const warningCount of warningCuts) {
-        const payload = buildPayload(warningsShown(view, warningCount), jobCount, changes, changeCount, opts);
-        if (jsonByteSize(payload) <= limit) return structuredResult(payload as unknown as Record<string, unknown>);
+      // Warnings are metadata, so for every page they give way before any job or change does, and only as many as they must.
+      const page = (count: number) => buildPayload(warningsShown(view, count), jobCount, changes, changeCount, opts);
+      const fits = (count: number) => jsonByteSize(page(count)) <= limit;
+      const all = view.warnings.length;
+      if (fits(all)) return structuredResult(page(all) as unknown as Record<string, unknown>);
+      if (!fits(0)) continue;
+      let [most, over] = [0, all];
+      while (over - most > 1) {
+        const middle = Math.floor((most + over) / 2);
+        if (fits(middle)) most = middle;
+        else over = middle;
       }
+      return structuredResult(page(most) as unknown as Record<string, unknown>);
     }
   }
 

@@ -5,6 +5,7 @@ import { isUltiproPosting, readUltiproPage } from "./ultipro.js";
 import { log } from "../log.js";
 import type { Job } from "./types.js";
 import { postingIdentity } from "./normalize.js";
+import { namesAnotherEmployer } from "./postingIdentity.js";
 
 export interface LivenessVerdict {
   live: boolean;
@@ -84,6 +85,10 @@ export async function checkLiveness(url: string, title?: string): Promise<Livene
     if (!response.ok) return { live: false, reason: `http ${response.status}` };
 
     const finalUrl = response.url || url;
+    // The number alone proves nothing here: another employer's page is another employer's job.
+    if (namesAnotherEmployer(url, finalUrl)) {
+      return { live: false, reason: `redirected to ${finalUrl}, another employer's page` };
+    }
     const redirect = redirectedId(url, finalUrl);
     // A short destination that still states the posting's id is a canonical link, not a board root, unless its path says the posting ended.
     if (
