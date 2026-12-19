@@ -537,20 +537,20 @@ export async function catalogSweep(
     // than about this run, and the opposite of true.
     emit(
       `The time budget ran out before any of the ${total} matching board(s) could be read. ` +
-        "Nothing here is evidence about those boards — pass exhaustive: true to read the whole " +
-        "slice with no clock, or raise budget_ms, or narrow the slice.",
+        "Nothing here is evidence about those boards — run a full sweep to read the whole " +
+        "slice with no clock (full_sweep: true over MCP, `bjs sweep --all` on the command line), or narrow the slice.",
     );
   } else if (!exhausted && stoppedBy === "enough") {
     emit(
       `Read ${boardsRead} of ${total} catalogued board(s) and stopped once it had the ${wanted} job(s) asked for. ` +
-        "The rest were not looked at — pass exhaustive: true to read all of them.",
+        "The rest were not looked at — for all of them run a full sweep (full_sweep: true over MCP, `bjs sweep --all` on the command line).",
     );
   } else if (!exhausted) {
     emit(
       `Read ${boardsRead} of ${total} catalogued board(s) before the budget ran out. ` +
         "The rest were not looked at — this is a sample of the catalog, not a search of it. " +
-        "Pass exhaustive: true to read all of them; the default clock is 12s, which is two or " +
-        "three pages.",
+        "For all of them run a full sweep (full_sweep: true over MCP, `bjs sweep --all` on the command line); " +
+        "the default clock is 12s, which is two or three pages.",
     );
   }
 

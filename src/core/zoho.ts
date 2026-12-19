@@ -137,6 +137,17 @@ export function isZohoCareersPortal(html: string): boolean {
   return /\bid=["']jobs["']/.test(html);
 }
 
+/** One string field from the record a Zoho detail page embeds in a JS string, with its escapes undone. */
+export function parseZohoField(html: string, field: string): string {
+  const raw = html.match(new RegExp(`\\\\x22${field}\\\\x22:\\\\x22(.{0,300}?)\\\\x22`))?.[1] ?? "";
+  return raw
+    .replace(/\\x([0-9a-f]{2})|\\u([0-9a-f]{4})/gi, (_, x?: string, u?: string) =>
+      String.fromCharCode(parseInt((x ?? u)!, 16)),
+    )
+    .replace(/\\(.)/g, "$1")
+    .trim();
+}
+
 /**
  * `Date_Opened` from a Zoho detail page. The page embeds it inside a JS string
  * that uses `\x22` escapes, so a plain JSON parse of the whole page fails.

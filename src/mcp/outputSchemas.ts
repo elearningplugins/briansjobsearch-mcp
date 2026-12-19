@@ -379,6 +379,7 @@ const sweepViewMetaShape = {
   slice_total: z.number(),
   phase: z.string().optional(),
   found: z.number(),
+  undated: z.number().optional(),
   elapsed_ms: z.number(),
   exhaustive: z.boolean(),
   superseded: z.number(),

@@ -67,6 +67,8 @@ export interface SweepView {
     /** What a running sweep is doing after every board was tried once, such as retrying refused boards; absent otherwise. */
     phase?: string;
     found: number;
+    /** How many of those found have no known posting date. */
+    undated?: number;
     elapsed_ms: number;
     exhaustive: boolean;
     /** Postings a better copy arrived for after they were published. */

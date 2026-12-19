@@ -111,6 +111,7 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
       slice_total: record.slice_total,
       ...(record.status === "running" && record.phase ? { phase: record.phase } : {}),
       found: record.stream.jobs.length,
+      undated: record.stream.jobs.filter((job) => !job.posted_at).length,
       // Cross-leg duplicates, resolved rather than published.
       legs: record.legs.list(),
       superseded: record.stream.superseded,
