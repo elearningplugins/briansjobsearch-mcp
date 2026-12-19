@@ -387,6 +387,8 @@ function terminalGapNote(view: SweepView): string | undefined {
 
 /** Where a running sweep has got to; once every board was tried, the work left is named, because a full board count there reads as finished. */
 function sweepReach(meta: { boards_read: number; slice_total: number; phase?: string }): string {
+  if (!meta.slice_total)
+    return "reading the cross-company indexes; the board catalog has not started, so there is no total yet";
   return meta.phase
     ? `it has tried all ${meta.slice_total} boards once and is now ${meta.phase}`
     : `${meta.boards_read} of ${meta.slice_total} boards read (${sweepPercent(meta)}%)`;
@@ -412,11 +414,12 @@ function endedLine(view: SweepView): string {
     return `Cancelled: stopped at ${reach}; the boards it had not reached were not read, so this is not a complete search.`;
   if (view.status === "failed")
     return `Failed: ${reach} before it stopped${view.error ? ` (${view.error})` : ""}; postings on the rest are missing.`;
+  const { found, undated = 0, boards_read, slice_total } = view.meta;
   const gaps = terminalGapNote(view);
-  return (
-    `Finished: ${view.meta.found} match(es), ${view.meta.boards_read} of ${view.meta.slice_total} boards attempted.` +
-    `${gaps ? ` ${gaps}` : ""}${view.meta.found ? " These are leads: a job with posted_at null has no known date, and others may have aged out or closed during the sweep, so pass the ones you plan to show to verify_jobs." : ""}`
-  );
+  const leads = found
+    ? ` These are leads: ${undated} of ${found} have no known posting date, and others may have aged out or closed during the sweep, so pass the ones you plan to show to verify_jobs.`
+    : "";
+  return `Finished: ${found} match(es), ${boards_read} of ${slice_total} boards attempted.${gaps ? ` ${gaps}` : ""}${leads}`;
 }
 
 /** The sweep still running in this session, if there is one. */
@@ -727,7 +730,7 @@ export function registerTools(server: McpServer): void {
           .boolean()
           .optional()
           .describe(
-            `Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — real openings, with the date reported as unknown rather than guessed. **Default true**: ${UNDATED_SOURCE_COUNT} of the ${SOURCE_COUNT} sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.`,
+            `Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — listed openings, with the date reported as unknown rather than guessed. **Default true**: ${UNDATED_SOURCE_COUNT} of the ${SOURCE_COUNT} sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.`,
           ),
       },
     },
@@ -766,7 +769,7 @@ export function registerTools(server: McpServer): void {
           const pct = sweepPercent(running);
           return errorResult(
             `Sweep ${running.id} is still running — ${sweepReach(running)}. ` +
-              `A report rendered now would omit ${running.phase ? "what that pass adds" : `the other ${100 - pct}% of the catalog`} while looking complete, and its postings ` +
+              `A report rendered now would omit ${running.phase ? "what that pass adds" : running.slice_total ? `the other ${100 - pct}% of the catalog` : "the whole board catalog"} while looking complete, and its postings ` +
               'have not been through the sweep\'s salary pass. Poll sweep_results until status is no longer "running", then render. ' +
               "If the user has asked for a report before the sweep finishes, pass allow_partial: true and it will be rendered with its coverage stated on the page.",
           );
@@ -784,7 +787,7 @@ export function registerTools(server: McpServer): void {
           window: snapWindow(args.window),
           query: args.query,
           coverage_note: running
-            ? `Partial results: this was built while a catalog sweep was still running${running.phase ? `: ${sweepReach(running)}` : `, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%)`}. Postings on the boards not yet read are missing, and pay may not have been checked.`
+            ? `Partial results: this was built while a catalog sweep was still running${running.phase || !running.slice_total ? `: ${sweepReach(running)}` : `, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%)`}. Postings on the boards not yet read are missing, and pay may not have been checked.`
             : finalView?.kind === "found"
               ? terminalGapNote(finalView.view)
               : finalView?.kind === "expired"

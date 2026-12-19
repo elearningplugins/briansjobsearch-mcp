@@ -1,10 +1,11 @@
 import { httpFetch, BlockedError } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
+import { decodeEntities } from "../core/entities.js";
 import { cleanTitle } from "../core/normalize.js";
 import { rec, text } from "../core/json.js";
 import type { RawHit } from "../core/types.js";
-import { parseZohoDateOpened } from "../core/zoho.js";
+import { parseZohoDateOpened, parseZohoField } from "../core/zoho.js";
 import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
@@ -122,7 +123,13 @@ function stripTags(html: string): string {
 
 function metaContent(html: string, property: string): string | null {
   const re = new RegExp(`<meta[^>]+(?:property|name)=["']${property}["'][^>]+content=["']([^"']+)["']`, "i");
-  return html.match(re)?.[1] ?? null;
+  const content = html.match(re)?.[1];
+  return content === undefined ? null : decodeEntities(content);
+}
+
+/** Paylocity writes its page date in UTC but labels it with the Central offset, so the digits are right and the zone is not; its board API confirms the true time. */
+function statedDate(url: string, stated: string): Date {
+  return new Date(/\/\/recruiting\.paylocity\.com\//i.test(url) ? stated.replace(/[+-]\d{2}:\d{2}$/, "Z") : stated);
 }
 
 /**
@@ -149,7 +156,13 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const fullHtml = await response.text();
   // Zoho embeds `Date_Opened` near the end of a large page; a 400k head cut
   // misses it. Parse dates from the full body, then trim for everything else.
-  const zohoOpened = /zohorecruit\.com/i.test(hit.url) ? parseZohoDateOpened(fullHtml) : null;
+  // Zoho runs regional hosts (.in, .eu, .com.au) and custom domains, all on one path.
+  const isZoho = /\.zohorecruit\.|\/jobs\/careers\/\d{6,}/i.test(hit.url);
+  const zohoOpened = isZoho ? parseZohoDateOpened(fullHtml) : null;
+  const zohoTitle = isZoho ? parseZohoField(fullHtml, "Posting_Title") : "";
+  const zohoPlace = isZoho
+    ? [parseZohoField(fullHtml, "City"), parseZohoField(fullHtml, "Country")].filter(Boolean).join(", ")
+    : "";
   const html = fullHtml.slice(0, 400_000);
   const ld = parseJobPostingJsonLd(html);
   const bodyText = stripTags(html);
@@ -162,13 +175,21 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const expired = ld?.validThrough ? new Date(ld.validThrough).getTime() < Date.now() : false;
   const org = typeof ld?.hiringOrganization === "string" ? ld.hiringOrganization : ld?.hiringOrganization?.name;
 
-  const posted = zohoOpened ? new Date(zohoOpened) : ld?.datePosted ? new Date(ld.datePosted) : null;
+  const posted = zohoOpened ? new Date(zohoOpened) : ld?.datePosted ? statedDate(hit.url, ld.datePosted) : null;
   const postedValid = posted && !Number.isNaN(posted.getTime()) ? posted : null;
 
-  const company = employerName(hit.url, org, metaContent(html, "og:site_name"), html);
-  const title = stripCompanyPrefix(cleanTitle(ld?.title ?? metaContent(html, "og:title") ?? hit.title), company);
-  const location = locationText(ld?.jobLocation);
-  const workplace = classifyWorkplace(ld?.jobLocationType, `${location} ${title}`);
+  const company = employerName(hit.url, org && decodeEntities(org), metaContent(html, "og:site_name"), html);
+  const title = stripCompanyPrefix(
+    cleanTitle(zohoTitle || decodeEntities(ld?.title ?? metaContent(html, "og:title") ?? hit.title)),
+    company,
+  );
+  const location = locationText(ld?.jobLocation) || zohoPlace;
+  // Paylocity states the arrangement only as a label on the page: "Hybrid Remote" or "Fully Remote".
+  const label = /\/\/recruiting\.paylocity\.com\//i.test(hit.url)
+    ? html.match(/\b(Hybrid|Fully) Remote\s*<span>/i)?.[1]?.toLowerCase()
+    : undefined;
+  const workplace =
+    label === "hybrid" ? "hybrid" : label ? "remote" : classifyWorkplace(ld?.jobLocationType, `${location} ${title}`);
 
   return {
     // Platforms that put the employer in the <title> leave it on the front of

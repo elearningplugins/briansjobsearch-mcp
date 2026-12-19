@@ -97,6 +97,7 @@ test("a finished sweep states its gaps and says to recheck dates in the closing 
   assert.match(body!.next_step, /^Finished: .*1000 of 1000 boards attempted/);
   assert.match(body!.next_step, /Incomplete coverage: ATS catalog capped \(26695 boards could not be read\)/);
   assert.match(body!.next_step, /verify_jobs/);
+  assert.match(body!.next_step, /1 of 1 have no known posting date/);
 });
 
 test("the catalog sweep reports its retry and pay passes as they run", async () => {
@@ -117,4 +118,10 @@ test("the catalog sweep reports its retry and pay passes as they run", async () 
         : { jobs: [JOB], warnings: [], boards: boards.map((board) => ({ ...board, reachable: true })) },
   });
   assert.deepEqual(phases, ["retrying 0 of 1 rate-limited boards, round 1", "checking pay on 0 of 1 jobs"]);
+});
+
+test("a sweep whose catalog has not started says so instead of 0 of 0", async () => {
+  const { body } = await call(() => new Promise(() => {}), "sweep_results", {});
+  assert.match(body!.next_step, /the board catalog has not started/);
+  assert.doesNotMatch(body!.next_step, /0 of 0/);
 });

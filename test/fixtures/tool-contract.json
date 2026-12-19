@@ -2271,6 +2271,9 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "undated": {
+                "type": "number"
               }
             },
             "required": [
@@ -5040,6 +5043,9 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "undated": {
+                "type": "number"
               }
             },
             "required": [
