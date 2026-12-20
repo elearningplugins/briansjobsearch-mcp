@@ -949,6 +949,9 @@
               "submitted": {
                 "type": "number"
               },
+              "unread": {
+                "type": "number"
+              },
               "unverified_live": {
                 "type": "number"
               },
@@ -3331,6 +3334,9 @@
                 "type": "number"
               },
               "submitted": {
+                "type": "number"
+              },
+              "unread": {
                 "type": "number"
               },
               "unverified_live": {

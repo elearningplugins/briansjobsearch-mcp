@@ -11,3 +11,8 @@ export function postedDate(value: unknown): { posted_at: string | null; date_inv
   const posted_at = isoDate(value);
   return value && !posted_at ? { posted_at, date_invalid: true } : { posted_at };
 }
+
+/** Whether a date states a day and no time of day, which supports an age in days and nothing finer. */
+export function isDayOnly(value: unknown): boolean {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+}

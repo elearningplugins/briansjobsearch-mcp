@@ -2,11 +2,13 @@ import { httpFetch, isAbortError, mapLimit, RateLimitedError, TransientError, Bl
 import {
   closedMarker,
   isGatePage,
-  isPageTitle,
   looksClosed,
   parseJobPostingJsonLd,
   plainWords,
+  showsTitle,
 } from "../enrich/page.js";
+import { readDayforcePage } from "../enrich/dayforce.js";
+import { sourceForUrl } from "./sources.js";
 import { closureForTitle } from "./listingClosure.js";
 import { isUltiproPosting, readUltiproPage } from "./ultipro.js";
 import { currentDeadline } from "./deadline.js";
@@ -65,13 +67,13 @@ function mentionsId(text: string, id: string): boolean {
   return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, "i").test(text);
 }
 
-/** Whether the page shows the posting: its own markup, or the job's title somewhere in it. An answered request alone proves only that a server is up. */
+/** Whether the page shows the posting: its own markup, or the job's title where a reader would see it. An answered request alone proves only that a server is up. */
 function showsPosting(html: string, urls: string[], title: string | undefined, listed: boolean): boolean {
-  if (parseJobPostingJsonLd(html, urls)) return true;
+  if (parseJobPostingJsonLd(html, urls, title)) return true;
   if (isGatePage(html, title)) return false;
-  const wanted = plainWords(title ?? "");
-  if (listed || !wanted) return true;
-  return !isPageTitle(title ?? "") && plainWords(html).includes(wanted);
+  if (listed || !plainWords(title ?? "")) return true;
+  if (showsTitle(html, title!)) return true;
+  return urls.some((url) => sourceForUrl(url) === "dayforce" && readDayforcePage(html, url) !== null);
 }
 
 /** Confirms a posting is still open: a dead link is dropped, and a page that does not show the job leaves it unconfirmed. `listed` means the platform's own API returned the posting moments ago, which is the evidence a script-drawn page lacks. */

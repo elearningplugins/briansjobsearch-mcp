@@ -1,4 +1,4 @@
-import { isoDate, postedDate } from "./isoDate.js";
+import { isDayOnly, isoDate, postedDate } from "./isoDate.js";
 import { ultiproLocation } from "./ultipro.js";
 import { dedupe, dedupeExact, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
@@ -616,6 +616,9 @@ function partialRead(postings: RawPosting[], reason: string): RawPosting[] {
   return postings;
 }
 
+/** Partial reads that a rate limit cut short, which a sweep can finish by asking again later. */
+const throttledReads = new WeakSet<RawPosting[]>();
+
 /** Detail reads refused in a row, with none answered, before a reader stops asking that host. */
 const DETAIL_REFUSALS_BEFORE_STOP = 3;
 
@@ -1034,28 +1037,37 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
   const collected: WorkdayPosting[] = [];
   // Only the first page reliably states the total: later ones usually say 0, which once ended every board at 40 postings.
   let total = 0;
-  let refusedAt: number | undefined;
+  let shortRead: string | undefined;
+  let throttled = false;
 
   for (let offset = 0; offset < MAX_WORKDAY_POSTINGS; offset += 20) {
-    const response = await httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ limit: 20, offset, searchText: "" }),
-      publicOnly: true,
-      timeoutMs: 25_000,
-      retries: 1,
-    });
-    if (!response.ok) {
-      // A refused first page is a board nobody could read, never an empty one; a refused later page leaves a partial read.
-      if (offset === 0) return null;
-      refusedAt = response.status;
+    let postings: WorkdayPosting[];
+    try {
+      const response = await httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ limit: 20, offset, searchText: "" }),
+        publicOnly: true,
+        timeoutMs: 25_000,
+        retries: 1,
+      });
+      if (!response.ok) {
+        // A refused first page is a board nobody could read, never an empty one; a refused later page leaves a partial read.
+        if (offset === 0) return null;
+        shortRead = `a later page answered HTTP ${response.status}`;
+        break;
+      }
+      const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
+      postings = page.jobPostings ?? [];
+      total = Math.max(total, page.total ?? 0);
+    } catch (error) {
+      // A later page that failed leaves the earlier pages standing; the caller's own cancellation still ends the read.
+      if (offset === 0 || currentDeadline()?.aborted) throw error;
+      throttled = error instanceof RateLimitedError;
+      shortRead = `a later page could not be read (${error instanceof Error ? error.message : String(error)})`;
       break;
     }
-
-    const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
-    const postings = page.jobPostings ?? [];
     collected.push(...postings);
-    total = Math.max(total, page.total ?? 0);
     if (postings.length < 20 || (total > 0 && collected.length >= total)) break;
   }
 
@@ -1072,9 +1084,11 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
     remote: /remote/i.test(job.locationsText ?? ""),
     dayResolutionOnly: true,
   }));
-  if (refusedAt !== undefined) return partialRead(read, `a later page answered HTTP ${refusedAt}`);
-  const full = collected.length >= MAX_WORKDAY_POSTINGS && (total > collected.length || total === 0);
-  return full ? partialRead(read, `read ${collected.length} of ${total || "an unstated number of"} postings`) : read;
+  if (throttled) throttledReads.add(read);
+  if (shortRead) return partialRead(read, shortRead);
+  // Fewer than the board says it holds, whether the page cap or a page that came back short ended the read.
+  const short = total > collected.length || (total === 0 && collected.length >= MAX_WORKDAY_POSTINGS);
+  return short ? partialRead(read, `read ${collected.length} of ${total || "an unstated number of"} postings`) : read;
 }
 
 /** Rippling's board carries no dates, but each posting page states createdOn. */
@@ -2862,7 +2876,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     try {
       const read = await FETCHERS[board.source](board.token, roles, fetchText, keywords);
       const shortBy = read ? partialReads.get(read) : undefined;
-      if (shortBy) partlyRead.set(baseKey, shortBy);
+      // A caller that goes back for rate-limited boards is told of this one that way; its retry settles whether the board stays partial.
+      if (read && throttledReads.has(read) && input.onThrottled) {
+        throttled.add(baseKey);
+        input.onThrottled(board);
+      } else if (shortBy) partlyRead.set(baseKey, shortBy);
       // Checked per record, so one posting with a number where a name belongs cannot throw away its whole board.
       const checked = read && saneRecords(read);
       if (checked?.malformed) malformed += checked.malformed;
@@ -3226,8 +3244,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     );
   }
 
-  // A remote filter on Workday is settled by each posting's own page, so there one posting must not stand in for others until after that.
-  const groupLater = (job: Job) => job.source === "workday" && input.remote !== undefined;
+  // A Workday posting's real date and arrangement are on its own page, so one must not stand in for others until each has been read.
+  const groupLater = (job: Job) => job.source === "workday";
   const group = input.group_requisitions === false ? dedupeExact : dedupe;
   const unique = [...group(jobs.filter((job) => !groupLater(job))), ...dedupeExact(jobs.filter(groupLater))];
   const collapsed = jobs.length - unique.length;
@@ -3254,7 +3272,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   spreadWarning(spread);
 
   const kept = [...spread.jobs, ...unique.filter(groupLater)];
-  kept.sort(newestFirst);
+  kept.sort((a, b) => newestFirst(a, b, (job) => listedAt(job, now)));
   // The board pass's own window, checked again once Workday detail pages have replaced a list's "Posted Today" with a real date.
   const inWindow = (job: Job): boolean => {
     const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
@@ -3471,10 +3489,19 @@ function saneRecords(postings: RawPosting[]): { postings: RawPosting[]; malforme
   return { postings: kept, malformed };
 }
 
+const DAY_MS = 86_400_000;
+
+/** When a posting went up, for choosing what to read next: a Workday list says only how many days ago, so it counts back from now and its place does not depend on the hour. */
+function listedAt(job: Job, now: number): number {
+  const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
+  return job.source === "workday" && isDayOnly(job.posted_at)
+    ? now - (Math.floor(now / DAY_MS) * DAY_MS - stamp)
+    : stamp;
+}
+
 /** Newest first, with undated postings after every dated one instead of wherever NaN arithmetic leaves them. */
-function newestFirst(a: Job, b: Job): number {
-  const at = a.posted_at ? Date.parse(a.posted_at) : Number.NaN;
-  const bt = b.posted_at ? Date.parse(b.posted_at) : Number.NaN;
+function newestFirst(a: Job, b: Job, stampOf = (job: Job) => (job.posted_at ? Date.parse(job.posted_at) : Number.NaN)) {
+  const [at, bt] = [stampOf(a), stampOf(b)];
   if (Number.isNaN(at) || Number.isNaN(bt)) return Number.isNaN(at) ? (Number.isNaN(bt) ? 0 : 1) : -1;
   return bt - at;
 }

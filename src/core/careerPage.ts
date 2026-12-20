@@ -6,6 +6,7 @@ import { titleMatches, decodeEntities } from "./expandBoards.js";
 import { parseJobPostingsJsonLd, salaryFromLd, isRemote } from "../enrich/page.js";
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { log } from "../log.js";
+import { isDayOnly } from "./isoDate.js";
 import type { Job } from "./types.js";
 import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
@@ -126,6 +127,7 @@ export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
     }
 
     const stamp = typeof posting.datePosted === "string" ? Date.parse(posting.datePosted) : Number.NaN;
+    const dayOnly = isDayOnly(posting.datePosted);
     const company =
       typeof posting.hiringOrganization === "string"
         ? posting.hiringOrganization
@@ -141,10 +143,9 @@ export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
       location,
       workplace,
       remote: remoteForWorkplace(workplace, isRemote(posting.jobLocationType, location, String(posting.title))),
-      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
-      // The employer said when it was posted, in markup they maintain for
-      // Google. An undated posting is offered as undated, never as fresh.
-      freshness_confidence: Number.isNaN(stamp) ? "low" : "high",
+      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString().slice(0, dayOnly ? 10 : undefined),
+      // The employer's own statement, in markup kept for Google; a day alone cannot support an age in hours, and an undated posting is never offered as fresh.
+      freshness_confidence: Number.isNaN(stamp) ? "low" : dayOnly ? "medium" : "high",
       source: "web",
       apply_url: applyUrl,
       snippet: snippetFrom(posting.description),
