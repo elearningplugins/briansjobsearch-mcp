@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.11
+
+### Patch Changes
+
+- [#209](https://github.com/elearningplugins/briansjobsearch-mcp/pull/209) [`81a4cee`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/81a4cee75cb55227fab242e6254498c5e505282f) Thanks [@elearningplugins](https://github.com/elearningplugins)! - A posting takes its details only from markup for that posting. Markup whose link or title names a different job is ignored, and a link that now redirects to another job no longer takes on that job's title or date.
+  
+  A link is confirmed only when the job appears in text a reader can see, so a job title inside a script no longer counts. A page headed "Sign in to apply for QA Engineer" is treated as a sign-in page. Dayforce apply links now show their posting date.
+  
+  `find_jobs` applies its time limit to every step, including Wellfound checks. It returns what it read in time and says what it did not reach.
+  
+  Workday postings with the same title are each checked before they are grouped, so an old requisition cannot hide a new one. A board whose later page is empty, broken or refused keeps the jobs already read and is reported as read in part. Jobs "Posted Today" no longer sort below day-old jobs late in the UTC day.
+  
+  A careers page date with no time stays a day and is no longer marked high confidence. Reports count a day-only date from the past 24 hours up, never in "Past Hour" or other shorter windows.
+
+- [#208](https://github.com/elearningplugins/briansjobsearch-mcp/pull/208) [`7915e95`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/7915e95a8ba707ddce554e2c8bbb85338a34ae60) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `plan_search` no longer starts a full sweep unless you pass `full_sweep: true`. The plan says how many boards a sweep would read, and `cancel_sweep` is now listed by default.
+  
+  A posting takes its date only from markup that describes that posting, not from another job on the same page. A sign-in screen, a challenge page or an empty careers page no longer counts as a confirmed job. Dayforce links show the real job title instead of "Apply | Dayforce Jobs".
+  
+  `find_jobs` limits web searching to 20 seconds and runs its other sources at the same time, so a default search finishes before common client timeouts. It says which searches it did not reach. Web results now follow the same title rules as board reads, so "Product Manager" no longer returns "Product Marketing Manager".
+  
+  Workday boards are read up to 200 postings instead of stopping at 40, and a longer board is reported as read in part. With a remote filter, same-title Workday jobs are checked one by one before they are grouped.
+  
+  A date known only to the day is now returned as a day, such as `2026-12-19`, and reports show "today" or "3d ago" instead of minutes or hours.
+  
+  Requests for the same search share one running sweep, even when one spells out the defaults.
+
 ## 0.4.10
 
 ### Patch Changes
