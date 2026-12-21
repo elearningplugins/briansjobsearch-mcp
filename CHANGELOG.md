@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.17
+
+### Patch Changes
+
+- [#225](https://github.com/elearningplugins/briansjobsearch-mcp/pull/225) [`599d08f`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/599d08f070995f241bc01edf4c72ea9f839ff113) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix the eighth staff review's findings. Jobvite, BambooHR and Pinpoint reads are cached per role, so a search for one role is never answered from a read shaped for another. Widening keeps every role the caller wrote, so "Intern", "看護師" and "C# Developer" are no longer dropped, and a search can no longer end up with no title filter at all. A Workable date written as midnight is kept as a day, and a Workday date read from the detail page meets the same day rule as the board's own, so neither can pass a window under 24 hours. A Jobvite posting whose own page answers 404 or 410 is left out. The bounded catalog leg of find_jobs widens titles at the caller's breadth, so a QA search reaches SDET there too. Lever EU postings are verified on Lever's EU API instead of being declared closed, and EU boards are read and resolved there too. The README no longer says full sweeps ignore `role_breadth`.
+
 ## 0.4.16
 
 ### Patch Changes
