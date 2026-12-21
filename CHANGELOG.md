@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.16
+
+### Patch Changes
+
+- [#223](https://github.com/elearningplugins/briansjobsearch-mcp/pull/223) [`7899690`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/78996909fcff116ba96f567547bc16d25bd92ea5) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix the seventh staff review's findings. The sweep stream keys a posting by its id only when a known platform issued it, so two openings whose generic URLs share a number such as a year are no longer merged into one. Jobvite, BambooHR and Pinpoint keep every listed posting instead of cutting the board at 40: their detail budget goes first to postings whose listed title the search wants, the rest come back undated with a note, and a Jobvite link listed with no title marks the board as read in part. find_jobs widens the caller's roles once, so a full sweep no longer reaches titles like iOS Engineer through a second widening, and it passes `role_breadth` to the cross-company indexes. plan_search builds its filter contract from the sweep it actually started, including its breadth. A date stated with no time is marked day precision in the shared date helper, so Jobvite, Pinpoint and every other reader that uses it treat it as a day, never as a timestamp.
+
 ## 0.4.15
 
 ### Patch Changes
