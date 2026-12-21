@@ -7,12 +7,12 @@
     "url": "https://github.com/elearningplugins/briansjobsearch-mcp",
     "source": "github"
   },
-  "version": "0.4.13",
+  "version": "0.4.14",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "briansjobsearch-mcp",
-      "version": "0.4.13",
+      "version": "0.4.14",
       "transport": {
         "type": "stdio"
       },
