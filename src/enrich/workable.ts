@@ -84,7 +84,9 @@ async function enrichBoardPosting(url: string): Promise<EnrichedFields | null> {
   const named = heading.startsWith(`${title} - `) ? heading.slice(title.length + 3).trim() : "";
   const place = rec(posting.location);
   const location = [place.city, place.region, place.country].map(text).filter(Boolean).join(", ");
-  const posted = isoDate(posting.published);
+  // `published` is a calendar day written as midnight, so it is kept as the day it is and never read as a timestamp.
+  const stamp = isoDate(posting.published);
+  const posted = stamp?.endsWith("T00:00:00.000Z") ? stamp.slice(0, 10) : stamp;
   const workplace = classifyWorkplace(text(posting.workplace), `${location} ${title}`);
   return {
     title,

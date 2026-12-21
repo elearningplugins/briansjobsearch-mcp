@@ -285,6 +285,8 @@ async function runPipeline(
         freshness_hours: freshnessHours,
         exclude: input.exclude,
         remote: input.remote,
+        // Widened once here, at the caller's breadth, as every other find_jobs leg is; unwidened, a QA search missed SDET on the catalog.
+        widen_roles: true,
         role_breadth: input.role_breadth,
         limit: input.location?.trim() ? legLimit : limit,
         budget_ms: input.catalog_budget_ms,

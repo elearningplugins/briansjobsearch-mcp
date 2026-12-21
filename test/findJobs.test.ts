@@ -211,6 +211,8 @@ test("the caller's filters are handed to the sweep rather than applied afterward
     freshness_hours: 48,
     exclude: undefined,
     remote: undefined,
+    // Widened once on this leg, as on every other find_jobs leg, so a QA search reaches SDET on the catalog too.
+    widen_roles: true,
     // Passed through like every other filter: the sweep decides how far a role widens, and a caller who wants QA without hardware test roles has to be able to say so on this leg too.
     role_breadth: undefined,
     limit: 10,

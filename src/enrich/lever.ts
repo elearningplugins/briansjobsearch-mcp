@@ -27,13 +27,24 @@ interface LeverPosting {
   categories?: { location?: string; allLocations?: string[] };
 }
 
+/** The API instance that serves a Lever link: the EU one for jobs.eu.lever.co, the global one otherwise. */
+export function leverApiHost(url: string): string {
+  try {
+    return /(^|\.)eu\.lever\.co$/i.test(new URL(url).hostname) ? "api.eu.lever.co" : "api.lever.co";
+  } catch {
+    return "api.lever.co";
+  }
+}
+
 /** Lever's public postings feed carries `createdAt` in epoch milliseconds. */
 export async function enrichLever(url: string): Promise<EnrichedFields | null> {
   const ref = parseLeverUrl(url);
   if (!ref) return null;
 
+  // Lever runs EU customers on a separate API instance, and the global one answers 404 for their postings, which read as closed.
+  const api = leverApiHost(url);
   const response = await httpFetch(
-    `https://api.lever.co/v0/postings/${encodeURIComponent(ref.company)}/${encodeURIComponent(ref.id)}?mode=json`,
+    `https://${api}/v0/postings/${encodeURIComponent(ref.company)}/${encodeURIComponent(ref.id)}?mode=json`,
     { timeoutMs: 12_000, retries: 1 },
   );
   // Lever answers 404 for a posting that has been closed or removed.

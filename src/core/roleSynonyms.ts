@@ -642,12 +642,23 @@ export function roleFamily(role: string): string | null {
 }
 
 export function widenRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
-  const seen = new Set<string>();
+  // Every role the caller wrote is kept as written: base titles drop seniority words and non-Latin letters, so deduplicating on them lost "Intern", "看護師" and "C# Developer", and an empty list matches every title.
   const out: string[] = [];
-  for (const role of [...roles, ...adjacentRoles(roles, breadth)]) {
+  const written = new Set<string>();
+  const bases = new Set<string>();
+  for (const role of roles) {
+    const trimmed = role.trim();
+    if (!trimmed || written.has(trimmed.toLowerCase())) continue;
+    written.add(trimmed.toLowerCase());
+    out.push(trimmed);
+    const base = baseTitle(trimmed);
+    if (base) bases.add(base);
+  }
+  // Adjacent titles are deduplicated on their base titles, since only they come from the synonym table.
+  for (const role of adjacentRoles(roles, breadth)) {
     const key = baseTitle(role);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
+    if (!key || bases.has(key)) continue;
+    bases.add(key);
     out.push(role);
   }
   return out;

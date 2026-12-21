@@ -206,8 +206,9 @@ narrower slice **and starts network activity**.
 - Check `sweep_slice.boards` and `sweep_slice.unclassified`. By default, a sweep includes
   boards missing the selected country or industry. Set `catalog_include_unclassified: false`
   for a strict match. These fields describe employers and can differ from a job's location.
-- Full sweeps widen titles broadly, even if you request `role_breadth: "near"`. For example,
-  QA can also match SDET and Test Engineer. Review adjacent matches for relevance.
+- Full sweeps widen titles at the breadth you request, broad by default. With broad, QA can
+  also match SDET and Test Engineer; `role_breadth: "near"` leaves out hardware test roles.
+  Review adjacent matches for relevance.
 - Read `sweep_filter_contract.legs` for the filters each source uses. Keywords and seniority
   guide web searches. The catalog does not enforce a job location. Wellfound can use a
   location term. Recheck location and eligibility before recommending a job.

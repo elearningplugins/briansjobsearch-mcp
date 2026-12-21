@@ -165,7 +165,14 @@ async function probeBoard(
     if (!page.ok || !isZohoCareersPortal(page.text)) return null;
     return { postings: zohoPublishedJobs(parseZohoJobsList(page.text)).length, answer: page.text };
   }
-  const response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
+  let response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
+  // Lever's EU customers answer only on the EU instance, under the same token.
+  if (source === "lever" && response.status === 404) {
+    response = await httpFetch(PROBES.lever(token).replace("//api.lever.co/", "//api.eu.lever.co/"), {
+      timeoutMs: 10_000,
+      retries: 0,
+    });
+  }
   if (!response.ok) return null;
   const answer: unknown = await response.json();
   // BambooHR names the array "result". An empty board still resolves: the company is not hiring today.
