@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.15
+
+### Patch Changes
+
+- [#220](https://github.com/elearningplugins/briansjobsearch-mcp/pull/220) [`db1429e`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/db1429ee3874c62cc11550b992750c965563c6f1) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix the e6774e0 launch QA findings. A development allowance, stipend, reimbursement or bonus is no longer reported as salary. "Pune, IN" and other known Indian cities read as India rather than Indiana, and Workday's stated requisition country now outranks a two-letter guess. Verified links take the catalog's employer name when the platform gives none or only its board ID (ADP, "bjakcareer"), and escaped descriptions no longer show "&amp;". One Oracle requisition under several site names, or one Workday posting under a differently cased site name, is now one row. GoHire postings past their stated expiry are left out and the rest are dated from their pages. Titles from another engineering discipline and postings without the requested skills rank lower. Reports label an estimated date "date estimated" instead of "date unknown". Learned-board exports skip case variants of shipped boards, and the CLI refuses an empty item in a comma-separated list.
+
+- [#221](https://github.com/elearningplugins/briansjobsearch-mcp/pull/221) [`932e49d`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/932e49d8f405764f3b2dd63675a0a2aed02313bc) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix the sixth staff review's findings. US towns named after foreign cities (Dublin, OH; Paris, TX; Athens, GA) are American again, so a location search no longer drops them as abroad, while Pune, IN and other Indian cities still read as India. GoHire and Breezy dates read from a posting page keep day precision, so a day-only date is medium confidence and cannot pass a window under 24 hours. Wellfound reports every matching posting it found, says when some were cut before verification, and marks its sweep leg capped. Every sweep leg now applies the caller's `widen_roles` and `role_breadth`, so "near" leaves hardware test roles out on Wellfound and the cross-company indexes as it does on the catalog, and a full sweep widens at the requested breadth. The sweep stream indexes each posting's stated id, so a second link to one requisition is a duplicate however the links arrive. A sweep polled after it expired is reported as expired rather than unknown.
+
 ## 0.4.14
 
 ### Patch Changes
