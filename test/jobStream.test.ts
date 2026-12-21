@@ -83,9 +83,13 @@ test("a posting that gains a fuzzy key does not open a second slot", () => {
   assert.equal(stream.jobs.length, 1);
 });
 
-test("a job is keyed by its URL, and by company+title+location when it has them", () => {
-  assert.deepEqual(jobKeys(job({ company: "", title: "" })).length, 1);
-  assert.deepEqual(jobKeys(job()).length, 2);
+test("a job is keyed by its URL, by company+title+location when it has them, and by the posting id its URL states", () => {
+  assert.deepEqual(jobKeys(job({ company: "", title: "" })), [
+    "url:https://boards.greenhouse.io/acme/jobs/1",
+    "id:greenhouse:1",
+  ]);
+  assert.equal(jobKeys(job()).length, 3);
+  assert.equal(jobKeys(job({ apply_url: "https://example.com/careers" })).length, 2);
 });
 
 // Cursor semantics: a caller polling must never receive one opening twice.
@@ -378,8 +382,10 @@ test("the stream keeps non-Latin postings at different employers in their own sl
   stream.add(job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/3" }));
   stream.add(job({ company: "***", title: "???", apply_url: "https://jobs.lever.co/b/4" }));
   assert.equal(stream.jobs.length, 4);
+  // No label key for a name with no letters; the URL and its stated id are the only keys.
   assert.deepEqual(jobKeys(job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/3" })), [
     "url:https://jobs.lever.co/a/3",
+    "id:jobs.lever.co/a:3",
   ]);
 });
 

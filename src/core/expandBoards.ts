@@ -709,7 +709,13 @@ export function goHirePageDate(html: string, url: string): string | null {
   const ld = parseJobPostingJsonLd(html, [url]);
   const until = ld?.validThrough ? Date.parse(ld.validThrough) : Number.NaN;
   if (Number.isFinite(until) && until < Date.now()) return GOHIRE_EXPIRED;
-  return isoDate(ld?.datePosted);
+  return ldPostedDate(html, url);
+}
+
+/** A page's schema.org datePosted, kept as a bare day when the page states no time, so a day is never read as a timestamp. */
+export function ldPostedDate(html: string, url: string): string | null {
+  const stated = parseJobPostingJsonLd(html, [url])?.datePosted;
+  return isDayOnly(stated) ? String(stated).trim() : isoDate(stated);
 }
 
 async function datesFromDetailPages<T>(
@@ -3156,13 +3162,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       );
       const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
       try {
-        const looked = await datesFromDetailPages(
-          toDate,
-          (p) => p.apply_url,
-          (html, url) => isoDate(parseJobPostingJsonLd(html, [url])?.datePosted),
-        );
+        const looked = await datesFromDetailPages(toDate, (p) => p.apply_url, ldPostedDate);
         toDate.forEach((posting, i) => {
           posting.posted_at = looked[i]!.date;
+          posting.dayResolutionOnly = isDayOnly(looked[i]!.date);
           posting.date_refused = looked[i]!.refused;
           posting.date_skipped = false;
         });
@@ -3194,7 +3197,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         wanted.forEach((posting, i) => {
           const date = looked[i]!.date;
           if (date === GOHIRE_EXPIRED) expired.add(posting);
-          else posting.posted_at = date;
+          else {
+            posting.posted_at = date;
+            posting.dayResolutionOnly = isDayOnly(date);
+          }
         });
         if (expired.size) row.postings = row.postings.filter((p) => !expired.has(p));
       } catch (error) {

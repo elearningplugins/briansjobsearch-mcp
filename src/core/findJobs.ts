@@ -176,7 +176,7 @@ async function runPipeline(
   // The indexes and the catalog keep the newest matches and know nothing of place or level, so a search naming either reads deeper before ranking.
   const legLimit = Math.max(limit * 2, input.location?.trim() || input.seniority ? 200 : 50);
 
-  const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles) : roles;
+  const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles, input.role_breadth) : roles;
 
   // --- cross-company indexes ------------------------------------------------
 

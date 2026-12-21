@@ -883,7 +883,7 @@ function parseLocationSegment(original: string): ParsedLocation {
     if (country === "United States" && US_STATES.has(mid)) {
       region = US_STATES.get(mid)!;
       parts.pop();
-    } else if (!country && US_STATES.has(mid) && parts.length === 2 && foreignCity(parts[0]!) === null) {
+    } else if (!country && US_STATES.has(mid) && parts.length === 2) {
       // "Austin, TX" with no country: American convention, and the state is the tell.
       region = US_STATES.get(mid)!;
       country = "United States";
@@ -912,12 +912,6 @@ function parseLocationSegment(original: string): ParsedLocation {
     [city, country === "United States" ? region : null, country].filter(Boolean).join(", ") ||
     (remote ? "Remote" : original);
   return { raw: original, city, region, country, remote, display, flag: flagFor(country) };
-}
-
-/** The country of a city known to lie outside the United States, or null. */
-function foreignCity(name: string): string | null {
-  const known = CITY_COUNTRIES.get((CITY_ALIASES.get(name.toLowerCase()) ?? name).toLowerCase());
-  return known && known !== "United States" ? known : null;
 }
 
 export function parseLocation(raw: string | null | undefined): ParsedLocation {

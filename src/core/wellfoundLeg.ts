@@ -30,6 +30,8 @@ export interface WellfoundLegInput {
   remote?: boolean;
   /** How widely titles match, as for every other source. Default broad. */
   role_breadth?: RoleBreadth;
+  /** False matches the roles as given, in discovery and in the final title check alike. */
+  widen_roles?: boolean;
   limit?: number;
   /** Browse pages to read. Omitted means the module's own cap of twelve. */
   max_pages?: number;
@@ -131,6 +133,8 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
       roles: input.roles,
       location: input.location,
       limit: input.limit ?? WELLFOUND_LEG_URL_CAP,
+      widen_roles: input.widen_roles,
+      role_breadth: input.role_breadth,
       max_pages: input.max_pages,
       budget_ms: input.budget_ms,
     });
@@ -180,9 +184,11 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
 
   const cap = Math.max(1, Math.min(input.verify_cap ?? WELLFOUND_LEG_URL_CAP, WELLFOUND_LEG_URL_CAP));
   const urls = discovered.urls.slice(0, cap);
-  if (discovered.urls.length > urls.length) {
+  // Counted before discovery's own limit, so postings it cut are reported rather than lost.
+  const matched = Math.max(discovered.matched ?? 0, discovered.urls.length);
+  if (matched > urls.length) {
     warnings.push(
-      `Wellfound discovery found ${discovered.urls.length} postings and this run verified the first ${urls.length}. ` +
+      `Wellfound discovery found ${matched} postings and this run verified the first ${urls.length}. ` +
         "Run a full sweep, or call verify_jobs on the rest, to see the remainder.",
     );
   }
@@ -205,7 +211,7 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
     const allBlocked = missed > 0 && missed >= urls.length;
     const refused = new Set(verified.meta.unverified_urls);
     // A browse page's link names only a rough role, so each verified title meets the same title rule as every other source.
-    const titles = widenRoles(input.roles, input.role_breadth ?? "broad");
+    const titles = input.widen_roles === false ? input.roles : widenRoles(input.roles, input.role_breadth ?? "broad");
     const titled = verified.jobs.filter((job) => titleMatches(job.title, titles));
     if (titled.length < verified.jobs.length) {
       warnings.push(
@@ -243,7 +249,7 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
         planned: discovered.planned,
         read: discovered.pages.length,
         stopped: discovered.stopped,
-        urls_found: discovered.urls.length,
+        urls_found: matched,
         urls_verified: urls.length,
         unverified_live: unverifiedCount,
         unverified_urls: kept.filter((job) => refused.has(job.apply_url)).map((job) => job.apply_url),

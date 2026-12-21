@@ -79,9 +79,17 @@ function isExpired(record: SweepRecord, now = Date.now()): boolean {
   return now - end > SWEEP_TTL_MS;
 }
 
-function purgeExpired(sweeps: Map<string, SweepRecord>, now = Date.now()): void {
+/** Expired sweep ids remembered after their records go, so a late poll hears "expired" rather than "unknown". */
+const RECENTLY_EXPIRED_MAX = 1_000;
+
+function purgeExpired(sweeps: Map<string, SweepRecord>, expired?: Set<string>, now = Date.now()): void {
   for (const [id, record] of sweeps) {
-    if (isExpired(record, now)) sweeps.delete(id);
+    if (!isExpired(record, now)) continue;
+    sweeps.delete(id);
+    if (!expired) continue;
+    expired.add(id);
+    // Oldest first out, so the memory stays bounded however long the server runs.
+    if (expired.size > RECENTLY_EXPIRED_MAX) expired.delete(expired.values().next().value!);
   }
 }
 
@@ -148,6 +156,7 @@ function envBurst(): number {
 /** Process-local sweep storage (stdio today; replaceable for Tier 2 hosted). */
 export class InMemorySweepStore {
   private readonly sweeps = new Map<string, SweepRecord>();
+  private readonly expiredIds = new Set<string>();
   private readonly startBurst: number;
   private readonly startRefillMs: number;
   private startTokens: number;
@@ -174,7 +183,7 @@ export class InMemorySweepStore {
   }
 
   findEquivalentRunning(input: CatalogSweepInput): SweepHandle | null {
-    purgeExpired(this.sweeps);
+    purgeExpired(this.sweeps, this.expiredIds);
     const key = sweepInputKey(input);
     for (const record of this.sweeps.values()) {
       if (record.status === "running" && sweepInputKey(record.input) === key) {
@@ -185,7 +194,7 @@ export class InMemorySweepStore {
   }
 
   start(input: CatalogSweepInput, run: SweepRunner): SweepHandle {
-    purgeExpired(this.sweeps);
+    purgeExpired(this.sweeps, this.expiredIds);
     if (!input.roles.length) {
       return {
         id: "",
@@ -311,18 +320,14 @@ export class InMemorySweepStore {
   }
 
   lookup(id: string, opts: SweepLookupOptions = {}): SweepLookup {
-    purgeExpired(this.sweeps);
+    purgeExpired(this.sweeps, this.expiredIds);
     const record = this.sweeps.get(id);
-    if (!record) return { kind: "missing" };
-    if (isExpired(record)) {
-      this.sweeps.delete(id);
-      return { kind: "expired" };
-    }
+    if (!record) return this.expiredIds.has(id) ? { kind: "expired" } : { kind: "missing" };
     return { kind: "found", view: toView(record, opts) };
   }
 
   list(): SweepView[] {
-    purgeExpired(this.sweeps);
+    purgeExpired(this.sweeps, this.expiredIds);
     return [...this.sweeps.values()].sort((a, b) => b.started_at - a.started_at).map((r) => toView(r));
   }
 

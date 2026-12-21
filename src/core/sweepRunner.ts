@@ -104,6 +104,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
             exclude: input.exclude,
             remote: input.remote,
             widen_roles: input.widen_roles ?? false,
+            role_breadth: input.role_breadth,
             limit: 200,
             // The stream keeps separate requisitions apart, so the index must hand each one over.
             group_requisitions: false,
@@ -159,19 +160,24 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
           freshness_hours: input.freshness_hours,
           exclude: input.exclude,
           remote: input.remote,
+          // The same title rule as the other legs: the roles as given unless the caller asked to widen, then at the breadth asked for.
+          widen_roles: input.widen_roles ?? false,
+          role_breadth: input.role_breadth,
         }),
       );
       for (const job of wellfound.jobs) onJob(job);
       for (const warning of wellfound.warnings) onWarning?.(warning);
       // Failed when no browse page answered at all, capped when some did not: "complete" on a silent outage is exactly the ambiguity the lifecycle exists to remove.
       const wellfoundBounded = wellfound.meta.read < wellfound.meta.planned;
+      const wellfoundCut = wellfound.meta.urls_found > wellfound.meta.urls_verified;
       const wellfoundState = wellfound.meta.failed
         ? "failed"
         : wellfound.meta.rate_limited ||
             wellfound.meta.refused > 0 ||
             wellfound.meta.unverified_live > 0 ||
             wellfound.meta.unreachable > 0 ||
-            wellfoundBounded
+            wellfoundBounded ||
+            wellfoundCut
           ? "capped"
           : "complete";
       leg("wellfound-roles", {
@@ -202,7 +208,11 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
                     ? {
                         detail: `read ${wellfound.meta.read} of ${wellfound.meta.planned} browse pages before its bound`,
                       }
-                    : {}),
+                    : wellfoundCut
+                      ? {
+                          detail: `verified ${wellfound.meta.urls_verified} of ${wellfound.meta.urls_found} matching Wellfound postings; the rest were cut by its limit`,
+                        }
+                      : {}),
       });
     }
 
@@ -265,7 +275,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
 }
 
 export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput {
-  const roles = searchRolesForFullSweep(normalizeRoles(input.roles));
+  const roles = searchRolesForFullSweep(normalizeRoles(input.roles), input.role_breadth);
   const sources = normalizeSources(input.sources);
   const sweep: CatalogSweepInput = {
     roles,
@@ -280,7 +290,7 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
     freshness_hours: input.freshness_hours ?? 24,
     exclude: input.exclude,
     remote: input.remote,
-    role_breadth: "broad",
+    role_breadth: input.role_breadth ?? "broad",
     widen_roles: false,
     exhaustive: true,
     concurrency: 8,
