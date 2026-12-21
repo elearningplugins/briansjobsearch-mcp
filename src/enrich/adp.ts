@@ -43,6 +43,8 @@ export async function enrichAdp(url: string): Promise<EnrichedFields | null> {
   if (!response.ok) return null;
   const record = (await response.json()) as AdpRequisition;
   if (!record?.requisitionTitle?.trim()) return null;
+  // A record for another requisition says nothing about this one, so its title, date and liveness are never borrowed.
+  if (record.itemID?.trim() !== ids.jobId) return null;
 
   const posting = adpPosting(record, ids.cid);
   const place = record.requisitionLocations?.[0]?.address;

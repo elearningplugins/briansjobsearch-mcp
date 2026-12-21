@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { httpText } from "./http.js";
 import { jobId } from "./normalize.js";
 import { dedupe } from "./dedupe.js";
@@ -124,20 +125,16 @@ interface CareerPosting {
 function careerPostings(html: string, pageUrl: string): CareerPosting[] {
   const out: CareerPosting[] = [];
   const seen = new Set<string>();
+  const stated = parseJobPostingsJsonLd(html)
+    .filter((posting) => posting?.title)
+    .map((posting) => ({ posting, url: statedUrl(posting.url, pageUrl) }));
+  // A link several postings on the page share is a landing page, not any one posting's own address.
+  const uses = new Map<string, number>();
+  for (const { url } of stated) if (url) uses.set(jobId(url), (uses.get(jobId(url)) ?? 0) + 1);
 
-  for (const posting of parseJobPostingsJsonLd(html)) {
-    if (!posting?.title) continue;
-
-    let applyUrl = pageUrl;
-    let ownUrl = false;
-    if (typeof posting.url === "string" && posting.url.trim()) {
-      try {
-        applyUrl = new URL(posting.url, pageUrl).toString();
-        ownUrl = true;
-      } catch {
-        // A malformed url in the markup is not a reason to lose the posting; the page it was found on is still where a person can apply.
-      }
-    }
+  for (const { posting, url } of stated) {
+    const applyUrl = url ?? pageUrl;
+    const ownUrl = url !== null && uses.get(jobId(url)) === 1;
 
     const stamp = typeof posting.datePosted === "string" ? Date.parse(posting.datePosted) : Number.NaN;
     const dayOnly = isDayOnly(posting.datePosted);
@@ -150,7 +147,7 @@ function careerPostings(html: string, pageUrl: string): CareerPosting[] {
     const title = decodeEntities(String(posting.title));
     const posted_at = Number.isNaN(stamp) ? null : new Date(stamp).toISOString().slice(0, dayOnly ? 10 : undefined);
     // Postings that share the page's link are told apart by what each states, so three openings on one page stay three.
-    const identity = ownUrl ? applyUrl : `${applyUrl}#${title}|${location}|${posted_at ?? ""}`;
+    const identity = ownUrl ? jobId(applyUrl) : `${jobId(applyUrl)}#${title}|${location}|${posted_at ?? ""}`;
     if (seen.has(identity)) continue;
     seen.add(identity);
 
@@ -158,7 +155,8 @@ function careerPostings(html: string, pageUrl: string): CareerPosting[] {
       ownUrl,
       expires: typeof posting.validThrough === "string" ? Date.parse(posting.validThrough) : Number.NaN,
       job: {
-        id: jobId(identity),
+        // Hashed whole, since a job id ignores a link's fragment and three postings on one page would share one id.
+        id: ownUrl ? identity : createHash("sha256").update(identity).digest("hex").slice(0, 16),
         // JSON-LD is embedded in HTML and routinely carries entities with it.
         title,
         company: decodeEntities(String(company ?? "")),
@@ -177,6 +175,17 @@ function careerPostings(html: string, pageUrl: string): CareerPosting[] {
     });
   }
   return out;
+}
+
+/** The posting's stated link resolved against the page, or null when it states none or one that cannot be read. */
+function statedUrl(url: unknown, pageUrl: string): string | null {
+  if (typeof url !== "string" || !url.trim()) return null;
+  try {
+    return new URL(url, pageUrl).toString();
+  } catch {
+    // A malformed url in the markup is not a reason to lose the posting; the page it was found on is still where a person can apply.
+    return null;
+  }
 }
 
 /** Every posting a careers page states, as jobs, one per requisition. */

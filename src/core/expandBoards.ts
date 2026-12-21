@@ -1541,24 +1541,66 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/**
- * ADP. The token is the `cid` UUID its career pages carry.
- *
- * The public career-centre endpoint the page itself calls returns requisitions
- * with a real `postDate`, which is what makes ADP usable here — its careers
- * page renders nothing without JavaScript, so nothing could be read from it
- * directly. It is also the largest ATS in the dataset by company count.
- */
+/** ADP. The token is the `cid` UUID its career pages carry; the public career-centre API the page itself calls returns each requisition with its postDate. */
 async function fetchAdp(token: string): Promise<RawPosting[] | null> {
-  const response = await httpFetch(`${ADP_API}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`, {
-    headers: { accept: "application/json" },
-    timeoutMs: 25_000,
-    retries: 1,
-  });
-  if (!response.ok) return null;
-  const body = (await response.json()) as { jobRequisitions?: AdpRequisition[] };
-  return (body.jobRequisitions ?? []).map((job) => adpPosting(job, token));
+  const seen = new Map<string, AdpRequisition>();
+  let total = 0;
+  let skip = 1;
+  let shortBy = "";
+  let throttled = false;
+  for (let page = 0; ; page++) {
+    if (page >= ADP_MAX_PAGES) {
+      shortBy = `stopped after ${ADP_MAX_PAGES} pages`;
+      break;
+    }
+    // ADP serves at most 20 rows a page; $skip is the 1-based position of the first one.
+    const query = `cid=${encodeURIComponent(token)}&$top=100${skip > 1 ? `&$skip=${skip}` : ""}`;
+    let response: Response;
+    try {
+      response = await httpFetch(`${ADP_API}/job-requisitions?${query}`, {
+        headers: { accept: "application/json" },
+        timeoutMs: 25_000,
+        retries: 1,
+      });
+    } catch (error) {
+      if (!page || isAbortError(error)) throw error;
+      // A rate limit is ADP asking for a pause, so a sweep comes back for the rest of the board.
+      throttled = error instanceof RateLimitedError;
+      shortBy = "a later page failed";
+      break;
+    }
+    if (!response.ok) {
+      if (!page) return null;
+      shortBy = `a later page answered ${response.status}`;
+      break;
+    }
+    const body = (await response.json()) as {
+      jobRequisitions?: AdpRequisition[];
+      meta?: { startSequence?: number; totalNumber?: number };
+    };
+    const rows = body.jobRequisitions ?? [];
+    const stated = Number(body.meta?.totalNumber);
+    if (Number.isFinite(stated) && stated > total) total = stated;
+    const before = seen.size;
+    for (const job of rows) seen.set(job.itemID ?? `row-${seen.size}`, job);
+    if (seen.size >= total) break;
+    // An empty or repeated page means ADP will not hand over the rest, which is a short read, never the end of the board.
+    if (!rows.length || seen.size === before) {
+      shortBy = "ADP stopped returning new postings";
+      break;
+    }
+    const start = Number(body.meta?.startSequence);
+    skip = (Number.isFinite(start) && start > 0 ? start : skip) + rows.length;
+  }
+  const postings = [...seen.values()].map((job) => adpPosting(job, token));
+  if (throttled) throttledReads.add(postings);
+  return shortBy
+    ? partialRead(postings, `${shortBy}; read ${postings.length} of the ${total} postings ADP reports`)
+    : postings;
 }
+
+/** Pages read from one ADP board before the read is called partial: 50 pages of 20 is 1,000 postings. */
+const ADP_MAX_PAGES = 50;
 
 /** ADP's public career-centre API, which the career page itself calls for its list and for each requisition. */
 export const ADP_API = "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1";
@@ -2851,6 +2893,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const dateSkipped = new Set<string>();
   // Matching postings an include_undated: false caller loses only because their date could not be read here, counted so the cut is never silent.
   const unreadDatesDropped = { refused: 0, skipped: 0 };
+  // Matching postings dated only to a day, left out of a window shorter than a day, counted so the cut is never silent.
+  let dayOnlyCut = 0;
 
   /** Records dropped because a required field was not text; reported, never silent. */
   let malformed = 0;
@@ -3077,6 +3121,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
     for (const posting of postings) {
       if (!posting.apply_url || !posting.title) continue;
+      let dayTooCoarse = false;
       const stamp = posting.posted_at ? Date.parse(posting.posted_at) : Number.NaN;
       const undated = Number.isNaN(stamp);
       // Republished before the window opened means first posted before it too, so no page read is needed to rule it out.
@@ -3098,7 +3143,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             (roles.length > 0 && titleMatches(posting.title, roles)) ||
             (keywords.length > 0 && mentionsAny(posting, keywords));
           // Counted only when the date was all that kept it out, so an excluded or wrong-arrangement posting is never reported as lost to the date limit.
-          const lowered = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
+          const lowered = `${posting.title} ${boardCompany(posting.company, board)} ${posting.snippet}`.toLowerCase();
           const excluded = excludes.some((term) => lowered.includes(term.toLowerCase()));
           const remote = remoteForWorkplace(
             posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`),
@@ -3122,7 +3167,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         // discard a genuinely same-day posting exactly when it is freshest.
         const futureSlack = posting.dayResolutionOnly ? MAX_DAY_RESOLUTION_SKEW_MS : 3_600_000;
         if (stamp > now + futureSlack) continue;
-        fresh++;
+        // A bare day cannot show it falls inside a window shorter than a day, the rule verify_jobs and the report apply.
+        dayTooCoarse = Boolean(posting.dayResolutionOnly) && freshnessHours < 24;
+        if (!dayTooCoarse) fresh++;
       }
 
       // Roles match titles; keywords match the text as well. Either is enough.
@@ -3131,7 +3178,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         const byKeyword = keywords.length > 0 && mentionsAny(posting, keywords);
         if (!byRole && !byKeyword) continue;
       }
-      const haystack = `${posting.title} ${posting.company} ${posting.snippet}`.toLowerCase();
+      // Matched against the name the caller will see, so an employer the catalog names is excluded by that name.
+      const company = boardCompany(posting.company, board);
+      const haystack = `${posting.title} ${company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
       // A platform that states the arrangement is believed; otherwise the
       // location and title are read, and silence stays silent.
@@ -3157,11 +3206,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // plata.careers, sentinelone.com — and every one of them lost its pay,
       // because a board that cannot be named cannot be asked. We already know
       // the board here: it is the one we just read.
+      if (dayTooCoarse) {
+        dayOnlyCut++;
+        continue;
+      }
       boardOfJob.set(posting.apply_url, board);
       const resultJob: Job = {
         id: jobId(posting.apply_url),
         title: posting.title,
-        company: boardCompany(posting.company, board),
+        company,
         location: posting.location,
         remote,
         workplace,
@@ -3387,6 +3440,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(
       `${skippedDates.length} posting(s) on ${platforms.join(", ")} are undated because the reader's per-board limit of ${MAX_RIPPLING_DATE_LOOKUPS} date lookups ran out before their page was read. ` +
         "Narrow roles further, or run verify_jobs on the ones you want. Do not describe them as new.",
+    );
+  }
+  if (dayOnlyCut) {
+    warnings.push(
+      `Left out ${dayOnlyCut} matching posting(s) dated only to the day, which cannot show they are inside the ${freshnessHours}-hour window; pass freshness_hours: 24 or more to see them.`,
     );
   }
   if (unreadDatesDropped.refused || unreadDatesDropped.skipped) {
