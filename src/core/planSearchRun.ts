@@ -1,5 +1,6 @@
 import { buildSearchPlan, type SearchPlan } from "./searchPlan.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
+import { adjacentRoles } from "./roleSynonyms.js";
 import { normalizeRoles } from "./normalize.js";
 import { resolveSources } from "./queries.js";
 import { selectRoutes, sourceSelectionWarnings } from "./routeRegistry.js";
@@ -66,7 +67,11 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   }
   const fullSweep = planSearchFullSweep(normalized);
   const searchRoles = fullSweep ? searchRolesForFullSweep(roles, normalized.role_breadth) : roles;
-  const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
+  // Suggestions come from the caller's own roles at their breadth, once, so they name exactly what the sweep widens to; widening the already widened list again reached past a near boundary.
+  const plan = {
+    ...buildSearchPlan({ ...normalized, roles: searchRoles }),
+    suggested_adjacent_roles: adjacentRoles(roles, normalized.role_breadth ?? "broad"),
+  };
 
   if (!roles.length) {
     return fitted({

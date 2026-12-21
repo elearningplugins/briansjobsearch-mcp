@@ -347,7 +347,7 @@ function buildFullPlan(input: FindJobsInput): SearchPlan {
         "Send what expand_boards returns, plus any URLs for platforms it could not expand, to verify_jobs " +
         "for liveness and dedupe. Then render_report to produce the HTML report for the user.",
     },
-    suggested_adjacent_roles: adjacentRoles(input.roles ?? []),
+    suggested_adjacent_roles: adjacentRoles(input.roles ?? [], input.role_breadth ?? "broad"),
     instructions: {
       target_results: input.limit ?? 25,
       freshness_hours: freshnessHours,

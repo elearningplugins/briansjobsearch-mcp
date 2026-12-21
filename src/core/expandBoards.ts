@@ -9,7 +9,7 @@ import { BlockedError, httpFetch, httpText, isAbortError, mapLimit, RateLimitedE
 import { jobId } from "./normalize.js";
 import { decodeEntities } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
-import { parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
+import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
@@ -200,6 +200,8 @@ export interface BoardRef {
   token: string;
   /** The employer the catalog records for this board, when the board came from it. */
   name?: string;
+  /** "eu" when a link or a resolution showed the board is on Lever's EU instance; a board without it tries the global instance first, then the EU one. */
+  region?: "eu";
 }
 
 export interface ExpandBoardsInput {
@@ -384,7 +386,10 @@ export function boardFromUrl(url: string): BoardRef | null {
     }
     return null;
   }
-  if (host.endsWith("lever.co")) return token ? { source: "lever", token } : null;
+  if (host.endsWith("lever.co")) {
+    if (!token) return null;
+    return /(^|\.)eu\.lever\.co$/.test(host) ? { source: "lever", token, region: "eu" } : { source: "lever", token };
+  }
   if (host.endsWith("ashbyhq.com")) {
     // Ashby's API URL names the board after /job-board/; read as a board page it made a 404 board, "posting-api".
     if (host === "api.ashbyhq.com") {
@@ -925,12 +930,17 @@ export function mentionsAny(posting: { title: string; text?: string }, terms: st
  * `lists` carries the requirements and stack, which is exactly where a skill is
  * named, so it is folded in rather than left out with the prose.
  */
-async function fetchLever(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+async function fetchLever(
+  token: string,
+  _roles?: string[],
+  wantText = false,
+  region?: BoardRef["region"],
+): Promise<RawPosting[] | null> {
   const read = (api: string) =>
     httpFetch(`https://${api}/v0/postings/${encodeURIComponent(token)}?mode=json`, { timeoutMs: 20_000, retries: 1 });
-  let response = await read("api.lever.co");
-  // An EU customer's board is only on the EU instance, under the same token, so the global API's 404 is not the end of it.
-  if (response.status === 404) response = await read("api.eu.lever.co");
+  // A board known to be on the EU instance is read there alone; any other tries the global API, then the EU one, whatever the global one answered.
+  let response = await read(region === "eu" ? "api.eu.lever.co" : "api.lever.co");
+  if (!response.ok && !region) response = await read("api.eu.lever.co");
   if (!response.ok) return null;
   const body = (await response.json()) as Array<{
     text?: string;
@@ -1004,7 +1014,8 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
         title: (job.title ?? "").trim(),
         company: companyFromToken(token),
         location: job.location ?? "",
-        posted_at: job.publishedAt ?? null,
+        // A bare day is kept as a day, so it can never pass a window shorter than one.
+        ...postedDate(job.publishedAt),
         apply_url: job.jobUrl ?? job.applyUrl ?? "",
         snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
         text: wantText ? plainText(job.descriptionPlain ?? "") : undefined,
@@ -1652,14 +1663,15 @@ async function fetchJobvite(
       // A posting whose own page is gone is closed, whatever the board listing still says.
       if (page.status === 404 || page.status === 410) return null;
       const body = page.ok ? await page.text() : "";
-      const ld = body.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1];
-      const title = body.match(/"title"\s*:\s*"([^"]+)"/)?.[1] ?? listedTitle;
-      const location = body.match(/"addressLocality"\s*:\s*"([^"]+)"/)?.[1] ?? "";
+      // The record for this posting, chosen as verify_jobs chooses it, so a page that also carries another job's markup never lends this one its title or date.
+      const ld = parseJobPostingJsonLd(body, [url, page.url].filter(Boolean), listedTitle || undefined);
+      const title = (typeof ld?.title === "string" && ld.title.trim()) || listedTitle;
+      const location = locationText(ld?.jobLocation);
       return {
         title,
         company: companyFromToken(token),
         location,
-        ...postedDate(ld),
+        ...postedDate(ld?.datePosted),
         apply_url: url,
         snippet: "",
         remote: /remote/i.test(`${location} ${title}`),
@@ -2666,7 +2678,7 @@ const FETCHERS: Record<
   (token: string, roles?: string[], wantText?: boolean, keywords?: string[]) => Promise<RawPosting[] | null>
 > = {
   greenhouse: fetchGreenhouse,
-  lever: fetchLever,
+  lever: (token, roles, wantText) => fetchLever(token, roles, wantText),
   ashby: fetchAshby,
   smartrecruiters: fetchSmartRecruiters,
   breezy: fetchBreezy,
@@ -2915,7 +2927,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const toResolve = [...(input.companies ?? []), ...embedded];
   if (toResolve.length) {
     const resolved = await resolveBoards(toResolve);
-    named = resolved.boards.map(({ source, token }) => ({ source, token }));
+    named = resolved.boards.map(({ source, token, region }) => ({ source, token, ...(region ? { region } : {}) }));
     // An embedded-board guess that does not resolve is not worth reporting: the
     // caller never named that company, and the URL it came from is still
     // covered by whatever else the search returned.
@@ -2962,7 +2974,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const addBoard = (ref: BoardRef) => {
     const key = `${ref.source}:${ref.token}`;
     const name = ref.name?.trim() || byKey.get(key)?.name?.trim() || catalogName(ref.source, ref.token);
-    byKey.set(key, name ? { ...ref, name } : ref);
+    // A Lever region a link stated outlives a later mention of the same board that did not state one.
+    const region = ref.region ?? byKey.get(key)?.region;
+    byKey.set(key, { ...ref, ...(name ? { name } : {}), ...(region ? { region } : {}) });
   };
   for (const board of named) addBoard(board);
   for (const ref of input.boards ?? []) addBoard(ref);
@@ -3075,7 +3089,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
      * empty answer. Measured on GitLab's board, all 33 "Kubernetes" matches
      * disappeared this way.
      */
-    const baseKey = `${board.source}:${board.token}`;
+    const baseKey = board.region ? `${board.source}:${board.region}:${board.token}` : `${board.source}:${board.token}`;
     // A reader that spends its requests on the caller's titles returns a different read for different titles, so the titles are part of what it cached.
     const readKey =
       ROLE_SHAPED_READS.has(board.source) && (roles.length || keywords.length)
@@ -3100,7 +3114,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       return { board, postings: [] as RawPosting[], reachable: false };
     }
     try {
-      const read = await FETCHERS[board.source](board.token, roles, fetchText, keywords);
+      const read =
+        board.source === "lever"
+          ? await fetchLever(board.token, roles, fetchText, board.region)
+          : await FETCHERS[board.source](board.token, roles, fetchText, keywords);
       const shortBy = read ? partialReads.get(read) : undefined;
       // A caller that goes back for rate-limited boards is told of this one that way; its retry settles whether the board stays partial.
       if (read && throttledReads.has(read) && input.onThrottled) {
@@ -3322,7 +3339,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // caller is never told those openings existed. They come back with
       // posted_at null and low confidence, and the report keeps them in their
       // own collapsed section, so nothing here claims a date it does not have.
-      if (undated && input.include_undated === false) {
+      // A Workday posting the list leaves undated still gets its detail page read later, so the strict decision waits for that.
+      if (undated && input.include_undated === false && board.source !== "workday") {
         if (posting.date_refused || posting.date_skipped) {
           const wanted =
             (!roles.length && !keywords.length) ||
@@ -3335,8 +3353,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`),
             posting.remote ?? /remote/i.test(`${posting.location} ${posting.title}`),
           );
-          const wrongPlace =
-            board.source !== "workday" && ((input.remote === false && remote) || (input.remote === true && !remote));
+          const wrongPlace = (input.remote === false && remote) || (input.remote === true && !remote);
           if (wanted && !excluded && !wrongPlace) unreadDatesDropped[posting.date_refused ? "refused" : "skipped"]++;
         }
         continue;
@@ -3581,8 +3598,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         job.freshness_confidence = "low";
         estimatedWorkday++;
       }
-      // A date the board gave already passed the window; only one its detail page replaced needs checking again.
-      if (job.source === "workday" ? dated.has(job) && !inWindow(job) : !inWindow(job)) excludedByDate++;
+      // A date the board gave already passed the window; only one its detail page replaced needs checking again, and a strict caller loses one neither page dated.
+      const outOfWindow =
+        job.source === "workday"
+          ? dated.has(job)
+            ? !inWindow(job)
+            : !job.posted_at && input.include_undated === false
+          : !inWindow(job);
+      if (outOfWindow) excludedByDate++;
       else if (input.remote !== undefined && job.remote !== input.remote) excludedByWorkplace++;
       else returned.push(job);
     }
