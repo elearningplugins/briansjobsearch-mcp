@@ -26,7 +26,16 @@ import { renderReport, snapWindow } from "../report/html.js";
 import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
-import { checkFlags, checkPositionals, CliUsageError, numberFlag, parseArgs, stringFlag, type Flags } from "./args.js";
+import {
+  checkFlags,
+  checkPositionals,
+  CliUsageError,
+  numberFlag,
+  parseArgs,
+  splitList,
+  stringFlag,
+  type Flags,
+} from "./args.js";
 import { expandInputFromFlags, remoteFlag } from "./inputs.js";
 
 const USAGE = `bjs — Brian's Job Search, from the command line
@@ -117,18 +126,10 @@ Environment:
   BJS_LOG_LEVEL    silent|error|warn|info|debug. Logs go to stderr.
 `;
 
-const list = (value: unknown): string[] | undefined =>
-  typeof value === "string"
-    ? value
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : undefined;
-
 const SENIORITY = ["intern", "junior", "mid", "senior", "lead", "staff", "director"] as const;
 
 function inputFromFlags(flags: Flags): FindJobsInput {
-  const roles = list(flags.roles);
+  const roles = splitList(flags.roles, "roles");
   if (!roles?.length) throw new CliUsageError("--roles is required");
   const seniority = stringFlag(flags, "seniority");
   if (seniority !== undefined && !(SENIORITY as readonly string[]).includes(seniority)) {
@@ -136,13 +137,13 @@ function inputFromFlags(flags: Flags): FindJobsInput {
   }
   return {
     roles,
-    keywords: list(flags.keywords),
+    keywords: splitList(flags.keywords, "keywords"),
     location: stringFlag(flags, "location"),
     remote: remoteFlag(flags),
     freshness_hours: numberFlag(flags, "freshness", { min: 1, max: 24 * 365, integer: true }),
     seniority: seniority as FindJobsInput["seniority"],
-    sources: list(flags.sources),
-    exclude: list(flags.exclude),
+    sources: splitList(flags.sources, "sources"),
+    exclude: splitList(flags.exclude, "exclude"),
     limit: numberFlag(flags, "limit", { min: 1, max: MAX_LIMIT, integer: true }),
     use_catalog: flags["no-catalog"] ? false : undefined,
     search_budget_ms: numberFlag(flags, "search-budget", { min: 1, max: 3_600_000, integer: true }),
@@ -218,7 +219,7 @@ async function main() {
   checkFlags(command, flags);
   checkPositionals(command, parsed);
   // A mistyped platform otherwise drops out silently, leaving a narrower or empty search that still exits 0.
-  const unknownSources = selectRoutes(list(flags.sources)).unknown;
+  const unknownSources = selectRoutes(splitList(flags.sources, "sources")).unknown;
   if (unknownSources.length) {
     throw new CliUsageError(
       `--sources names ${unknownSources.join(", ")}, which is not a platform; see \`bjs sources\``,
@@ -262,7 +263,7 @@ async function main() {
   }
 
   if (command === "sweep") {
-    const roles = list(flags.roles);
+    const roles = splitList(flags.roles, "roles");
     if (!roles?.length) {
       process.stderr.write("error: sweep needs --roles\n");
       process.exit(2);
@@ -271,7 +272,7 @@ async function main() {
     const result = await catalogSweep(
       {
         roles,
-        sources: list(flags.sources),
+        sources: splitList(flags.sources, "sources"),
         country: typeof flags.country === "string" ? flags.country : undefined,
         industry: typeof flags.industry === "string" ? flags.industry : undefined,
         freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }),
@@ -316,7 +317,7 @@ async function main() {
   }
 
   if (command === "page") {
-    const urls = [...(list(flags.urls) ?? []), ...positionals];
+    const urls = [...(splitList(flags.urls, "urls") ?? []), ...positionals];
     if (!urls.length) {
       process.stderr.write("error: page needs one or more URLs\n");
       process.exit(2);
@@ -324,7 +325,7 @@ async function main() {
     const results = await Promise.all(
       urls.map((u) =>
         expandCareerPage(u, {
-          roles: list(flags.roles),
+          roles: splitList(flags.roles, "roles"),
           freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }) ?? 24 * 365,
           follow: !flags["no-follow"],
           limit: numberFlag(flags, "limit", { min: 1, integer: true }),
@@ -346,7 +347,7 @@ async function main() {
   }
 
   if (command === "scan") {
-    const sites = [...(list(flags.sites) ?? []), ...positionals];
+    const sites = [...(splitList(flags.sites, "sites") ?? []), ...positionals];
     if (!sites.length) {
       process.stderr.write("error: scan needs one or more domains, e.g. `bjs scan numentica.com`\n");
       process.exit(2);
@@ -454,7 +455,7 @@ async function main() {
     }
 
     const filter = {
-      sources: list(flags.sources),
+      sources: splitList(flags.sources, "sources"),
       country: typeof flags.country === "string" ? flags.country : undefined,
       industry: typeof flags.industry === "string" ? flags.industry : undefined,
       limit: numberFlag(flags, "limit", { min: 0, integer: true }),
@@ -505,7 +506,7 @@ async function main() {
   }
 
   if (command === "verify") {
-    const fromFlag = [...(list(flags.urls) ?? []), ...positionals];
+    const fromFlag = [...(splitList(flags.urls, "urls") ?? []), ...positionals];
     // Reading stdin makes `bjs plan ... | your-search | bjs verify` possible.
     const fromStdin =
       fromFlag.length || process.stdin.isTTY
@@ -521,7 +522,7 @@ async function main() {
       freshness_hours: numberFlag(flags, "freshness", { min: 0, integer: true }),
       require_live: flags["no-liveness"] ? false : undefined,
       drop_undated: Boolean(flags["drop-undated"]),
-      exclude: list(flags.exclude),
+      exclude: splitList(flags.exclude, "exclude"),
       limit: numberFlag(flags, "limit", { min: 1, max: 100, integer: true }),
     });
     if (flags.json) {

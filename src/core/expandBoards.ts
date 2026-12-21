@@ -702,6 +702,16 @@ function pagedPostings<T>(read: PagedRead<T>, postings: RawPosting[], platform: 
 const DETAIL_REFUSALS_BEFORE_STOP = 3;
 
 /** Reads each posting's own page for its date, marking refused reads as refused and stopping once the host has refused several in a row without ever answering. */
+const GOHIRE_EXPIRED = "expired";
+
+/** A GoHire posting page's date, or GOHIRE_EXPIRED once its stated expiry has passed. */
+export function goHirePageDate(html: string, url: string): string | null {
+  const ld = parseJobPostingJsonLd(html, [url]);
+  const until = ld?.validThrough ? Date.parse(ld.validThrough) : Number.NaN;
+  if (Number.isFinite(until) && until < Date.now()) return GOHIRE_EXPIRED;
+  return isoDate(ld?.datePosted);
+}
+
 async function datesFromDetailPages<T>(
   items: T[],
   urlOf: (item: T) => string,
@@ -866,8 +876,8 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
 export function plainText(html: string): string {
   // Entities first, then tags: decodeEntities knows the named ones a job
   // posting actually uses, and a bare regex here missed &mdash; entirely.
-  return decodeEntities(html)
-    .replace(/<[^>]+>/g, " ")
+  // Decoded again once the tags are gone: escaped markup such as Greenhouse's and ADP's carries "&amp;amp;" for a plain "&".
+  return decodeEntities(decodeEntities(html).replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -3167,6 +3177,32 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     },
   );
 
+  // GoHire's board page keeps listing postings whose stated expiry has passed, so the matching ones are read from their own pages: expired ones are dropped and the rest dated.
+  await mapLimit(
+    perBoard.filter((row) => row.board.source === "gohire" && row.postings.length),
+    4,
+    async (row) => {
+      const wanted = wantedListings(
+        row.postings.filter((p) => p.apply_url && !p.posted_at),
+        (p) => p.title,
+        roles,
+        keywords,
+      ).slice(0, MAX_RIPPLING_DATE_LOOKUPS);
+      try {
+        const looked = await datesFromDetailPages(wanted, (p) => p.apply_url, goHirePageDate);
+        const expired = new Set<RawPosting>();
+        wanted.forEach((posting, i) => {
+          const date = looked[i]!.date;
+          if (date === GOHIRE_EXPIRED) expired.add(posting);
+          else posting.posted_at = date;
+        });
+        if (expired.size) row.postings = row.postings.filter((p) => !expired.has(p));
+      } catch (error) {
+        if (!isAbortError(error)) throw error;
+      }
+    },
+  );
+
   const jobs: Job[] = [];
   const boardStats: ExpandBoardsResult["meta"]["boards"] = [];
   /** What each board says it is called, where its payload names the employer rather than echoing the token. */
@@ -3748,7 +3784,8 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<Set<Job>> {
       // one as an ISO code. That is a flag for every country at once, rather
       // than a gazetteer entry per city.
       const named = countryFromAlpha2(text(rec(rec(info.jobRequisitionLocation).country).alpha2Code));
-      if (named && job.location && !parseLocation(job.location).country) {
+      // The requisition's own country also outranks a guess, so "Pune, IN" stays in India rather than Indiana.
+      if (named && job.location && parseLocation(job.location).country !== named) {
         job.location = `${job.location}, ${named}`;
       }
       // Pay, from the response already in hand.

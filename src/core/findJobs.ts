@@ -172,7 +172,7 @@ async function runPipeline(
     }
   }
 
-  const fit = searchFit({ roles, location: input.location, seniority: input.seniority });
+  const fit = searchFit({ roles, location: input.location, seniority: input.seniority, keywords: input.keywords });
   // The indexes and the catalog keep the newest matches and know nothing of place or level, so a search naming either reads deeper before ranking.
   const legLimit = Math.max(limit * 2, input.location?.trim() || input.seniority ? 200 : 50);
 
