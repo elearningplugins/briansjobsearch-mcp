@@ -1,6 +1,7 @@
 import { isoDate } from "../core/isoDate.js";
 import { httpFetch } from "../core/http.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
+import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
 /** jobs.lever.co/<company>/<posting-id> */
@@ -66,10 +67,39 @@ export async function enrichLever(url: string): Promise<EnrichedFields | null> {
     freshness_confidence: posting.createdAt ? "high" : "low",
     apply_url: posting.hostedUrl ?? posting.applyUrl ?? url,
     snippet: (posting.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
+    // Read the way the board read reads it, so verifying a posting never loses the pay its board stated.
+    salary: leverPay(posting as Record<string, unknown>),
     source: "lever",
     workplace,
     remote: remoteForWorkplace(workplace, /remote/i.test(`${posting.workplaceType ?? ""} ${location}`)),
   };
+}
+
+const asText = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** Every part of a Lever posting that can carry pay, as plain text: the Plain fields where filled, the HTML otherwise, and the `lists` sections where "Compensation:" often sits. */
+function leverText(posting: Record<string, unknown>): string {
+  const either = (plain: unknown, html: unknown) => (asText(plain).trim() ? asText(plain) : asText(html));
+  const lists = Array.isArray(posting.lists) ? (posting.lists as Array<Record<string, unknown> | null>) : [];
+  return [
+    either(posting.descriptionPlain, posting.description),
+    either(posting.descriptionBodyPlain, posting.descriptionBody),
+    either(posting.additionalPlain, posting.additional),
+    either(posting.openingPlain, posting.opening),
+    asText(posting.salaryDescriptionPlain),
+    ...lists.map((entry) => `${asText(entry?.text)} ${asText(entry?.content)}`),
+  ]
+    .join(" ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z]+;/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+/** A Lever posting's pay, from its `salaryRange` or else its text; shared by board reads and verify_jobs so the two agree. */
+export function leverPay(posting: Record<string, unknown>): string | null {
+  const range = (posting.salaryRange ?? {}) as Record<string, unknown>;
+  if (range.min) return `$${Number(range.min).toLocaleString()} - $${Number(range.max).toLocaleString()}`;
+  return extractSalary(leverText(posting)) || null;
 }
 
 function closedPosting(url: string, company: string): EnrichedFields {

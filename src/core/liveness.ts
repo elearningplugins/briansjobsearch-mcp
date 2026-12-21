@@ -80,6 +80,8 @@ function showsPosting(html: string, urls: string[], title: string | undefined, l
 
 /** Confirms a posting is still open: a dead link is dropped, and a page that does not show the job leaves it unconfirmed. `listed` means the platform's own API returned the posting moments ago, which is the evidence a script-drawn page lacks. */
 export async function checkLiveness(url: string, title?: string, listed = false): Promise<LivenessVerdict> {
+  // Workday's posting pages answer a client without cookies with a redirect loop or a 429, so its own record, read moments ago and still accepting applications, is the check.
+  if (listed && sourceForUrl(url) === "workday") return { live: true };
   try {
     const response = await httpFetch(url, {
       headers: { accept: "text/html" },
