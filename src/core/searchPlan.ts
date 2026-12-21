@@ -3,6 +3,7 @@ import { buildQueries, resolveSources } from "./queries.js";
 import { BOARD_SOURCES, type BoardSource } from "./expandBoards.js";
 import type { FindJobsInput } from "./types.js";
 import { catalogSliceRows, UNFILTERED_SLICE_MAX } from "./catalog.js";
+import { normalizeSources } from "./sources.js";
 
 /** Precise searches a plan carries: more than a caller will run, and each costs bytes in the reply; one widened role used to plan 624. */
 export const MAX_PLANNED_SEARCHES = 60;
@@ -239,7 +240,8 @@ const DEFAULT_CATALOG_SOURCES: readonly BoardSource[] = ["ashby", "greenhouse", 
 /** The catalog step, or undefined when there is none: catalog off, or no named source expand_boards can read, since an empty source list would select every row. */
 function plannedCatalog(input: FindJobsInput): PlannedCatalog | undefined {
   if (input.use_catalog === false) return undefined;
-  const asked = input.sources?.length ? new Set(input.sources.map((s) => s.toLowerCase())) : null;
+  const named = normalizeSources(input.sources);
+  const asked = named ? new Set(named) : null;
   // Every platform expand_boards reads, not a fixed four: Workday has thousands of catalog rows and was reported absent.
   const sources = asked ? BOARD_SOURCES.filter((s) => asked.has(s)) : [...DEFAULT_CATALOG_SOURCES];
   if (!sources.length) return undefined;

@@ -437,6 +437,8 @@ async function runPipeline(
 
   let refusedEnrichment = 0;
   let unreadInTime = 0;
+  // Web results whose platform record was read just now, which the liveness check takes as shown, as verify_jobs does.
+  const listedByPlatform = new Set<string>();
   const readHit = async (hit: RawHit) => {
     if (currentDeadline()?.aborted) {
       unreadInTime++;
@@ -477,6 +479,7 @@ async function runPipeline(
       // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
       salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
     };
+    if (fields.listed) listedByPlatform.add(job.apply_url);
     return { job, closed: Boolean(fields.closed) };
   };
   // Half of what is left, so boards and link checks always get a turn.
@@ -583,6 +586,7 @@ async function runPipeline(
   const unchecked = new Set<string>();
   /** Links a platform's own API returned in this run, which is evidence of the job that a page drawn by script cannot give. */
   const listed = new Set([...boardJobs, ...vendorJobs, ...catalogJobs].map((job) => job.apply_url));
+  for (const url of listedByPlatform) listed.add(url);
   const verdict = (job: Job): Job => ({
     ...job,
     link_status:
@@ -604,6 +608,7 @@ async function runPipeline(
       return job;
     }
     if (fields.closed) return null;
+    if (fields.listed) listed.add(job.apply_url);
     if (!fields.posted_at || fields.freshness_confidence === "low") return job;
     const dated = { ...job, posted_at: fields.posted_at, freshness_confidence: fields.freshness_confidence };
     return filterFreshness([dated], freshnessHours, now).kept[0] ?? null;

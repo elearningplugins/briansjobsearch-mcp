@@ -17,6 +17,7 @@ import {
   lookupByName,
   careerUrl,
   CATALOG_LIMIT_MAX,
+  catalogName,
 } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
@@ -783,11 +784,18 @@ export function registerTools(server: McpServer): void {
       }),
     },
     async (args, extra) =>
-      guarded("expand_boards", extra, () => expandBoards(args), {
-        signal: true,
-        structured: true,
-        progress: { start: "Reading ATS boards…", done: "Board expansion complete." },
-      }),
+      guarded(
+        "expand_boards",
+        extra,
+        // A board passed without its employer, as catalog_boards hands them over, takes the name the catalog records.
+        () =>
+          expandBoards({ ...args, boards: args.boards?.map((b) => ({ ...b, name: catalogName(b.source, b.token) })) }),
+        {
+          signal: true,
+          structured: true,
+          progress: { start: "Reading ATS boards…", done: "Board expansion complete." },
+        },
+      ),
   );
 
   server.registerTool(
@@ -1015,7 +1023,7 @@ export function registerTools(server: McpServer): void {
         async () => {
           if (args.company) {
             const rows = lookupByName(args.company).filter(
-              (row) => !args.sources?.length || args.sources.map((s) => s.toLowerCase()).includes(row.source),
+              (row) => !args.sources?.length || (normalizeSources(args.sources) ?? []).includes(row.source),
             );
             return {
               boards: rows.map(({ source, token }) => ({ source, token })),
@@ -1153,14 +1161,18 @@ export function registerTools(server: McpServer): void {
                 freshness_hours: args.freshness_hours,
                 follow: args.follow ?? true,
                 include_undated: args.include_undated ?? true,
-                limit: args.limit,
+                // Each page returns everything, so one page's duplicates of another cannot spend the reply's limit.
+                limit: 0,
               }),
             ),
           );
           // The limit is the reply's, not each page's, so several pages cannot return more than was asked for.
-          const found = results
-            .flatMap((r) => r.jobs)
-            .sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+          // A posting two pages both state is one posting, counted once before the limit.
+          const byId = new Map<string, (typeof results)[number]["jobs"][number]>();
+          for (const job of results.flatMap((r) => r.jobs)) if (!byId.has(job.id)) byId.set(job.id, job);
+          const found = [...byId.values()].sort(
+            (a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"),
+          );
           const cap = resultLimit(args.limit, 50);
           const jobs = found.slice(0, cap);
           const warnings = results.flatMap((r) => r.warnings);

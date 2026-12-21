@@ -745,6 +745,22 @@ export function loadCatalog(): CatalogRow[] {
   return cached.rows;
 }
 
+/** Each catalog's employer names by source and token, rebuilt when learned boards have grown it. */
+const nameIndexes = new WeakMap<CatalogRow[], { size: number; names: Map<string, string> }>();
+
+/** The employer the catalog records for a board, or undefined when it records none. */
+export function catalogName(source: string, token: string, catalog: CatalogRow[] = loadCatalog()): string | undefined {
+  let index = nameIndexes.get(catalog);
+  if (!index || index.size !== catalog.length) {
+    const names = new Map<string, string>();
+    for (const row of catalog)
+      if (row.name?.trim()) names.set(`${row.source}:${row.token.toLowerCase()}`, row.name.trim());
+    index = { size: catalog.length, names };
+    nameIndexes.set(catalog, index);
+  }
+  return index.names.get(`${source}:${token.toLowerCase()}`);
+}
+
 /**
  * What the loaded catalog says about itself: version, export date, size.
  *
