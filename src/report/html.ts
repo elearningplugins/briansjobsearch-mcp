@@ -2,6 +2,7 @@ import type { Job } from "../core/types.js";
 import { normalizeUrl } from "../core/normalize.js";
 import { SITE_CSS } from "./siteCss.js";
 import { isDayOnly } from "../core/isoDate.js";
+import { ageInHours } from "../core/freshness.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
 import { locationLabel, parseLocation } from "../core/location.js";
 
@@ -110,12 +111,7 @@ export function snapWindow(requested: string | undefined): ReportWindow | undefi
   return (wider === undefined ? "all" : String(wider)) as ReportWindow;
 }
 
-/** A posting's age in hours, rounded once for both the count and the page so they cannot disagree; a day with no time counts as at least 24, since it cannot show that a job went up in the past hour. */
-export function ageInHours(postedAt: string | null, now: number): number {
-  const age = (now - Date.parse(postedAt ?? "")) / 3_600_000;
-  if (!Number.isFinite(age)) return Number.NaN;
-  return Number((isDayOnly(postedAt) ? Math.max(24, age) : age).toFixed(3));
-}
+export { ageInHours };
 
 /** How many of these jobs fall inside a window. */
 export function countInWindow(jobs: Job[], w: ReportWindow, now: number): number {

@@ -1,6 +1,8 @@
 /** Wellfound as an internal leg of a comprehensive search. */
 import { discoverWellfound, type WellfoundDiscovery } from "./wellfound.js";
 import { verifyJobs } from "./verifyJobs.js";
+import { titleMatches } from "./expandBoards.js";
+import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import type { Job } from "./types.js";
 
 /** Posting URLs one leg will verify. Matches discoverWellfound's own cap. */
@@ -26,6 +28,8 @@ export interface WellfoundLegInput {
   exclude?: string[];
   /** True keeps only remote postings, false only on-site; omit to keep both. */
   remote?: boolean;
+  /** How widely titles match, as for every other source. Default broad. */
+  role_breadth?: RoleBreadth;
   limit?: number;
   /** Browse pages to read. Omitted means the module's own cap of twelve. */
   max_pages?: number;
@@ -200,15 +204,23 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
     const missed = blocked + (verified.meta.unread ?? 0);
     const allBlocked = missed > 0 && missed >= urls.length;
     const refused = new Set(verified.meta.unverified_urls);
+    // A browse page's link names only a rough role, so each verified title meets the same title rule as every other source.
+    const titles = widenRoles(input.roles, input.role_breadth ?? "broad");
+    const titled = verified.jobs.filter((job) => titleMatches(job.title, titles));
+    if (titled.length < verified.jobs.length) {
+      warnings.push(
+        `Left out ${verified.jobs.length - titled.length} Wellfound posting(s) whose verified title does not match the roles asked for.`,
+      );
+    }
     // verify_jobs has no remote filter, so this leg applies the one every other leg applies rather than merging unfiltered jobs into the result.
-    const kept = verified.jobs.filter((job) => {
+    const kept = titled.filter((job) => {
       if (input.remote === false && job.remote) return false;
       if (input.remote === true && !job.remote) return false;
       return true;
     });
     // Counted after the remote filter, because a refused posting this leg then drops is not a posting the caller has to distrust.
     const unverifiedCount = kept.filter((job) => refused.has(job.apply_url)).length;
-    const dropped = verified.jobs.length - kept.length;
+    const dropped = titled.length - kept.length;
     if (dropped > 0) {
       warnings.push(`Dropped ${dropped} Wellfound posting(s) that did not match remote: ${String(input.remote)}.`);
     }

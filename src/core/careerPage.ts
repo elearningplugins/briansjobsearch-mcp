@@ -7,6 +7,8 @@ import { parseJobPostingsJsonLd, salaryFromLd, isRemote } from "../enrich/page.j
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { log } from "../log.js";
 import { isDayOnly } from "./isoDate.js";
+import { placeInWindow } from "./freshness.js";
+import { resultLimit } from "./resultLimit.js";
 import type { Job } from "./types.js";
 import { classifyWorkplace, remoteForWorkplace } from "./location.js";
 
@@ -109,20 +111,31 @@ function locationOf(value: unknown): string {
   return [addressLocality, addressRegion, addressCountry].filter((part) => typeof part === "string" && part).join(", ");
 }
 
-/** Every posting a careers page states, as jobs. */
-export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
-  const jobs: Job[] = [];
+/** One posting a careers page states, with what grouping and the window need to know about it. */
+interface CareerPosting {
+  job: Job;
+  /** When the employer says the posting ends, or NaN when it does not say. */
+  expires: number;
+  /** Whether the markup gave the posting its own link, rather than leaving it at the page's. */
+  ownUrl: boolean;
+}
+
+/** Every posting a careers page states, each kept apart: grouping waits until the window and filters have run. */
+function careerPostings(html: string, pageUrl: string): CareerPosting[] {
+  const out: CareerPosting[] = [];
+  const seen = new Set<string>();
 
   for (const posting of parseJobPostingsJsonLd(html)) {
     if (!posting?.title) continue;
 
     let applyUrl = pageUrl;
+    let ownUrl = false;
     if (typeof posting.url === "string" && posting.url.trim()) {
       try {
         applyUrl = new URL(posting.url, pageUrl).toString();
+        ownUrl = true;
       } catch {
-        // A malformed url in the markup is not a reason to lose the posting;
-        // the page it was found on is still where a person can apply.
+        // A malformed url in the markup is not a reason to lose the posting; the page it was found on is still where a person can apply.
       }
     }
 
@@ -134,27 +147,41 @@ export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
         : (posting.hiringOrganization?.name ?? "");
     const location = locationOf(posting.jobLocation);
     const workplace = classifyWorkplace(posting.jobLocationType, `${location} ${String(posting.title)}`);
+    const title = decodeEntities(String(posting.title));
+    const posted_at = Number.isNaN(stamp) ? null : new Date(stamp).toISOString().slice(0, dayOnly ? 10 : undefined);
+    // Postings that share the page's link are told apart by what each states, so three openings on one page stay three.
+    const identity = ownUrl ? applyUrl : `${applyUrl}#${title}|${location}|${posted_at ?? ""}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
 
-    jobs.push({
-      id: jobId(applyUrl),
-      // JSON-LD is embedded in HTML and routinely carries entities with it.
-      title: decodeEntities(String(posting.title)),
-      company: decodeEntities(String(company ?? "")),
-      location,
-      workplace,
-      remote: remoteForWorkplace(workplace, isRemote(posting.jobLocationType, location, String(posting.title))),
-      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString().slice(0, dayOnly ? 10 : undefined),
-      // The employer's own statement, in markup kept for Google; a day alone cannot support an age in hours, and an undated posting is never offered as fresh.
-      freshness_confidence: Number.isNaN(stamp) ? "low" : dayOnly ? "medium" : "high",
-      source: "web",
-      apply_url: applyUrl,
-      snippet: snippetFrom(posting.description),
-      // Only what the markup states outright; nothing inferred from prose.
-      salary: salaryFromLd(posting.baseSalary),
+    out.push({
+      ownUrl,
+      expires: typeof posting.validThrough === "string" ? Date.parse(posting.validThrough) : Number.NaN,
+      job: {
+        id: jobId(identity),
+        // JSON-LD is embedded in HTML and routinely carries entities with it.
+        title,
+        company: decodeEntities(String(company ?? "")),
+        location,
+        workplace,
+        remote: remoteForWorkplace(workplace, isRemote(posting.jobLocationType, location, String(posting.title))),
+        posted_at,
+        // The employer's own statement, in markup kept for Google; a day alone cannot support an age in hours, and an undated posting is never offered as fresh.
+        freshness_confidence: Number.isNaN(stamp) ? "low" : dayOnly ? "medium" : "high",
+        source: "web",
+        apply_url: applyUrl,
+        snippet: snippetFrom(posting.description),
+        // Only what the markup states outright; nothing inferred from prose.
+        salary: salaryFromLd(posting.baseSalary),
+      },
     });
   }
+  return out;
+}
 
-  return dedupe(jobs);
+/** Every posting a careers page states, as jobs, one per requisition. */
+export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
+  return careerPostings(html, pageUrl).map((posting) => posting.job);
 }
 
 export interface CareerPageOptions {
@@ -220,7 +247,7 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
     };
   }
 
-  const all = jobsFromCareerPage(page.text, url);
+  const all = careerPostings(page.text, url);
   let followed = 0;
 
   // The listing said nothing itself, which is normal — the markup lives on each
@@ -231,7 +258,7 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
       try {
         const detail = await fetchPage(link);
         followed++;
-        if (detail.ok) all.push(...jobsFromCareerPage(detail.text, link));
+        if (detail.ok) all.push(...careerPostings(detail.text, link));
       } catch (error) {
         // One unreachable posting is not a reason to abandon the others.
         log.debug("followed page failed", { link, error: String(error) });
@@ -256,17 +283,29 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
 
   const asked = (opts.roles ?? []).filter((r) => r.trim());
   const roles = opts.widen_roles === false ? asked : widenRoles(asked);
-  const cutoff = now - (opts.freshness_hours ?? 24) * 3600_000;
+  const hours = opts.freshness_hours ?? 24;
 
-  const kept = all.filter((job) => {
+  // Each requisition meets the role, expiry and date tests on its own, so an old or expired one cannot stand in for a fresh one that shares its label.
+  let expired = 0;
+  const eligible = all.filter(({ job, expires }) => {
     if (roles.length && !titleMatches(job.title, roles)) return false;
-    const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
-    if (Number.isNaN(stamp)) return opts.include_undated ?? true;
-    return stamp >= cutoff && stamp <= now + 3_600_000;
+    if (expires < now) {
+      expired++;
+      return false;
+    }
+    const place = placeInWindow(job.posted_at, hours, now);
+    if (place === "undated") return opts.include_undated ?? true;
+    return place === "inside";
   });
+  if (expired) warnings.push(`Left out ${expired} posting(s) on ${url} that the employer marked as expired.`);
 
+  // Grouped only now, from what is eligible: postings without their own link are told apart by what they state, and are not merged on the page's shared address.
+  const kept = [
+    ...dedupe(eligible.filter((posting) => posting.ownUrl).map((posting) => posting.job)),
+    ...eligible.filter((posting) => !posting.ownUrl).map((posting) => posting.job),
+  ];
   kept.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
-  const returned = kept.slice(0, Math.max(1, opts.limit ?? 50));
+  const returned = kept.slice(0, resultLimit(opts.limit, 50));
   log.info("career page read", { url, seen: all.length, returned: returned.length });
 
   return {

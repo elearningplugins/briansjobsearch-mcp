@@ -11,6 +11,8 @@ import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expand
 import { currentDeadline, effectiveSignal, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
+import { placeInWindow } from "./freshness.js";
+import { resultLimit } from "./resultLimit.js";
 import type { BoardRef } from "./expandBoards.js";
 import type { Job } from "./types.js";
 
@@ -260,8 +262,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const asked = (input.roles ?? []).map((r) => r.trim()).filter(Boolean);
   const roles = input.widen_roles === false ? asked : widenRoles(asked);
   const freshnessHours = input.freshness_hours ?? 24;
-  const cutoff = now() - freshnessHours * 3600_000;
-  const limit = input.limit === 0 ? Number.POSITIVE_INFINITY : Math.max(1, input.limit ?? 50);
+  const limit = resultLimit(input.limit, 50);
   const platforms = vendorPlatformsForSources(input.sources);
   const searchSmartRecruiters = platforms.includes("smartrecruiters");
   const searchWorkable = platforms.includes("workable");
@@ -337,11 +338,9 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
     for (const job of parsed.jobs) {
       // The caller asked about titles.
       if (roles.length && !titleMatches(job.title, roles)) continue;
-      const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
-      // An undated posting is still an opening; it comes back flagged rather than dropped, and only a *dated* one can be ruled out by the window.
-      if (!Number.isNaN(stamp) && stamp < cutoff) continue;
-      // A release date more than an hour ahead is a broken feed, not a very fresh job, as expand_boards already treats it.
-      if (!Number.isNaN(stamp) && stamp > now() + 3_600_000) continue;
+      // An undated posting is still an opening and comes back flagged; a dated one outside the window, or more than an hour ahead, is ruled out by the rule every tool shares.
+      const place = placeInWindow(job.posted_at, freshnessHours, now());
+      if (place === "outside" || place === "future") continue;
       if (input.remote === false && job.remote) continue;
       if (input.remote === true && !job.remote) continue;
       const haystack = `${job.title} ${job.company}`.toLowerCase();

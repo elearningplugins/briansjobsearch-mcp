@@ -104,7 +104,7 @@ function hasWords(text: string, wanted: string): boolean {
 }
 
 /** Markup without scripts, styles and comments, whose contents are not evidence of what the page shows. */
-function shownMarkup(html: string): string {
+export function shownMarkup(html: string): string {
   return (
     html
       .replace(/<!--[\s\S]*?-->/g, " ")
@@ -112,6 +112,11 @@ function shownMarkup(html: string): string {
       // A script cut off before its closing tag still shows nothing.
       .replace(/<(?:script|style|template)\b[\s\S]*$/i, " ")
   );
+}
+
+/** The page's shown text with case and punctuation kept, for reading notices such as "Job not found" from what a visitor sees and never from scripts. */
+export function shownText(html: string): string {
+  return stripTags(shownMarkup(html));
 }
 
 /** The text a reader sees on the page. */
@@ -355,9 +360,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const ld = parseJobPostingJsonLd(html, urls, hit.title);
   // A sign-in or challenge screen, or another posting's page, says nothing about the job, so its own title and name must not become the job's.
   if (!ld && (isGatePage(html, hit.title) || movedElsewhere(urls))) return fallback(hit);
-  const bodyText = stripTags(html);
-
-  const marker = closedMarker(bodyText.slice(0, 8000));
+  // Notices come from what a visitor sees, the same text that confirms a posting, so a script's unused message cannot close a live one.
+  const marker = closedMarker(shownText(html).slice(0, 8000));
   if (marker) {
     return { ...fallback(hit), closed: "stated-filled", closedDetail: `the page says "${marker}"` };
   }
@@ -410,7 +414,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     // stated near the foot of a posting, so a snippet almost never carries it —
     // which is why every platform without a board API silently reported no
     // salary even when the posting stated one plainly.
-    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(bodyText) ?? null,
+    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(stripTags(html)) ?? null,
     // TELECOMMUTE is schema.org's own word for remote and contains no "remote"
     // substring, so matching on the word alone marked fully-remote postings as
     // onsite — HomeTeams' "Remote (Work from Home)" role among them.

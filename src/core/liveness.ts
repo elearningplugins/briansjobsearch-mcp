@@ -6,6 +6,8 @@ import {
   parseJobPostingJsonLd,
   plainWords,
   showsTitle,
+  shownMarkup,
+  shownText,
 } from "../enrich/page.js";
 import { readDayforcePage } from "../enrich/dayforce.js";
 import { sourceForUrl } from "./sources.js";
@@ -122,14 +124,11 @@ export async function checkLiveness(url: string, title?: string, listed = false)
     }
     // A page reached from a posting id that its URL no longer names is a listing; only the id itself on the page is evidence the job is still there.
     if (redirect?.outcome === "dropped" && !mentionsId(body, redirect.id)) {
-      const flat = body
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .toLowerCase();
+      const flat = shownText(body).toLowerCase();
       const wanted = title?.replace(/\s+/g, " ").trim().toLowerCase();
       const at = wanted && wanted.length >= 4 ? flat.indexOf(wanted) : -1;
       // A notice in this title's own listing is about this posting; one in another listing decides nothing.
-      const marker = at < 0 ? closedMarker(flat) : closureForTitle(body, title!);
+      const marker = at < 0 ? closedMarker(flat) : closureForTitle(shownMarkup(body), title!);
       if (marker) return { live: false, reason: `redirected to ${finalUrl}, which says "${marker}"` };
       // The title alone may belong to a different requisition on the same list, so it earns an unconfirmed link, never a confirmed one.
       if (at >= 0) {
@@ -150,7 +149,8 @@ export async function checkLiveness(url: string, title?: string, listed = false)
         return { live: true, blocked: true, reason: "unverified (the page could not be read)", finalUrl };
       }
     }
-    if (looksClosed(body.replace(/<[^>]+>/g, " "))) {
+    // Read from what a visitor sees, the same text that confirms a posting, so a script's unused "Job not found" cannot close a live one.
+    if (looksClosed(shownText(body))) {
       return { live: false, reason: "page says the posting is closed" };
     }
     if (!isUltiproPosting(finalUrl) && !showsPosting(html, [url, finalUrl], title, listed)) {

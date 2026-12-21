@@ -4,6 +4,7 @@ import { log } from "../log.js";
 import { dedupeExact, groupRequisitions } from "./dedupe.js";
 import { currentDeadline } from "./deadline.js";
 import { filterFreshness } from "./freshness.js";
+import { isDayOnly } from "./isoDate.js";
 import { mapLimit, withRequestCount, RateLimitedError, BlockedError, TransientError } from "./http.js";
 import { filterLive } from "./liveness.js";
 import { jobId } from "./normalize.js";
@@ -253,7 +254,10 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   // Run with no age cutoff too: drop_undated and the future-date check are separate from the window, and skipping this whole pass ignored both.
   const outcome = filterFreshness(deduped, freshnessHours > 0 ? freshnessHours : Number.POSITIVE_INFINITY);
   for (const stale of outcome.droppedStale) {
-    rejected.push({ url: stale.apply_url, reason: `posted before the ${freshnessHours}h window` });
+    const reason = isDayOnly(stale.posted_at)
+      ? `dated only to the day ${stale.posted_at}, which cannot show it is inside the ${freshnessHours}h window`
+      : `posted before the ${freshnessHours}h window`;
+    rejected.push({ url: stale.apply_url, reason });
   }
   let fresh = outcome.kept;
 

@@ -1,4 +1,5 @@
 import { httpFetch, RateLimitedError } from "./http.js";
+import { resultLimit } from "./resultLimit.js";
 import { widenRoles } from "./roleSynonyms.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
@@ -167,5 +168,5 @@ export async function discoverWellfound(input: {
   }
 
   if (!stopped && pages.length < urls.length) stopped = "budget";
-  return { urls: [...found.keys()].slice(0, input.limit ?? 100), pages, planned, stopped };
+  return { urls: [...found.keys()].slice(0, resultLimit(input.limit, 100)), pages, planned, stopped };
 }
