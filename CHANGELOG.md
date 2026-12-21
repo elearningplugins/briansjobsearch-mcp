@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.12
+
+### Patch Changes
+
+- [#214](https://github.com/elearningplugins/briansjobsearch-mcp/pull/214) [`3a87c5f`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/3a87c5fecfc69a3b996ea1b45ae73ac3e7a79465) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Tools refuse arguments they do not recognize, so a misspelled field such as `soruces` is an error rather than silently ignored. A `sources` list that is empty, has a blank entry, or names an unknown platform is also refused, instead of searching every platform.
+  
+  `verify_jobs` reads ADP postings from the requisition record their page loads, so genuine ADP openings are confirmed with their title, place and day instead of rejected. ADP dates keep only the day, because ADP's time names no timezone and the same posting used to move by hours with the computer's clock. ADP's shared host no longer becomes the employer name "workforcenow".
+  
+  Boards from the catalog carry the employer name it records, which replaces a missing name or one guessed from the board token. A Workday posting whose own page could not be read keeps the list's "Posted Today" date at low confidence, with a warning, because that day is counted from this computer's clock.
+  
+  Report cards wrap long employer names, titles and pay on phones instead of running off the screen. Descriptions no longer show encoded apostrophes, and a blank part of an address no longer leaves a stray comma. `expand_career_page` says when it read postings that did not match, and `catalog_boards` points to `industry` or `allow_unfiltered` when it holds back the rest of a large platform.
+  
+  Adds two SmartRecruiters boards to the catalog: ÖBB-Business Competence Center and Partners Group.
+
+- [#213](https://github.com/elearningplugins/briansjobsearch-mcp/pull/213) [`3262c7f`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/3262c7fb316f0e871fcea9fe70b37f513f3abdde) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `expand_career_page` checks each posting against the roles, its expiry date and the time window before grouping, so an old or expired requisition no longer hides a fresh one with the same title, and postings that share the page's link stay separate jobs. `limit: 0` now means no limit on `expand_career_page` and `discover_wellfound`, and a positive limit caps the whole reply across pages.
+  
+  A "Job not found" message inside a script, template or comment no longer marks a live posting as closed. Wellfound results follow the same title rules as every other source, so "Product Manager" no longer returns "Product Marketing Manager".
+  
+  A Workday board whose matching postings were not all checked within the detail budget is reported as read in part, and the sweep's catalog step says it was capped. `verify_jobs`, the platform indexes and career pages share the report's time window rule: a date with no time of day never counts in a window shorter than 24 hours. An empty `find_jobs` answer still reports how many web searches it did not run.
+
 ## 0.4.11
 
 ### Patch Changes
