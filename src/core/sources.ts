@@ -125,7 +125,13 @@ export const SOURCES: SourceDef[] = [
     siteClause: "site:pinpointhq.com/postings",
     structured: true,
   },
-  { slug: "personio", label: "Personio", domains: ["personio.com"], siteClause: "site:personio.com", structured: true },
+  {
+    slug: "personio",
+    label: "Personio",
+    domains: ["personio.com", "personio.de"],
+    siteClause: "(site:jobs.personio.com OR site:jobs.personio.de)",
+    structured: true,
+  },
   { slug: "factorial", label: "Factorial", domains: ["factorialhr.com"], siteClause: "site:factorialhr.com" },
   // Expandable via the public Careers portal (`input#jobs`); dates need a detail
   // fetch (`Date_Opened`). A stale *.zohorecruit.com hit is a pointer to the

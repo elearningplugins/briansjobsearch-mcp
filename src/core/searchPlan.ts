@@ -205,8 +205,9 @@ function discoverySweeps(input: FindJobsInput, freshnessHours: number): PlannedS
 
   const sweeps: PlannedSearch[] = [];
   const seen = new Set<string>();
-  for (const term of terms) {
-    for (const source of sources) {
+  // Platform by platform, every role on each, so the cap cuts the last platforms for every role rather than every platform for the last role: three roles once left "marketing" with no discovery at all.
+  for (const source of sources) {
+    for (const term of terms) {
       const domains = source.domains.length ? source.domains.map((d) => d.split("/")[0]) : undefined;
       const bare = `${term} ${tail}`.trim();
       // Different titles collapse to the same core term far more often than not

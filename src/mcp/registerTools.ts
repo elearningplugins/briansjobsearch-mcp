@@ -587,6 +587,12 @@ function staleNote(view: SweepView, since: number | undefined, sinceRevision: nu
   return ` ${view.meta.revised} job(s) changed after they were first published (pay found, or two rows proved one posting). Call again with since: 0 for the final copies before render_report, or pass since_revision: 0 to receive just those changes.`;
 }
 
+/** A search needs a title to look for; roles that are all blank are an input error, not an empty plan that looks like a successful run. */
+function assertSomeRole(roles: string[]): void {
+  if (!roles.some((role) => role.trim()))
+    throw new Error('every role was blank. Name at least one job title, such as "QA Engineer".');
+}
+
 export function registerTools(server: McpServer): void {
   server.registerTool(
     "find_jobs",
@@ -602,6 +608,7 @@ export function registerTools(server: McpServer): void {
         "find_jobs",
         extra,
         async () => {
+          assertSomeRole(args.roles);
           const result = await findJobs(args);
           const fit = fitFindJobs(result, maxToolResultBytes());
           if (fit) return fit;
@@ -632,9 +639,15 @@ export function registerTools(server: McpServer): void {
       outputSchema: open(planSearchOutputSchema),
     },
     async (args) =>
-      guarded("plan_search", undefined, () => runPlanSearch(args, { maxBytes: maxToolResultBytes() }), {
-        structured: true,
-      }),
+      guarded(
+        "plan_search",
+        undefined,
+        () => {
+          assertSomeRole(args.roles);
+          return runPlanSearch(args, { maxBytes: maxToolResultBytes() });
+        },
+        { structured: true },
+      ),
   );
 
   server.registerTool(

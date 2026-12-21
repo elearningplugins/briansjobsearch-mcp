@@ -1,4 +1,4 @@
-import { httpFetch, httpText, httpTextPrefix } from "./http.js";
+import { httpFetch, httpText, httpTextPrefix, RateLimitedError } from "./http.js";
 import { list, rec, records, text } from "./json.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
@@ -112,7 +112,22 @@ export interface ResolveResult {
   attempts: number;
 }
 
-/** Pause between probes, so resolving a list of names is not a burst. */
+/** Candidates in order, cut into rounds in which no platform is asked twice. */
+function probeRounds<T extends { source: string }>(candidates: T[]): T[][] {
+  const rounds: T[][] = [];
+  let current: T[] = [];
+  for (const candidate of candidates) {
+    if (current.some((c) => c.source === candidate.source)) {
+      rounds.push(current);
+      current = [];
+    }
+    current.push(candidate);
+  }
+  if (current.length) rounds.push(current);
+  return rounds;
+}
+
+/** Pause between probe rounds, so resolving a list of names is not a burst. */
 const PROBE_INTERVAL_MS = 300;
 
 /** Boards to probe for a company, catalogued ones first; one on a platform with no probe could not be confirmed. */
@@ -261,39 +276,50 @@ export async function resolveBoards(
 
   for (const company of companies.map((c) => c.trim()).filter(Boolean)) {
     let found = false;
-    for (const { source, token, basis } of probeCandidates(company, sources)) {
-      attempts++;
-      if (attempts > 1) await sleep(PROBE_INTERVAL_MS);
-      let hit: Awaited<ReturnType<typeof probeBoard>>;
-      try {
-        hit = await probeBoard(source, token);
-      } catch (error) {
-        log.debug("board probe failed", { company, source, token, error: String(error) });
-        continue;
+    // One round asks each platform at most once and asks them together, since they are different hosts; rounds stay paced, so no host sees a burst. One at a time, a name nobody uses took close to a minute.
+    // A platform that throttled once is not asked again for this name: every later probe there would wait out the throttle and still be refused.
+    const throttled = new Set<string>();
+    for (const all of probeRounds(probeCandidates(company, sources))) {
+      const round = all.filter(({ source }) => !throttled.has(source));
+      if (!round.length) continue;
+      if (attempts > 0) await sleep(PROBE_INTERVAL_MS);
+      attempts += round.length;
+      const answers = await Promise.all(
+        round.map(({ source, token }) =>
+          probeBoard(source, token).catch((error: unknown) => {
+            if (error instanceof RateLimitedError) throttled.add(source);
+            log.debug("board probe failed", { company, source, token, error: String(error) });
+            return null;
+          }),
+        ),
+      );
+      for (const [at, { source, token, basis }] of round.entries()) {
+        const hit = answers[at];
+        if (!hit) continue;
+        // A board that exists is not yet the company's: "Amazon" landed on AudioTronix's portal (#95).
+        const stated = await boardStatedName(source, token, hit.answer, hit.region);
+        const resolvedBy = confirmBoard(company, stated, basis);
+        if (!resolvedBy) {
+          rejected.push({ source, token, company, name: stated });
+          log.info("rejected board", { company, source, token, stated });
+          continue;
+        }
+        boards.push({
+          source,
+          token,
+          company,
+          name: stated || company,
+          resolved_by: resolvedBy,
+          postings: hit.postings,
+          // Kept so the board is read on the Lever instance that answered rather than found again.
+          ...(hit.region ? { region: hit.region } : {}),
+        });
+        sightings.push({ source, token, name: stated || company, nameFromBoard: Boolean(stated) });
+        log.info("resolved board", { company, source, token, stated, postings: hit.postings });
+        found = true;
+        break;
       }
-      if (!hit) continue;
-      // A board that exists is not yet the company's: "Amazon" landed on AudioTronix's portal (#95).
-      const stated = await boardStatedName(source, token, hit.answer, hit.region);
-      const resolvedBy = confirmBoard(company, stated, basis);
-      if (!resolvedBy) {
-        rejected.push({ source, token, company, name: stated });
-        log.info("rejected board", { company, source, token, stated });
-        continue;
-      }
-      boards.push({
-        source,
-        token,
-        company,
-        name: stated || company,
-        resolved_by: resolvedBy,
-        postings: hit.postings,
-        // Kept so the board is read on the Lever instance that answered rather than found again.
-        ...(hit.region ? { region: hit.region } : {}),
-      });
-      sightings.push({ source, token, name: stated || company, nameFromBoard: Boolean(stated) });
-      log.info("resolved board", { company, source, token, stated, postings: hit.postings });
-      found = true;
-      break;
+      if (found) break;
     }
     if (!found) unresolved.push(company);
   }

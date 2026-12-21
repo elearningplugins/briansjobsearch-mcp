@@ -358,6 +358,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const zohoPlace = isZoho
     ? [parseZohoField(fullHtml, "City"), parseZohoField(fullHtml, "Country")].filter(Boolean).join(", ")
     : "";
+  // Zoho states the arrangement as a Remote_Job flag, the field the board read uses; without it a remote posting with no place read as onsite.
+  const zohoRemote = isZoho && /\\x22Remote_Job\\x22:true/.test(fullHtml);
   const html = fullHtml.slice(0, 400_000);
   const urls = [hit.url, response.url].filter(Boolean);
   const ld = parseJobPostingJsonLd(html, urls, hit.title);
@@ -397,7 +399,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     label === "hybrid" || /\bh[yíi]brid/i.test(breezyLabel ?? "") || /\bhybrid\b/i.test(`${location} ${title}`);
   const workplace = saysHybrid
     ? "hybrid"
-    : label
+    : label || zohoRemote
       ? "remote"
       : classifyWorkplace(ld?.jobLocationType, `${location} ${title}`);
 
