@@ -77,7 +77,9 @@ export function buildSweepFilterContract(input: FindJobsInput, sweep: CatalogSwe
     legs: legFilterContracts(sweep.sources),
     note:
       "The sweep reads every board in the selected catalog slice plus any allowed cross-company indexes. " +
-      "Titles are widened broadly (QA also matches SDET, Test Engineer, Quality Engineer, Software Engineer in Test, etc.). " +
+      (sweep.role_breadth === "near"
+        ? "Titles are widened to near titles only (QA also matches SDET and Quality Assurance Engineer, not hardware test roles). "
+        : "Titles are widened broadly (QA also matches SDET, Test Engineer, Quality Engineer, Software Engineer in Test, etc.). ") +
       "Use the web-search queries from plan_search for keyword, location, or seniority refinements. " +
       "`legs` says which filters each leg applied to its own results, because they differ — the Wellfound " +
       "browse leg uses a location term, and the catalog slices by country instead.",

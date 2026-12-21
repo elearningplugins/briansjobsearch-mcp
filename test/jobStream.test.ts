@@ -382,10 +382,9 @@ test("the stream keeps non-Latin postings at different employers in their own sl
   stream.add(job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/3" }));
   stream.add(job({ company: "***", title: "???", apply_url: "https://jobs.lever.co/b/4" }));
   assert.equal(stream.jobs.length, 4);
-  // No label key for a name with no letters; the URL and its stated id are the only keys.
+  // No label key for a name with no letters, and digits read from a generic path are not a platform's id, so the URL is the only key.
   assert.deepEqual(jobKeys(job({ company: "—", title: "!!!", apply_url: "https://jobs.lever.co/a/3" })), [
     "url:https://jobs.lever.co/a/3",
-    "id:jobs.lever.co/a:3",
   ]);
 });
 

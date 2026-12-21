@@ -24,9 +24,9 @@ export function jobKeys(job: Job): string[] {
   const keys = [`url:${normalizeUrl(job.apply_url)}`];
   const identity = fuzzyKeyOrNull(job.company, job.title, job.location);
   if (identity) keys.push(`job:${identity}`);
-  // The posting id the URL states, so a second link to one requisition finds it even when its label already points at another requisition.
+  // The id a known platform issued, so a second link to one requisition finds it even when its label points at another; digits guessed from a generic URL ("software-intern-2027") are never a key.
   const stated = postingIdentity(job.apply_url);
-  if (stated) keys.push(`id:${stated.namespace}:${stated.id}`);
+  if (stated?.provider) keys.push(`id:${stated.namespace}:${stated.id}`);
   return keys;
 }
 

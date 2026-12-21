@@ -124,7 +124,7 @@ const findJobsShape = {
     .enum(["near", "broad"])
     .optional()
     .describe(
-      "Title breadth for board reads and catalog sweeps; default broad adds generic adjacent titles. plan_search's full_sweep widens web queries regardless.",
+      "Title breadth for board reads and catalog sweeps; default broad adds generic adjacent titles. full_sweep widens web queries at this breadth too.",
     ),
   remote: z
     .boolean()

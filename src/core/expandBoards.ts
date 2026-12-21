@@ -701,7 +701,6 @@ function pagedPostings<T>(read: PagedRead<T>, postings: RawPosting[], platform: 
 /** Detail reads refused in a row, with none answered, before a reader stops asking that host. */
 const DETAIL_REFUSALS_BEFORE_STOP = 3;
 
-/** Reads each posting's own page for its date, marking refused reads as refused and stopping once the host has refused several in a row without ever answering. */
 const GOHIRE_EXPIRED = "expired";
 
 /** A GoHire posting page's date, or GOHIRE_EXPIRED once its stated expiry has passed. */
@@ -718,6 +717,7 @@ export function ldPostedDate(html: string, url: string): string | null {
   return isDayOnly(stated) ? String(stated).trim() : isoDate(stated);
 }
 
+/** Reads each posting's own page for its date, marking refused reads as refused and stopping once the host has refused several in a row without ever answering. */
 async function datesFromDetailPages<T>(
   items: T[],
   urlOf: (item: T) => string,
@@ -1603,8 +1603,13 @@ async function fetchPersonio(token: string): Promise<RawPosting[] | null> {
   }));
 }
 
-/** Jobvite states datePosted in JSON-LD on each posting, so pages are fetched. */
-async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
+/** Jobvite states datePosted in JSON-LD on each posting, so pages are fetched: every listed link is kept, and the page budget goes first to the ones whose listed title the search wants. */
+async function fetchJobvite(
+  token: string,
+  roles?: string[],
+  _wantText?: boolean,
+  keywords?: string[],
+): Promise<RawPosting[] | null> {
   const response = await httpFetch(`https://jobs.jobvite.com/${encodeURIComponent(token)}`, {
     headers: { accept: "text/html" },
     timeoutMs: 20_000,
@@ -1613,16 +1618,37 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
   if (!response.ok) return null;
 
   const html = (await response.text()).slice(0, 500_000);
-  const links = [...new Set([...html.matchAll(/href="([^"]*\/job\/[A-Za-z0-9]+)"/g)].map((m) => m[1]))]
-    .slice(0, MAX_RIPPLING_DATE_LOOKUPS)
-    .map((href) => (href.startsWith("http") ? href : `https://jobs.jobvite.com${href}`));
+  const named = new Map<string, string>();
+  for (const match of html.matchAll(/<a\b[^>]*href="([^"]*\/job\/[A-Za-z0-9]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const url = match[1]!.startsWith("http") ? match[1]! : `https://jobs.jobvite.com${match[1]}`;
+    const title = decodeEntities(match[2]!.replace(/<[^>]+>/g, " "))
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!named.has(url) || (!named.get(url) && title)) named.set(url, title);
+  }
+  for (const match of html.matchAll(/href="([^"]*\/job\/[A-Za-z0-9]+)"/g)) {
+    const url = match[1]!.startsWith("http") ? match[1]! : `https://jobs.jobvite.com${match[1]}`;
+    if (!named.has(url)) named.set(url, "");
+  }
+  const listed = [...named].map(([url, title]) => ({ url, title }));
+  // A link listed without a title cannot be judged by its name, so it is read whenever there is budget left.
+  const wanted = [
+    ...wantedListings(
+      listed.filter((l) => l.title),
+      (l) => l.title,
+      roles,
+      keywords,
+    ),
+    ...listed.filter((l) => !l.title),
+  ];
+  const toRead = new Set(wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS));
 
-  return mapLimit(links, 4, async (url) => {
+  const read = await mapLimit([...toRead], 4, async ({ url, title: listedTitle }) => {
     try {
       const page = await httpFetch(url, { timeoutMs: 15_000, retries: 0 });
       const body = page.ok ? await page.text() : "";
       const ld = body.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1];
-      const title = body.match(/"title"\s*:\s*"([^"]+)"/)?.[1] ?? "";
+      const title = body.match(/"title"\s*:\s*"([^"]+)"/)?.[1] ?? listedTitle;
       const location = body.match(/"addressLocality"\s*:\s*"([^"]+)"/)?.[1] ?? "";
       return {
         title,
@@ -1635,7 +1661,7 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
       } satisfies RawPosting;
     } catch {
       return {
-        title: "",
+        title: listedTitle,
         company: token,
         location: "",
         posted_at: null,
@@ -1644,6 +1670,25 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
       } satisfies RawPosting;
     }
   });
+  const unread = listed.filter((l) => !toRead.has(l));
+  const postings: RawPosting[] = [
+    ...read,
+    ...unread.map((l) => ({
+      title: l.title,
+      company: companyFromToken(token),
+      location: "",
+      posted_at: null,
+      date_skipped: true,
+      apply_url: l.url,
+      snippet: "",
+      remote: /remote/i.test(l.title),
+    })),
+  ];
+  // Links listed with no title and never opened cannot be matched to the search, so the board is reported as read in part.
+  const blind = unread.filter((l) => !l.title).length;
+  return blind
+    ? partialRead(postings, `${blind} of ${listed.length} Jobvite postings were listed without a title and not opened`)
+    : postings;
 }
 
 /** ADP. The token is the `cid` UUID its career pages carry; the public career-centre API the page itself calls returns each requisition with its postDate. */
@@ -1992,7 +2037,12 @@ export function bambooLocation(job: JsonRecord): string {
  * including ones titled "(remote, Latin America)". It is not read: a field that
  * is always null cannot distinguish "onsite" from "unstated".
  */
-async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
+async function fetchBambooHr(
+  token: string,
+  roles?: string[],
+  _wantText?: boolean,
+  keywords?: string[],
+): Promise<RawPosting[] | null> {
   const base = `https://${encodeURIComponent(token)}.bamboohr.com/careers`;
   const listing = await cachedJson<{ result?: unknown }>(`${base}/list`, {
     timeoutMs: 20_000,
@@ -2005,8 +2055,13 @@ async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
   const jobs = records(listing.result);
   if (!jobs.length) return [];
 
-  const listed = jobs.filter((job) => job.id && job.jobOpeningName).slice(0, MAX_BAMBOOHR_DATE_LOOKUPS);
+  // Every listing is kept; the detail budget goes first to listings the search wants, and the rest come back undated.
+  const listed = jobs.filter((job) => job.id && job.jobOpeningName);
+  const toRead = new Set(
+    wantedListings(listed, (job) => text(job.jobOpeningName), roles, keywords).slice(0, MAX_BAMBOOHR_DATE_LOOKUPS),
+  );
   const details = await mapLimit(listed, 4, async (job) => {
+    if (!toRead.has(job)) return null;
     const detail = await cachedJson<{ result?: { jobOpening?: JsonRecord } }>(
       `${base}/${encodeURIComponent(String(job.id))}/detail`,
       { timeoutMs: 15_000, retries: 0, headers: { Accept: "application/json" } },
@@ -2028,9 +2083,9 @@ async function fetchBambooHr(token: string): Promise<RawPosting[] | null> {
       snippet: "",
       remote: /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${title}`),
       salary: extractSalary(text(detail.compensation)) || null,
-      // datePosted is a calendar day with no time, so it cannot be ranked
-      // against a timestamped board to the hour.
+      // datePosted is a calendar day with no time, so it cannot be ranked against a timestamped board to the hour.
       dayResolutionOnly: true,
+      ...(toRead.has(job) ? {} : { date_skipped: true }),
     };
   });
 }
@@ -2214,7 +2269,12 @@ export function pinpointPay(job: JsonRecord): string | null {
  * request per posting the way Rippling and BambooHR do. Worth the requests:
  * a board that cannot be dated cannot answer the only question being asked.
  */
-async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
+async function fetchPinpoint(
+  token: string,
+  roles?: string[],
+  _wantText?: boolean,
+  keywords?: string[],
+): Promise<RawPosting[] | null> {
   const feed = await cachedJson<{ data?: unknown }>(
     `https://${encodeURIComponent(token)}.pinpointhq.com/postings.json`,
     { timeoutMs: 20_000, retries: 1, headers: { Accept: "application/json" } },
@@ -2223,8 +2283,13 @@ async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
   const jobs = records(feed.data);
   if (!jobs.length) return [];
 
-  const listed = jobs.filter((job) => job.title).slice(0, MAX_PINPOINT_DATE_LOOKUPS);
+  // Every listing is kept; the page budget goes first to listings the search wants, and the rest come back undated.
+  const listed = jobs.filter((job) => job.title);
+  const toRead = new Set(
+    wantedListings(listed, (job) => text(job.title), roles, keywords).slice(0, MAX_PINPOINT_DATE_LOOKUPS),
+  );
   const pages = await mapLimit(listed, 4, async (job) => {
+    if (!toRead.has(job)) return null;
     // Boards on a custom domain state that host here; it serves the same page
     // as the pinpointhq one, so whichever the board names is the one to read.
     const url = text(job.url);
@@ -2241,13 +2306,14 @@ async function fetchPinpoint(token: string): Promise<RawPosting[] | null> {
     const ld = pages[index];
     const location = text(rec(job.location).name).trim();
     const city = text(rec(job.location).city).trim();
-    const stamp = Date.parse(text(ld?.datePosted));
     const workplace = text(job.workplace_type).trim();
     return {
       title: text(job.title).trim(),
       company: companyFromToken(token),
       location: [city, location].filter(Boolean).join(", "),
-      posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
+      // A day with no time stays a day, so it is never read as a timestamp.
+      ...postedDate(ld?.datePosted || undefined),
+      ...(toRead.has(job) ? {} : { date_skipped: true }),
       apply_url: text(job.url),
       snippet: "",
       // The platform states this outright, so it is not guessed at.
