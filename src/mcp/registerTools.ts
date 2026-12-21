@@ -29,7 +29,14 @@ import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
 import { SOURCES, DEFAULT_SOURCES, normalizeSources } from "../core/sources.js";
 import { resolveSources } from "../core/queries.js";
-import { selectRoutes, ROUTES, DEFAULT_ROUTES, EVERYTHING_MEANS, ROUTE_SELECTORS } from "../core/routeRegistry.js";
+import {
+  selectRoutes,
+  ROUTES,
+  DEFAULT_ROUTES,
+  EVERYTHING_MEANS,
+  ROUTE_SELECTORS,
+  unknownSourceTokens,
+} from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
 import { writeReport } from "../core/reportPath.js";
 import { renderReport, snapWindow } from "../report/html.js";
@@ -60,6 +67,34 @@ import {
   verifyJobsOutputSchema,
   open,
 } from "./outputSchemas.js";
+
+/** A tool's arguments as a strict object, so a misspelled or unsupported field is refused instead of silently ignored. */
+const closed = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
+
+/** A `sources` list that must name real platforms: an empty or blank list, or a slug nothing knows, is refused rather than widened to every source. */
+const sourcesField = (description: string) =>
+  z
+    .array(z.string())
+    .optional()
+    .superRefine((list, ctx) => {
+      if (list === undefined) return;
+      if (!list.length || list.some((token) => !token.trim())) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "sources has an empty entry or is empty. Omit it to search every default source, or name slugs from list_sources.",
+        });
+        return;
+      }
+      const unknown = unknownSourceTokens(list);
+      if (unknown.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Unknown sources: ${unknown.join(", ")}. Call list_sources for valid slugs.`,
+        });
+      }
+    })
+    .describe(description);
 
 const FULL_SWEEP_NETWORK_WARNING =
   "Web search uses the assistant's service, not your browser. A separate MCP-server sweep contacts ATS sites; throttling may briefly affect other visits from its network. Tell the user first.";
@@ -108,12 +143,9 @@ const findJobsShape = {
     .enum(["intern", "junior", "mid", "senior", "lead", "staff", "director"])
     .optional()
     .describe("Optional seniority term added to the query."),
-  sources: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "ATS slugs from list_sources. Default: all non-aggregators. Also limits the background sweep; SmartRecruiters and Workable indexes run only when included.",
-    ),
+  sources: sourcesField(
+    "ATS slugs from list_sources. Default: all non-aggregators. Also limits the background sweep; SmartRecruiters and Workable indexes run only when included.",
+  ),
   exclude: z.array(z.string()).optional().describe("Terms or company names to filter out of the results."),
   limit: z
     .number()
@@ -177,7 +209,7 @@ const PLAN_SEARCH_DESCRIPTION = [
   "",
   "Prefer this to find_jobs whenever you have web search of your own.",
   "",
-  "Each search comes with `allowed_domains`. If your web search tool accepts a domain filter, pass `query` plus `allowed_domains` rather than the `site:`-style `site_query` — it returns about twice as many usable results with far less noise, because the filter is applied before ranking instead of matched as text.",
+  "Each search comes with `allowed_domains`. If your web search tool accepts a domain filter, pass `query` plus `allowed_domains` rather than the `site:`-style `site_query` — it returns about twice as many usable results with far less noise.",
   "",
   "Then pass every URL you found to expand_boards. Greenhouse, Lever and Ashby publish whole boards with real publish timestamps, so a stale hit still reveals a company whose brand-new postings you can then read directly.",
   "",
@@ -562,7 +594,7 @@ export function registerTools(server: McpServer): void {
       title: "Find fresh job postings",
       description: FIND_JOBS_DESCRIPTION,
       annotations: TOOL_ANNOTATIONS.find_jobs,
-      inputSchema: findJobsShape,
+      inputSchema: closed(findJobsShape),
       outputSchema: open(findJobsOutputSchema),
     },
     async (args, extra) =>
@@ -596,7 +628,7 @@ export function registerTools(server: McpServer): void {
       title: "Get the search plan to run yourself",
       description: PLAN_SEARCH_DESCRIPTION,
       annotations: TOOL_ANNOTATIONS.plan_search,
-      inputSchema: findJobsShape,
+      inputSchema: closed(findJobsShape),
       outputSchema: open(planSearchOutputSchema),
     },
     async (args) =>
@@ -612,7 +644,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.verify_jobs,
       description: VERIFY_JOBS_DESCRIPTION,
       outputSchema: open(verifyJobsOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         urls: z
           .array(
             z.union([
@@ -660,7 +692,7 @@ export function registerTools(server: McpServer): void {
           .max(16)
           .optional()
           .describe("Postings read at once. Default 6. Lower it for a host that rate-limits hard, such as Wellfound."),
-      },
+      }),
     },
     async (args, extra) =>
       guarded("verify_jobs", extra, () => verifyJobs(args), {
@@ -677,7 +709,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.expand_boards,
       description: EXPAND_BOARDS_DESCRIPTION,
       outputSchema: open(expandBoardsOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         urls: z
           .array(z.string())
           .optional()
@@ -694,7 +726,7 @@ export function registerTools(server: McpServer): void {
           .array(z.string())
           .optional()
           .describe(
-            'Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Search reveals a board only when that company has an indexed posting matching your query, so a company hiring outside your search terms is unreachable, and so is every role on its board. Names that resolve to no board are reported in warnings rather than dropped, and so is a board turned away for naming a different company — pass it in `boards` if it is the one you meant.',
+            'Company names to resolve to boards directly, e.g. ["Alteva RCM"]. Use this whenever a company is named — the user saw a posting, heard they are hiring, or wants to work there. Names that resolve to no board are reported in warnings rather than dropped, and so is a board turned away for naming a different company — pass it in `boards` if it is the one you meant.',
           ),
         freshness_hours: z
           .number()
@@ -719,7 +751,7 @@ export function registerTools(server: McpServer): void {
           .enum(["near", "broad"])
           .optional()
           .describe(
-            'How far widening reaches. "broad" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns "Mechanical Test Engineer" and "Design Quality Engineer", because a title matches when all its words appear. "near" keeps only titles naming the same job: "Quality Assurance Engineer" and "SDET" stay, the hardware roles do not. Measured on Greenhouse over 30 days: literal 104 postings, near widening, broad 675.',
+            'How far widening reaches. "broad" (default) adds every adjacent title, including generic ones that cross disciplines — asking for QA also returns "Mechanical Test Engineer" and "Design Quality Engineer", because a title matches when all its words appear. "near" keeps only titles naming the same job: "Quality Assurance Engineer" and "SDET" stay, the hardware roles do not.',
           ),
         keywords: z
           .array(z.string())
@@ -732,7 +764,7 @@ export function registerTools(server: McpServer): void {
           .boolean()
           .optional()
           .describe(
-            "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback. Filtered Workday searches attempt up to five details per requested result, capped at 50 per call; unchecked candidates are skipped with a warning.",
+            "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback. Filtered Workday searches attempt up to five details per requested result, capped at 50 per call; a board with unchecked candidates is reported as read in part.",
           ),
         limit: z
           .number()
@@ -748,7 +780,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             `Return postings whose platform publishes no date. They come back with posted_at: null and low confidence — listed openings, with the date reported as unknown rather than guessed. **Default true**: ${UNDATED_SOURCE_COUNT} of the ${SOURCE_COUNT} sources publish no timestamp, so excluding them drops whole platforms from a search without saying so. Pass false for a strictly dated set.`,
           ),
-      },
+      }),
     },
     async (args, extra) =>
       guarded("expand_boards", extra, () => expandBoards(args), {
@@ -764,7 +796,7 @@ export function registerTools(server: McpServer): void {
       title: "Render and open the HTML job report",
       annotations: TOOL_ANNOTATIONS.render_report,
       description: RENDER_REPORT_DESCRIPTION,
-      inputSchema: renderReportShape,
+      inputSchema: closed(renderReportShape),
       outputSchema: open(renderReportOutputSchema),
     },
     async (args) => {
@@ -841,7 +873,7 @@ export function registerTools(server: McpServer): void {
       title: "Find Wellfound postings",
       annotations: TOOL_ANNOTATIONS.discover_wellfound,
       description: DISCOVER_WELLFOUND_DESCRIPTION,
-      inputSchema: discoverWellfoundShape,
+      inputSchema: closed(discoverWellfoundShape),
       outputSchema: open(discoverWellfoundOutputSchema),
     },
     async (args, extra) =>
@@ -929,13 +961,10 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.catalog_boards,
       description: CATALOG_BOARDS_DESCRIPTION,
       outputSchema: open(catalogBoardsOutputSchema),
-      inputSchema: {
-        sources: z
-          .array(z.string())
-          .optional()
-          .describe(
-            'ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.',
-          ),
+      inputSchema: closed({
+        sources: sourcesField(
+          'ATS platforms to draw boards from, e.g. ["ashby", "greenhouse", "lever", "zoho"]. Omit for every platform in the catalog. Call catalog_boards with no arguments to see what it holds.',
+        ),
         country: z.string().optional().describe('Country as the dataset spells it, lowercased, e.g. "united states".'),
         industry: z
           .string()
@@ -977,7 +1006,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             'Look a single employer up by name instead of filtering, e.g. "Second Nature". Matches exactly after normalising punctuation and legal suffixes — never fuzzily, because Greenhouse\'s "embrace" is a different company from Zoho\'s "embracesoftwareinc". A name on two platforms returns both, for you to choose between.',
           ),
-      },
+      }),
     },
     async (args) =>
       guarded(
@@ -1017,9 +1046,12 @@ export function registerTools(server: McpServer): void {
             catalog: page.total === 0 ? countCatalog() : undefined,
             next_step:
               `Pass \`boards\` to expand_boards with your roles and freshness_hours. ` +
-              (page.next_offset === null
-                ? "This is the last page of the slice."
-                : `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`),
+              (page.next_offset !== null
+                ? `Then call this again with offset ${page.next_offset} for the next ${page.limit}.`
+                : (args.offset ?? 0) + page.rows.length < page.total
+                  ? // Stopped by the unfiltered-slice rule, not by running out, so the rest is still there to ask for.
+                    `This is the first ${page.rows.length} of ${page.total}; the rest are held back because no industry was given. Pass \`industry\`, or \`allow_unfiltered: true\` to page them all.`
+                  : "This is the last page of the slice."),
           };
         },
         { structured: true },
@@ -1033,7 +1065,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.scan_site,
       description: SCAN_SITE_DESCRIPTION,
       outputSchema: open(scanSiteOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         sites: z
           .array(z.string())
           .min(1)
@@ -1041,7 +1073,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             'Company domains, e.g. ["numentica.com"]. A full URL is fine; only the host is used. Up to 20 per call.',
           ),
-      },
+      }),
     },
     async ({ sites }, extra) =>
       guarded(
@@ -1070,7 +1102,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.expand_career_page,
       description: CAREER_PAGE_DESCRIPTION,
       outputSchema: open(expandCareerPageOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         urls: z
           .array(z.string())
           .min(1)
@@ -1107,7 +1139,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             "Maximum jobs to return. Default 50. **Pass 0 for no limit** — this tool is for finding every relevant posting, and a capped answer is a wrong one.",
           ),
-      },
+      }),
     },
     async (args, extra) =>
       guarded(
@@ -1141,9 +1173,12 @@ export function registerTools(server: McpServer): void {
             jobs,
             warnings,
             meta: results.map((r) => r.meta),
+            // Postings that were read but filtered out are a different answer from a page with none, and call for different advice.
             next_step: jobs.length
               ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."
-              : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
+              : results.some((r) => r.meta.postings_seen > 0)
+                ? `Read ${results.reduce((n, r) => n + r.meta.postings_seen, 0)} posting(s), but none matched the roles and time window. Widen roles or freshness_hours to see them.`
+                : "No page stated machine-readable postings. Try scan_site to find an ATS board behind the site, or verify_jobs on a specific posting URL.",
           };
         },
         { structured: true, signal: true },
@@ -1157,7 +1192,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.vendor_search,
       description: VENDOR_SEARCH_DESCRIPTION,
       outputSchema: open(vendorSearchOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         roles: z
           .array(z.string())
           .min(1)
@@ -1199,7 +1234,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             "Stop issuing requests after this long and return what was found. Omit for no clock bound — this tool is the whole of what you asked for, so by default only the 24-request cap applies. `meta.exhausted: false` means titles went unsearched.",
           ),
-      },
+      }),
     },
     async (args, extra) =>
       guarded(
@@ -1228,15 +1263,12 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.deep_sweep,
       description: DEEP_SWEEP_DESCRIPTION,
       outputSchema: open(deepSweepOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         roles: z
           .array(z.string())
           .min(1)
           .describe('Titles to match, e.g. ["Performance Lab"]. A title matches when all its words appear.'),
-        sources: z
-          .array(z.string())
-          .optional()
-          .describe("Limit to these platforms. Omit for every platform in the catalog."),
+        sources: sourcesField("Limit to these platforms. Omit for every platform in the catalog."),
         country: z.string().optional().describe('Dataset country, e.g. "united states".'),
         industry: z.string().optional().describe('Dataset industry, e.g. "computer software".'),
         freshness_hours: z
@@ -1273,7 +1305,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback.",
           ),
-      },
+      }),
     },
     async (args) =>
       guarded(
@@ -1350,7 +1382,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.cancel_sweep,
       description:
         "Stops a sweep that is still running, so it sends no more requests. Jobs it already found stay readable through sweep_results.",
-      inputSchema: { sweep_id: z.string().describe("The id plan_search or deep_sweep returned.") },
+      inputSchema: closed({ sweep_id: z.string().describe("The id plan_search or deep_sweep returned.") }),
       outputSchema: open(cancelSweepOutputSchema),
     },
     async ({ sweep_id }, extra) =>
@@ -1364,7 +1396,7 @@ export function registerTools(server: McpServer): void {
       annotations: TOOL_ANNOTATIONS.sweep_results,
       outputSchema: open(sweepResultsOutputSchema),
       description: SWEEP_RESULTS_DESCRIPTION,
-      inputSchema: {
+      inputSchema: closed({
         sweep_id: z
           .string()
           .optional()
@@ -1383,7 +1415,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             "Your last `revision`. Returns `revised` jobs (replace at `revised_cursors`) and `retired` slots (drop).",
           ),
-      },
+      }),
     },
     async ({ sweep_id, since, since_revision }) => {
       if (sweep_id) {
@@ -1442,7 +1474,7 @@ export function registerTools(server: McpServer): void {
         "",
         "Not a job source. The comments are months or years old; what is durable is the board, which expand_boards then reads for what is open today.",
       ].join("\n"),
-      inputSchema: {
+      inputSchema: closed({
         queries: z
           .array(z.string())
           .optional()
@@ -1460,7 +1492,7 @@ export function registerTools(server: McpServer): void {
           .describe(
             "Read each candidate board once before keeping it. Default true. With it off, boards are returned but never written down, because an unchecked board that answers nothing looks like coverage for ever.",
           ),
-      },
+      }),
       outputSchema: open(discoverHackerNewsOutputSchema),
     },
     async (args, extra) =>
@@ -1496,7 +1528,7 @@ export function registerTools(server: McpServer): void {
         "",
         "Yield, measured: five feeds, 1,560 posts, 26 distinct boards, seven of which the shipped catalog did not have — GSK, Bristol Myers Squibb and Wellcome among them. Run it when you want boards the catalog lacks; the postings themselves still come from expand_boards.",
       ].join("\n"),
-      inputSchema: {
+      inputSchema: closed({
         feeds: z
           .array(z.string())
           .optional()
@@ -1510,7 +1542,7 @@ export function registerTools(server: McpServer): void {
           .max(20)
           .optional()
           .describe("Pages read per feed, 100 posts each. Default 5."),
-      },
+      }),
       outputSchema: open(discoverBlueskyOutputSchema),
     },
     async (args, extra) =>
@@ -1538,14 +1570,14 @@ export function registerTools(server: McpServer): void {
       description:
         'Take the input you passed to find_jobs and a directive ("broaden", "narrow", or "more_recent") and get back an adjusted input to run again. Use it when the first pass returned too few or too many jobs. It does not search — call find_jobs with the returned input.',
       outputSchema: open(refineSearchOutputSchema),
-      inputSchema: {
+      inputSchema: closed({
         previous_input: z.object(findJobsShape).describe("The exact input object from the previous find_jobs call."),
         directive: z
           .enum(["broaden", "narrow", "more_recent"])
           .describe(
             "broaden: widen the window and drop filters. narrow: tighten to the highest-signal sources. more_recent: shrink the time window only.",
           ),
-      },
+      }),
     },
     async ({ previous_input, directive }) =>
       guarded(

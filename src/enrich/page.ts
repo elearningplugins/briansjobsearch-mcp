@@ -300,8 +300,10 @@ function locationText(value: unknown): string {
   if (Array.isArray(value)) return value.map(locationText).filter(Boolean).join("; ");
   const node = rec(value);
   const address = rec(node.address ?? node);
+  // Only parts with words in them, so a blank region never leaves a bare ", " behind.
   return [address.addressLocality, address.addressRegion, address.addressCountry]
-    .filter((part) => typeof part === "string")
+    .filter((part): part is string => typeof part === "string" && part.trim() !== "")
+    .map((part) => part.trim())
     .join(", ");
 }
 
@@ -408,7 +410,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     posted_at: postedValid ? postedValid.toISOString().slice(0, dayOnly ? 10 : undefined) : null,
     freshness_confidence: postedValid ? "medium" : "low",
     apply_url: hit.url,
-    snippet: (ld?.description ? stripTags(ld.description) : hit.snippet).slice(0, 400),
+    // Markup descriptions are often escaped HTML, so entities are decoded around the tag strip and "We&#38;#39;ve" reads as "We've".
+    snippet: (ld?.description ? decodeEntities(stripTags(decodeEntities(ld.description))) : hit.snippet).slice(0, 400),
     source: sourceForUrl(hit.url),
     // Read from the whole page, not the 400-character snippet. Pay is usually
     // stated near the foot of a posting, so a snippet almost never carries it —
@@ -607,10 +610,14 @@ export function fallback(hit: RawHit): EnrichedFields {
   };
 }
 
+const SHARED_EMPLOYER_HOSTS = new Set(["workforcenow.adp.com", "myjobs.adp.com"]);
+
 /** `boards.greenhouse.io/acme/...` and `acme.workable.com/...` both give "acme". */
 export function companyFromHost(url: string): string {
   try {
     const parsed = new URL(url);
+    // Hosts every employer on the platform shares name the platform, not the employer, so they give no name rather than a wrong one.
+    if (SHARED_EMPLOYER_HOSTS.has(parsed.hostname.toLowerCase())) return "";
     const labels = parsed.hostname.replace(/^www\./, "").split(".");
     const generic = new Set([
       "boards",

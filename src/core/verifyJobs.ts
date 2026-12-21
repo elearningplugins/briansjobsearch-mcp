@@ -156,6 +156,8 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   let requests = 0;
   let blockedLive = new Set<string>();
   let livenessRateLimited = 0;
+  // Postings whose platform record was read just now, which the liveness check takes as shown even when the page draws itself with script.
+  const listedByPlatform = new Set<string>();
   const concurrency = Math.max(1, Math.trunc(input.concurrency ?? 6));
   const enrichment = await withRequestCount(() =>
     mapLimit(examined, concurrency, async (candidate) => {
@@ -205,6 +207,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
         salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
       };
+      if (fields.listed) listedByPlatform.add(job.apply_url);
       return {
         job,
         closed: fields.closed,
@@ -279,7 +282,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   let live = fresh;
   if (requireLive) {
     // The same concurrency enrichment used, because this refetches every posting against the same host and a burst here is the burst the caller asked us not to make.
-    const checked = await withRequestCount(() => filterLive(fresh, concurrency));
+    const checked = await withRequestCount(() => filterLive(fresh, concurrency, listedByPlatform));
     const outcome = checked.result;
     requests += checked.requests;
     blockedLive = new Set(outcome.blockedUrls);

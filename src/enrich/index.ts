@@ -2,6 +2,7 @@ import { RateLimitedError, BlockedError, TransientError } from "../core/http.js"
 import { log } from "../log.js";
 import { sourceForUrl } from "../core/sources.js";
 import type { RawHit } from "../core/types.js";
+import { enrichAdp } from "./adp.js";
 import { enrichAshby } from "./ashby.js";
 import { enrichDayforce } from "./dayforce.js";
 import { enrichGreenhouse } from "./greenhouse.js";
@@ -41,7 +42,9 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
                     ? await enrichWorkable(hit.url)
                     : slug === "dayforce"
                       ? await enrichDayforce(hit.url)
-                      : null;
+                      : slug === "adp"
+                        ? await enrichAdp(hit.url)
+                        : null;
     if (structured) return merge(hit, structured);
 
     const page = await enrichPage(hit);

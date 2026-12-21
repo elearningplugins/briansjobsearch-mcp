@@ -254,6 +254,17 @@ export const CADENCE_ONLY_SELECTORS: string[] = [
   ...new Set(ROUTES.filter((r) => r.cadence_only).map((r) => r.selector)),
 ];
 
+/** Tokens in a `sources` list that name nothing the registry knows, compared trimmed and lowercased as the search compares them. */
+export function unknownSourceTokens(tokens: string[]): string[] {
+  const known = new Set([
+    ...ROUTE_SELECTORS,
+    ...CALLER_DIRECTED_SELECTORS,
+    ...INTERNAL_SELECTORS,
+    ...CADENCE_ONLY_SELECTORS,
+  ]);
+  return tokens.filter((token) => token.trim() && !known.has(token.trim().toLowerCase()));
+}
+
 export function routeById(id: string): SearchRoute | undefined {
   return ROUTES.find((r) => r.id === id);
 }

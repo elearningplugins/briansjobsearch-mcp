@@ -44,6 +44,7 @@ export interface OrderableRow {
   source: string;
   token: string;
   industry?: string;
+  name?: string;
 }
 
 export interface SweepOrderSignals {
@@ -91,5 +92,6 @@ export function orderSweepSlice<T extends OrderableRow>(rows: T[], signals: Swee
 
 /** The board identity alone, for a caller that only needs somewhere to fetch. */
 export function toBoardRefs(rows: OrderableRow[]): BoardRef[] {
-  return rows.map(({ source, token }) => ({ source, token }) as BoardRef);
+  // The catalog's employer name travels with the board, so a reader whose feed names no employer can use it rather than a guess from the token.
+  return rows.map(({ source, token, name }) => (name ? { source, token, name } : { source, token }) as BoardRef);
 }

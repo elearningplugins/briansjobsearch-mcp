@@ -11,6 +11,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -417,6 +418,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -779,6 +781,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "concurrency": {
             "exclusiveMinimum": 0,
@@ -1020,6 +1023,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "boards": {
             "items": {
@@ -1296,6 +1300,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "allow_partial": {
             "type": "boolean"
@@ -1655,6 +1660,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "allow_unfiltered": {
             "type": "boolean"
@@ -1794,6 +1800,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "sites": {
             "items": {
@@ -1891,6 +1898,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "follow": {
             "type": "boolean"
@@ -2059,6 +2067,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "sweep_id": {
             "type": "string"
@@ -2095,6 +2104,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "since": {
             "maximum": 9007199254740991,
@@ -2398,6 +2408,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -2804,6 +2815,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
             "exclusiveMinimum": 0,
@@ -3166,6 +3178,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "concurrency": {
             "exclusiveMinimum": 0,
@@ -3407,6 +3420,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "boards": {
             "items": {
@@ -3683,6 +3697,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "allow_partial": {
             "type": "boolean"
@@ -3811,6 +3826,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "limit": {
             "maximum": 9007199254740991,
@@ -4117,6 +4133,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "allow_unfiltered": {
             "type": "boolean"
@@ -4256,6 +4273,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "sites": {
             "items": {
@@ -4353,6 +4371,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "follow": {
             "type": "boolean"
@@ -4521,6 +4540,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "budget_ms": {
             "exclusiveMinimum": 0,
@@ -4749,6 +4769,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "concurrency": {
             "exclusiveMinimum": 0,
@@ -4842,6 +4863,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "sweep_id": {
             "type": "string"
@@ -4878,6 +4900,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "since": {
             "maximum": 9007199254740991,
@@ -5179,6 +5202,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "per_query": {
             "exclusiveMinimum": 0,
@@ -5269,6 +5293,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "feeds": {
             "items": {
@@ -5358,6 +5383,7 @@
       },
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
         "properties": {
           "directive": {
             "enum": ["broaden", "narrow", "more_recent"],

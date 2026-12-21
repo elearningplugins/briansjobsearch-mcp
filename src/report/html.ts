@@ -197,7 +197,9 @@ li.job input { width: min-content; margin: 2px 0 0; cursor: pointer; position: r
 a.title { font-weight: 600; color: var(--linktext); display: inline-block; margin-bottom: 2px; }
 a.title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 a.title:hover { text-decoration: underline; }
-.meta { color: var(--text-light); font-size: .85rem; }
+.meta { color: var(--text-light); font-size: .85rem; overflow-wrap: anywhere; }
+/* Long unbroken names and titles wrap inside the card instead of running past a phone's edge. */
+a.title, .snippet { overflow-wrap: anywhere; }
 /* Alternate requisition links sit above the stretched title link, like the checkbox, so each opens its own posting. */
 .also a { position: relative; z-index: 1; color: var(--linktext); }
 .meta .company { color: var(--text); font-weight: 600; }
@@ -222,8 +224,10 @@ a.title:hover { text-decoration: underline; }
   li.job { grid-template-columns: auto 1fr; grid-template-areas: "box main" "side side"; }
   li.job input { grid-area: box; }
   .job-main { grid-area: main; }
-  .job-side { grid-area: side; flex-direction: row; align-items: center; height: auto;
-    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .job-side { grid-area: side; flex-direction: row; flex-wrap: wrap; align-items: center; height: auto;
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); min-width: 0; }
+  /* On a phone the pay may wrap, so a long range stacks above the link rather than pushing it off screen. */
+  .salary { white-space: normal; overflow-wrap: anywhere; text-align: left; min-width: 0; }
 }
 .snippet {
   margin: .35rem 0 .1rem;

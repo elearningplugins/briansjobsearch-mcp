@@ -195,6 +195,8 @@ export interface BoardRef {
    * the human-readable name in those URLs is decorative.
    */
   token: string;
+  /** The employer the catalog records for this board, when the board came from it. */
+  name?: string;
 }
 
 export interface ExpandBoardsInput {
@@ -563,7 +565,7 @@ export function parseWorkdayPostedOn(text: string | undefined, now = Date.now())
   return null;
 }
 
-interface RawPosting {
+export interface RawPosting {
   title: string;
   company: string;
   location: string;
@@ -1548,47 +1550,60 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
  * directly. It is also the largest ATS in the dataset by company count.
  */
 async function fetchAdp(token: string): Promise<RawPosting[] | null> {
-  const base = "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1";
-  const response = await httpFetch(`${base}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`, {
+  const response = await httpFetch(`${ADP_API}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100`, {
     headers: { accept: "application/json" },
     timeoutMs: 25_000,
     retries: 1,
   });
   if (!response.ok) return null;
+  const body = (await response.json()) as { jobRequisitions?: AdpRequisition[] };
+  return (body.jobRequisitions ?? []).map((job) => adpPosting(job, token));
+}
 
-  const body = (await response.json()) as {
-    jobRequisitions?: Array<{
-      itemID?: string;
-      requisitionTitle?: string;
-      postDate?: string;
-      requisitionLocations?: Array<{ nameCode?: { shortName?: string } }>;
-      payGradeRange?: {
-        minimumRate?: { amountValue?: number; currencyCode?: string };
-        maximumRate?: { amountValue?: number; currencyCode?: string };
-      };
-    }>;
+/** ADP's public career-centre API, which the career page itself calls for its list and for each requisition. */
+export const ADP_API = "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1";
+
+/** One ADP requisition as the list and detail endpoints both return it. */
+export interface AdpRequisition {
+  itemID?: string;
+  requisitionTitle?: string;
+  postDate?: string;
+  requisitionDescription?: string;
+  requisitionLocations?: Array<{
+    nameCode?: { shortName?: string };
+    address?: { cityName?: string; countrySubdivisionLevel1?: { codeValue?: string } };
+  }>;
+  payGradeRange?: {
+    minimumRate?: { amountValue?: number; currencyCode?: string };
+    maximumRate?: { amountValue?: number; currencyCode?: string };
   };
+}
 
-  return (body.jobRequisitions ?? []).map((job) => {
-    const location = (job.requisitionLocations ?? [])
-      .map((l) => l.nameCode?.shortName?.trim())
-      .filter(Boolean)
-      .join("; ");
-    return {
-      title: job.requisitionTitle ?? "",
-      company: companyFromToken(token),
-      location,
-      ...postedDate(job.postDate),
-      apply_url: job.itemID
-        ? `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${encodeURIComponent(token)}&jobId=${encodeURIComponent(job.itemID)}`
-        : "",
-      snippet: "",
-      remote: /remote/i.test(`${location} ${job.requisitionTitle ?? ""}`),
-      // Stated on about 38% of ADP postings, in the response already being
-      // read, and previously ignored — so every one of them reported no pay.
-      salary: adpPay(job.payGradeRange),
-    };
-  });
+/** ADP's postDate names no timezone, so only its day is kept: read as a time, the same posting moved by hours with the reader's own clock. */
+function adpPosted(value: string | undefined): Pick<RawPosting, "posted_at" | "date_invalid" | "dayResolutionOnly"> {
+  const day = value?.trim().match(/^(\d{4}-\d{2}-\d{2})(?:T[\d:.]+)?$/)?.[1];
+  return day ? { ...postedDate(day), dayResolutionOnly: true } : postedDate(value);
+}
+
+/** An ADP requisition as a posting; the feed names no employer, so none is invented here. */
+export function adpPosting(job: AdpRequisition, token: string): RawPosting {
+  const location = (job.requisitionLocations ?? [])
+    .map((l) => l.nameCode?.shortName?.trim())
+    .filter(Boolean)
+    .join("; ");
+  return {
+    title: job.requisitionTitle ?? "",
+    company: companyFromToken(token),
+    location,
+    ...adpPosted(job.postDate),
+    apply_url: job.itemID
+      ? `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${encodeURIComponent(token)}&jobId=${encodeURIComponent(job.itemID)}`
+      : "",
+    snippet: "",
+    remote: /remote/i.test(`${location} ${job.requisitionTitle ?? ""}`),
+    // Stated on about 38% of ADP postings, in the response already being read.
+    salary: adpPay(job.payGradeRange),
+  };
 }
 
 /** ADP states pay as a structured range: {minimumRate, maximumRate}. */
@@ -2515,6 +2530,13 @@ function isOpaqueToken(token: string): boolean {
  */
 const SHORT_NAME_EXCEPTIONS = new Set(["box", "wix", "aol", "nio", "elf"]);
 
+/** The employer a board posting names, or the catalog's record when the feed names none or only a name guessed from the token; a missing name is kept rather than invented. */
+function boardCompany(stated: string, board: BoardRef): string {
+  const recorded = board.name?.trim();
+  if (!recorded) return stated;
+  return !stated.trim() || stated === companyFromToken(board.token) ? recorded : stated;
+}
+
 export function companyFromToken(token: string): string {
   if (isOpaqueToken(token)) return "";
   return token
@@ -3139,7 +3161,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const resultJob: Job = {
         id: jobId(posting.apply_url),
         title: posting.title,
-        company: posting.company,
+        company: boardCompany(posting.company, board),
         location: posting.location,
         remote,
         workplace,
@@ -3162,7 +3184,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (undated && posting.date_skipped) dateSkipped.add(resultJob.apply_url);
       jobs.push(resultJob);
     }
-    boardStats.push({ ...board, postings: postings.length, fresh, reachable });
+    boardStats.push({ source: board.source, token: board.token, postings: postings.length, fresh, reachable });
   }
 
   // A board that answered is remembered under the name it states, if any; boards only, never postings.
@@ -3285,6 +3307,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   let excludedByDate = 0;
   let workdayAttempts = 0;
   let uncheckedWorkday = 0;
+  let estimatedWorkday = 0;
   // A remote filter bounds detail requests across all boards, including unlimited-result calls; without one every returned Workday posting is sharpened.
   const workdayAttemptLimit = input.remote === undefined ? Number.POSITIVE_INFINITY : Math.min(50, limit * 5);
   // Refilled after detail filtering, so a candidate the detail page rules out never costs a result slot.
@@ -3312,6 +3335,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     }
     const dated = await sharpenWorkdayPostings(batch);
     for (const job of batch) {
+      // A list's "Posted Today" is counted from this computer's clock, which can be a day off the employer's; without the detail page's own day it is an estimate, and says so.
+      if (job.source === "workday" && !dated.has(job) && job.posted_at && job.freshness_confidence !== "low") {
+        job.freshness_confidence = "low";
+        estimatedWorkday++;
+      }
       // A date the board gave already passed the window; only one its detail page replaced needs checking again.
       if (job.source === "workday" ? dated.has(job) && !inWindow(job) : !inWindow(job)) excludedByDate++;
       else if (input.remote !== undefined && job.remote !== input.remote) excludedByWorkplace++;
@@ -3330,6 +3358,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     warnings.push(
       `Workday detail budget reached (${workdayAttempts} attempts): skipped ${uncheckedWorkday} candidate(s) ` +
         "whose workplace classification was not checked. Split the Workday boards across calls or narrow roles to check them.",
+    );
+  }
+  if (estimatedWorkday) {
+    warnings.push(
+      `${estimatedWorkday} Workday posting(s) keep only the list's relative date ("Posted Today", "Posted 2 Days Ago") because their own page could not be read. ` +
+        "That day is counted from this computer's clock and can be one off the employer's, so they are marked low confidence.",
     );
   }
   if (excludedByWorkplace) {

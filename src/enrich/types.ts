@@ -18,6 +18,8 @@ export interface EnrichedFields {
   salary?: string | null;
   remote?: boolean;
   workplace?: Workplace | null;
+  /** True when the platform's own record of the posting was read just now, which shows it is open where a script-drawn page cannot. */
+  listed?: boolean;
   /**
    * Set when the enricher positively determined the posting is closed, naming
    * the evidence that said so.

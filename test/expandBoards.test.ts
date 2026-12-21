@@ -329,9 +329,15 @@ test("a day-resolution source is reported as medium confidence, not high", async
       status: 200,
       ok: true,
       url: urlOf(input),
-      json: async () => ({
-        jobPostings: [{ title: "Engineer", externalPath: "/job/x", locationsText: "Remote", postedOn: "Posted Today" }],
-      }),
+      // The detail page states the day, which is what a Workday posting's date rests on once read.
+      json: async () =>
+        urlOf(input).includes("/job/")
+          ? { jobPostingInfo: { startDate: new Date().toISOString().slice(0, 10) } }
+          : {
+              jobPostings: [
+                { title: "Engineer", externalPath: "/job/x", locationsText: "Remote", postedOn: "Posted Today" },
+              ],
+            },
       text: async () => "",
     }) as Response) as typeof fetch;
 
