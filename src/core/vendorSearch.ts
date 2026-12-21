@@ -4,7 +4,7 @@ import { cleanTitle, jobId } from "./normalize.js";
 import { rec, records, text } from "./json.js";
 import { classifyWorkplace, searchPlaces } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
 import { dedupe, dedupeExact } from "./dedupe.js";
 import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
@@ -200,6 +200,8 @@ export interface VendorSearchInput {
   sources?: string[];
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
+  /** How far widening reaches. Default broad. */
+  role_breadth?: RoleBreadth;
   /** Give up after this many milliseconds and return what has been found. */
   budget_ms?: number;
   /** False for internal callers that check each posting themselves, so same-labelled requisitions are not grouped before those checks. */
@@ -260,7 +262,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
     });
 
   const asked = (input.roles ?? []).map((r) => r.trim()).filter(Boolean);
-  const roles = input.widen_roles === false ? asked : widenRoles(asked);
+  const roles = input.widen_roles === false ? asked : widenRoles(asked, input.role_breadth ?? "broad");
   const freshnessHours = input.freshness_hours ?? 24;
   const limit = resultLimit(input.limit, 50);
   const platforms = vendorPlatformsForSources(input.sources);

@@ -1,6 +1,6 @@
 import { httpFetch, RateLimitedError } from "./http.js";
 import { resultLimit } from "./resultLimit.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 
@@ -89,6 +89,8 @@ export interface WellfoundDiscovery {
   planned: number;
   /** Why fewer pages were read than planned, or null when all were read. */
   stopped: "page_cap" | "budget" | "rate_limit" | null;
+  /** Matching postings found before the limit cut them to `urls`. */
+  matched?: number;
 }
 
 /** Posting URLs for the given roles, ready to hand to verify_jobs. */
@@ -96,6 +98,9 @@ export async function discoverWellfound(input: {
   roles: string[];
   location?: string;
   limit?: number;
+  /** False matches the roles as given; otherwise they widen at this breadth, as for every other source. */
+  widen_roles?: boolean;
+  role_breadth?: RoleBreadth;
   /** Browse pages to read, below the hard MAX_PAGES cap. */
   max_pages?: number;
   /** Stop starting new pages once this much time has passed. */
@@ -107,7 +112,7 @@ export async function discoverWellfound(input: {
   if (!roles.length) return { urls: [], pages: [], planned: 0, stopped: null };
 
   // Widened, because a browse page is one request whatever it returns and the extra role slugs cost only that.
-  const widened = widenRoles(roles);
+  const widened = input.widen_roles === false ? roles : widenRoles(roles, input.role_breadth ?? "broad");
   const capped = Math.max(1, Math.min(input.max_pages ?? MAX_PAGES, MAX_PAGES));
   // browseUrls applies MAX_PAGES itself, so the honest count of what the roles asked for is taken before either cap; truncating quietly is how bounded coverage came to be reported as complete.
   const planned = plannedBrowseUrls(widened, input.location).length;
@@ -168,5 +173,11 @@ export async function discoverWellfound(input: {
   }
 
   if (!stopped && pages.length < urls.length) stopped = "budget";
-  return { urls: [...found.keys()].slice(0, resultLimit(input.limit, 100)), pages, planned, stopped };
+  return {
+    urls: [...found.keys()].slice(0, resultLimit(input.limit, 100)),
+    pages,
+    planned,
+    stopped,
+    matched: found.size,
+  };
 }

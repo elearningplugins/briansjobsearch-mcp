@@ -1,6 +1,6 @@
 /** One logical posting, published once, whichever leg found it. */
 import { authority, sameRequisition, withAlternates } from "./dedupe.js";
-import { compareIdentity, fuzzyKeyOrNull, normalizeUrl } from "./normalize.js";
+import { compareIdentity, fuzzyKeyOrNull, normalizeUrl, postingIdentity } from "./normalize.js";
 import type { Job } from "./types.js";
 
 /** True when two records are provably one posting: the same link, or ids from one issuer that agree. */
@@ -24,6 +24,9 @@ export function jobKeys(job: Job): string[] {
   const keys = [`url:${normalizeUrl(job.apply_url)}`];
   const identity = fuzzyKeyOrNull(job.company, job.title, job.location);
   if (identity) keys.push(`job:${identity}`);
+  // The posting id the URL states, so a second link to one requisition finds it even when its label already points at another requisition.
+  const stated = postingIdentity(job.apply_url);
+  if (stated) keys.push(`id:${stated.namespace}:${stated.id}`);
   return keys;
 }
 
