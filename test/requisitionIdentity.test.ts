@@ -213,11 +213,11 @@ test("reconciling keeps an alternate the caller passed and takes pay only the sw
   assert.equal(out!.link_status, "confirmed");
 });
 
-test("a report row with no link status is marked as not checked", () => {
+test("a report row with no link status carries no link badge", () => {
   const html = renderReport({ jobs: [job(gh("acme", 444))] });
-  assert.match(html, /link not checked/);
+  assert.doesNotMatch(html, /link not checked|link unconfirmed<\/span>/);
   const confirmed = renderReport({ jobs: [job(gh("acme", 444), { link_status: "confirmed" })] });
-  assert.doesNotMatch(confirmed, /link not checked/);
+  assert.doesNotMatch(confirmed, /link not checked|link unconfirmed<\/span>/);
 });
 
 test("render_report with a sweep id keeps the passed links and pay", async () => {

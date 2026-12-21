@@ -754,9 +754,10 @@ test("a posting whose link the host refused to check is marked on the report, no
     const body = await callJson(client, "render_report", { jobs, title: "Links", open: false });
     const html = readFileSync(body.path, "utf8");
     assert.equal((html.match(/link unconfirmed/g) ?? []).length, 1);
-    assert.equal((html.match(/link not checked/g) ?? []).length, 1);
+    // A link no check ran on carries no badge: it was on the employer's open list when read.
+    assert.doesNotMatch(html, /link not checked/);
     assert.match(html, /id="coverage"/, "the page also says how many links are unconfirmed");
-    assert.match(html, /2 of the 3 postings/);
+    assert.match(html, /1 of the 3 postings/);
   } finally {
     await close();
   }

@@ -25,11 +25,13 @@ const job = (n: number, link_status?: Job["link_status"]): Job => ({
   ...(link_status ? { link_status } : {}),
 });
 
-test("the link summary counts every card that is not confirmed, a missing status included", () => {
+test("the link summary counts exactly the cards it marks: unconfirmed ones, never unchecked ones", () => {
   const html = renderReport({ jobs: [job(1, "confirmed"), job(2, "unconfirmed"), job(3)], title: "Mixed" });
-  const badges = (html.match(/link unconfirmed<\/span>|link not checked<\/span>/g) ?? []).length;
-  assert.equal(badges, 2);
-  assert.match(html, /2 of the 3 postings have links that were not confirmed live/);
+  assert.equal((html.match(/link unconfirmed<\/span>/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /link not checked/);
+  assert.match(html, /1 of the 3 postings has a link that could not be confirmed live/);
+  const unchecked = renderReport({ jobs: [job(1), job(2)], title: "Unchecked" });
+  assert.doesNotMatch(unchecked, /confirmed live/);
 });
 
 test("the unconfirmed badge names a title-only redirect as well as a refused check", () => {
