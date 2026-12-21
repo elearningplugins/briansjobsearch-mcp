@@ -65,7 +65,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     });
   }
   const fullSweep = planSearchFullSweep(normalized);
-  const searchRoles = fullSweep ? searchRolesForFullSweep(roles) : roles;
+  const searchRoles = fullSweep ? searchRolesForFullSweep(roles, normalized.role_breadth) : roles;
   const plan = buildSearchPlan({ ...normalized, roles: searchRoles });
 
   if (!roles.length) {
@@ -139,18 +139,8 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     });
   }
 
-  const sweepFilterContract = buildSweepFilterContract(normalized, {
-    roles: searchRoles,
-    sources: normalized.sources,
-    location: normalized.location,
-    country: normalized.catalog_country,
-    industry: normalized.catalog_industry,
-    freshness_hours: normalized.freshness_hours,
-    exclude: normalized.exclude,
-    remote: normalized.remote,
-    role_breadth: "broad",
-    exhaustive: true,
-  });
+  // Built from the very input the sweep was started with, so the contract cannot describe a different search from the one running.
+  const sweepFilterContract = buildSweepFilterContract(normalized, sweepInputFromFindJobs(normalized));
   const sweepLine =
     `A full catalog sweep is already running server-side (sweep_id "${handle.id}"). ` +
     "Poll sweep_results every few seconds and show jobs as they arrive — the cross-company indexes answer in seconds, the catalog takes longer.";

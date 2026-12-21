@@ -435,6 +435,8 @@ test("the caller's window and filters reach the index rather than being applied 
     sources: undefined,
     // Widened: unwidened, "QA Engineer" returns nothing from an index that keyword-searches descriptions and answers with "Quality Assurance Engineer" titles.
     widen_roles: true,
+    // The caller's breadth, so the index accepts the same titles as every other leg.
+    role_breadth: undefined,
     budget_ms: 8_000,
     limit: 50,
     // Grouped only after liveness, so a dead requisition cannot hide a live one.

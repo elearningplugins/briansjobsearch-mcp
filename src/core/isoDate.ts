@@ -6,10 +6,15 @@ export function isoDate(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** A posting's date fields from what its feed states, marking a stated date that could not be read. */
-export function postedDate(value: unknown): { posted_at: string | null; date_invalid?: true } {
+/** A posting's date fields from what its feed states, marking a stated date that could not be read and a day stated with no time, which no reader may treat as a timestamp. */
+export function postedDate(value: unknown): {
+  posted_at: string | null;
+  date_invalid?: true;
+  dayResolutionOnly?: true;
+} {
   const posted_at = isoDate(value);
-  return value && !posted_at ? { posted_at, date_invalid: true } : { posted_at };
+  if (value && !posted_at) return { posted_at, date_invalid: true };
+  return posted_at && isDayOnly(value) ? { posted_at, dayResolutionOnly: true } : { posted_at };
 }
 
 /** Whether a date states a day and no time of day, which supports an age in days and nothing finer. */
