@@ -656,6 +656,11 @@ const REMOTE_WORDS_ALL = new RegExp(REMOTE_WORDS.source, "gi");
  * an explicit word — silence means unknown, not onsite, because most boards
  * simply do not publish the field.
  */
+/** Remote some of the time, as Workday's "Partially Remote" says: hybrid, though it contains the word "remote". */
+const PARTLY_REMOTE = /\b(?:partial(?:ly)?|partly|sometimes|occasional(?:ly)?)\s*[- ]?\s*remote\b/i;
+/** Workday's "Not Remote", and "non-remote": onsite, though it contains the word "remote". */
+const NOT_REMOTE = /\b(?:not|non|no)\s*[- ]?\s*remote\b/i;
+
 export function classifyWorkplace(
   stated: string | null | undefined,
   text: string | null | undefined = "",
@@ -665,11 +670,15 @@ export function classifyWorkplace(
     // Checked before remote: "Hybrid Remote" is hybrid, and several boards
     // write it exactly that way.
     if (/hybrid|flex(ible)?\s*(work|place)?/i.test(said)) return "hybrid";
+    // Workday writes "Partially Remote" for hybrid and "Not Remote" for onsite; both contain the word "remote".
+    if (PARTLY_REMOTE.test(said)) return "hybrid";
+    if (NOT_REMOTE.test(said)) return "onsite";
     if (/remote|telecommut|work\s*from\s*home|wfh|anywhere/i.test(said)) return "remote";
     if (/on-?\s?site|in-?\s?office|in-?\s?person|onpremise|on_site/i.test(said)) return "onsite";
   }
   const words = String(text ?? "");
-  if (/\bhybrid\b/i.test(words)) return "hybrid";
+  if (/\bhybrid\b/i.test(words) || PARTLY_REMOTE.test(words)) return "hybrid";
+  if (NOT_REMOTE.test(words)) return "onsite";
   // Optional attendance and onboarding describe visits, not the ongoing
   // arrangement. Ignore those mentions so remote wording or a boolean fallback
   // survives; an unrelated onsite mention still establishes onsite work.

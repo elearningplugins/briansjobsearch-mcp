@@ -104,6 +104,39 @@ export function closedReason(reason: ClosedReason, detail?: string): string {
   }
 }
 
+const BOARD_PAGE = "a company's job board, not a posting: pass it to expand_boards to read its postings";
+
+/** Platforms whose board lives at /<token> and whose postings always sit deeper. */
+const TOKEN_ROOTED = new Set([
+  "greenhouse",
+  "lever",
+  "ashby",
+  "workable",
+  "recruitee",
+  "breezy",
+  "jobvite",
+  "pinpoint",
+]);
+
+/** Whether a link is a whole board on a platform we read, rather than one posting on it. */
+export function isBoardPage(url: string): boolean {
+  const board = boardFromUrl(url);
+  if (!board) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  // An embed id names one posting, wherever the page is.
+  if (["gh_jid", "ashby_jid", "jobId", "jid", "digest"].some((key) => parsed.searchParams.has(key))) return false;
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  if (board.source === "zoho")
+    return !segments.some((segment) => /^\d{6,}$/.test(segment)) && !/ViewJob/i.test(parsed.pathname);
+  if (board.source === "workday") return !segments.includes("job");
+  return TOKEN_ROOTED.has(board.source) && segments.length <= 1;
+}
+
 export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResult> {
   const started = Date.now();
   const warnings: string[] = [];
@@ -121,6 +154,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
   const safe: Array<{ url: string; title: string; snippet: string }> = [];
   let unread = 0;
+  let boardPages = 0;
   const outOfTime = () => currentDeadline()?.aborted === true;
   const leftUnread = (url: string) => {
     unread++;
@@ -131,6 +165,12 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       leftUnread(candidate.url);
       continue;
     }
+    // A board's front page names the company, so read as a posting it came back as a "job" titled with the company's name.
+    if (isBoardPage(candidate.url)) {
+      rejected.push({ url: candidate.url, reason: BOARD_PAGE });
+      boardPages++;
+      continue;
+    }
     try {
       await assertPublicHttpUrl(candidate.url);
       safe.push(candidate);
@@ -139,8 +179,15 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       rejected.push({ url: candidate.url, reason });
     }
   }
-  if (safe.length + unread !== candidates.length) {
-    warnings.push(`Rejected ${candidates.length - safe.length - unread} URL(s) that failed outbound safety checks.`);
+  if (boardPages) {
+    warnings.push(
+      `${boardPages} URL(s) were company job boards rather than postings; pass them to expand_boards to read their postings.`,
+    );
+  }
+  if (safe.length + unread + boardPages !== candidates.length) {
+    warnings.push(
+      `Rejected ${candidates.length - safe.length - unread - boardPages} URL(s) that failed outbound safety checks.`,
+    );
   }
   if (normalized.length !== input.urls.length) {
     warnings.push(
@@ -261,9 +308,14 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   // Run with no age cutoff too: drop_undated and the future-date check are separate from the window, and skipping this whole pass ignored both.
   const outcome = filterFreshness(deduped, freshnessHours > 0 ? freshnessHours : Number.POSITIVE_INFINITY);
   for (const stale of outcome.droppedStale) {
-    const reason = isDayOnly(stale.posted_at)
-      ? `dated only to the day ${stale.posted_at}, which cannot show it is inside the ${freshnessHours}h window`
-      : `posted before the ${freshnessHours}h window`;
+    // A day whose whole span ended before the window opened is simply old; only a day the window still touches is too coarse to place.
+    const dayEnded =
+      isDayOnly(stale.posted_at) &&
+      Date.parse(`${stale.posted_at}T00:00:00Z`) + 86_400_000 < Date.now() - freshnessHours * 3_600_000;
+    const reason =
+      isDayOnly(stale.posted_at) && !dayEnded
+        ? `dated only to the day ${stale.posted_at}, which cannot show it is inside the ${freshnessHours}h window`
+        : `posted ${isDayOnly(stale.posted_at) ? `on ${stale.posted_at}, ` : ""}before the ${freshnessHours}h window`;
     rejected.push({ url: stale.apply_url, reason });
   }
   let fresh = outcome.kept;
@@ -275,11 +327,6 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
       rejected.push({ url: job.apply_url, reason: "no trustworthy posted date" });
       return false;
     });
-  } else if (outcome.unknown.length) {
-    warnings.push(
-      `${outcome.unknown.length} posting(s) carry no trustworthy timestamp; they are returned with ` +
-        `posted_at: null and freshness_confidence: "low". Say the date is unknown rather than implying they are fresh.`,
-    );
   }
 
   // --- liveness -----------------------------------------------------------
@@ -315,6 +362,14 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
     warnings.push(
       `${unverifiedLive} of the returned posting(s) could not be confirmed, because the host refused the check, time ran out, the page did not show the job, or the link redirected to a page that shows the title but not the posting: ` +
         `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their links are unconfirmed; retry later if you need certainty.`,
+    );
+  }
+  // Counted on what is returned, since dead links and the limit can remove undated postings after the date check.
+  const undatedReturned = input.drop_undated ? 0 : jobs.filter((job) => !job.posted_at).length;
+  if (undatedReturned) {
+    warnings.push(
+      `${undatedReturned} returned posting(s) carry no trustworthy timestamp; they come with ` +
+        `posted_at: null and freshness_confidence: "low". Say the date is unknown rather than implying they are fresh.`,
     );
   }
   log.info("verified postings", { submitted: examined.length, returned: jobs.length });
