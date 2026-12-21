@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.20
+
+### Patch Changes
+
+- [#232](https://github.com/elearningplugins/briansjobsearch-mcp/pull/232) [`bb0eb8e`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/bb0eb8eaa0d88112d2d20f2bf6c80e1fb9079274) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix an end-user review's findings. Workday's "Partially Remote" now counts as hybrid and "Not Remote" as onsite, so neither passes a remote-only filter. A monthly company contribution or subsidy ("£25/month Company contribution", "We contribute $100/month toward your phone") is no longer reported as the salary. verify_jobs rejects a company's job board page (a Greenhouse, Lever, Ashby or Workable board, a Zoho careers list or a Workday site) instead of returning it as a job titled with the company's name, and says to pass it to expand_boards. verify_jobs reads Zoho's Remote_Job flag, so remote Zoho jobs are no longer marked onsite. The undated warning counts the undated postings actually returned. plan_search and find_jobs return an error when every role is blank. Personio searches cover jobs.personio.de as well as .com. Board discovery gives every role a share under its cap, so a third role is no longer left out. Looking up a company that no platform knows takes seconds rather than close to a minute: platforms are asked together, and one that throttles is not asked again for that name.
+
 ## 0.4.19
 
 ### Patch Changes
