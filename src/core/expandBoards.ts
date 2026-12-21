@@ -1,3 +1,4 @@
+import { leverApiHost } from "../enrich/lever.js";
 import { isDayOnly, isoDate, postedDate } from "./isoDate.js";
 import { resultLimit } from "./resultLimit.js";
 import { ultiproLocation } from "./ultipro.js";
@@ -117,7 +118,8 @@ const MAX_JOIN_PAGES = 20;
 const MAX_RIPPLING_DATE_LOOKUPS = 40;
 
 /** Readers whose result depends on the titles asked for, so a cached read is only reused for the same titles. */
-const ROLE_SHAPED_READS = new Set<string>(["apple", "rippling", "join"]);
+// Every reader that spends a detail budget by role belongs here, or a read for one role is served to a search for another.
+const ROLE_SHAPED_READS = new Set<string>(["apple", "rippling", "join", "jobvite", "bamboohr", "pinpoint"]);
 
 /** BambooHR dates postings only on the detail endpoint, so likewise. */
 const MAX_BAMBOOHR_DATE_LOOKUPS = 40;
@@ -924,10 +926,11 @@ export function mentionsAny(posting: { title: string; text?: string }, terms: st
  * named, so it is folded in rather than left out with the prose.
  */
 async function fetchLever(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
-  const response = await httpFetch(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`, {
-    timeoutMs: 20_000,
-    retries: 1,
-  });
+  const read = (api: string) =>
+    httpFetch(`https://${api}/v0/postings/${encodeURIComponent(token)}?mode=json`, { timeoutMs: 20_000, retries: 1 });
+  let response = await read("api.lever.co");
+  // An EU customer's board is only on the EU instance, under the same token, so the global API's 404 is not the end of it.
+  if (response.status === 404) response = await read("api.eu.lever.co");
   if (!response.ok) return null;
   const body = (await response.json()) as Array<{
     text?: string;
@@ -1643,9 +1646,11 @@ async function fetchJobvite(
   ];
   const toRead = new Set(wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS));
 
-  const read = await mapLimit([...toRead], 4, async ({ url, title: listedTitle }) => {
+  const read = await mapLimit([...toRead], 4, async ({ url, title: listedTitle }): Promise<RawPosting | null> => {
     try {
       const page = await httpFetch(url, { timeoutMs: 15_000, retries: 0 });
+      // A posting whose own page is gone is closed, whatever the board listing still says.
+      if (page.status === 404 || page.status === 410) return null;
       const body = page.ok ? await page.text() : "";
       const ld = body.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1];
       const title = body.match(/"title"\s*:\s*"([^"]+)"/)?.[1] ?? listedTitle;
@@ -1672,7 +1677,7 @@ async function fetchJobvite(
   });
   const unread = listed.filter((l) => !toRead.has(l));
   const postings: RawPosting[] = [
-    ...read,
+    ...read.filter((posting) => posting !== null),
     ...unread.map((l) => ({
       title: l.title,
       company: companyFromToken(token),
@@ -3533,6 +3538,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const inWindow = (job: Job): boolean => {
     const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
     if (Number.isNaN(stamp)) return input.include_undated !== false;
+    // The board pass's own rule: a day with no time cannot show a posting went up within a window shorter than a day.
+    if (isDayOnly(job.posted_at) && freshnessHours < 24) return false;
     return stamp >= cutoff && stamp <= now + MAX_DAY_RESOLUTION_SKEW_MS;
   };
   let returned: Job[] = [];
@@ -4021,7 +4028,7 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
 
       if (job.source === "lever") {
         const postings = await cachedJson<unknown>(
-          `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`,
+          `https://${leverApiHost(job.apply_url)}/v0/postings/${encodeURIComponent(token)}?mode=json`,
           { timeoutMs: 15_000, retries: 0 },
         );
         if (!postings) return;
