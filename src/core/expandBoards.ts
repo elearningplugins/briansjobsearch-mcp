@@ -18,6 +18,7 @@ import { resolveBoards } from "./resolveBoard.js";
 import { nameIsToken } from "./boardIdentity.js";
 import { fetchApple } from "./apple.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
+import { catalogName } from "./catalog.js";
 import {
   cachedPostings,
   cachedUnreachable,
@@ -622,6 +623,81 @@ function partialRead(postings: RawPosting[], reason: string): RawPosting[] {
 /** Partial reads that a rate limit cut short, which a sweep can finish by asking again later. */
 const throttledReads = new WeakSet<RawPosting[]>();
 
+/** One page of a paged board API: its rows and the total the platform states, or the HTTP status of a refusal. */
+type BoardPage<T> = { rows: T[]; total: number } | number;
+
+/** What a paged board read retrieved, and why it stopped if it stopped short: the coverage every paged reader reports the same way. */
+export interface PagedRead<T> {
+  rows: T[];
+  /** The number of postings the platform says the board holds, or 0 when it states none. */
+  total: number;
+  pages: number;
+  /** Why reading stopped before every stated posting arrived; empty when the read is complete. */
+  stoppedBy: string;
+  /** Whether a rate limit stopped it, so a sweep can come back for the rest. */
+  throttled: boolean;
+}
+
+/** Reads a paged board API until every posting it states has arrived; null when the first page is refused, and a short read says why rather than looking complete. */
+export async function readPages<T>(
+  maxPages: number,
+  fetchPage: (offset: number) => Promise<BoardPage<T>>,
+  idOf: (row: T) => string | undefined,
+): Promise<PagedRead<T> | null> {
+  const seen = new Map<string, T>();
+  let total = 0;
+  let offset = 0;
+  let pages = 0;
+  let stoppedBy = "";
+  let throttled = false;
+  for (;;) {
+    if (pages >= maxPages) {
+      stoppedBy = `stopped after ${maxPages} pages`;
+      break;
+    }
+    let page: BoardPage<T>;
+    try {
+      // The body is read inside the guard, so a later page that breaks off or is not JSON keeps the pages already read.
+      page = await fetchPage(offset);
+    } catch (error) {
+      if (!pages || isAbortError(error)) throw error;
+      throttled = error instanceof RateLimitedError;
+      stoppedBy = `a later page could not be read (${error instanceof Error ? error.message : String(error)})`;
+      break;
+    }
+    if (typeof page === "number") {
+      if (!pages) return null;
+      stoppedBy = `a later page answered HTTP ${page}`;
+      break;
+    }
+    pages++;
+    if (page.total > total) total = page.total;
+    const before = seen.size;
+    for (const row of page.rows) seen.set(idOf(row) ?? `row-${seen.size}`, row);
+    // A platform's total counts rows, and a row can repeat a posting already sent, so every stated row arriving completes the read; a whole page resent past the end does not.
+    const rowsComplete = total > 0 && offset + page.rows.length >= total && page.rows.length <= total - offset;
+    offset += page.rows.length;
+    if (seen.size >= total || rowsComplete) break;
+    // An empty or repeated page means the platform will not hand over the rest, which is a short read, never the end of the board.
+    if (!page.rows.length || seen.size === before) {
+      stoppedBy = "the platform stopped returning new postings";
+      break;
+    }
+  }
+  return { rows: [...seen.values()], total, pages, stoppedBy, throttled };
+}
+
+/** Marks a paged read's postings partial or throttled as its coverage says, so every paged reader reports a short board alike. */
+function pagedPostings<T>(read: PagedRead<T>, postings: RawPosting[], platform: string): RawPosting[] {
+  if (read.throttled) throttledReads.add(postings);
+  return read.stoppedBy
+    ? partialRead(
+        postings,
+        `${read.stoppedBy}; read ${read.rows.length} of the ${read.total} postings ${platform} reports`,
+      )
+    : postings;
+}
+
 /** Detail reads refused in a row, with none answered, before a reader stops asking that host. */
 const DETAIL_REFUSALS_BEFORE_STOP = 3;
 
@@ -949,23 +1025,35 @@ export function smartRecruitersWorkplace(
   return location.remote === false || location.hybrid === false ? "onsite" : null;
 }
 
-/** SmartRecruiters is the largest ATS by job count, and its board API is public. */
+/** One SmartRecruiters posting as its board API lists it. */
+interface SmartRecruitersRow {
+  id?: string;
+  name?: string;
+  releasedDate?: string;
+  company?: { name?: string };
+  location?: { city?: string; region?: string; country?: string; remote?: boolean; hybrid?: boolean };
+}
+
+/** Pages read from one SmartRecruiters board before the read is called partial: 50 pages of 100 is 5,000 postings. */
+const SMARTRECRUITERS_MAX_PAGES = 50;
+
+/** SmartRecruiters is the largest ATS by job count, and its board API is public; it serves 100 postings a page from `offset`. */
 async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null> {
-  const response = await httpFetch(
-    `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100`,
-    { timeoutMs: 20_000, retries: 1 },
+  const read = await readPages<SmartRecruitersRow>(
+    SMARTRECRUITERS_MAX_PAGES,
+    async (offset) => {
+      const response = await httpFetch(
+        `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100${offset ? `&offset=${offset}` : ""}`,
+        { timeoutMs: 20_000, retries: 1 },
+      );
+      if (!response.ok) return response.status;
+      const body = (await response.json()) as { content?: SmartRecruitersRow[]; totalFound?: number };
+      return { rows: body.content ?? [], total: Number(body.totalFound) || 0 };
+    },
+    (job) => job.id,
   );
-  if (!response.ok) return null;
-  const body = (await response.json()) as {
-    content?: Array<{
-      id?: string;
-      name?: string;
-      releasedDate?: string;
-      company?: { name?: string };
-      location?: { city?: string; region?: string; country?: string; remote?: boolean; hybrid?: boolean };
-    }>;
-  };
-  return (body.content ?? []).map((job) => ({
+  if (!read) return null;
+  const postings = read.rows.map((job) => ({
     title: job.name ?? "",
     company: job.company?.name ?? companyFromToken(token),
     location: [job.location?.city, job.location?.region, job.location?.country].filter(Boolean).join(", "),
@@ -976,6 +1064,7 @@ async function fetchSmartRecruiters(token: string): Promise<RawPosting[] | null>
     remote: smartRecruitersWorkplace(job.location) === "remote",
     workplace: smartRecruitersWorkplace(job.location),
   }));
+  return pagedPostings(read, postings, "SmartRecruiters");
 }
 
 /** Breezy is the one board API that states pay as a field rather than prose. */
@@ -1543,60 +1632,26 @@ async function fetchJobvite(token: string): Promise<RawPosting[] | null> {
 
 /** ADP. The token is the `cid` UUID its career pages carry; the public career-centre API the page itself calls returns each requisition with its postDate. */
 async function fetchAdp(token: string): Promise<RawPosting[] | null> {
-  const seen = new Map<string, AdpRequisition>();
-  let total = 0;
-  let skip = 1;
-  let shortBy = "";
-  let throttled = false;
-  for (let page = 0; ; page++) {
-    if (page >= ADP_MAX_PAGES) {
-      shortBy = `stopped after ${ADP_MAX_PAGES} pages`;
-      break;
-    }
-    // ADP serves at most 20 rows a page; $skip is the 1-based position of the first one.
-    const query = `cid=${encodeURIComponent(token)}&$top=100${skip > 1 ? `&$skip=${skip}` : ""}`;
-    let response: Response;
-    try {
-      response = await httpFetch(`${ADP_API}/job-requisitions?${query}`, {
-        headers: { accept: "application/json" },
-        timeoutMs: 25_000,
-        retries: 1,
-      });
-    } catch (error) {
-      if (!page || isAbortError(error)) throw error;
-      // A rate limit is ADP asking for a pause, so a sweep comes back for the rest of the board.
-      throttled = error instanceof RateLimitedError;
-      shortBy = "a later page failed";
-      break;
-    }
-    if (!response.ok) {
-      if (!page) return null;
-      shortBy = `a later page answered ${response.status}`;
-      break;
-    }
-    const body = (await response.json()) as {
-      jobRequisitions?: AdpRequisition[];
-      meta?: { startSequence?: number; totalNumber?: number };
-    };
-    const rows = body.jobRequisitions ?? [];
-    const stated = Number(body.meta?.totalNumber);
-    if (Number.isFinite(stated) && stated > total) total = stated;
-    const before = seen.size;
-    for (const job of rows) seen.set(job.itemID ?? `row-${seen.size}`, job);
-    if (seen.size >= total) break;
-    // An empty or repeated page means ADP will not hand over the rest, which is a short read, never the end of the board.
-    if (!rows.length || seen.size === before) {
-      shortBy = "ADP stopped returning new postings";
-      break;
-    }
-    const start = Number(body.meta?.startSequence);
-    skip = (Number.isFinite(start) && start > 0 ? start : skip) + rows.length;
-  }
-  const postings = [...seen.values()].map((job) => adpPosting(job, token));
-  if (throttled) throttledReads.add(postings);
-  return shortBy
-    ? partialRead(postings, `${shortBy}; read ${postings.length} of the ${total} postings ADP reports`)
-    : postings;
+  const read = await readPages<AdpRequisition>(
+    ADP_MAX_PAGES,
+    async (offset) => {
+      // ADP serves at most 20 rows a page; $skip is the 1-based position of the first one.
+      const response = await httpFetch(
+        `${ADP_API}/job-requisitions?cid=${encodeURIComponent(token)}&$top=100${offset ? `&$skip=${offset + 1}` : ""}`,
+        { headers: { accept: "application/json" }, timeoutMs: 25_000, retries: 1 },
+      );
+      if (!response.ok) return response.status;
+      const body = (await response.json()) as { jobRequisitions?: AdpRequisition[]; meta?: { totalNumber?: number } };
+      return { rows: body.jobRequisitions ?? [], total: Number(body.meta?.totalNumber) || 0 };
+    },
+    (job) => job.itemID,
+  );
+  if (!read) return null;
+  return pagedPostings(
+    read,
+    read.rows.map((job) => adpPosting(job, token)),
+    "ADP",
+  );
 }
 
 /** Pages read from one ADP board before the read is called partial: 50 pages of 20 is 1,000 postings. */
@@ -1678,17 +1733,25 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
   const [host, site = "CX_1"] = token.split(":");
   if (!host) return null;
 
-  const url =
-    `https://${host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions` +
-    `?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${encodeURIComponent(site)},limit=200`;
-  const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1, publicOnly: true });
-  if (!response.ok) return null;
-
-  const payload = rec(await response.json());
-  const requisitions = records(rec(list(payload.items)[0]).requisitionList);
+  // Oracle serves 200 requisitions a page, from the offset named inside the finder.
+  const read = await readPages<JsonRecord>(
+    ORACLE_MAX_PAGES,
+    async (offset) => {
+      const url =
+        `https://${host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions` +
+        `?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=${encodeURIComponent(site)},limit=200${offset ? `,offset=${offset}` : ""}`;
+      const response = await httpFetch(url, { timeoutMs: 25_000, retries: 1, publicOnly: true });
+      if (!response.ok) return response.status;
+      const search = rec(list(rec(await response.json()).items)[0]);
+      return { rows: records(search.requisitionList), total: Number(search.TotalJobsCount) || 0 };
+    },
+    (job) => text(job.Id) || undefined,
+  );
+  if (!read) return null;
+  const requisitions = read.rows;
   // The hostname is a server code ("fa-evmr" is Nokia), so it never stands in for the employer.
   const company = requisitions.length ? await oracleEmployer(host, site) : "";
-  return requisitions.map((job) => ({
+  const postings = requisitions.map((job) => ({
     title: text(job.Title),
     company,
     location: text(job.PrimaryLocation),
@@ -1706,7 +1769,11 @@ async function fetchOracle(token: string): Promise<RawPosting[] | null> {
     ),
     dayResolutionOnly: true,
   }));
+  return pagedPostings(read, postings, "Oracle");
 }
+
+/** Pages read from one Oracle site before the read is called partial: 25 pages of 200 is 5,000 requisitions. */
+const ORACLE_MAX_PAGES = 25;
 
 /**
  * JazzHR, served on `<company>.applytojob.com`.
@@ -2804,11 +2871,17 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   // Dedupe boards: many search hits point at the same company.
   const byKey = new Map<string, BoardRef>();
-  for (const board of named) byKey.set(`${board.source}:${board.token}`, board);
-  for (const ref of input.boards ?? []) byKey.set(`${ref.source}:${ref.token}`, ref);
+  // The same board reached two ways keeps every name either way gave it, and one reached without a name takes the catalog's, so exclusions and the company shown never depend on how the board was passed.
+  const addBoard = (ref: BoardRef) => {
+    const key = `${ref.source}:${ref.token}`;
+    const name = ref.name?.trim() || byKey.get(key)?.name?.trim() || catalogName(ref.source, ref.token);
+    byKey.set(key, name ? { ...ref, name } : ref);
+  };
+  for (const board of named) addBoard(board);
+  for (const ref of input.boards ?? []) addBoard(ref);
   for (const url of input.urls ?? []) {
     const ref = boardFromUrl(url);
-    if (ref) byKey.set(`${ref.source}:${ref.token}`, ref);
+    if (ref) addBoard(ref);
   }
   // Dropped here, not in the search clause: these postings arrive through
   // direct board reads, where no query operator applies. Named with the reason
@@ -3931,7 +4004,8 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         // Scripts first: Paylocity ships its board JSON inline, and leaving it
         // in put a second posting's figures in this posting's text.
         const description = plainText(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " "));
-        if (!job.company) job.company = paylocityEmployer(html, job.title);
+        // Paylocity's list names no employer, so a name here is the catalog's and the page's own statement beats it.
+        job.company = paylocityEmployer(html, job.title) || job.company;
         if (!job.salary) job.salary = extractSalary(description) || null;
         fillSnippet(job, description);
         return;

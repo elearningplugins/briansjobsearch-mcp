@@ -77,7 +77,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
   },
   smartrecruiters: {
     label: "SmartRecruiters",
-    how: "public board API",
+    how: "public board API, 100 postings a page",
     endpoint: "api.smartrecruiters.com/v1/companies/<token>/postings",
     keyless: true,
     perPosting: false,
@@ -197,7 +197,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
   },
   oracle: {
     label: "Oracle HCM",
-    how: "public recruiting API",
+    how: "public recruiting API, 200 postings a page",
     endpoint: "<tenant>.oraclecloud.com/hcmRestApi/.../recruitingCEJobRequisitions",
     keyless: true,
     perPosting: false,
