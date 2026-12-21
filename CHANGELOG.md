@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.19
+
+### Patch Changes
+
+- [#229](https://github.com/elearningplugins/briansjobsearch-mcp/pull/229) [`2fdcde5`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/2fdcde5282fe6347f06a05bcd6e0350ed6ea2f39) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The HTML report no longer marks jobs "link not checked". A job read from an employer's board was on its list of open jobs when it was read, so the badge made sound postings look doubtful. "link unconfirmed" stays for a link a check could not confirm, and the summary above the list now counts only those, so it matches the badges.
+
+- [#230](https://github.com/elearningplugins/briansjobsearch-mcp/pull/230) [`2a745f7`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/2a745f7e84826bdec2ce782657d4aa4c8dfc03a8) Thanks [@elearningplugins](https://github.com/elearningplugins)! - verify_jobs now reads the same facts expand_boards reads for a posting, so verifying no longer damages a good record. Ashby and Lever pay is read in verification too, with the same code the board read uses. An Ashby board whose name has a space ("PAR Technology") is no longer encoded twice into a 404 and replaced by a page guess. A Greenhouse pay range written with an escaped dash keeps both ends. An employer's own careers page that carries a Greenhouse `gh_jid` (Samsara, Toast) is read from its Greenhouse board, which Greenhouse's embed link names, instead of from the page's title, which had put the job title in the company field. Workday postings are verified from the JSON their page loads, which states the title, the posting day, the location and pay, since the page itself loops through redirects or answers 429; a Workday posting still accepting applications counts as live. Title matching no longer takes "Business Manager, Product Pricing" or "Product Operations Manager" for a Product Manager.
+
 ## 0.4.18
 
 ### Patch Changes
