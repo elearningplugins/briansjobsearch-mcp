@@ -1,0 +1,5 @@
+---
+"briansjobsearch-mcp": patch
+---
+
+Fix the ninth staff review's findings. A Workday job with no date in the board list is no longer dropped by `include_undated: false` before its own page is read: the date from that page is checked against the window, and only a job neither page dates is left out. Jobvite takes a posting's title, date and location from that posting's own record on its page, the way verify_jobs does, rather than from the first record found anywhere on the page. A Lever EU link is read on Lever's EU API alone, cached apart from a global board with the same name, and a Lever board found by name keeps the instance that answered. A board on neither list tries the EU API after any failure on the global one, not only a 404. An Ashby date with no time stays a day at medium confidence on both paths, so it can no longer pass a window shorter than a day. plan_search's `suggested_adjacent_roles` come from your own roles at your breadth, so a near plan no longer suggests broad titles.

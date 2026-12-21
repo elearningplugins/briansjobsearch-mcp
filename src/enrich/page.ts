@@ -294,7 +294,8 @@ export function parseJobPostingJsonLd(html: string, urls: string[] = [], title?:
   return only(open.filter((node) => headings.some((heading) => hasWords(heading, titleOf(node)))));
 }
 
-function locationText(value: unknown): string {
+/** The place a JSON-LD jobLocation names, as "City, Region, Country". */
+export function locationText(value: unknown): string {
   if (!value) return "";
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(locationText).filter(Boolean).join("; ");

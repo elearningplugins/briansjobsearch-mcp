@@ -155,7 +155,7 @@ export function probeCandidates(
 async function probeBoard(
   source: ProbeableSource,
   token: string,
-): Promise<{ postings: number; answer: unknown } | null> {
+): Promise<{ postings: number; answer: unknown; region?: "eu" } | null> {
   if (source === "zoho") {
     // `#jobs` ends the page, so it is read whole; an unknown subdomain gets a ~2.6KB catch-all, a portal ~1.8MB.
     const host = zohoHost(token);
@@ -166,18 +166,20 @@ async function probeBoard(
     return { postings: zohoPublishedJobs(parseZohoJobsList(page.text)).length, answer: page.text };
   }
   let response = await httpFetch(PROBES[source](token), { timeoutMs: 10_000, retries: 0 });
-  // Lever's EU customers answer only on the EU instance, under the same token.
-  if (source === "lever" && response.status === 404) {
+  let region: "eu" | undefined;
+  // Lever's EU customers answer only on the EU instance, under the same token, so any failure on the global one is asked there too.
+  if (source === "lever" && !response.ok) {
     response = await httpFetch(PROBES.lever(token).replace("//api.lever.co/", "//api.eu.lever.co/"), {
       timeoutMs: 10_000,
       retries: 0,
     });
+    region = "eu";
   }
   if (!response.ok) return null;
   const answer: unknown = await response.json();
   // BambooHR names the array "result". An empty board still resolves: the company is not hiring today.
   const listed = Array.isArray(answer) ? answer : list(rec(answer).jobs ?? rec(answer).result);
-  return { postings: listed.length, answer };
+  return { postings: listed.length, answer, ...(region ? { region } : {}) };
 }
 
 const NAME_FETCH = { timeoutMs: 10_000, retries: 0 };
@@ -186,7 +188,12 @@ const NAME_FETCH = { timeoutMs: 10_000, retries: 0 };
 const ASHBY_ORGANIZATION = /"organization":\{[^{}]*?"name":("(?:[^"\\]|\\.)*")/;
 
 /** The name a board states, from the probe's answer or one small request; "" when it states none or fails. */
-async function boardStatedName(source: ProbeableSource, token: string, answer: unknown): Promise<string> {
+async function boardStatedName(
+  source: ProbeableSource,
+  token: string,
+  answer: unknown,
+  region?: "eu",
+): Promise<string> {
   const t = encodeURIComponent(token);
   try {
     switch (source) {
@@ -204,7 +211,7 @@ async function boardStatedName(source: ProbeableSource, token: string, answer: u
         return text(rec(answer).name).trim();
       case "lever": {
         // The title is the first thing on a hosted board page that can run to a megabyte.
-        const page = await httpTextPrefix(`https://jobs.lever.co/${t}`, {
+        const page = await httpTextPrefix(`https://${region === "eu" ? "jobs.eu.lever.co" : "jobs.lever.co"}/${t}`, {
           ...NAME_FETCH,
           enough: (html) => html.includes("</title>"),
         });
@@ -266,14 +273,23 @@ export async function resolveBoards(
       }
       if (!hit) continue;
       // A board that exists is not yet the company's: "Amazon" landed on AudioTronix's portal (#95).
-      const stated = await boardStatedName(source, token, hit.answer);
+      const stated = await boardStatedName(source, token, hit.answer, hit.region);
       const resolvedBy = confirmBoard(company, stated, basis);
       if (!resolvedBy) {
         rejected.push({ source, token, company, name: stated });
         log.info("rejected board", { company, source, token, stated });
         continue;
       }
-      boards.push({ source, token, company, name: stated || company, resolved_by: resolvedBy, postings: hit.postings });
+      boards.push({
+        source,
+        token,
+        company,
+        name: stated || company,
+        resolved_by: resolvedBy,
+        postings: hit.postings,
+        // Kept so the board is read on the Lever instance that answered rather than found again.
+        ...(hit.region ? { region: hit.region } : {}),
+      });
       sightings.push({ source, token, name: stated || company, nameFromBoard: Boolean(stated) });
       log.info("resolved board", { company, source, token, stated, postings: hit.postings });
       found = true;
