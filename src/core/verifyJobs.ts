@@ -13,6 +13,9 @@ import { sourceForUrl } from "./sources.js";
 import { extractSalary } from "../enrich/salary.js";
 import type { Job } from "./types.js";
 import { classifyWorkplace, remoteForWorkplace } from "./location.js";
+import { boardFromUrl } from "./expandBoards.js";
+import { nameIsToken } from "./boardIdentity.js";
+import { catalogName } from "./catalog.js";
 
 export const MAX_VERIFY_URLS = 100;
 
@@ -207,6 +210,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
         salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
       };
+      job.company = knownEmployer(job.company, job.apply_url);
       if (fields.listed) listedByPlatform.add(job.apply_url);
       return {
         job,
@@ -357,4 +361,11 @@ function empty(warnings: string[], rejected: RejectedJob[], submitted: number, s
       elapsed_ms: Date.now() - started,
     },
   };
+}
+
+/** The catalog's name for a posting's board when the platform gave none or only its board ID; never a name made up from the ID. */
+export function knownEmployer(company: string, url: string): string {
+  const board = boardFromUrl(url);
+  if (!board || (company.trim() && !nameIsToken(company, board.token))) return company;
+  return catalogName(board.source, board.token) || company;
 }

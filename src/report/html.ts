@@ -298,9 +298,11 @@ function jobRow(job: Job, now: number): string {
   // that publish no date at all, so the honest label is that the date is
   // unknown — not that we are unsure about one.
   const confidence =
-    job.freshness_confidence === "low"
-      ? '<span class="badge medium" title="This platform publishes no posting date. The role is real; its age is unknown.">date unknown</span>'
-      : "";
+    job.freshness_confidence === "low" && job.posted_at
+      ? '<span class="badge medium" title="An estimate: the platform gave only a relative age, and its own posting date could not be read. It can be a day off.">date estimated</span>'
+      : job.freshness_confidence === "low"
+        ? '<span class="badge medium" title="This platform publishes no posting date. The role is real; its age is unknown.">date unknown</span>'
+        : "";
   // A link the host would not let verify_jobs check, or one never checked, must not read as confirmed.
   const link =
     job.link_status === "unconfirmed"

@@ -134,13 +134,19 @@ export function stringFlag(flags: Flags, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** A comma-separated flag as trimmed, non-empty items. */
+/** A comma-separated flag as trimmed items; an empty item such as the one after "ashby," is a usage error, as the MCP tools refuse a blank entry. */
 export function listFlag(flags: Flags, key: string): string[] | undefined {
-  const value = stringFlag(flags, key);
-  return value
-    ?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+  return splitList(stringFlag(flags, key), key);
+}
+
+/** Splits a comma-separated value, refusing an empty item rather than quietly dropping it. */
+export function splitList(value: unknown, key: string): string[] | undefined {
+  if (typeof value !== "string") return undefined;
+  const items = value.split(",").map((item) => item.trim());
+  if (items.some((item) => !item)) {
+    throw new CliUsageError(`--${key} has an empty item in "${value}"; list values separated by single commas`);
+  }
+  return items;
 }
 
 /** A numeric flag, checked: an unparseable, fractional or out-of-range value is a usage error rather than a NaN that reaches a search. */

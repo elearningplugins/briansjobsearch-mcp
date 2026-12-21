@@ -18,6 +18,20 @@ export function titleLevel(title: string): (typeof LEVELS)[number] | null {
   return LEVEL_WORDS.find(([, words]) => words.test(title))?.[0] ?? null;
 }
 
+/** Engineering disciplines outside software, which a widened software title can reach by sharing its other words. */
+const DISCIPLINES = [
+  "electrical",
+  "mechanical",
+  "civil",
+  "chemical",
+  "structural",
+  "manufacturing",
+  "process",
+  "hvac",
+  "maintenance",
+  "field service",
+];
+
 const words = (value: string) =>
   ` ${value
     .toLowerCase()
@@ -32,9 +46,21 @@ export interface SearchFit {
 }
 
 /** Ranks postings by what the caller asked for, because the indexes and the catalog match widened titles and know nothing of place or level. */
-export function searchFit(input: { roles: string[]; location?: string; seniority?: string }): SearchFit {
+export function searchFit(input: {
+  roles: string[];
+  location?: string;
+  seniority?: string;
+  keywords?: string[];
+}): SearchFit {
   const judge = locationJudge(input.location);
   const phrases = input.roles.map(words).filter((phrase) => phrase.trim());
+  const asked = words(input.roles.join(" "));
+  const skills = (input.keywords ?? []).map(words).filter((skill) => skill.trim());
+  // A discipline the caller never named, as in "Mobile Electrical Engineer" reached through "Mobile Engineer".
+  const offDiscipline = (title: string) =>
+    DISCIPLINES.some((discipline) => words(title).includes(` ${discipline} `) && !asked.includes(` ${discipline} `));
+  const missingSkills = (job: Job) =>
+    skills.length > 0 && !skills.some((skill) => words(`${job.title} ${job.snippet}`).includes(skill));
   const wanted = LEVELS.indexOf(input.seniority as (typeof LEVELS)[number]);
   const place = { match: 0, possible: 1, elsewhere: 2, abroad: 3 } as const;
 
@@ -49,6 +75,8 @@ export function searchFit(input: { roles: string[]; location?: string; seniority
       job.posted_at ? 0 : 1,
       contradicted ? 1 : 0,
       phrases.some((phrase) => words(job.title).includes(phrase)) ? 0 : 1,
+      offDiscipline(job.title) ? 1 : 0,
+      missingSkills(job) ? 1 : 0,
     ];
   };
   return {

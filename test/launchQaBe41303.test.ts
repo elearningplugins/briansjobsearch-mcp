@@ -127,7 +127,8 @@ test("verify_jobs reads an ADP posting from its record and confirms the link", a
   assert.equal(job?.freshness_confidence, "medium");
   assert.equal(job?.link_status, "confirmed");
   // ADP's host is every employer's, so it names none rather than "workforcenow".
-  assert.equal(job?.company, "");
+  // The record names no employer, so the catalog's name for the board stands in.
+  assert.equal(job?.company, "Engineering & Computer Simulations");
 });
 
 test("an ADP requisition its API no longer has is rejected as gone", async () => {

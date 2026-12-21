@@ -149,6 +149,10 @@ function bestCurrencyMatch(normalized: string): RegExpMatchArray | null {
     if (!isRange && !hasPer && (!bigEnough(candidate[1]) || !hasPayContext(normalized, candidate.index))) {
       continue;
     }
+    // A stipend, allowance or bonus is money the job pays, but it is not the salary.
+    if (isBenefitFigure(normalized, candidate.index, candidate[0].length)) {
+      continue;
+    }
     const low = parseFloat(String(candidate[1] ?? "").replace(/[,kK]/g, "")) || 0;
     const magnitude = /[kK]/.test(candidate[1] ?? "") ? low * 1000 : low;
     // A range is far stronger evidence than a lone figure, so it outranks any
@@ -160,6 +164,32 @@ function bestCurrencyMatch(normalized: string): RegExpMatchArray | null {
     }
   }
   return best;
+}
+
+/** Words that make a figure a perk or bonus rather than base pay. */
+const BENEFIT =
+  /\b(?:allowances?|stipends?|reimburse(?:ment|ments|d)?|budgets?|bonus(?:es)?|sign(?:ing|-on)|relocation|referral|equity|stock|rsus?|tuition|gym|home\s+office|per\s+diem|perks?|401\s?k|vouchers?)\b/gi;
+
+/** Whether a perk word sits between the figure and the nearest pay word before it, or names the figure right after it. */
+function isBenefitFigure(normalized: string, index: number | undefined, length: number): boolean {
+  if (index === undefined) return false;
+  // Only the figure's own sentence: "Referral bonus $500. Pay is $35 - 42/hr" names the bonus in the sentence before.
+  const window = normalized.slice(Math.max(0, index - 60), index);
+  const boundary = Math.max(...[...window.matchAll(/[.;!?•|]\s|\s[-–•*]\s/g)].map((m) => m.index + m[0].length), 0);
+  const before = window.slice(boundary);
+  let lastPay = -1;
+  PAY_CONTEXT.lastIndex = 0;
+  for (let m = PAY_CONTEXT.exec(before); m; m = PAY_CONTEXT.exec(before)) lastPay = m.index + m[0].length;
+  PAY_CONTEXT.lastIndex = 0;
+  BENEFIT.lastIndex = 0;
+  const beforeHit = BENEFIT.test(before.slice(lastPay < 0 ? 0 : lastPay));
+  BENEFIT.lastIndex = 0;
+  const after = normalized.slice(index + length, index + length + 25).split(/[.;:•|]/)[0];
+  const afterHit =
+    /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on))\b/i.test(
+      after,
+    );
+  return beforeHit || afterHit;
 }
 
 /** Returns the pay text found, or "" when nothing convincing is present. */

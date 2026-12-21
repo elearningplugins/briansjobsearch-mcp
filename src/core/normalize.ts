@@ -29,6 +29,7 @@ export function normalizeUrl(raw: string): string {
       url.pathname = segments.join("/");
     }
   }
+  url.pathname = oneSitePath(url.hostname, url.pathname);
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) {
     if (TRACKING_PARAMS.test(key)) url.searchParams.delete(key);
@@ -47,6 +48,20 @@ export {
   POSTING_ID_PARAMS,
   type PostingIdentity,
 } from "./postingIdentity.js";
+
+/** One path per posting where a platform serves it under several site names: Workday site names ignore case, and an Oracle requisition number belongs to the whole tenant. */
+function oneSitePath(host: string, path: string): string {
+  if (host.endsWith(".myworkdayjobs.com")) {
+    return path.replace(
+      /^((?:\/[a-z]{2}-[A-Z]{2})?\/)([^/]+)(\/job\/)/i,
+      (_, lead: string, site: string, job: string) => `${lead}${site.toLowerCase()}${job}`,
+    );
+  }
+  if (host.endsWith(".oraclecloud.com")) {
+    return path.replace(/(\/hcmui\/candidateexperience\/[^/]+\/sites\/)[^/]+(\/job\/\d+)/i, "$1_$2");
+  }
+  return path;
+}
 
 export function jobId(applyUrl: string): string {
   return createHash("sha256").update(normalizeUrl(applyUrl)).digest("hex").slice(0, 16);

@@ -1,3 +1,4 @@
+import { decodeEntities } from "../core/entities.js";
 import { ADP_API, adpPosting, type AdpRequisition } from "../core/expandBoards.js";
 import { BlockedError, httpFetch } from "../core/http.js";
 import { isDayOnly } from "../core/isoDate.js";
@@ -72,9 +73,8 @@ export async function enrichAdp(url: string): Promise<EnrichedFields | null> {
 
 /** The first words of the requisition's description, as plain text. */
 function snippetOf(html: string | undefined): string {
-  return (html ?? "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
+  // ADP sends escaped markup, so entities are decoded both before and after the tags go: "&amp;amp;" reads as "&".
+  return decodeEntities(decodeEntities(html ?? "").replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 400);

@@ -832,12 +832,16 @@ function parseLocationSegment(original: string): ParsedLocation {
     const raw = parts[parts.length - 1]!;
     const last = raw.toLowerCase();
     const namedCountry = COUNTRIES.get(last);
-    const cityCountry = parts.length === 2 ? CITY_COUNTRIES.get(parts[0]!.toLowerCase()) : undefined;
+    const cityCountry =
+      parts.length === 2
+        ? CITY_COUNTRIES.get((CITY_ALIASES.get(parts[0]!.toLowerCase()) ?? parts[0]!).toLowerCase())
+        : undefined;
     // Lower-case ISO codes on otherwise cased addresses are countries; upper-
     // case codes retain the American state convention. Full-name collisions
     // such as Georgia need an unambiguous city to settle them.
     const looksIsoCode = raw.length === 2 && raw === last && parts.slice(0, -1).some((part) => /[A-Z]/.test(part));
-    const confirmedNamedCountry = last.length > 2 && cityCountry === namedCountry;
+    // A known city settles a code too: "Pune, IN" is India, while "Indianapolis, IN" stays Indiana.
+    const confirmedNamedCountry = Boolean(cityCountry) && cityCountry === namedCountry;
     const ambiguous = parts.length === 2 && US_STATES.has(last) && !looksIsoCode && !confirmedNamedCountry;
     if (namedCountry && !ambiguous) {
       country = namedCountry;
@@ -879,7 +883,7 @@ function parseLocationSegment(original: string): ParsedLocation {
     if (country === "United States" && US_STATES.has(mid)) {
       region = US_STATES.get(mid)!;
       parts.pop();
-    } else if (!country && US_STATES.has(mid) && parts.length === 2) {
+    } else if (!country && US_STATES.has(mid) && parts.length === 2 && foreignCity(parts[0]!) === null) {
       // "Austin, TX" with no country: American convention, and the state is the tell.
       region = US_STATES.get(mid)!;
       country = "United States";
@@ -908,6 +912,12 @@ function parseLocationSegment(original: string): ParsedLocation {
     [city, country === "United States" ? region : null, country].filter(Boolean).join(", ") ||
     (remote ? "Remote" : original);
   return { raw: original, city, region, country, remote, display, flag: flagFor(country) };
+}
+
+/** The country of a city known to lie outside the United States, or null. */
+function foreignCity(name: string): string | null {
+  const known = CITY_COUNTRIES.get((CITY_ALIASES.get(name.toLowerCase()) ?? name).toLowerCase());
+  return known && known !== "United States" ? known : null;
 }
 
 export function parseLocation(raw: string | null | undefined): ParsedLocation {
