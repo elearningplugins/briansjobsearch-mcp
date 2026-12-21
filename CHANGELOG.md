@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.13
+
+### Patch Changes
+
+- [#216](https://github.com/elearningplugins/briansjobsearch-mcp/pull/216) [`5ea7eb5`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/5ea7eb556af8953220ad9c883f5307a902eb9f4a) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Read every page of an ADP board and report a board ADP cuts short as read in part, instead of stopping at the first 20 postings and calling it complete. ADP verification now requires the record to be for the requisition asked about, and find_jobs confirms an ADP link the way verify_jobs does. A posting dated only to the day is left out of a window shorter than a day by expand_boards too, with a warning, as verify_jobs already did. Boards passed to expand_boards take the employer name the catalog records, and exclusions match that name. A padded source such as " ADP " now finds the employer in catalog_boards. On careers pages, postings that share an address get their own ids and are no longer merged before the role filter, and a posting two pages both state fills one slot. The README now gives ADP dates as to the day.
+
 ## 0.4.12
 
 ### Patch Changes
