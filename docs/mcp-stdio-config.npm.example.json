@@ -2,7 +2,7 @@
   "mcpServers": {
     "briansjobsearch": {
       "command": "npx",
-      "args": ["-y", "briansjobsearch-mcp@0.4.17"],
+      "args": ["-y", "briansjobsearch-mcp@0.4.18"],
       "env": {
         "BRAVE_API_KEY": "${BRAVE_API_KEY}"
       }
