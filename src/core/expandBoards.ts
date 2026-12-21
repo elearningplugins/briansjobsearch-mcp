@@ -1,4 +1,5 @@
-import { leverApiHost } from "../enrich/lever.js";
+import { ashbyPay } from "../enrich/ashby.js";
+import { leverApiHost, leverPay } from "../enrich/lever.js";
 import { isDayOnly, isoDate, postedDate } from "./isoDate.js";
 import { resultLimit } from "./resultLimit.js";
 import { ultiproLocation } from "./ultipro.js";
@@ -7,7 +8,7 @@ import { excludedBoardReason } from "./sources.js";
 import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { BlockedError, httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
 import { jobId } from "./normalize.js";
-import { decodeEntities } from "./entities.js";
+import { decodeEntities, plainText } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
@@ -885,15 +886,7 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
   });
 }
 
-/** Board descriptions arrive as escaped HTML; keyword matching wants words. */
-export function plainText(html: string): string {
-  // Entities first, then tags: decodeEntities knows the named ones a job
-  // posting actually uses, and a bare regex here missed &mdash; entirely.
-  // Decoded again once the tags are gone: escaped markup such as Greenhouse's and ADP's carries "&amp;amp;" for a plain "&".
-  return decodeEntities(decodeEntities(html).replace(/<[^>]+>/g, " "))
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export { plainText };
 
 /**
  * Does a posting mention any of these terms, in its title or its description?
@@ -1023,11 +1016,7 @@ async function fetchAshby(token: string, _roles?: string[], wantText = false): P
         workplace: classifyWorkplace(job.workplaceType, job.location),
         // Ashby states pay in `compensation`, so it arrives with the board rather
         // than costing a request per posting.
-        salary:
-          job.compensation?.scrapeableCompensationSalarySummary ||
-          extractSalary(job.compensation?.compensationTierSummary) ||
-          extractSalary(job.descriptionPlain) ||
-          null,
+        salary: ashbyPay(job),
       }))
   );
 }
@@ -2766,7 +2755,9 @@ export function companyFromToken(token: string): string {
 
 /** Functions with managers of their own, so "Product Marketing Manager" and "Engineering Manager, Product" are not product managers. */
 const OTHER_FUNCTIONS = new Set(
-  "marketing engineering sales account accounts design finance support recruiting legal hr program project".split(" "),
+  "marketing engineering sales account accounts design finance support recruiting legal hr program project business pricing operations partnerships revenue".split(
+    " ",
+  ),
 );
 const MANAGES = /^(?:manager|director|lead|head)s?$/;
 
@@ -3730,38 +3721,6 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 }
 
 /**
- * Every part of a Lever posting that can carry pay, flattened to plain text.
- *
- * `lists` matters as much as the description: Lever renders each entry as a
- * titled section, and a "Compensation:" section is one of the commonest places
- * a salary actually appears.
- */
-function leverText(posting: JsonRecord): string {
-  const lists = records(posting.lists);
-  // The *Plain fields are not always populated. Pingwind's QA posting has
-  // descriptionPlain, descriptionBodyPlain and additionalPlain all empty while
-  // description and descriptionBody carry the whole posting — including
-  // "Salary Range $54k-$74K" — so reading only the plain variants saw nothing
-  // at all. Prefer plain where it exists and fall back to the HTML, which is
-  // stripped below either way.
-  const either = (plain: unknown, html: unknown) =>
-    typeof plain === "string" && plain.trim() ? plain : typeof html === "string" ? html : "";
-  return [
-    either(posting.descriptionPlain, posting.description),
-    either(posting.descriptionBodyPlain, posting.descriptionBody),
-    either(posting.additionalPlain, posting.additional),
-    either(posting.openingPlain, posting.opening),
-    // Stated outright on about one Lever posting in seven, and previously unread.
-    text(posting.salaryDescriptionPlain),
-    ...lists.map((entry) => `${text(entry.text)} ${text(entry.content)}`),
-  ]
-    .join(" ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&[a-z]+;/g, " ")
-    .replace(/\s+/g, " ");
-}
-
-/**
  * Reads pay for jobs that already passed every filter.
  *
  * Ashby states compensation as a field; the others bury it in the description,
@@ -4040,12 +3999,7 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         const posting = rec(
           records(payload?.jobs).find((p) => p.jobUrl === job.apply_url || p.applyUrl === job.apply_url),
         );
-        const compensation = rec(posting.compensation);
-        job.salary =
-          text(compensation.scrapeableCompensationSalarySummary) ||
-          extractSalary(text(compensation.compensationTierSummary)) ||
-          extractSalary(text(posting.descriptionPlain)) ||
-          null;
+        job.salary = ashbyPay(posting);
         return;
       }
 
@@ -4056,15 +4010,8 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
         );
         if (!postings) return;
         const posting = records(postings).find((p) => p.hostedUrl === job.apply_url);
-        const salaryRange = rec(posting?.salaryRange);
-        if (salaryRange.min) {
-          job.salary = `$${Number(salaryRange.min).toLocaleString()} - $${Number(salaryRange.max).toLocaleString()}`;
-          return;
-        }
-        // Lever splits a posting into description, additional, *and* a `lists`
-        // array of titled sections — and "Compensation:" is very often one of
-        // those sections, reachable from neither of the other two fields.
-        job.salary = extractSalary(leverText(rec(posting))) || null;
+        // Shared with verify_jobs, so the two never disagree about a Lever posting's pay.
+        job.salary = leverPay(rec(posting));
         return;
       }
 

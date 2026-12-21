@@ -5,7 +5,7 @@ import type { RawHit } from "../core/types.js";
 import { enrichAdp } from "./adp.js";
 import { enrichAshby } from "./ashby.js";
 import { enrichDayforce } from "./dayforce.js";
-import { enrichGreenhouse } from "./greenhouse.js";
+import { employerGreenhouseId, enrichGreenhouse } from "./greenhouse.js";
 import { enrichLever } from "./lever.js";
 import { enrichOracle } from "./oracle.js";
 import { enrichPage, fallback } from "./page.js";
@@ -13,6 +13,7 @@ import { enrichSmartRecruiters } from "./smartrecruiters.js";
 import type { EnrichedFields } from "./types.js";
 import { enrichUltipro } from "./ultipro.js";
 import { enrichWorkable } from "./workable.js";
+import { enrichWorkday } from "./workday.js";
 
 export type { EnrichedFields } from "./types.js";
 export { looksClosed, parseJobPostingJsonLd, companyFromHost } from "./page.js";
@@ -26,7 +27,7 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
   const slug = sourceForUrl(hit.url);
   try {
     const structured =
-      slug === "greenhouse"
+      slug === "greenhouse" || employerGreenhouseId(hit.url)
         ? await enrichGreenhouse(hit.url)
         : slug === "lever"
           ? await enrichLever(hit.url)
@@ -44,7 +45,9 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
                       ? await enrichDayforce(hit.url)
                       : slug === "adp"
                         ? await enrichAdp(hit.url)
-                        : null;
+                        : slug === "workday"
+                          ? await enrichWorkday(hit.url)
+                          : null;
     if (structured) return merge(hit, structured);
 
     const page = await enrichPage(hit);

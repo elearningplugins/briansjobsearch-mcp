@@ -828,6 +828,8 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             detach();
           };
           settlers.set(response, finish);
+          // Redirects are followed here rather than by fetch, so a response that does not know where it landed is told, and callers reading `url` see the final address.
+          if (!response.url) Object.defineProperty(response, "url", { value: nextUrl });
           return guardBody(response, controller.signal, finish);
         };
         const started = Date.now();

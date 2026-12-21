@@ -1,6 +1,7 @@
 import { isDayOnly, isoDate } from "../core/isoDate.js";
 import { httpFetch } from "../core/http.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
+import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
 /** jobs.ashbyhq.com/<board>/<uuid> */
@@ -8,7 +9,11 @@ export function parseAshbyUrl(url: string): { board: string; id: string } | null
   try {
     const parsed = new URL(url);
     if (!/(^|\.)ashbyhq\.com$/.test(parsed.hostname)) return null;
-    const parts = parsed.pathname.split("/").filter(Boolean);
+    // Decoded, so "PAR%20Technology" names the board "PAR Technology" rather than being encoded twice into a 404.
+    const parts = parsed.pathname
+      .split("/")
+      .filter(Boolean)
+      .map((part) => decodeURIComponent(part));
     const board = parts[0];
     const id = parts.find((p) => /^[0-9a-f-]{36}$/i.test(p));
     if (!board || !id) return null;
@@ -29,6 +34,20 @@ interface AshbyJob {
   jobUrl?: string;
   applyUrl?: string;
   descriptionPlain?: string;
+  compensation?: { scrapeableCompensationSalarySummary?: string; compensationTierSummary?: string };
+}
+
+/** An Ashby posting's pay, from its `compensation` or else its description; shared by board reads and verify_jobs so the two agree. */
+export function ashbyPay(job: { compensation?: unknown; descriptionPlain?: unknown }): string | null {
+  const compensation = (job.compensation ?? {}) as Record<string, unknown>;
+  const summary = compensation.scrapeableCompensationSalarySummary;
+  const tiers = compensation.compensationTierSummary;
+  return (
+    (typeof summary === "string" && summary) ||
+    extractSalary(typeof tiers === "string" ? tiers : "") ||
+    extractSalary(typeof job.descriptionPlain === "string" ? job.descriptionPlain : "") ||
+    null
+  );
 }
 
 /**
@@ -39,10 +58,11 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
   const ref = parseAshbyUrl(url);
   if (!ref) return null;
 
-  const response = await httpFetch(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(ref.board)}`, {
-    timeoutMs: 12_000,
-    retries: 1,
-  });
+  // Compensation comes with the board only when asked for; the board read asks, so verification does too.
+  const response = await httpFetch(
+    `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(ref.board)}?includeCompensation=true`,
+    { timeoutMs: 12_000, retries: 1 },
+  );
   if (!response.ok) return null;
 
   const board = (await response.json()) as { jobs?: AshbyJob[] };
@@ -73,6 +93,7 @@ export async function enrichAshby(url: string): Promise<EnrichedFields | null> {
     freshness_confidence: !job.publishedAt ? "low" : isDayOnly(job.publishedAt) ? "medium" : "high",
     apply_url: job.jobUrl ?? job.applyUrl ?? url,
     snippet: (job.descriptionPlain ?? "").replace(/\s+/g, " ").trim().slice(0, 400),
+    salary: ashbyPay(job),
     source: "ashby",
     workplace,
     remote: remoteForWorkplace(workplace, Boolean(job.isRemote)),

@@ -1,0 +1,5 @@
+---
+"briansjobsearch-mcp": patch
+---
+
+verify_jobs now reads the same facts expand_boards reads for a posting, so verifying no longer damages a good record. Ashby and Lever pay is read in verification too, with the same code the board read uses. An Ashby board whose name has a space ("PAR Technology") is no longer encoded twice into a 404 and replaced by a page guess. A Greenhouse pay range written with an escaped dash keeps both ends. An employer's own careers page that carries a Greenhouse `gh_jid` (Samsara, Toast) is read from its Greenhouse board, which Greenhouse's embed link names, instead of from the page's title, which had put the job title in the company field. Workday postings are verified from the JSON their page loads, which states the title, the posting day, the location and pay, since the page itself loops through redirects or answers 429; a Workday posting still accepting applications counts as live. Title matching no longer takes "Business Manager, Product Pricing" or "Product Operations Manager" for a Product Manager.
