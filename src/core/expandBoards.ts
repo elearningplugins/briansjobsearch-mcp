@@ -1,4 +1,5 @@
 import { isDayOnly, isoDate, postedDate } from "./isoDate.js";
+import { resultLimit } from "./resultLimit.js";
 import { ultiproLocation } from "./ultipro.js";
 import { dedupe, dedupeExact, collapseLocationSpread, LOCATION_SPREAD_MAX } from "./dedupe.js";
 import { excludedBoardReason } from "./sources.js";
@@ -2733,8 +2734,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // rail, it is a silent wrong answer — a board with more matches than the cap
   // simply loses the remainder, and for the whole 2026-08-26 validation run
   // nothing said so.
-  const askedLimit = input.limit ?? 50;
-  const limit = askedLimit <= 0 ? Number.POSITIVE_INFINITY : Math.max(1, askedLimit);
+  const limit = resultLimit(input.limit, 50);
   const now = Date.now();
   const cutoff = now - freshnessHours * 3600_000;
 
@@ -3296,6 +3296,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (job.source === "workday") {
         if (workdayAttempts >= workdayAttemptLimit) {
           uncheckedWorkday++;
+          // A candidate nobody checked is a gap in that board's read, so the board is reported as read in part rather than complete.
+          const board = boardForJob.get(job);
+          if (board) {
+            const key = `${board.source}:${board.token}`;
+            const why = "detail budget reached before every matching posting was checked";
+            const before = partlyRead.get(key);
+            if (!before?.includes(why)) partlyRead.set(key, before ? `${before}; ${why}` : why);
+          }
           continue;
         }
         workdayAttempts++;

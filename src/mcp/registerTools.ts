@@ -20,6 +20,7 @@ import {
 } from "../core/catalog.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
+import { resultLimit } from "../core/resultLimit.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { discoverHackerNewsBoards } from "../core/hackerNews.js";
 import { cancelSweep, listSweeps, lookupSweep, startSweep, type SweepView } from "../core/sweepJobs.js";
@@ -1124,10 +1125,21 @@ export function registerTools(server: McpServer): void {
               }),
             ),
           );
-          const jobs = results.flatMap((r) => r.jobs);
+          // The limit is the reply's, not each page's, so several pages cannot return more than was asked for.
+          const found = results
+            .flatMap((r) => r.jobs)
+            .sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+          const cap = resultLimit(args.limit, 50);
+          const jobs = found.slice(0, cap);
+          const warnings = results.flatMap((r) => r.warnings);
+          if (found.length > jobs.length) {
+            warnings.push(
+              `Returned the newest ${jobs.length} of ${found.length} matching postings (limit ${cap}). Pass limit: 0 for all of them.`,
+            );
+          }
           return {
             jobs,
-            warnings: results.flatMap((r) => r.warnings),
+            warnings,
             meta: results.map((r) => r.meta),
             next_step: jobs.length
               ? "Present these with the apply_url on its own line. posted_at is the employer's own datePosted where confidence is high."

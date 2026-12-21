@@ -244,6 +244,7 @@ async function runPipeline(
       freshness_hours: freshnessHours,
       exclude: input.exclude,
       remote: input.remote,
+      role_breadth: input.role_breadth,
       // Bounded, because this runs inside a host's request deadline.
       ...WELLFOUND_DIRECT,
     });
@@ -422,6 +423,7 @@ async function runPipeline(
         catalog: catalogMetaOut,
         sweep: sweepMeta,
       },
+      searchesNotRun,
     );
   }
 
@@ -736,6 +738,7 @@ function emptyResult(
   warnings: string[],
   started: number,
   legs: Pick<FindJobsResult["meta"], "vendor" | "wellfound" | "catalog" | "sweep"> = {},
+  searchesNotRun = 0,
 ): FindJobsResult {
   return {
     jobs: [],
@@ -743,7 +746,16 @@ function emptyResult(
     meta: {
       queried_sources: queried,
       provider,
-      counts: { raw_hits: 0, after_dedupe: 0, after_freshness: 0, after_liveness: 0, returned: 0, unverified_live: 0 },
+      // The same counts a full answer carries, so an empty one still says which searches never ran.
+      counts: {
+        raw_hits: 0,
+        ...(searchesNotRun ? { searches_not_run: searchesNotRun } : {}),
+        after_dedupe: 0,
+        after_freshness: 0,
+        after_liveness: 0,
+        returned: 0,
+        unverified_live: 0,
+      },
       unverified_urls: [],
       ...legs,
       elapsed_ms: Date.now() - started,
