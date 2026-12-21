@@ -1,5 +1,0 @@
----
-"briansjobsearch-mcp": patch
----
-
-SmartRecruiters and Oracle HCM boards are now read page by page until every posting the platform reports has arrived, instead of stopping at the first 100 or 200 postings and calling the board complete. A board read short — the platform stops returning postings, a later page fails, or the page cap is reached — is reported as read in part, and a rate-limited one is handed back to the sweep. ADP, SmartRecruiters and Oracle now share one paging routine, so a later page that breaks off or is not JSON keeps the pages already read. expand_boards takes the catalog's employer name for a board reached only by a posting URL, keeps it when a URL for the same board is also passed, and matches exclusions against it. A Paylocity posting page's own employer name still beats the catalog's. On careers pages, an expired copy of a posting no longer hides its live copy, a posting stated on two pages fills one slot whichever link each page gives it, and the dated copy is kept over an undated one.
