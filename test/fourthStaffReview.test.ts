@@ -312,5 +312,5 @@ test("an ADP board whose later page is rate limited is handed back for a retry",
     onThrottled: (b) => handedBack.push(b.token),
   });
   assert.deepEqual(handedBack, [CID]);
-  assert.equal(result.jobs.length, 20);
+  assert.equal(result.meta.postings_seen, 20);
 });

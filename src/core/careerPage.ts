@@ -119,12 +119,33 @@ interface CareerPosting {
   expires: number;
   /** Whether the markup gave the posting its own link, rather than leaving it at the page's. */
   ownUrl: boolean;
+  /** What makes it one requisition: its own link, or the shared link with what it states. */
+  identity: string;
+}
+
+/** The first posting of each requisition, kept after the filters have run so an expired or stale copy cannot stand in for a live one. */
+function firstOfEach(postings: CareerPosting[]): CareerPosting[] {
+  const seen = new Set<string>();
+  return postings.filter(({ identity }) => !seen.has(identity) && Boolean(seen.add(identity)));
+}
+
+const CONFIDENCE_RANK = { high: 2, medium: 1, low: 0 } as const;
+
+/** Jobs from several pages with each posting once: one link, title and place is one posting whichever page stated it, and the copy with the surest date is kept. */
+export function combineCareerJobs(jobs: Job[]): Job[] {
+  const best = new Map<string, Job>();
+  for (const job of jobs) {
+    const key = `${jobId(job.apply_url)}|${job.title.trim().toLowerCase()}|${job.location.trim().toLowerCase()}`;
+    const held = best.get(key);
+    if (!held || CONFIDENCE_RANK[job.freshness_confidence] > CONFIDENCE_RANK[held.freshness_confidence])
+      best.set(key, job);
+  }
+  return [...best.values()];
 }
 
 /** Every posting a careers page states, each kept apart: grouping waits until the window and filters have run. */
 function careerPostings(html: string, pageUrl: string): CareerPosting[] {
   const out: CareerPosting[] = [];
-  const seen = new Set<string>();
   const stated = parseJobPostingsJsonLd(html)
     .filter((posting) => posting?.title)
     .map((posting) => ({ posting, url: statedUrl(posting.url, pageUrl) }));
@@ -148,11 +169,10 @@ function careerPostings(html: string, pageUrl: string): CareerPosting[] {
     const posted_at = Number.isNaN(stamp) ? null : new Date(stamp).toISOString().slice(0, dayOnly ? 10 : undefined);
     // Postings that share the page's link are told apart by what each states, so three openings on one page stay three.
     const identity = ownUrl ? jobId(applyUrl) : `${jobId(applyUrl)}#${title}|${location}|${posted_at ?? ""}`;
-    if (seen.has(identity)) continue;
-    seen.add(identity);
 
     out.push({
       ownUrl,
+      identity,
       expires: typeof posting.validThrough === "string" ? Date.parse(posting.validThrough) : Number.NaN,
       job: {
         // Hashed whole, since a job id ignores a link's fragment and three postings on one page would share one id.
@@ -190,7 +210,7 @@ function statedUrl(url: unknown, pageUrl: string): string | null {
 
 /** Every posting a careers page states, as jobs, one per requisition. */
 export function jobsFromCareerPage(html: string, pageUrl: string): Job[] {
-  return careerPostings(html, pageUrl).map((posting) => posting.job);
+  return firstOfEach(careerPostings(html, pageUrl)).map((posting) => posting.job);
 }
 
 export interface CareerPageOptions {
@@ -309,9 +329,10 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
   if (expired) warnings.push(`Left out ${expired} posting(s) on ${url} that the employer marked as expired.`);
 
   // Grouped only now, from what is eligible: postings without their own link are told apart by what they state, and are not merged on the page's shared address.
+  const single = firstOfEach(eligible);
   const kept = [
-    ...dedupe(eligible.filter((posting) => posting.ownUrl).map((posting) => posting.job)),
-    ...eligible.filter((posting) => !posting.ownUrl).map((posting) => posting.job),
+    ...dedupe(single.filter((posting) => posting.ownUrl).map((posting) => posting.job)),
+    ...single.filter((posting) => !posting.ownUrl).map((posting) => posting.job),
   ];
   kept.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
   const returned = kept.slice(0, resultLimit(opts.limit, 50));
