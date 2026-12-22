@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.21
+
+### Patch Changes
+
+- [#234](https://github.com/elearningplugins/briansjobsearch-mcp/pull/234) [`c949fea`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/c949fea098c4e31f8073f24959c41abd1912caa1) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix an end-user review's findings. A posting no longer takes its pay from a "Similar Jobs" or "Related jobs" list further down its page, as Wellfound's Prachub job took Cyberhaven's $220k–$260k. A Workday posting marked "Posted 30+ Days Ago" is left out of a shorter search window, instead of coming back undated. A perk named between its amount and the benefit word is no longer read as pay ("€60/month Lifestyle allowance", "$90/month internet subsidy", "$50/month gym membership"). find_jobs' SmartRecruiters and Workable search reads every title asked for before any title's later pages, so a third role is no longer left out. verify_jobs recognises more board front pages (Jobvite, Rippling, Teamtailor, JazzHR, Personio, SmartRecruiters, and Greenhouse's embed board), and accepts Workday /details/ links as postings. Workday employers lose a tax-id or entity-number prefix, and a page title's trailing "| Open Positions" is dropped. The report's unticked "Mark reviewed" boxes no longer look ticked.
+
 ## 0.4.20
 
 ### Patch Changes
