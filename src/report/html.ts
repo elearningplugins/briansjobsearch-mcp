@@ -2,7 +2,7 @@ import type { Job } from "../core/types.js";
 import { normalizeUrl } from "../core/normalize.js";
 import { SITE_CSS } from "./siteCss.js";
 import { isDayOnly } from "../core/isoDate.js";
-import { ageInHours } from "../core/freshness.js";
+import { ageInHours, postedMoment } from "../core/freshness.js";
 import type { ReportInput, ReportWindow, Sponsor } from "./types.js";
 import { locationLabel, parseLocation } from "../core/location.js";
 
@@ -18,12 +18,12 @@ export function esc(value: unknown): string {
 }
 
 /** "3h ago" / "2d ago" — the age is the headline, so keep it short. */
-export function relativeAge(postedAt: string | null, now: number): string {
+export function relativeAge(postedAt: string | null, now: number, estimated = false): string {
   if (!postedAt) return "date unknown";
-  const hours = (now - Date.parse(postedAt)) / 3_600_000;
+  const hours = (now - postedMoment(postedAt)) / 3_600_000;
   if (!Number.isFinite(hours)) return "date unknown";
-  // A date with no time supports an age in days and nothing finer.
-  if (isDayOnly(postedAt)) {
+  // A date with no time supports an age in days and nothing finer, and so does an estimate from a relative age ("Posted Today"), whose time is only when it was read.
+  if (isDayOnly(postedAt) || estimated) {
     const days = Math.floor(hours / 24);
     return days < 1 ? "today" : days === 1 ? "yesterday" : `${days}d ago`;
   }
@@ -334,7 +334,7 @@ function jobRow(job: Job, now: number): string {
         <input type="checkbox" aria-label="Mark reviewed">
         <div class="job-main">
           <a class="title" href="${esc(job.apply_url)}" target="_blank" rel="noopener">${esc(job.title)}</a>
-          <div class="meta"><span class="company">${esc(job.company || "Employer not named")}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now))}</span></div>
+          <div class="meta"><span class="company">${esc(job.company || "Employer not named")}</span> · ${esc(locationLabel(job.location, job.remote) || "location not stated")} · <span class="age">${esc(relativeAge(job.posted_at, now, job.freshness_confidence === "low"))}</span></div>
           ${snippet}
           ${also}
           <div class="tag-row">${arrangement}${engagementBadge}${confidence}${link}</div>

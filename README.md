@@ -339,6 +339,8 @@ the Ashby board used below. The example makes a live request and may return no m
   can qualify. To require both, filter the returned jobs.
 - `remote: true` keeps jobs classified as remote. `remote: false` can include hybrid roles
   and jobs with unknown workplace type. Omit the field to allow both.
+- `location`, such as `"United States"`, leaves out jobs whose location names another country,
+  as `find_jobs` does. A job that names no country, such as one listed only as "Remote", is kept.
 - `freshness_hours` defaults to 24. Undated jobs are included by default with `posted_at: null`
   and low confidence. Use `include_undated: false` for dated jobs only.
 - `limit` defaults to 50. Zero removes the job count limit. Platform, detail lookup and

@@ -783,11 +783,15 @@ export function registerTools(server: McpServer): void {
             'Skills or technologies to match against the posting\'s text as well as its title, e.g. ["Playwright", "Kubernetes"]. Use this when the user names a tool rather than a job — no posting has "Playwright" in its title, so `roles` finds nothing, while this finds the QA automation role and the frontend role that uses it. Union with `roles`: a posting is kept when it matches either, so passing both widens rather than narrows. Greenhouse serves description text today; other platforms match on title only.',
           ),
         exclude: z.array(z.string()).optional().describe("Terms or companies to filter out."),
+        location: z
+          .string()
+          .optional()
+          .describe('e.g. "United States": drops postings stated to be in another country.'),
         remote: z
           .boolean()
           .optional()
           .describe(
-            "true keeps only remote postings, false keeps non-remote postings (including hybrid and unknown postings with a false fallback). Omit for both. Known workplace classifications determine the remote flag; unknown classifications retain the platform flag or location/title fallback. Filtered Workday searches attempt up to five details per requested result, capped at 50 per call; a board with unchecked candidates is reported as read in part.",
+            "true keeps only remote postings; false keeps the rest, including hybrid and unknown postings with a false fallback. Omit for both. A stated workplace sets the remote flag; otherwise the platform flag or location and title decide. A filtered Workday search reads up to five postings' pages per result, at most 50 per call; a board with unchecked candidates is reported as read in part.",
           ),
         limit: z
           .number()
