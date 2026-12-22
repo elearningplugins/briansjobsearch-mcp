@@ -4,16 +4,17 @@ import { classifyWorkplace, countryFromAlpha2, parseLocation, remoteForWorkplace
 import { extractSalary } from "./salary.js";
 import type { EnrichedFields } from "./types.js";
 
-/** The JSON detail endpoint behind a Workday posting page: /<locale>/<site>/job/... maps to /wday/cxs/<tenant>/<site>/job/... */
+/** The JSON detail endpoint behind a Workday posting page: /<locale>/<site>/job/... or /details/... maps to /wday/cxs/<tenant>/<site>/job/... */
 export function workdayDetailUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
     if (!/\.myworkdayjobs\.com$/i.test(parsed.hostname)) return null;
     const tenant = parsed.hostname.split(".")[0];
     const parts = parsed.pathname.split("/").filter(Boolean);
-    const at = parts.indexOf("job");
+    const at = parts.findIndex((part) => part === "job" || part === "details");
     if (at < 1 || at === parts.length - 1) return null;
-    return `${parsed.origin}/wday/cxs/${tenant}/${parts[at - 1]}/${parts.slice(at).join("/")}`;
+    // A /details/<slug> link names the same posting the JSON serves under /job/<slug>.
+    return `${parsed.origin}/wday/cxs/${tenant}/${parts[at - 1]}/job/${parts.slice(at + 1).join("/")}`;
   } catch {
     return null;
   }
@@ -23,7 +24,6 @@ const rec = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
-/** Workday's posting pages are drawn by script and loop through redirects for a client without cookies, so the JSON the page itself loads is read instead, as the board read already does. */
 /** A Workday legal entity without the code some tenants put in front: a US tax id ("95-2563019 First American Trust, F.S.B."), or an entity number when the rest names the tenant ("110 salesforce.com Canada Corporation"), so "100 Thieves" keeps its name. */
 export function employerName(name: string, tenant: string): string {
   const taxId = name.replace(/^\d{2}-\d{7}\s+/, "");
@@ -34,6 +34,7 @@ export function employerName(name: string, tenant: string): string {
   return name || tenant;
 }
 
+/** Workday's posting pages are drawn by script and loop through redirects for a client without cookies, so the JSON the page itself loads is read instead, as the board read already does. */
 export async function enrichWorkday(url: string): Promise<EnrichedFields | null> {
   const detail = workdayDetailUrl(url);
   if (!detail) return null;

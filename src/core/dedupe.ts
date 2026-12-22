@@ -1,5 +1,6 @@
 import { getSource } from "./sources.js";
 import { compareIdentity, fuzzyKey, fuzzyKeyOrNull, normalizeUrl } from "./normalize.js";
+import { postingIdentity } from "./postingIdentity.js";
 import type { Job } from "./types.js";
 
 /**
@@ -107,12 +108,25 @@ export function collapseLocationSpread(
   return { jobs: jobs.filter((j) => !drop.has(j)), collapsed: drop.size, roles };
 }
 
+/** Whether one link is Workable's index page and the other its employer page. */
+function workableIndexPair(a: Job, b: Job): boolean {
+  const kinds = [postingIdentity(a.apply_url)?.namespace, postingIdentity(b.apply_url)?.namespace].sort();
+  return kinds[0] === "workable" && kinds[1] === "workable-view";
+}
+
+/** Whether two posting dates fall on one UTC day; an undated side cannot say otherwise. */
+function sameDay(a: string | null, b: string | null): boolean {
+  return !a || !b || a.slice(0, 10) === b.slice(0, 10);
+}
+
 /** True when two records can be the same posting: one link, ids from one issuer that agree, or a mirror or repost of an ATS posting with nothing stating otherwise. */
 export function sameRequisition(a: Job, b: Job): boolean {
   if (normalizeUrl(a.apply_url) === normalizeUrl(b.apply_url)) return true;
   const ids = compareIdentity(a.apply_url, b.apply_url);
   // One issuer's ids decide it either way, mirror or not: two gh_jid values are two requisitions wherever they are hosted.
   if (ids && !ids.unrelated) return ids.same;
+  // Workable's cross-company index names a posting by its own code, never the employer page's, so the two fold when they share a label and a day.
+  if (ids?.unrelated && workableIndexPair(a, b)) return sameDay(a.posted_at, b.posted_at);
   // Ids from two issuers prove nothing, except that an aggregator's id is its own listing number, so an aggregator repost still folds into what it copies.
   if (ids?.unrelated) return authority(a) === 0 || authority(b) === 0;
   // A mirror or repost carries no requisition of its own, so it folds into the posting it copies.

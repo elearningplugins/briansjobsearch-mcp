@@ -189,7 +189,7 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
   if (matched > urls.length) {
     warnings.push(
       `Wellfound discovery found ${matched} postings and this run verified the first ${urls.length}. ` +
-        "Run a full sweep, or call verify_jobs on the rest, to see the remainder.",
+        "Call verify_jobs on the rest to see the remainder.",
     );
   }
   try {

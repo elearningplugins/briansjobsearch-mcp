@@ -114,7 +114,13 @@ export interface CatalogSweepDeps {
   /** A job already passed to onJob changed in place, such as pay found by the final pass. */
   onRevise?: (job: Job) => void;
   /** Called after each page, and through the retry and pay passes that follow the first pass, which `phase` names. */
-  onProgress?: (progress: { boards_read: number; slice_total: number; jobs: number; phase?: string }) => void;
+  onProgress?: (progress: {
+    boards_read: number;
+    slice_total: number;
+    jobs: number;
+    phase?: string;
+    throttled?: Record<string, number>;
+  }) => void;
   /**
    * Called for every warning as it is raised, rather than only in the result.
    *
@@ -193,6 +199,12 @@ export function sweepSlicePreview(
 
 /** How many times an exhaustive sweep goes back for boards a platform refused. */
 const SWEEP_RETRY_ROUNDS = 2;
+
+/** How long the retry rounds may take in all: twenty thousand refused boards read fifty at a time ran past two hours for 83 more jobs. */
+function retryBudgetMs(): number {
+  const raw = Number(process.env.BJS_SWEEP_RETRY_BUDGET_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 20 * 60_000;
+}
 
 /** The pause before each retry round, long enough for a platform's rate window to roll over. */
 function retryPauseMs(): number {
@@ -410,8 +422,15 @@ export async function catalogSweep(
       } else unreadableBoards.add(key);
     }
   };
+  // The boards still refused travel with each update, so a sweep cancelled mid-retry can say how many it never read.
   const progress = (phase?: string) =>
-    deps.onProgress?.({ boards_read: boardsRead, slice_total: total, jobs: jobs.length, ...(phase ? { phase } : {}) });
+    deps.onProgress?.({
+      boards_read: boardsRead,
+      slice_total: total,
+      jobs: jobs.length,
+      ...(phase ? { phase } : {}),
+      ...(Object.keys(throttled).length ? { throttled: { ...throttled } } : {}),
+    });
   let nextPage = 0;
   const worker = async () => {
     for (;;) {
@@ -483,8 +502,9 @@ export async function catalogSweep(
   let retryRounds = 0;
   if (input.exhaustive && refused.size && !deps.signal?.aborted) {
     const wait = deps.sleep ?? ((ms: number) => delay(ms, undefined, { signal: deps.signal }));
+    const retryEnds = now() + retryBudgetMs();
     await withAbortSignal(deps.signal, async () => {
-      for (let round = 1; round <= SWEEP_RETRY_ROUNDS && refused.size; round++) {
+      for (let round = 1; round <= SWEEP_RETRY_ROUNDS && refused.size && now() < retryEnds; round++) {
         retryRounds = round;
         const batch = [...refused.values()];
         const retrying = (done: number) =>
@@ -495,6 +515,14 @@ export async function catalogSweep(
         // One page at a time: these are exactly the platforms that refused concurrency.
         for (let at = 0; at < batch.length; at += CATALOG_SWEEP_PAGE) {
           if (deps.signal?.aborted) return;
+          // Out of retry time: the boards not yet asked again stay refused and are reported as unread.
+          if (now() >= retryEnds) {
+            for (const ref of batch.slice(at)) refused.set(`${ref.source}:${ref.token}`, ref);
+            emit(
+              `Stopped retrying rate-limited boards after ${Math.round(retryBudgetMs() / 60_000)} minutes, with ${batch.length - at} not read again.`,
+            );
+            return;
+          }
           if (at) retrying(at);
           const ordered = batch.slice(at, at + CATALOG_SWEEP_PAGE);
           try {

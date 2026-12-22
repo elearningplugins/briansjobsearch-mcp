@@ -106,6 +106,8 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
             widen_roles: input.widen_roles ?? false,
             role_breadth: input.role_breadth,
             limit: 200,
+            // A full sweep keeps no clock, so every widened title gets its first page on both platforms and more besides.
+            max_queries: 160,
             // The stream keeps separate requisitions apart, so the index must hand each one over.
             group_requisitions: false,
           }),

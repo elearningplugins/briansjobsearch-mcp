@@ -184,6 +184,8 @@ export function parseWorkable(payload: Record<string, unknown>): ParsedPage {
 
 export interface VendorSearchInput {
   roles: string[];
+  /** The request cap, raised by a full sweep, which has no clock and would otherwise leave most widened titles unsearched. */
+  max_queries?: number;
   freshness_hours?: number;
   exclude?: string[];
   /**
@@ -268,6 +270,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const platforms = vendorPlatformsForSources(input.sources);
   const searchSmartRecruiters = platforms.includes("smartrecruiters");
   const searchWorkable = platforms.includes("workable");
+  const maxQueries = input.max_queries ?? MAX_VENDOR_QUERIES;
 
   const jobs: Job[] = [];
   const boards: BoardRef[] = [];
@@ -288,14 +291,14 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   };
   // The cap can fall mid-role, where a page loop that simply ends leaves the platform looking as though it read everything there was.
   const atCap = (platform: VendorIndexPlatform, role: string): boolean => {
-    if (queries < MAX_VENDOR_QUERIES) return false;
+    if (queries < maxQueries) return false;
     capStopped = true;
     const meta = perPlatform[platform];
     if (meta?.exhausted) {
       meta.exhausted = false;
       note(
         platform,
-        `Stopped at the ${MAX_VENDOR_QUERIES}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`,
+        `Stopped at the ${maxQueries}-request cap during "${role}" on ${PLATFORM_LABEL[platform]}; more results may remain.`,
       );
     }
     return true;
@@ -478,7 +481,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
       for (const cursor of group) {
         if (!cursor.smartrecruiters && !cursor.workable) continue;
         if (outOfTime()) break rounds;
-        if (page === 0 && queries >= MAX_VENDOR_QUERIES) {
+        if (page === 0 && queries >= maxQueries) {
           globalExhausted = false;
           const unsearched = cursors.filter((c) => !c.searched).map((c) => c.role);
           warnings.push(
