@@ -1,3 +1,4 @@
+import { htmlText } from "../core/entities.js";
 import { httpFetch, RateLimitedError } from "../core/http.js";
 import type { DiscoveryQuery } from "../core/queries.js";
 import type { RawHit } from "../core/types.js";
@@ -15,18 +16,7 @@ function dateFilter(hours: number): string {
 const RESULT_RE =
   /<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g;
 
-function decode(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const decode = htmlText;
 
 /** DDG's html endpoint wraps outbound links in /l/?uddg=<encoded>. */
 function unwrap(href: string): string {

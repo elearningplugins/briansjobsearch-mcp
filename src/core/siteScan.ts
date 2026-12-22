@@ -44,7 +44,7 @@ const ATS_DOMAINS = [...new Set(SOURCES.flatMap((s) => s.domains.map((d) => d.sp
   .sort((a, b) => b.length - a.length);
 
 const ATS_PATTERN = new RegExp(
-  String.raw`(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*(?:${ATS_DOMAINS.map((d) => d.replace(/[.]/g, "\\.")).join("|")})(?:\/[^\s"'<>)\\]*)?`,
+  String.raw`(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*(?:${ATS_DOMAINS.map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?:\/[^\s"'<>)\\]*)?`,
   "gi",
 );
 

@@ -25,6 +25,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Checks only read the repository.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: test (Node ${{ matrix.node-version }})

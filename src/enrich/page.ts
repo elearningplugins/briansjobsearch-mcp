@@ -2,6 +2,7 @@ import { httpFetch, BlockedError } from "../core/http.js";
 import { sourceForUrl } from "../core/sources.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { decodeEntities } from "../core/entities.js";
+import { onDomain } from "../core/onDomain.js";
 import { cleanTitle, normalizeUrl } from "../core/normalize.js";
 import { compareIdentity, postingIdOf } from "../core/postingIdentity.js";
 import { isDayOnly } from "../core/isoDate.js";
@@ -494,16 +495,16 @@ export function companyFromAtsUrl(url: string): string | null {
     .filter(Boolean)
     .map((s) => decodeURIComponent(s));
 
-  if (host.endsWith("paylocity.com")) {
+  if (onDomain(host, "paylocity.com")) {
     // /recruiting/jobs/Details/<id>/<COMPANY>/<Job-Title>
     const index = segments.findIndex((s2) => /^\d+$/.test(s2));
     return index >= 0 && segments[index + 1] ? prettify(segments[index + 1]) : null;
   }
-  if (host.endsWith("rippling.com") || host.endsWith("rippling-ats.com")) {
+  if (onDomain(host, "rippling.com") || onDomain(host, "rippling-ats.com")) {
     return segments[0] ? prettify(segments[0]) : null;
   }
-  if (host.endsWith("applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
-  if (host.endsWith("isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
+  if (onDomain(host, "applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
+  if (onDomain(host, "isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
   if (host.endsWith(".zohorecruit.com")) {
     const sub = host.slice(0, -".zohorecruit.com".length);
     return sub && sub !== "www" ? prettify(sub) : null;
