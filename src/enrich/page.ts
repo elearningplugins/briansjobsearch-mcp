@@ -379,9 +379,14 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   // A page that gives only a day keeps only a day, so no reader is told an hour nobody stated.
   const dayOnly = Boolean(zohoOpened) || isDayOnly(ld?.datePosted);
 
-  const company = employerName(hit.url, org && decodeEntities(org), metaContent(html, "og:site_name"), html);
   const shared = metaContent(html, "og:title");
-  const ownTitle = shared && !isPageTitle(shared) ? shared : undefined;
+  // Jobvite's share title is a sentence, "TDS Gift Cards is looking for Senior Software Engineer (Remote).", naming the employer and the role.
+  const pitch = shared
+    ? /^(.{2,80}?)\s+is\s+(?:looking|hiring)\s+for\s+(?:an?\s+)?(.+?)\.?$/i.exec(decodeEntities(shared))
+    : null;
+  const named = employerName(hit.url, org && decodeEntities(org), metaContent(html, "og:site_name"), html);
+  const company = !org && pitch ? pitch[1]!.trim() : named;
+  const ownTitle = pitch ? pitch[2] : shared && !isPageTitle(shared) ? shared : undefined;
   const title = stripCompanyPrefix(
     cleanTitle(zohoTitle || decodeEntities(ld?.title ?? ownTitle ?? hit.title)),
     company,
