@@ -276,7 +276,6 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   // Only the stops that bound the whole run: the request cap, the clock, and having enough jobs to stop early.
   let globalExhausted = true;
   let capStopped = false;
-  let searchedRoles = 0;
 
   // Tracked per platform, because the aggregate hid the case that matters: SmartRecruiters failing while Workable answers.
   const perPlatform: Partial<Record<VendorIndexPlatform, VendorPlatformMeta>> = {};
@@ -377,97 +376,130 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
     }
   }
 
-  for (const role of roles) {
-    if (outOfTime()) break;
-    if (queries >= MAX_VENDOR_QUERIES) {
-      globalExhausted = false;
-      warnings.push(
-        `Stopped after ${queries} requests, with ${roles.length - roles.indexOf(role)} title(s) unsearched: ${roles.slice(roles.indexOf(role)).join(", ")}. ` +
-          "Search for those titles on their own to cover them.",
-      );
-      break;
-    }
-    const term = encodeURIComponent(role);
+  // Breadth first: every title's first page on both platforms before any title's second, so the budget or the request cap cuts the deepest pages and not whole titles.
+  const cursors = roles.map((role) => ({
+    role,
+    term: encodeURIComponent(role),
+    smartrecruiters: searchSmartRecruiters,
+    workable: searchWorkable,
+    token: null as string | null,
+    searched: false,
+  }));
+  type Cursor = (typeof cursors)[number];
 
-    if (searchSmartRecruiters) {
+  const smartRecruitersPage = async (cursor: Cursor, page: number): Promise<void> => {
+    if (atCap("smartrecruiters", cursor.role)) {
+      cursor.smartrecruiters = false;
+      return;
+    }
+    try {
+      queries++;
+      perPlatform.smartrecruiters!.queries++;
+      const payload = await timed(`${SMARTRECRUITERS}?keyword=${cursor.term}&limit=100&offset=${page * 100}`);
+      const returned = Array.isArray(payload?.content) ? payload.content.length : 0;
+      const parsed = parseSmartRecruiters(payload);
       // SmartRecruiters answers newest-first, so a page of results older than the window means every page behind it is older still.
-      for (let page = 0; page < MAX_VENDOR_PAGES && !outOfTime(); page++) {
-        if (atCap("smartrecruiters", role)) break;
-        try {
-          queries++;
-          perPlatform.smartrecruiters!.queries++;
-          const payload = await timed(`${SMARTRECRUITERS}?keyword=${term}&limit=100&offset=${page * 100}`);
-          const returned = Array.isArray(payload?.content) ? payload.content.length : 0;
-          const parsed = parseSmartRecruiters(payload);
-          if (!parsed.jobs.length) break;
-          keep(parsed, "smartrecruiters");
-          // Only a page the platform actually filled means another exists; a short final page is the end of the results, cap or no cap.
-          if (page === MAX_VENDOR_PAGES - 1 && returned >= SMARTRECRUITERS_PAGE) {
-            perPlatform.smartrecruiters!.exhausted = false;
-            note(
-              "smartrecruiters",
-              `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on SmartRecruiters; more results may remain.`,
-            );
-          }
-        } catch (error) {
-          if (cancelled?.aborted) throw cancelled.reason;
-          // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
-          if (isAbortError(error)) {
-            budgetStopped = true;
-            break;
-          }
-          perPlatform.smartrecruiters!.failed = true;
-          perPlatform.smartrecruiters!.exhausted = false;
-          note("smartrecruiters", `SmartRecruiters search for "${role}" failed: ${String(error)}`);
-          break;
-        }
+      if (!parsed.jobs.length) {
+        cursor.smartrecruiters = false;
+        return;
       }
+      keep(parsed, "smartrecruiters");
+      if (page < MAX_VENDOR_PAGES - 1) return;
+      cursor.smartrecruiters = false;
+      // Only a page the platform actually filled means another exists; a short final page is the end of the results, cap or no cap.
+      if (returned >= SMARTRECRUITERS_PAGE) {
+        perPlatform.smartrecruiters!.exhausted = false;
+        note(
+          "smartrecruiters",
+          `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${cursor.role}" on SmartRecruiters; more results may remain.`,
+        );
+      }
+    } catch (error) {
+      cursor.smartrecruiters = false;
+      if (cancelled?.aborted) throw cancelled.reason;
+      // An abort here is the budget expiring mid-request, which the budget's own warning already reports.
+      if (isAbortError(error)) {
+        budgetStopped = true;
+        return;
+      }
+      perPlatform.smartrecruiters!.failed = true;
+      perPlatform.smartrecruiters!.exhausted = false;
+      note("smartrecruiters", `SmartRecruiters search for "${cursor.role}" failed: ${String(error)}`);
     }
+  };
 
-    if (searchWorkable) {
-      let token: string | null = null;
-      for (let page = 0; page < MAX_VENDOR_PAGES && !outOfTime(); page++) {
-        if (atCap("workable", role)) break;
-        try {
-          queries++;
-          perPlatform.workable!.queries++;
-          const payload = await timed(
-            `${WORKABLE}?query=${term}${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`,
+  const workablePage = async (cursor: Cursor, page: number): Promise<void> => {
+    if (atCap("workable", cursor.role)) {
+      cursor.workable = false;
+      return;
+    }
+    try {
+      queries++;
+      perPlatform.workable!.queries++;
+      const payload = await timed(
+        `${WORKABLE}?query=${cursor.term}${cursor.token ? `&pageToken=${encodeURIComponent(cursor.token)}` : ""}`,
+      );
+      const parsed = parseWorkable(payload);
+      keep(parsed, "workable");
+      cursor.token = typeof parsed.next === "string" ? parsed.next : null;
+      if (!cursor.token) {
+        cursor.workable = false;
+        return;
+      }
+      if (page < MAX_VENDOR_PAGES - 1) return;
+      cursor.workable = false;
+      // Workable hands back a page token, so an unspent one at the cap is not an inference: there are demonstrably more results.
+      perPlatform.workable!.exhausted = false;
+      note(
+        "workable",
+        `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${cursor.role}" on Workable with a page token unspent; more results remain.`,
+      );
+    } catch (error) {
+      cursor.workable = false;
+      if (cancelled?.aborted) throw cancelled.reason;
+      if (isAbortError(error)) {
+        budgetStopped = true;
+        return;
+      }
+      perPlatform.workable!.failed = true;
+      perPlatform.workable!.exhausted = false;
+      note("workable", `Workable search for "${cursor.role}" failed: ${String(error)}`);
+    }
+  };
+
+  // The titles asked for are read page by page across all of them, so a third title is reached before a first title's second page; widened titles follow, a page at a time.
+  const askedSet = new Set(asked.map((role) => role.toLowerCase()));
+  const groups = [
+    cursors.filter((c) => askedSet.has(c.role.toLowerCase())),
+    cursors.filter((c) => !askedSet.has(c.role.toLowerCase())),
+  ];
+  rounds: for (const group of groups) {
+    for (let page = 0; page < MAX_VENDOR_PAGES; page++) {
+      for (const cursor of group) {
+        if (!cursor.smartrecruiters && !cursor.workable) continue;
+        if (outOfTime()) break rounds;
+        if (page === 0 && queries >= MAX_VENDOR_QUERIES) {
+          globalExhausted = false;
+          const unsearched = cursors.filter((c) => !c.searched).map((c) => c.role);
+          warnings.push(
+            `Stopped after ${queries} requests, with ${unsearched.length} title(s) unsearched: ${unsearched.join(", ")}. ` +
+              "Search for those titles on their own to cover them.",
           );
-          const parsed = parseWorkable(payload);
-          keep(parsed, "workable");
-          token = typeof parsed.next === "string" ? parsed.next : null;
-          if (!token) break;
-          // Workable hands back a page token, so an unspent one at the cap is not an inference: there are demonstrably more results.
-          if (page === MAX_VENDOR_PAGES - 1) {
-            perPlatform.workable!.exhausted = false;
-            note(
-              "workable",
-              `Stopped at the ${MAX_VENDOR_PAGES}-page cap for "${role}" on Workable with a page token unspent; more results remain.`,
-            );
-          }
-        } catch (error) {
-          if (cancelled?.aborted) throw cancelled.reason;
-          if (isAbortError(error)) {
-            budgetStopped = true;
-            break;
-          }
-          perPlatform.workable!.failed = true;
-          perPlatform.workable!.exhausted = false;
-          note("workable", `Workable search for "${role}" failed: ${String(error)}`);
-          break;
+          break rounds;
         }
+        if (cursor.smartrecruiters) await smartRecruitersPage(cursor, page);
+        if (cursor.workable && !outOfTime()) await workablePage(cursor, page);
+        // A role the budget interrupted part-way is not a role that was searched; counting it as one would understate what the caller is missing.
+        if (page === 0 && !budgetStopped) cursor.searched = true;
       }
-    }
-
-    // A role the budget interrupted part-way is not a role that was searched; counting it as one would understate what the caller is missing.
-    if (!budgetStopped) searchedRoles++;
-    // Enough is enough, but it still means the remaining titles went unread.
-    if (jobs.length >= limit * 2) {
-      globalExhausted = globalExhausted && searchedRoles >= roles.length;
-      break;
+      // Enough is enough once the titles asked for are read through, or after any round of the widened ones; titles or pages still unread mean more may remain.
+      if ((group === groups[1] || page === MAX_VENDOR_PAGES - 1) && jobs.length >= limit * 2) {
+        globalExhausted = globalExhausted && cursors.every((c) => c.searched && !c.smartrecruiters && !c.workable);
+        break rounds;
+      }
     }
   }
+  const searchedRoles = cursors.filter((c) => c.searched).length;
 
   if (capStopped) {
     globalExhausted = false;

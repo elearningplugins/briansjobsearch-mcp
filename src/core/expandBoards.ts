@@ -371,7 +371,9 @@ export function boardFromUrl(url: string): BoardRef | null {
   // Each path-token platform below guards `token` for itself instead.
 
   if (host.endsWith("greenhouse.io")) {
-    // Embedded boards put the token in the query string instead.
+    // Greenhouse's embed pages name the board as ?for=<token>, the board list and one posting alike.
+    const embedFor = segments[0]?.toLowerCase() === "embed" ? parsed.searchParams.get("for")?.trim() : undefined;
+    if (embedFor) return { source: "greenhouse", token: embedFor };
     // job-boards.eu.greenhouse.io is Greenhouse's EU host and serves boards the
     // same way. It was not listed, so every posting on it resolved to no board
     // at all — and a job whose board cannot be named also loses its pay, because
@@ -400,7 +402,9 @@ export function boardFromUrl(url: string): BoardRef | null {
     }
     return token && token.toLowerCase() !== "posting-api" ? { source: "ashby", token } : null;
   }
-  if (host === "jobs.smartrecruiters.com") return token ? { source: "smartrecruiters", token } : null;
+  // careers.smartrecruiters.com/<company> is the same board's own front page.
+  if (host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com")
+    return token ? { source: "smartrecruiters", token } : null;
   if (host === "jobs.dayforcehcm.com") {
     // Current URLs are /<locale>/<tenant>/<board>/jobs/<id>; older links omit
     // the locale. The board code is not needed by the anonymous tenant feed.
@@ -558,11 +562,7 @@ export function boardFromUrl(url: string): BoardRef | null {
   return null;
 }
 
-/**
- * Workday states age as prose — "Posted Today", "Posted 2 Days Ago" — so the
- * best it can give is a date, never a time. Returns null for anything it cannot
- * read, including "Posted 30+ Days Ago", which is a floor rather than a date.
- */
+/** Workday states age as prose ("Posted Today", "Posted 2 Days Ago"), so the best it gives is a day; null for anything else, including "Posted 30+ Days Ago", which is a floor rather than a date (see workdayAgeFloor). */
 export function parseWorkdayPostedOn(text: string | undefined, now = Date.now()): string | null {
   if (!text) return null;
   const t = text.toLowerCase();
@@ -572,6 +572,12 @@ export function parseWorkdayPostedOn(text: string | undefined, now = Date.now())
   // A "30+" bucket is open-ended; treating it as exactly 30 would be a guess.
   if (days && !/\+/.test(days[0])) return new Date(now - Number(days[1]) * 86_400_000).toISOString();
   return null;
+}
+
+/** The earliest a "Posted 30+ Days Ago" posting can be, so a shorter window drops it unread; null for any other age. */
+export function workdayAgeFloor(text: string | undefined, now = Date.now()): string | null {
+  const floor = text?.toLowerCase().match(/posted\s+(\d+)\+\s+days?\s+ago/);
+  return floor ? new Date(now - Number(floor[1]) * 86_400_000).toISOString() : null;
 }
 
 export interface RawPosting {
@@ -1190,6 +1196,7 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
     company: companyFromToken(tenant),
     location: job.locationsText ?? "",
     posted_at: parseWorkdayPostedOn(job.postedOn),
+    republished_at: workdayAgeFloor(job.postedOn),
     apply_url: job.externalPath ? `${base}/en-US/${site}${job.externalPath}` : "",
     snippet: "",
     remote: /remote/i.test(job.locationsText ?? ""),

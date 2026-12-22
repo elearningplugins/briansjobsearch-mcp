@@ -184,9 +184,10 @@ function isBenefitFigure(normalized: string, index: number | undefined, length: 
   BENEFIT.lastIndex = 0;
   const beforeHit = BENEFIT.test(before.slice(lastPay < 0 ? 0 : lastPay));
   BENEFIT.lastIndex = 0;
-  const after = normalized.slice(index + length, index + length + 25).split(/[.;:•|]/)[0];
+  const after = normalized.slice(index + length, index + length + 40).split(/[.;:•|,(]/)[0];
+  // Up to two words may name the perk first ("€60/month Lifestyle allowance", "$50/month gym membership"), but never a pay word.
   const afterHit =
-    /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on)|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|towards?|to\s+your)\b/i.test(
+    /^\s*(?:(?!(?:per|a|an|and|or|plus|base|salary|pay|annually|yearly|hourly|year|hour|month|ote|gross|net|total|range|depending|doe|usd|eur|gbp|cad|aud)\b)[a-z][a-z-]*\s+){0,2}(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on)|contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b/i.test(
       after,
     );
   return beforeHit || afterHit;

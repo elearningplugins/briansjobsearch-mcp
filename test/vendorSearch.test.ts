@@ -285,11 +285,14 @@ test("positive and omitted vendor limits retain their existing caps", async (t) 
       );
       assert.equal(result.jobs.length, expected);
       assert.equal(result.jobs[0]!.posted_at, new Date(NOW).toISOString());
+      // Every title asked for is searched, even once the first has filled the limit, so a later title is never left out.
       assert.equal(
         asked.some((url) => /SDET/.test(url)),
-        false,
+        true,
       );
-      assert.equal(result.meta.exhausted, false);
+      // Everything was read; the limit's cut is reported as truncation.
+      assert.equal(result.meta.exhausted, true);
+      assert.equal(result.meta.truncated, true);
     });
   }
 });
@@ -320,9 +323,10 @@ test("limit zero still respects vendor page and request caps", async () => {
     },
   );
   assert.equal(result.meta.queries, MAX_VENDOR_QUERIES);
-  assert.equal(result.jobs.length, (MAX_VENDOR_QUERIES / (MAX_VENDOR_PAGES + 1)) * MAX_VENDOR_PAGES);
+  // Every title's first page on both platforms (16 requests), then second Workable pages until the cap: two jobs a title.
+  assert.equal(result.jobs.length, 16);
   assert.equal(result.meta.exhausted, false);
-  assert.ok(result.warnings.some((warning) => /Stopped after 24 requests/.test(warning)));
+  assert.ok(result.warnings.some((warning) => /24-request cap/.test(warning)));
 });
 
 test("postings outside the freshness window are dropped", async () => {
@@ -674,7 +678,7 @@ test("the request cap also leaves the run unexhausted, not just the clock", asyn
   );
   assert.equal(result.meta.queries, MAX_VENDOR_QUERIES);
   assert.equal(result.meta.exhausted, false);
-  assert.ok(result.warnings.some((w) => /Stopped after 24 requests/.test(w)));
+  assert.ok(result.warnings.some((w) => /24-request cap/.test(w)));
 });
 
 test("a budget bounds the work even when the platforms are the slow part", async () => {
@@ -953,17 +957,12 @@ test("a platform failure makes the aggregate incomplete", async () => {
 
 // P1 from review: the cap was only checked between roles, so a run it stopped mid-role reported both platforms complete.
 test("the request cap reached mid-role leaves the run incomplete", async () => {
-  const roles = Array.from({ length: MAX_VENDOR_QUERIES }, (_, i) => `Tester ${i}`);
+  const roles = Array.from({ length: 11 }, (_, i) => `Tester ${i}`);
   const result = await vendorSearch(
     { roles, widen_roles: false, freshness_hours: 24 * 365 * 5, limit: 10_000 },
     {
-      // Five requests a role, so the 24th falls part-way through the fifth rather than on a role boundary.
-      fetch: async (url) =>
-        (url.includes("smartrecruiters")
-          ? FULL_SR_PAGE
-          : url.includes("pageToken")
-            ? { jobs: [] }
-            : { jobs: [], nextPageToken: "tok" }) as Record<string, unknown>,
+      // Eleven first rounds take 22 requests, so the cap falls part-way through the second-page round rather than before a title.
+      fetch: async (url) => (url.includes("smartrecruiters") ? FULL_SR_PAGE : { jobs: [] }) as Record<string, unknown>,
       record: () => {},
     },
   );

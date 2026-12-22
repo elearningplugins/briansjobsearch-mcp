@@ -106,19 +106,11 @@ export function closedReason(reason: ClosedReason, detail?: string): string {
 
 const BOARD_PAGE = "a company's job board, not a posting: pass it to expand_boards to read its postings";
 
-/** Platforms whose board lives at /<token> and whose postings always sit deeper. */
-const TOKEN_ROOTED = new Set([
-  "greenhouse",
-  "lever",
-  "ashby",
-  "workable",
-  "recruitee",
-  "breezy",
-  "jobvite",
-  "pinpoint",
-]);
+/** Path words that name a board's listing rather than a posting: "/jobs", "/careers", "/apply", Greenhouse's "/embed/job_board", a locale such as "/en". */
+const LISTING_WORDS =
+  /^(?:jobs?|careers?|apply|openings|positions|vacancies|list|embed|job[-_]board|search|[a-z]{2}(?:[-_][a-z]{2})?)$/i;
 
-/** Whether a link is a whole board on a platform we read, rather than one posting on it. */
+/** Whether a link is a whole board on a platform we read, rather than one posting on it: nothing in its path names a posting once the board's own name and listing words are set aside. */
 export function isBoardPage(url: string): boolean {
   const board = boardFromUrl(url);
   if (!board) return false;
@@ -128,13 +120,19 @@ export function isBoardPage(url: string): boolean {
   } catch {
     return false;
   }
-  // An embed id names one posting, wherever the page is.
+  // An embed id names one posting, wherever the page is; Greenhouse's embed names it as token=<id>.
   if (["gh_jid", "ashby_jid", "jobId", "jid", "digest"].some((key) => parsed.searchParams.has(key))) return false;
+  if (/^\d+$/.test(parsed.searchParams.get("token") ?? "")) return false;
   const segments = parsed.pathname.split("/").filter(Boolean);
   if (board.source === "zoho")
     return !segments.some((segment) => /^\d{6,}$/.test(segment)) && !/ViewJob/i.test(parsed.pathname);
-  if (board.source === "workday") return !segments.includes("job");
-  return TOKEN_ROOTED.has(board.source) && segments.length <= 1;
+  // Workday postings sit under /job/ or /details/; anything else on a Workday site is the site.
+  if (board.source === "workday") return !segments.some((segment) => /^(?:job|details)$/i.test(segment));
+  const token = board.token.toLowerCase();
+  return segments.every((segment) => {
+    const word = decodeURIComponent(segment).toLowerCase();
+    return word === token || LISTING_WORDS.test(word);
+  });
 }
 
 export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResult> {

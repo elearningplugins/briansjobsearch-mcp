@@ -190,6 +190,9 @@ li.job { position: relative; background-color: var(--resultsbg); border: 1px sol
   display: grid; grid-template-columns: auto 1fr auto; gap: 0 14px; align-items: start; }
 /* The checkbox sits above the stretched link so it stays clickable. */
 li.job input { width: min-content; margin: 2px 0 0; cursor: pointer; position: relative; z-index: 1; }
+/* The site's stylesheet fills every checkbox with the text colour, so an unticked box read as ticked; only a ticked one is filled here. */
+li.job input[type=checkbox] { background-color: var(--resultsbg); border: 1px solid var(--text); }
+li.job input[type=checkbox]:checked { background-color: var(--text); }
 .job-main { min-width: 0; }
 /* The title link covers the whole card, so anywhere on the row opens the job. */
 /* The job title is the only link, so it is the only thing that reads as one —
