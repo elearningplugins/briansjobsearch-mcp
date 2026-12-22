@@ -24,6 +24,16 @@ const rec = (value: unknown): Record<string, unknown> =>
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** Workday's posting pages are drawn by script and loop through redirects for a client without cookies, so the JSON the page itself loads is read instead, as the board read already does. */
+/** A Workday legal entity without the code some tenants put in front: a US tax id ("95-2563019 First American Trust, F.S.B."), or an entity number when the rest names the tenant ("110 salesforce.com Canada Corporation"), so "100 Thieves" keeps its name. */
+export function employerName(name: string, tenant: string): string {
+  const taxId = name.replace(/^\d{2}-\d{7}\s+/, "");
+  if (taxId !== name) return taxId;
+  const coded = name.match(/^\d+\s+(.+)$/);
+  const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (coded && squash(coded[1]!).includes(squash(tenant))) return coded[1]!;
+  return name || tenant;
+}
+
 export async function enrichWorkday(url: string): Promise<EnrichedFields | null> {
   const detail = workdayDetailUrl(url);
   if (!detail) return null;
@@ -68,7 +78,7 @@ export async function enrichWorkday(url: string): Promise<EnrichedFields | null>
   const ended = info.posted === false || info.canApply === false;
   return {
     title,
-    company: str(rec(body.hiringOrganization).name) || new URL(url).hostname.split(".")[0]!,
+    company: employerName(str(rec(body.hiringOrganization).name), new URL(url).hostname.split(".")[0]!),
     location,
     posted_at: posted,
     freshness_confidence: posted ? "medium" : "low",

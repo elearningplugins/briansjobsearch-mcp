@@ -156,8 +156,12 @@ export function normalizeRoles(roles: string[] | undefined): string[] {
 
 /** Strips the ATS boilerplate search engines put in <title>. */
 export function cleanTitle(raw: string): string {
-  return raw
-    .replace(/\s*[|\-–—]\s*(job|jobs|careers?|hiring|apply now)\b.*$/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    raw
+      // A page's own section name after a bar, as Rippling's "… | Open Positions", is not part of the job's title.
+      .replace(/\s*\|\s*(?:open\s+(?:positions|roles|jobs)|job\s+openings?|current\s+openings|vacancies)\s*$/i, "")
+      .replace(/\s*[|\-–—]\s*(job|jobs|careers?|hiring|apply now)\b.*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }

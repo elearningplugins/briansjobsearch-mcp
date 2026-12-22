@@ -416,11 +416,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     // Markup descriptions are often escaped HTML, so entities are decoded around the tag strip and "We&#38;#39;ve" reads as "We've".
     snippet: (ld?.description ? decodeEntities(stripTags(decodeEntities(ld.description))) : hit.snippet).slice(0, 400),
     source: sourceForUrl(hit.url),
-    // Read from the whole page, not the 400-character snippet. Pay is usually
-    // stated near the foot of a posting, so a snippet almost never carries it —
-    // which is why every platform without a board API silently reported no
-    // salary even when the posting stated one plainly.
-    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(stripTags(html)) ?? null,
+    // Read from the whole posting rather than the snippet, but not from a list of other employers' jobs below it, whose pay is theirs.
+    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(stripTags(withoutOtherJobs(html))) ?? null,
     // TELECOMMUTE is schema.org's own word for remote and contains no "remote"
     // substring, so matching on the word alone marked fully-remote postings as
     // onsite — HomeTeams' "Remote (Work from Home)" role among them.
@@ -552,6 +549,15 @@ export function isRemote(jobLocationType: unknown, location: string, title: stri
   // The structured field is authoritative when present.
   if (declared.includes("TELECOMMUTE")) return true;
   return /\bremote\b|work from home|\bwfh\b|distributed|anywhere/i.test(`${location} ${title}`);
+}
+
+/** A heading that opens a list of other jobs, such as Wellfound's "Similar Jobs", up to the end of the page. */
+const OTHER_JOBS =
+  /<h[1-6][^>]*>\s*(?:similar|related|other|more|recommended)\s+(?:jobs|roles|positions|openings|opportunities)\b[\s\S]*$/i;
+
+/** The page without its list of other jobs, whose pay belongs to them. */
+export function withoutOtherJobs(html: string): string {
+  return html.replace(OTHER_JOBS, "");
 }
 
 /**
