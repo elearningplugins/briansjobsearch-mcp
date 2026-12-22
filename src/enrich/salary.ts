@@ -72,11 +72,9 @@ const CURRENCY_CODES = [
 const CURRENCY_CODES_ALT = CURRENCY_CODES.join("|");
 
 /** Currency symbols and codes seen on ATS postings. */
-// The codes carry word boundaries; the symbols cannot and do not need them.
-// Without them "years 6-8" matched as ARS 6-8 — a currency inside a word, and
-// an experience range read as pay. Symbols never collide with English that way,
-// which is why this only became a problem when the code list grew.
-const CURRENCY = `\\$|US\\$|C\\$|A\\$|€|£|¥|₹|\\b(?:${CURRENCY_CODES_ALT})\\b`;
+// Codes carry word boundaries, or "years 6-8" reads as ARS 6-8; symbols need none.
+// A code written against the dollar sign ("COP$12,000,000", "MX$70,000", "R$8.000") names a currency that is not dollars, so it stays with the figure.
+const CURRENCY = `\\b(?:COP|MX|MXN|R|CA|AU|NZ|HK|SG|S|NT|CL|CLP|AR|ARS)\\$|\\$|US\\$|C\\$|A\\$|€|£|¥|₹|\\b(?:${CURRENCY_CODES_ALT})\\b`;
 
 /** 120,000 · 120000 · 120k · 120.5 — the shapes pay is written in. */
 const NUMBER =
@@ -185,11 +183,15 @@ function isBenefitFigure(normalized: string, index: number | undefined, length: 
   const beforeHit = BENEFIT.test(before.slice(lastPay < 0 ? 0 : lastPay));
   BENEFIT.lastIndex = 0;
   const after = normalized.slice(index + length, index + length + 40).split(/[.;:•|,(]/)[0];
-  // Up to two words may name the perk first ("€60/month Lifestyle allowance", "$50/month gym membership"), but never a pay word.
-  const afterHit =
-    /^\s*(?:(?!(?:per|a|an|and|or|plus|base|salary|pay|annually|yearly|hourly|year|hour|month|ote|gross|net|total|range|depending|doe|usd|eur|gbp|cad|aud)\b)[a-z][a-z-]*\s+){0,2}(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on)|contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b/i.test(
-      after,
-    );
+  // Right after the figure, a benefit word makes it one; a range is pay even with a bonus named after it ("$84,640 - $105,800 Target Bonus").
+  const range = (normalized.slice(index, index + length).match(/\d[\d,.]*/g) ?? []).length >= 2;
+  const nextWord = range
+    ? /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|budgets?|reimbursement|credits?|vouchers?|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b/i
+    : /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on)|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b/i;
+  // Up to two words may name a perk first ("€60/month Lifestyle allowance", "$50/month gym membership"), but never a pay word, and never before a bonus.
+  const namedPerk =
+    /^\s*(?:(?!(?:per|a|an|and|or|plus|base|salary|pay|annually|yearly|hourly|year|hour|month|ote|gross|net|total|range|depending|doe|usd|eur|gbp|cad|aud|target|bonus)\b)[a-z][a-z-]*\s+){1,2}(?:allowances?|stipends?|subsid(?:y|ies)|memberships?|perks?|vouchers?|reimbursement)\b/i;
+  const afterHit = nextWord.test(after) || namedPerk.test(after);
   return beforeHit || afterHit;
 }
 

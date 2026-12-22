@@ -1,5 +1,7 @@
 import { RateLimitedError, BlockedError, TransientError } from "../core/http.js";
 import { log } from "../log.js";
+import { isDayOnly } from "../core/isoDate.js";
+import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { sourceForUrl } from "../core/sources.js";
 import type { RawHit } from "../core/types.js";
 import { enrichAdp } from "./adp.js";
@@ -26,6 +28,10 @@ export { looksClosed, parseJobPostingJsonLd, companyFromHost } from "./page.js";
 export async function enrich(hit: RawHit): Promise<EnrichedFields> {
   const slug = sourceForUrl(hit.url);
   try {
+    if (FEED_SLUGS.has(slug)) {
+      const fromFeed = await enrichFromFeed(hit);
+      if (fromFeed) return merge(hit, fromFeed);
+    }
     const structured =
       slug === "greenhouse" || employerGreenhouseId(hit.url)
         ? await enrichGreenhouse(hit.url)
@@ -62,6 +68,34 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
     log.debug("enrich failed", { url: hit.url, error: String(error) });
   }
   return fallback(hit);
+}
+
+/** Platforms whose board feed verify_jobs reads, as expand_boards does, because their pages swap title and company, drop the place or miss the date. */
+const FEED_SLUGS = new Set(["personio", "trakstar", "breezy", "teamtailor", "bamboohr", "paylocity"]);
+
+/** The posting as its board's feed states it, with the page asked only for a date or pay the feed leaves out; null when the feed does not list it. */
+async function enrichFromFeed(hit: RawHit): Promise<EnrichedFields | null> {
+  // Loaded on use: the board reader imports this module's neighbours, and a static import would make a cycle.
+  const { postingFromBoard } = await import("../core/expandBoards.js");
+  const posting = await postingFromBoard(hit.url).catch(() => null);
+  if (!posting) return null;
+  const page = posting.posted_at && posting.salary ? null : await enrichPage(hit).catch(() => null);
+  const dayOnly = Boolean(posting.dayResolutionOnly) || isDayOnly(posting.posted_at);
+  const workplace = posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
+  return {
+    title: posting.title,
+    company: posting.company,
+    location: posting.location,
+    posted_at: posting.posted_at ? posting.posted_at.slice(0, dayOnly ? 10 : undefined) : (page?.posted_at ?? null),
+    freshness_confidence: posting.posted_at ? (dayOnly ? "medium" : "high") : (page?.freshness_confidence ?? "low"),
+    apply_url: hit.url,
+    snippet: posting.snippet || page?.snippet || "",
+    source: sourceForUrl(hit.url),
+    salary: posting.salary || page?.salary || null,
+    workplace,
+    remote: remoteForWorkplace(workplace, posting.remote ?? false),
+    listed: true,
+  };
 }
 
 /** The enricher wins on every field it actually filled in. */

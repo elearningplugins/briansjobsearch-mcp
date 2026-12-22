@@ -17,7 +17,13 @@ export interface SweepRunner {
     onJob: (job: Job) => void;
     /** A job already handed to onJob changed in place, such as pay found by the final pass. */
     onRevise?: (job: Job) => void;
-    onProgress: (progress: { boards_read: number; slice_total: number; jobs: number; phase?: string }) => void;
+    onProgress: (progress: {
+      boards_read: number;
+      slice_total: number;
+      jobs: number;
+      phase?: string;
+      throttled?: Record<string, number>;
+    }) => void;
     /** Something the caller should know now rather than at the end. */
     onWarning?: (warning: string) => void;
     /** A leg reporting on itself, so a run of five legs is not described by the catalog's board count alone. */

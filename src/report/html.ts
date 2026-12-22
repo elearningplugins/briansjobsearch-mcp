@@ -313,7 +313,8 @@ function jobRow(job: Job, now: number): string {
       : "";
   const salary = job.salary
     ? `<span class="salary">${esc(job.salary)}</span>`
-    : `<span class="meta">salary not stated</span>`;
+    : // "Not stated" claimed too much: a cancelled sweep never checked pay on most of its jobs.
+      `<span class="meta">no salary found</span>`;
   // Two openings at one company can share a title, a location and a date and
   // still be entirely different jobs — a Java/Selenium role and a
   // Playwright/TypeScript role both called "Senior SDET". Without a line of the
@@ -425,7 +426,9 @@ export function renderReport(raw: ReportInput): string {
     <select id="timeFilter" aria-label="Time range">
 ${WINDOW_ORDER.map((w) => {
   const n = countInWindow(jobs, w, now);
-  return `      <option value="${w}"${w === selected ? " selected" : ""}${n === 0 ? " disabled" : ""}>${esc(windowLabel(w))} (${n})</option>`;
+  // Undated postings sit in their own section below, so "All" says it counts only the dated ones.
+  const label = w === "all" && undated.length ? "All dated" : windowLabel(w);
+  return `      <option value="${w}"${w === selected ? " selected" : ""}${n === 0 ? " disabled" : ""}>${esc(label)} (${n})</option>`;
 }).join("\n")}
     </select></h3>
     <ul class="jobs">

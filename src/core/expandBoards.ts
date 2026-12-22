@@ -10,6 +10,7 @@ import { BlockedError, httpFetch, httpText, isAbortError, mapLimit, RateLimitedE
 import { jobId } from "./normalize.js";
 import { decodeEntities, plainText } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
+import { workdayDetailUrl } from "../enrich/workday.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
@@ -1295,7 +1296,11 @@ export function paylocityEmployer(html: string, title: string): string {
   const name = heading.toLowerCase().endsWith(suffix.toLowerCase())
     ? heading.slice(0, heading.length - suffix.length)
     : (heading.split(" - ")[0] ?? "");
-  const cleaned = name.replace(/[-–—\s]+$/, "").trim();
+  // Many tenants title the page "<Employer> Career Page - <title>", and the page's name is not the employer's.
+  const cleaned = name
+    .replace(/[-–—\s]+$/, "")
+    .replace(/\s+(?:career|careers|job|jobs)\s+(?:page|portal|site)$/i, "")
+    .trim();
   // A title that is only the job title tells us nothing about the employer.
   return cleaned && cleaned.toLowerCase() !== title.trim().toLowerCase() ? cleaned : "";
 }
@@ -1316,6 +1321,8 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
   // [] there reported the board as reachable and empty, which reads as a company
   // that is not hiring. The id is a UUID: a readable company slug will not do.
   if (!/JobId|jobDetails|Available-Positions/i.test(html)) return null;
+  // The board's own title names the employer ("Acumen &amp; DCI Career Page - Job Opportunities"); the token is a UUID that names nobody.
+  const employer = paylocityEmployer(html, "Job Opportunities");
 
   return parsePaylocityJobs(html).map((job) => {
     const place = rec(job.JobLocation);
@@ -1326,7 +1333,7 @@ async function fetchPaylocity(token: string): Promise<RawPosting[] | null> {
     const workplace = job.IsRemote === true ? (job.IndeedRemoteType === 1 ? "hybrid" : "remote") : undefined;
     return {
       title: text(job.JobTitle),
-      company: companyFromToken(token),
+      company: employer || companyFromToken(token),
       location,
       ...postedDate(text(job.PublishedDate)),
       apply_url: job.JobId ? `https://recruiting.paylocity.com/recruiting/jobs/Details/${text(job.JobId)}` : "",
@@ -1603,7 +1610,8 @@ async function fetchPersonio(token: string): Promise<RawPosting[] | null> {
   if (!response.ok) return null;
 
   return parsePersonioXml((await response.text()).slice(0, 800_000)).map((job) => ({
-    title: job.name,
+    // The feed escapes "&" inside its markup, so "R&amp;D Engineer" is decoded once here.
+    title: decodeEntities(job.name),
     company: companyFromToken(token),
     location: job.office,
     ...postedDate(job.createdAt),
@@ -2243,7 +2251,10 @@ async function fetchTrakstar(token: string): Promise<RawPosting[] | null> {
       posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
       apply_url: apply,
       snippet: item.description.slice(0, 300),
-      remote: /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title} ${item.description}`),
+      // "Anywhere" counts in the place or title but not the description, where boilerplate such as "solutions anytime, anywhere" made on-site interns remote.
+      remote:
+        /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title}`) ||
+        /\bremote\b|work from home|\bwfh\b/i.test(item.description),
       // Every pubDate seen was midnight in the board's timezone, so the feed
       // dates a posting by day and nothing finer.
       dayResolutionOnly: true,
@@ -2368,6 +2379,15 @@ export function parseTeamtailorFeed(xml: string): Array<Record<string, string>> 
   return out;
 }
 
+/** Teamtailor's remoteStatus: "fully" is remote, "hybrid" and "onsite" say so, and "none" or anything else states nothing. */
+export function teamtailorWorkplace(status: string): Workplace | null {
+  const value = status.trim().toLowerCase();
+  if (value === "fully" || value === "remote") return "remote";
+  if (value === "hybrid") return "hybrid";
+  if (value === "onsite" || value === "on-site") return "onsite";
+  return null;
+}
+
 async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
   const url = `https://${encodeURIComponent(token)}.teamtailor.com/jobs.rss`;
   const feed = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
@@ -2376,7 +2396,8 @@ async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
   return parseTeamtailorFeed(feed.text).map((item) => {
     const location = [item.city, item.country].filter(Boolean).join(", ");
     const stamp = Date.parse(item.pubDate);
-    const status = item.remoteStatus.toLowerCase();
+    const workplace = teamtailorWorkplace(item.remoteStatus);
+    const fallback = /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title}`);
     return {
       title: decodeEntities(item.title),
       company: companyFromToken(token),
@@ -2384,10 +2405,8 @@ async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
       posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
       apply_url: item.link,
       snippet: item.description.slice(0, 300),
-      // Stated per posting as "remote", "hybrid" or "none".
-      remote: status
-        ? status !== "none"
-        : /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title}`),
+      workplace,
+      remote: workplace ? workplace === "remote" : fallback,
       salary: extractSalary(item.description) || null,
     };
   });
@@ -2705,6 +2724,76 @@ const FETCHERS: Record<
   // openings that publish no markup of any kind.
   apple: (_token, roles) => fetchApple(undefined, roles),
 };
+
+/** Platforms whose feed reads a posting better than its page: the page swaps title and company, drops the place, or misses the date. */
+const FEED_VERIFIED = new Set<BoardSource>(["personio", "trakstar", "breezy", "teamtailor"]);
+
+/** A posting link reduced to the board's name and the path, so a feed's link matches the one a user pasted across .com and .de hosts, case and a trailing slash. */
+function postingKey(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname.toLowerCase().split(".")[0]}${parsed.pathname.replace(/\/+$/, "").toLowerCase()}`;
+  } catch {
+    return url;
+  }
+}
+
+/** The posting as its board's own feed states it, for verify_jobs to read what expand_boards reads; null when the platform is not one of these or the feed cannot say. */
+export async function postingFromBoard(url: string): Promise<RawPosting | null> {
+  if (/^https:\/\/recruiting\.paylocity\.com\/recruiting\/jobs\/Details\/\d+/i.test(url)) return paylocityPosting(url);
+  const board = boardFromUrl(url);
+  if (!board) return null;
+  if (board.source === "bamboohr") return bambooPosting(board.token, url);
+  if (!FEED_VERIFIED.has(board.source)) return null;
+  const postings = await FETCHERS[board.source](board.token);
+  const key = postingKey(url);
+  return postings?.find((posting) => posting.apply_url && postingKey(posting.apply_url) === key) ?? null;
+}
+
+/** A Paylocity posting from its board's listing, which states the date its page leaves out; the page names the board only by the company id it carries. */
+async function paylocityPosting(url: string): Promise<RawPosting | null> {
+  const page = await httpText(url, { timeoutMs: 15_000, retries: 0, headers: { accept: "text/html" } });
+  if (!page.ok) return null;
+  const ids = [
+    ...new Set(page.text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? []),
+  ].slice(0, 3);
+  const key = postingKey(url);
+  for (const id of ids) {
+    const found = (await fetchPaylocity(id).catch(() => null))?.find(
+      (posting) => postingKey(posting.apply_url) === key,
+    );
+    if (found) return found;
+  }
+  return null;
+}
+
+/** One BambooHR posting from its own detail record, which states the date, place and pay the page leaves to script. */
+async function bambooPosting(token: string, url: string): Promise<RawPosting | null> {
+  const id = new URL(url).pathname.match(/\/careers\/(\d+)/)?.[1];
+  if (!id) return null;
+  const base = `https://${encodeURIComponent(token)}.bamboohr.com/careers`;
+  const detail = await cachedJson<{ result?: { jobOpening?: JsonRecord } }>(`${base}/${id}/detail`, {
+    timeoutMs: 15_000,
+    retries: 0,
+    headers: { Accept: "application/json" },
+  });
+  const job = detail?.result?.jobOpening;
+  if (!job || !text(job.jobOpeningName)) return null;
+  const title = text(job.jobOpeningName).trim();
+  const location = bambooLocation(job);
+  const posted = typeof job.datePosted === "string" ? Date.parse(`${job.datePosted}T00:00:00Z`) : NaN;
+  return {
+    title,
+    company: companyFromToken(token),
+    location,
+    posted_at: Number.isNaN(posted) ? null : new Date(posted).toISOString(),
+    apply_url: `${base}/${id}`,
+    snippet: "",
+    remote: /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${title}`),
+    salary: extractSalary(text(job.compensation)) || null,
+    dayResolutionOnly: true,
+  };
+}
 
 /**
  * Turns a board token into something presentable — "finni-health" reads as
@@ -3560,6 +3649,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   let returned: Job[] = [];
   let candidatesRead = 0;
   let excludedByWorkplace = 0;
+  // Workday postings left out of a remote filter on the list's guess alone, because their own detail could not be read.
+  const uncheckedWorkplace: string[] = [];
   let excludedByDate = 0;
   let workdayAttempts = 0;
   let uncheckedWorkday = 0;
@@ -3589,7 +3680,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       }
       batch.push(job);
     }
-    const dated = await sharpenWorkdayPostings(batch);
+    const { dated, read } = await sharpenWorkdayPostings(batch);
     for (const job of batch) {
       // A list's "Posted Today" is counted from this computer's clock, which can be a day off the employer's; without the detail page's own day it is an estimate, and says so.
       if (job.source === "workday" && !dated.has(job) && job.posted_at && job.freshness_confidence !== "low") {
@@ -3604,8 +3695,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             : !job.posted_at && input.include_undated === false
           : !inWindow(job);
       if (outOfWindow) excludedByDate++;
-      else if (input.remote !== undefined && job.remote !== input.remote) excludedByWorkplace++;
-      else returned.push(job);
+      else if (input.remote !== undefined && job.remote !== input.remote) {
+        if (job.source === "workday" && !read.has(job)) uncheckedWorkplace.push(job.apply_url);
+        else excludedByWorkplace++;
+      } else returned.push(job);
     }
     // Grouped inside the loop, so a slot freed by grouping is refilled.
     if (returned.some(groupLater)) returned = group(returned);
@@ -3631,6 +3724,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   if (excludedByWorkplace) {
     warnings.push(
       `Excluded ${excludedByWorkplace} posting(s) after detail enrichment clarified their workplace classification.`,
+    );
+  }
+  if (uncheckedWorkplace.length) {
+    warnings.push(
+      `Left out ${uncheckedWorkplace.length} Workday posting(s) whose own page could not be read, so whether they are remote is unknown; ` +
+        `pass them to verify_jobs later to check: ${uncheckedWorkplace.slice(0, 5).join(", ")}${uncheckedWorkplace.length > 5 ? ", …" : ""}.`,
     );
   }
   if (excludedByDate) {
@@ -3795,22 +3894,17 @@ function newestFirst(a: Job, b: Job, stampOf = (job: Job) => (job.posted_at ? Da
  * Done here rather than during the board read because it costs a request per
  * posting: the survivors are few, the whole board is not.
  */
-async function sharpenWorkdayPostings(jobs: Job[]): Promise<Set<Job>> {
+async function sharpenWorkdayPostings(jobs: Job[]): Promise<{ dated: Set<Job>; read: Set<Job> }> {
   const dated = new Set<Job>();
+  // The postings whose detail answered, so one whose arrangement was never checked is not reported as clarified.
+  const read = new Set<Job>();
   const workday = jobs.filter((job) => job.source === "workday" && job.apply_url);
-  if (!workday.length) return dated;
+  if (!workday.length) return { dated, read };
 
   await mapLimit(workday, 5, async (job) => {
     try {
-      // /en-US/<site>/job/... on the board maps to /wday/cxs/<tenant>/<site>/job/...
-      const url = new URL(job.apply_url);
-      const tenant = url.hostname.split(".")[0];
-      const parts = url.pathname.split("/").filter(Boolean);
-      const jobIndex = parts.findIndex((p) => p === "job");
-      if (jobIndex < 1) return;
-      const site = parts[jobIndex - 1];
-      const detail = `${url.origin}/wday/cxs/${tenant}/${site}/${parts.slice(jobIndex).join("/")}`;
-
+      const detail = workdayDetailUrl(job.apply_url);
+      if (!detail) return;
       const response = await httpFetch(detail, {
         timeoutMs: 15_000,
         retries: 0,
@@ -3818,6 +3912,7 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<Set<Job>> {
       });
       if (!response.ok) return;
       const info = rec(rec(await response.json()).jobPostingInfo);
+      read.add(job);
       if (info.startDate) {
         const exact = new Date(`${text(info.startDate).slice(0, 10)}T00:00:00Z`);
         // Workday states this in the tenant's own timezone, so "today" there can
@@ -3875,7 +3970,7 @@ async function sharpenWorkdayPostings(jobs: Job[]): Promise<Set<Job>> {
       // The relative date already in place is good enough to fall back on.
     }
   });
-  return dated;
+  return { dated, read };
 }
 
 /**

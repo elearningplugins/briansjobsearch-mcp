@@ -125,7 +125,7 @@ test("the report is self-contained and shows the essentials", () => {
 
 test("a missing salary is stated rather than left blank", () => {
   const html = renderReport({ jobs: [job({ salary: null })], now: NOW });
-  assert.match(html, /salary not stated/);
+  assert.match(html, /no salary found/);
 });
 
 test("a date that is good to the day carries no badge", () => {

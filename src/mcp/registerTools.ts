@@ -401,13 +401,23 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
 }
 
 /** What a finished sweep left unread, in one or two sentences, or nothing when it ended cleanly. */
-function terminalGapNote(view: SweepView): string | undefined {
+export function terminalGapNote(view: SweepView): string | undefined {
   if (view.status === "running") return undefined;
   const notes: string[] = [];
   if (view.status !== "done") {
+    // A board refused with 429 was tried but not read, so it is missing as surely as one never reached.
+    const refused = Object.values(view.meta.throttled ?? {}).reduce((sum, count) => sum + count, 0);
+    const missing = Math.max(0, view.meta.slice_total - view.meta.boards_read) + refused;
     notes.push(
-      `The catalog sweep did not finish (${view.status}${view.error ? `: ${view.error}` : ""}); it read ${view.meta.boards_read} of ${view.meta.slice_total} boards, so postings on the rest are missing.`,
+      `The catalog sweep did not finish (${view.status}${view.error ? `: ${view.error}` : ""}); it tried ${view.meta.boards_read} of ${view.meta.slice_total} boards` +
+        (refused ? `, and ${refused} of those were refused with HTTP 429 and not read again` : "") +
+        `, so postings on ${missing} board(s) are missing.`,
     );
+    // Pay is read in a last pass over the catalog's jobs, which a cancelled sweep never reached.
+    if (view.status === "cancelled" && view.meta.found)
+      notes.push(
+        "Pay is checked at the end of a sweep, so jobs from a cancelled one may show no salary that their postings do state; verify_jobs reads it.",
+      );
   }
   const gaps = view.meta.legs.filter((leg) => leg.state === "capped" || leg.state === "failed");
   if (gaps.length) {

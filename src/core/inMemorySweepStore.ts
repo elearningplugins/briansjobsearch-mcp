@@ -262,12 +262,13 @@ export class InMemorySweepStore {
         if (abort.signal.aborted) return;
         record.stream.revise(job);
       },
-      onProgress: ({ boards_read, slice_total, phase }) => {
+      onProgress: ({ boards_read, slice_total, phase, throttled }) => {
         // Frozen at cancellation, so two polls after cancel_sweep agree.
         if (abort.signal.aborted) return;
         record.boards_read = boards_read;
         record.slice_total = slice_total;
         record.phase = phase;
+        if (throttled) record.throttled = throttled;
       },
       onLeg: (leg, label, update) => {
         if (abort.signal.aborted) return;
