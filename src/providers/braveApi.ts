@@ -1,3 +1,4 @@
+import { stripTags } from "../core/entities.js";
 import { httpFetch, RateLimitedError } from "../core/http.js";
 import type { DiscoveryQuery } from "../core/queries.js";
 import type { RawHit } from "../core/types.js";
@@ -25,10 +26,7 @@ interface BraveWebResult {
 
 /** Strips the <strong> tags Brave wraps around matched terms. */
 function clean(value: string): string {
-  return value
-    .replace(/<[^>]+>/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return stripTags(value).replace(/\s+/g, " ").trim();
 }
 
 /**

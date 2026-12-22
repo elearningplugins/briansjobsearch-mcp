@@ -1,3 +1,5 @@
+import { htmlText } from "../core/entities.js";
+import { onDomain } from "../core/onDomain.js";
 import { httpFetch, RateLimitedError } from "../core/http.js";
 import type { DiscoveryQuery } from "../core/queries.js";
 import type { RawHit } from "../core/types.js";
@@ -15,31 +17,29 @@ function timeFilter(hours: number): string {
 const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-function decodeEntities(value: string): string {
-  return value
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+const decodeEntities = htmlText;
 
 /**
  * Parses a Brave results page. Brave ships hashed Svelte class names, so we
  * anchor only on the stable parts: the `data-pos` result boundary, the
  * `search-snippet-title` title element, and the `generic-snippet` body.
  */
+/** Brave's own pages, never a posting whose link merely mentions Brave. */
+function isBravePage(href: string): boolean {
+  try {
+    return onDomain(new URL(href).hostname, "search.brave.com");
+  } catch {
+    return true;
+  }
+}
+
 export function parseBraveResults(html: string, source: string): RawHit[] {
   const blocks = html.split(/data-pos="\d+"/).slice(1);
   const hits: RawHit[] = [];
 
   for (const block of blocks) {
     const href = block.match(/<a[^>]+href="(https?:\/\/[^"]+)"/)?.[1];
-    if (!href || href.includes("search.brave.com")) continue;
+    if (!href || isBravePage(href)) continue;
 
     const title =
       block.match(/search-snippet-title[^"]*"[^>]*title="([^"]*)"/)?.[1] ??

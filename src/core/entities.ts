@@ -25,3 +25,19 @@ export function plainText(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Removes markup until none is left, so a tag split to survive one pass ("<scr<b>ipt>") is removed too. */
+export function stripTags(html: string, replacement = ""): string {
+  let previous: string;
+  let text = html;
+  do {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, replacement);
+  } while (text !== previous);
+  return text;
+}
+
+/** A search result's markup as one line of text: tags removed, then entities decoded once, so "&amp;lt;" stays "&lt;". */
+export function htmlText(html: string): string {
+  return decodeEntities(stripTags(html)).replace(/\s+/g, " ").trim();
+}

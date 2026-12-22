@@ -706,7 +706,13 @@ export function remoteForWorkplace(workplace: Workplace | null | undefined, fall
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
 /** Several offices in one string — semicolons or "or" between alternatives. */
-const MULTI_LOC_SPLIT = /\s*;\s*|\s+\bor\b\s+/i;
+// Read on text whose spaces are squeezed (see squeezed); a pattern that starts with \s* or \s+ is slow on a long run of spaces.
+const MULTI_LOC_SPLIT = / ?; ?| or /i;
+
+/** A location with every run of whitespace made one space and cut to a sane length, so no pattern here can be slowed by a crafted string. */
+function squeezed(raw: string): string {
+  return raw.slice(0, 1000).replace(/\s+/g, " ");
+}
 
 export interface ParsedLocation {
   /** What the board said, untouched. */
@@ -785,16 +791,16 @@ function parseLocationSegment(original: string): ParsedLocation {
 
   // Remoteness first, so it does not end up parsed as a city.
   const remote = REMOTE_WORDS.test(original);
-  let rest = original
-    // "Kyiv Office", "Branch HQ", "Sofia Office" name a place with a suffix that
-    // is about the company, not the geography.
-    .replace(/\s+(office|hq|headquarters|campus|site)\b\.?$/i, "")
-    .replace(/\bremote\s*[-–—:]\s*/gi, "")
-    .replace(/[-–—/|]\s*remote\b/gi, "")
+  // "Kyiv Office", "Branch HQ" and "Sofia Office" name a place with a suffix about the company, not the geography; spaces are squeezed first so no pattern can be slowed by a long run of them.
+  let rest = squeezed(original)
+    .replace(/ (office|hq|headquarters|campus|site)\b\.?$/i, "")
+    .replace(/\bremote ?[-–—:] ?/gi, "")
+    .replace(/[-–—/|] ?remote\b/gi, "")
     .replace(REMOTE_WORDS_ALL, "")
-    .replace(/\s*[,/|]\s*$/g, "")
-    .replace(/^\s*[,/|-]\s*/g, "")
-    .replace(/\s{2,}/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim()
+    .replace(/ ?[,/|]$/, "")
+    .replace(/^[,/|-] ?/, "")
     .trim();
 
   if (!rest || NON_PLACES.test(rest)) {
@@ -935,8 +941,8 @@ export function parseLocation(raw: string | null | undefined): ParsedLocation {
     flag: "",
   };
   if (!original) return { ...empty, display: "" };
-  if (MULTI_LOC_SPLIT.test(original)) {
-    const segments = original
+  if (MULTI_LOC_SPLIT.test(squeezed(original))) {
+    const segments = squeezed(original)
       .split(MULTI_LOC_SPLIT)
       .map((s) => s.trim())
       .filter(Boolean);
@@ -983,7 +989,7 @@ function countryIsSure(parsed: ParsedLocation): boolean {
 /** Judges postings against a requested place, or returns null when the request names no place to judge by. */
 /** The places a search names, as an index can be asked for them; a string that names no place, such as "Remote", gives none. */
 export function searchPlaces(wanted: string | null | undefined): Array<{ text: string; country: boolean }> {
-  return String(wanted ?? "")
+  return squeezed(String(wanted ?? ""))
     .split(MULTI_LOC_SPLIT)
     .map((part) => part.trim())
     .filter((part) => part && !NON_PLACES.test(part) && !isRemoteOnly(parseLocationSegment(part)))
@@ -993,7 +999,7 @@ export function searchPlaces(wanted: string | null | undefined): Array<{ text: s
 export function locationJudge(
   wanted: string | null | undefined,
 ): ((raw: string, remote: boolean) => LocationFit) | null {
-  const places = String(wanted ?? "")
+  const places = squeezed(String(wanted ?? ""))
     .split(MULTI_LOC_SPLIT)
     .map((part) => part.trim())
     .filter(Boolean)
@@ -1017,7 +1023,9 @@ export function locationJudge(
     const abroad = sure && place.country !== null && parsed.country !== place.country;
     if (abroad && place.countryStated) return "abroad";
     if (place.wholeCountry) return parsed.country === place.country ? "match" : "possible";
-    const segments = raw.split(MULTI_LOC_SPLIT).map((part) => parseLocationSegment(part.trim()));
+    const segments = squeezed(raw)
+      .split(MULTI_LOC_SPLIT)
+      .map((part) => parseLocationSegment(part.trim()));
     if (place.state && segments.some((s) => s.region === place.state && s.country === "United States")) return "match";
     if (place.city) {
       const city = place.city.toLowerCase();

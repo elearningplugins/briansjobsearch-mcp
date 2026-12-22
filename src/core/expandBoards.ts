@@ -10,6 +10,7 @@ import { RequestCache, cacheTtlFromEnv } from "./requestCache.js";
 import { BlockedError, httpFetch, httpText, isAbortError, mapLimit, RateLimitedError, TransientError } from "./http.js";
 import { jobId } from "./normalize.js";
 import { decodeEntities, plainText } from "./entities.js";
+import { onDomain } from "./onDomain.js";
 import { extractSalary } from "../enrich/salary.js";
 import { workdayDetailUrl } from "../enrich/workday.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
@@ -374,7 +375,7 @@ export function boardFromUrl(url: string): BoardRef | null {
   // company as a stale posting is. Demanding a path segment discarded them.
   // Each path-token platform below guards `token` for itself instead.
 
-  if (host.endsWith("greenhouse.io")) {
+  if (onDomain(host, "greenhouse.io")) {
     // Greenhouse's embed pages name the board as ?for=<token>, the board list and one posting alike.
     const embedFor = segments[0]?.toLowerCase() === "embed" ? parsed.searchParams.get("for")?.trim() : undefined;
     if (embedFor) return { source: "greenhouse", token: embedFor };
@@ -393,11 +394,11 @@ export function boardFromUrl(url: string): BoardRef | null {
     }
     return null;
   }
-  if (host.endsWith("lever.co")) {
+  if (onDomain(host, "lever.co")) {
     if (!token) return null;
     return /(^|\.)eu\.lever\.co$/.test(host) ? { source: "lever", token, region: "eu" } : { source: "lever", token };
   }
-  if (host.endsWith("ashbyhq.com")) {
+  if (onDomain(host, "ashbyhq.com")) {
     // Ashby's API URL names the board after /job-board/; read as a board page it made a 404 board, "posting-api".
     if (host === "api.ashbyhq.com") {
       const at = segments.indexOf("job-board");
@@ -457,7 +458,7 @@ export function boardFromUrl(url: string): BoardRef | null {
     return { source: "isolved", token: host.replace(/\.isolvedhire\.com$/, "") };
   }
   // UKG kept the UltiPro board shape when it rebranded the host.
-  if (host.endsWith("ultipro.com") || host.endsWith(".rec.pro.ukg.net")) {
+  if (onDomain(host, "ultipro.com") || host.endsWith(".rec.pro.ukg.net")) {
     // /<tenant>/JobBoard/<uuid>
     const boardIndex = segments.findIndex((s2) => s2.toLowerCase() === "jobboard");
     return boardIndex > 0 && segments[boardIndex + 1]
@@ -469,7 +470,7 @@ export function boardFromUrl(url: string): BoardRef | null {
     const uuid = segments.find((s2) => /^[0-9a-f-]{36}$/i.test(s2));
     return uuid ? { source: "paylocity", token: uuid } : null;
   }
-  if (host.endsWith("myworkdayjobs.com")) {
+  if (onDomain(host, "myworkdayjobs.com")) {
     // .../en-US/<site>/job/... — the tenant lives in the hostname.
     const tenantHost = host.replace(/\.myworkdayjobs\.com$/, "");
     // The API path /wday/cxs/<tenant>/<site>/... names the site fourth.

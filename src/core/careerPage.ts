@@ -3,6 +3,7 @@ import { httpText } from "./http.js";
 import { jobId } from "./normalize.js";
 import { dedupe } from "./dedupe.js";
 import { widenRoles } from "./roleSynonyms.js";
+import { stripTags } from "./entities.js";
 import { titleMatches, decodeEntities } from "./expandBoards.js";
 import { parseJobPostingsJsonLd, salaryFromLd, isRemote } from "../enrich/page.js";
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
@@ -90,11 +91,8 @@ export function jobLinksIn(html: string, pageUrl: string): string[] {
 /** Squeezes description markup into something worth showing a person. */
 function snippetFrom(value: unknown): string {
   if (typeof value !== "string") return "";
-  return decodeEntities(value)
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&#39;/g, "'")
+  // Entities, then every tag, then entities once more for markup escaped twice, as board descriptions are read.
+  return decodeEntities(stripTags(decodeEntities(value), " "))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 400);
