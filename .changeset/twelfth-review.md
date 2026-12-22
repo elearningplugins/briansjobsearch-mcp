@@ -3,6 +3,7 @@
 ---
 
 Fix an end-user full-sweep review's findings.
+
 - Teamtailor's "hybrid" and "onsite" postings no longer count as remote, and "fully" is remote.
 - A pay range followed by a bonus ("$84,640 - $105,800 Target Bonus Percentage 12.5%") is kept as pay again.
 - verify_jobs now reads Personio, BambooHR, Trakstar, Breezy, Teamtailor and Paylocity postings from their board's own feed, as expand_boards does. It no longer swaps titles and companies, marks remote jobs not remote, or loses their dates.
