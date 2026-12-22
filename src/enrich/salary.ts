@@ -182,16 +182,20 @@ function isBenefitFigure(normalized: string, index: number | undefined, length: 
   BENEFIT.lastIndex = 0;
   const beforeHit = BENEFIT.test(before.slice(lastPay < 0 ? 0 : lastPay));
   BENEFIT.lastIndex = 0;
-  const after = normalized.slice(index + length, index + length + 40).split(/[.;:•|,(]/)[0];
-  // Right after the figure, a benefit word makes it one; a range is pay even with a bonus named after it ("$84,640 - $105,800 Target Bonus").
+  // A colon is kept, because a benefit word followed by one is a heading ("$30-50/hour Perks: …"), not the figure's own noun.
+  const after = normalized.slice(index + length, index + length + 40).split(/[.;•|,(]/)[0];
+  // Right after the figure, a benefit word makes it one; a range is pay even with a bonus named after it ("$84,640 - $105,800 Target Bonus"), unless the bonus is a referral or signing one.
   const range = (normalized.slice(index, index + length).match(/\d[\d,.]*/g) ?? []).length >= 2;
   const nextWord = range
-    ? /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|budgets?|reimbursement|credits?|vouchers?|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b/i
-    : /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on)|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b/i;
+    ? /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|budgets?|reimbursement|credits?|vouchers?|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your|(?:referral|signing|sign-on|relocation|retention|spot)\s+bonus(?:es)?)\b(?!\s*:)/i
+    : /^\s*(?:annual\s+|yearly\s+|monthly\s+|one-time\s+)?(?:allowances?|stipends?|bonus(?:es)?|budgets?|reimbursement|credits?|vouchers?|grants?|sign(?:ing|-on)|(?:company\s+|employer\s+)?contributions?|subsid(?:y|ies)|memberships?|perks?|towards?|to\s+your)\b(?!\s*:)/i;
   // Up to two words may name a perk first ("€60/month Lifestyle allowance", "$50/month gym membership"), but never a pay word, and never before a bonus.
   const namedPerk =
-    /^\s*(?:(?!(?:per|a|an|and|or|plus|base|salary|pay|annually|yearly|hourly|year|hour|month|ote|gross|net|total|range|depending|doe|usd|eur|gbp|cad|aud|target|bonus)\b)[a-z][a-z-]*\s+){1,2}(?:allowances?|stipends?|subsid(?:y|ies)|memberships?|perks?|vouchers?|reimbursement)\b/i;
-  const afterHit = nextWord.test(after) || namedPerk.test(after);
+    /^\s*(?:(?!(?:per|a|an|and|or|plus|base|salary|pay|annually|yearly|hourly|year|hour|month|ote|gross|net|total|range|depending|doe|usd|eur|gbp|cad|aud|target|bonus)\b)[a-z][a-z-]*\s+){1,2}(?:allowances?|stipends?|subsid(?:y|ies)|memberships?|perks?|vouchers?|reimbursement)\b(?!\s*:)/i;
+  // A figure spent on something is a perk: "$75 per month for wellness", "$500 toward your home office".
+  const spentOn =
+    /^\s*(?:(?:per|a|each)\s+(?:month|year|week)\s+)?(?:for|towards?)\s+(?:your\s+|a\s+|the\s+)?(?:wellness|well-being|wellbeing|phone|mobile|cell|internet|gym|fitness|learning|education|training|books|home\s+office|office|equipment|commut\w*|transport\w*|travel|meals?|lunch|food|childcare|health|co-?working)\b/i;
+  const afterHit = nextWord.test(after) || namedPerk.test(after) || spentOn.test(after);
   return beforeHit || afterHit;
 }
 

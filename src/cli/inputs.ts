@@ -43,6 +43,7 @@ export function expandInputFromFlags(flags: Flags, urls: string[]): ExpandBoards
     ...(flags["drop-undated"] ? { include_undated: false } : {}),
     keywords: listFlag(flags, "keywords"),
     exclude: listFlag(flags, "exclude"),
+    ...(stringFlag(flags, "location") ? { location: stringFlag(flags, "location") } : {}),
     remote: remoteFlag(flags),
     freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }),
     limit: numberFlag(flags, "limit", { min: 0, integer: true }),

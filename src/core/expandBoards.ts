@@ -1,5 +1,6 @@
 import { ashbyPay } from "../enrich/ashby.js";
 import { leverApiHost, leverPay } from "../enrich/lever.js";
+import { postedMoment } from "./freshness.js";
 import { isDayOnly, isoDate, postedDate } from "./isoDate.js";
 import { resultLimit } from "./resultLimit.js";
 import { ultiproLocation } from "./ultipro.js";
@@ -15,7 +16,7 @@ import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/pag
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
-import { classifyWorkplace, countryFromAlpha2, parseLocation, remoteForWorkplace } from "./location.js";
+import { classifyWorkplace, countryFromAlpha2, locationJudge, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { nameIsToken } from "./boardIdentity.js";
@@ -254,6 +255,8 @@ export interface ExpandBoardsInput {
    */
   widen_roles?: boolean;
   exclude?: string[];
+  /** A place, e.g. "United States"; postings stated to be in another country are left out, as find_jobs does. */
+  location?: string;
   /**
    * `true` keeps remote postings; `false` keeps non-remote postings, including
    * hybrid and unknown postings with a false fallback. Omit for both.
@@ -567,12 +570,21 @@ export function boardFromUrl(url: string): BoardRef | null {
 export function parseWorkdayPostedOn(text: string | undefined, now = Date.now()): string | null {
   if (!text) return null;
   const t = text.toLowerCase();
-  if (/posted\s+today/.test(t)) return new Date(now).toISOString();
-  if (/posted\s+yesterday/.test(t)) return new Date(now - 86_400_000).toISOString();
+  if (/posted\s+today/.test(t)) return localStamp(now);
+  if (/posted\s+yesterday/.test(t)) return localStamp(now - 86_400_000);
   const days = t.match(/posted\s+(\d+)\+?\s+days?\s+ago/);
   // A "30+" bucket is open-ended; treating it as exactly 30 would be a guess.
-  if (days && !/\+/.test(days[0])) return new Date(now - Number(days[1]) * 86_400_000).toISOString();
+  if (days && !/\+/.test(days[0])) return localStamp(now - Number(days[1]) * 86_400_000);
   return null;
+}
+
+/** A moment written in this computer's own offset, so a "Posted Today" counted from its clock reads as its own day rather than tomorrow in UTC. */
+export function localStamp(ms: number): string {
+  const date = new Date(ms);
+  const offset = -date.getTimezoneOffset();
+  const pad = (n: number, width = 2) => String(Math.abs(n)).padStart(width, "0");
+  const zone = offset === 0 ? "Z" : `${offset > 0 ? "+" : "-"}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${zone}`;
 }
 
 /** The earliest a "Posted 30+ Days Ago" posting can be, so a shorter window drops it unread; null for any other age. */
@@ -3156,6 +3168,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   const unreadDatesDropped = { refused: 0, skipped: 0 };
   // Matching postings dated only to a day, left out of a window shorter than a day, counted so the cut is never silent.
   let dayOnlyCut = 0;
+  let abroadCut = 0;
+  const judgePlace = locationJudge(input.location);
 
   /** Records dropped because a required field was not text; reported, never silent. */
   let malformed = 0;
@@ -3472,6 +3486,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const company = boardCompany(posting.company, board);
       const haystack = `${posting.title} ${company} ${posting.snippet}`.toLowerCase();
       if (excludes.some((term) => haystack.includes(term.toLowerCase()))) continue;
+      // Only a posting that states another country is left out; place names are too loose to exclude on anything less.
+      if (judgePlace?.(posting.location, Boolean(posting.remote)) === "abroad") {
+        abroadCut++;
+        continue;
+      }
       // A platform that states the arrangement is believed; otherwise the
       // location and title are read, and silence stays silent.
       const workplace = posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
@@ -3509,9 +3528,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         remote,
         workplace,
         // Never in the future, which a day-resolution stamp can be, and a day stays a day: a time of day nobody stated would read as an age in minutes.
+        // A day written with this computer's offset (Workday's "Posted Today") keeps the day it names rather than UTC's.
         posted_at: undated
           ? null
-          : new Date(Math.min(stamp, now)).toISOString().slice(0, posting.dayResolutionOnly ? 10 : undefined),
+          : posting.dayResolutionOnly && /[+-]\d{2}:\d{2}$/.test(posting.posted_at ?? "")
+            ? posting.posted_at!.slice(0, 10)
+            : new Date(Math.min(stamp, now)).toISOString().slice(0, posting.dayResolutionOnly ? 10 : undefined),
         // Straight from the ATS — but only "high" when the ATS gave a real
         // timestamp. Workday says "Posted 2 Days Ago", which cannot support an
         // hours-old claim, and an undated posting supports none at all.
@@ -3640,7 +3662,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   kept.sort((a, b) => newestFirst(a, b, (job) => listedAt(job, now)));
   // The board pass's own window, checked again once Workday detail pages have replaced a list's "Posted Today" with a real date.
   const inWindow = (job: Job): boolean => {
-    const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
+    const stamp = job.posted_at ? postedMoment(job.posted_at) : Number.NaN;
     if (Number.isNaN(stamp)) return input.include_undated !== false;
     // The board pass's own rule: a day with no time cannot show a posting went up within a window shorter than a day.
     if (isDayOnly(job.posted_at) && freshnessHours < 24) return false;
@@ -3695,6 +3717,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             : !job.posted_at && input.include_undated === false
           : !inWindow(job);
       if (outOfWindow) excludedByDate++;
+      // A Workday posting's own page may name the country its list left out.
+      else if (job.source === "workday" && judgePlace?.(job.location, job.remote) === "abroad") abroadCut++;
       else if (input.remote !== undefined && job.remote !== input.remote) {
         if (job.source === "workday" && !read.has(job)) uncheckedWorkplace.push(job.apply_url);
         else excludedByWorkplace++;
@@ -3749,6 +3773,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       `${skippedDates.length} posting(s) on ${platforms.join(", ")} are undated because the reader's per-board limit of ${MAX_RIPPLING_DATE_LOOKUPS} date lookups ran out before their page was read. ` +
         "Narrow roles further, or run verify_jobs on the ones you want. Do not describe them as new.",
     );
+  }
+  if (abroadCut) {
+    warnings.push(`Left out ${abroadCut} posting(s) stated to be in another country than "${input.location?.trim()}".`);
   }
   if (dayOnlyCut) {
     warnings.push(
@@ -3867,12 +3894,16 @@ function saneRecords(postings: RawPosting[]): { postings: RawPosting[]; malforme
 
 const DAY_MS = 86_400_000;
 
-/** When a posting went up, for choosing what to read next: a Workday list says only how many days ago, so it counts back from now and its place does not depend on the hour. */
+/** When a posting went up, for choosing what to read next: a Workday list says only how many days ago, counted on this computer's calendar, so it counts back from now and its place does not depend on the hour. */
 function listedAt(job: Job, now: number): number {
   const stamp = job.posted_at ? Date.parse(job.posted_at) : Number.NaN;
-  return job.source === "workday" && isDayOnly(job.posted_at)
-    ? now - (Math.floor(now / DAY_MS) * DAY_MS - stamp)
-    : stamp;
+  if (job.source !== "workday" || !isDayOnly(job.posted_at)) return stamp;
+  const [year, month, day] = job.posted_at!.split("-").map(Number) as [number, number, number];
+  const today = new Date(now);
+  const daysAgo = Math.round(
+    (Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(year, month - 1, day)) / DAY_MS,
+  );
+  return now - daysAgo * DAY_MS;
 }
 
 /** Newest first, with undated postings after every dated one instead of wherever NaN arithmetic leaves them. */

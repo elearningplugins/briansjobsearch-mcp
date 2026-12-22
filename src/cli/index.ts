@@ -97,8 +97,8 @@ Options for \`expand\`:
   --urls <a,b>           Posting or board URLs (also read from stdin or as arguments).
   --boards <s:t,...>     Boards as source:token, e.g. ashby:acme.
   --companies <a,b>      Employer names to resolve to boards.
-  --roles, --keywords, --exclude, --freshness, --limit, --remote, --no-remote
-                         Filters, as expand_boards takes them over MCP.
+  --roles, --keywords, --exclude, --location, --freshness, --limit, --remote,
+  --no-remote            Filters, as expand_boards takes them over MCP.
   --role-breadth <b>     near|broad. How far --roles reaches into adjacent titles.
   --no-widen             Match only the titles given (widen_roles: false).
   --drop-undated         Leave out postings with no date (include_undated: false).
