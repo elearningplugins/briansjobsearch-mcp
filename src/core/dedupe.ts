@@ -166,7 +166,10 @@ export function groupRequisitions(jobs: Job[]): Job[] {
   const byLabel = new Map<string, Job>();
   for (const job of jobs) {
     const identity = fuzzyKeyOrNull(job.company, job.title, job.location);
-    const key = identity ? `${identity}|${job.link_status ?? ""}` : `url:${normalizeUrl(job.apply_url)}`;
+    // A remote role posted once per city with the same pay on the same day is one opening, so the city leaves its label and each city's link rides along.
+    const remoteRepeat = job.remote && job.salary && job.posted_at ? fuzzyKeyOrNull(job.company, job.title) : null;
+    const label = remoteRepeat ? `${remoteRepeat}remote|${job.salary}|${job.posted_at!.slice(0, 10)}` : identity;
+    const key = label ? `${label}|${job.link_status ?? ""}` : `url:${normalizeUrl(job.apply_url)}`;
     const existing = byLabel.get(key);
     if (!existing) {
       byLabel.set(key, job);
