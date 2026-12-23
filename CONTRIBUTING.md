@@ -39,7 +39,7 @@ npm run check:unused  # Knip: dependency hygiene and config warnings fail, unuse
 npm run check:package  # the npm tarball holds the runtime, catalog and notices, and no tests or scripts
 npm run check       # every read-only check; the full test suite is `npm test`
 npm run check:secrets  # Gitleaks over every local ref; add `-- origin/main HEAD` for just your branch
-npm run check:audit    # npm audit over production dependencies; CI fails on any advisory
+npm run check:audit    # npm audit over production dependencies; CI fails on any advisory, and also audits a fresh install of the packed package
 npm run check:registry # server.json against the MCP Registry schema, with the pinned mcp-publisher
 npm run check:mcp      # the built server through the official MCP Inspector CLI
 BJS_UPDATE_TOOL_CONTRACT=1 npm test  # rewrite test/fixtures/tool-contract.json after an intended tool change
