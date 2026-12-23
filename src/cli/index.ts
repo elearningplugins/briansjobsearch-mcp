@@ -22,7 +22,8 @@ import {
   careerUrl,
   CATALOG_LIMIT_MAX,
 } from "../core/catalog.js";
-import { renderReport, snapWindow } from "../report/html.js";
+import { renderReport, snapWindow, WINDOW_ORDER } from "../report/html.js";
+import { packageVersion } from "../version.js";
 import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
@@ -52,7 +53,7 @@ Usage:
   bjs scan numentica.com                       # which ATS does this company use?
   bjs sweep --roles "Performance Lab" --all    # read every catalogued board
   bjs page https://careers.deliveryhero.com/jobs --roles "Engineer"
-  bjs report --in jobs.json --out report.html --title "QA" [--window 24|48|72|168|all]
+  bjs report --in jobs.json --out report.html --title "QA" [--window 1|4|8|12|24|48|72|168|720|all]
   bjs sources
   bjs queries --roles "Product Manager"        # print the searches without running them
 
@@ -92,6 +93,14 @@ Options for \`sweep\`:
   --freshness <hours>    Default 24. Use a wide window to hunt a title.
   --widen                Also match adjacent titles.
   --remote / --no-remote Keep only remote, or only non-remote, postings.
+
+Options for \`verify\`:
+  --urls <a,b>           Posting URLs (also read from stdin or as arguments).
+  --limit <n>            Jobs returned. Default 25, cap 100; a warning says when more were found.
+  --freshness <hours>    Default 24. 0 turns the age cutoff off.
+  --drop-undated         Leave out postings with no date.
+  --no-liveness          Skip the check that each link still works.
+  --exclude <a,b>        Terms or companies to filter out.
 
 Options for \`expand\`:
   --urls <a,b>           Posting or board URLs (also read from stdin or as arguments).
@@ -163,6 +172,14 @@ function readStdin(): Promise<string> {
   });
 }
 
+/** The report offers fixed windows; another value is refused rather than quietly shown as a wider one. */
+function reportWindowFlag(value: string): ReturnType<typeof snapWindow> {
+  const offered: string[] = WINDOW_ORDER;
+  if (!offered.includes(value))
+    throw new CliUsageError(`--window must be one of ${offered.join(", ")}, got "${value}"`);
+  return snapWindow(value);
+}
+
 function renderJobs(jobs: Awaited<ReturnType<typeof findJobs>>["jobs"]): string {
   const lines: string[] = [];
   if (!jobs.length) lines.push("No live postings found.");
@@ -210,6 +227,10 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
+  if (command && ["--version", "-v", "version"].includes(command)) {
+    process.stdout.write(`${packageVersion()}\n`);
+    return;
+  }
   if (!command || ["help", "--help", "-h"].includes(command) || rest.includes("--help") || rest.includes("-h")) {
     process.stdout.write(USAGE);
     return;
@@ -238,6 +259,8 @@ async function main() {
   }
 
   if (command === "report") {
+    // Checked before the input is read, so a mistyped window is named rather than surfacing as a parse error.
+    const window = typeof flags.window === "string" ? reportWindowFlag(flags.window) : undefined;
     const raw = typeof flags.in === "string" ? readFileSync(flags.in, "utf8") : await readStdin();
     const parsed = JSON.parse(raw) as { jobs?: unknown };
     const jobs = (Array.isArray(parsed) ? parsed : (parsed.jobs ?? [])) as Parameters<typeof renderReport>[0]["jobs"];
@@ -246,8 +269,7 @@ async function main() {
       jobs,
       title: typeof flags.title === "string" ? flags.title : undefined,
       // Open on the window the search actually used, or the page loads empty.
-      // Snapped rather than trusted: an off-list value used to select nothing.
-      window: typeof flags.window === "string" ? snapWindow(flags.window) : undefined,
+      window,
       query: typeof flags.query === "string" ? flags.query : undefined,
       // A local file the operator wrote; it is trusted as far as its shape goes.
       sponsors:

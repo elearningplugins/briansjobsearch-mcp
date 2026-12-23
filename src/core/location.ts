@@ -147,6 +147,7 @@ const COUNTRIES = new Map<string, string>([
   // flag and, where the country was the last segment, lost it from the display.
   ["sa", "Saudi Arabia"],
   ["saudi arabia", "Saudi Arabia"],
+  ["ksa", "Saudi Arabia"],
   ["mt", "Malta"],
   ["malta", "Malta"],
   ["hr", "Croatia"],

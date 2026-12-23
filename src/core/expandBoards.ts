@@ -2851,9 +2851,14 @@ function isOpaqueToken(token: string): boolean {
 const SHORT_NAME_EXCEPTIONS = new Set(["box", "wix", "aol", "nio", "elf"]);
 
 /** The employer a board posting names, or the catalog's record when the feed names none or only a name guessed from the token; a missing name is kept rather than invented. */
+/** A form's sample text standing where a name belongs, as one catalog row had "Company name". */
+const PLACEHOLDER_NAME =
+  /^(?:the\s+|your\s+)?(?:company|employer|organi[sz]ation)(?:\s+name)?$|^(?:n\/?a|tbd|test|example)$/i;
+
 function boardCompany(stated: string, board: BoardRef): string {
   const recorded = board.name?.trim();
-  if (!recorded) return stated;
+  if (!recorded || PLACEHOLDER_NAME.test(recorded))
+    return PLACEHOLDER_NAME.test(stated.trim()) ? companyFromToken(board.token) : stated;
   return !stated.trim() || stated === companyFromToken(board.token) ? recorded : stated;
 }
 
