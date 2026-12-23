@@ -1,8 +1,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { checkPositionals, CliUsageError, parseArgs } from "../src/cli/args.js";
 import { resetBoardCache } from "../src/core/boardCache.js";

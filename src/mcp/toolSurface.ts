@@ -1,6 +1,5 @@
 // Which tools a client is offered, as against which it may call.
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ListToolsRequestSchema, type ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
+import type { ListToolsResult, McpServer } from "@modelcontextprotocol/server";
 
 // Tools kept callable but off the default listing, each with the reason it is no longer worth a client's context.
 export const HIDDEN_TOOLS: Record<string, string> = {
@@ -26,20 +25,10 @@ export function isHidden(name: string, env = process.env): boolean {
   return !advancedToolsEnabled(env) && name in HIDDEN_TOOLS;
 }
 
-// Filters `tools/list` by wrapping the SDK's own handler, so definitions cannot drift from what it dispatches.
+// Filters `tools/list` with middleware around the SDK's own handler, so definitions cannot drift from what it dispatches.
 export function applyToolSurface(server: McpServer, env = process.env): void {
-  const inner = server.server;
-  // Reaching into the SDK's private handler map is the price of filtering the listing without reimplementing it.
-  const handlers = (
-    inner as unknown as {
-      _requestHandlers?: Map<string, (request: unknown, extra: unknown) => Promise<unknown>>;
-    }
-  )._requestHandlers;
-  const existing = handlers?.get(ListToolsRequestSchema.shape.method.value);
-  if (!existing) return;
-
-  inner.setRequestHandler(ListToolsRequestSchema, async (request, extra) => {
-    const result = (await existing(request, extra)) as ListToolsResult;
+  server.server.use("tools/list", async (request, ctx, next) => {
+    const result = (await next(request, ctx)) as ListToolsResult;
     return { ...result, tools: result.tools.filter((tool) => !isHidden(tool.name, env)) };
   });
 }

@@ -1,4 +1,4 @@
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
 
 /** Outbound fetch with no local persistence or background work. */
 const READ: ToolAnnotations = { readOnlyHint: true, openWorldHint: true };

@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { z } from "zod";
 import { createServer, MAX_TOOL_INPUT_ELEMENTS } from "../src/mcp/server.js";
@@ -802,7 +801,7 @@ for (const [name, args] of [
     const { client, close } = await connect();
     try {
       const controller = new AbortController();
-      const call = client.callTool({ name, arguments: args }, undefined, { signal: controller.signal });
+      const call = client.callTool({ name, arguments: args }, { signal: controller.signal });
       await inFlight;
       controller.abort();
       await call.catch(() => undefined);

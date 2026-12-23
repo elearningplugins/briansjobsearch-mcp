@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 import { log } from "../log.js";
 import { beginShutdown } from "../core/shutdown.js";
@@ -20,8 +20,8 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
 async function main() {
   // MCP hosts should not hijack a local debug Chrome (e.g. extension dev :9333).
   process.env.BJS_MCP_STDIO = "1";
-  const server = createServer();
-  const transport = new StdioServerTransport();
+  // serveStdio answers 2025-era clients (an initialize request) and 2026-07-28 ones from the same factory.
+  const handle = serveStdio(createServer);
 
   // One path for every way the host can leave: end of input, a closed pipe or a signal. Without it a sweep kept fetching for a client that was gone.
   let stopping = false;
@@ -32,7 +32,7 @@ async function main() {
     beginShutdown(`the MCP client went away (${why})`);
     resetSweeps();
     setTimeout(() => process.exit(0), SHUTDOWN_BOUND_MS).unref();
-    void server
+    void handle
       .close()
       .catch(() => undefined)
       .finally(() => process.exit(0));
@@ -41,7 +41,6 @@ async function main() {
   process.stdin.on("close", () => shutdown("stdin closed"));
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => shutdown(sig));
 
-  await server.connect(transport);
   log.info("briansjobsearch-mcp ready on stdio");
 }
 

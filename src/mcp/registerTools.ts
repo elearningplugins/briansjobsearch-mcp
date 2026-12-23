@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 import { findJobs, fitFindJobs, MAX_LIMIT } from "../core/findJobs.js";
@@ -613,10 +613,10 @@ export function registerTools(server: McpServer): void {
       inputSchema: closed(findJobsShape),
       outputSchema: open(findJobsOutputSchema),
     },
-    async (args, extra) =>
+    async (args, ctx) =>
       guarded(
         "find_jobs",
-        extra,
+        ctx,
         async () => {
           assertSomeRole(args.roles);
           const result = await findJobs(args);
@@ -717,8 +717,8 @@ export function registerTools(server: McpServer): void {
           .describe("Postings read at once. Default 6. Lower it for a host that rate-limits hard, such as Wellfound."),
       }),
     },
-    async (args, extra) =>
-      guarded("verify_jobs", extra, () => verifyJobs(args), {
+    async (args, ctx) =>
+      guarded("verify_jobs", ctx, () => verifyJobs(args), {
         signal: true,
         structured: true,
         progress: { start: "Verifying posting URLs…", done: "Verification complete." },
@@ -809,8 +809,8 @@ export function registerTools(server: McpServer): void {
           ),
       }),
     },
-    async (args, extra) =>
-      guarded("expand_boards", extra, () => expandBoards(args), {
+    async (args, ctx) =>
+      guarded("expand_boards", ctx, () => expandBoards(args), {
         signal: true,
         structured: true,
         progress: { start: "Reading ATS boards…", done: "Board expansion complete." },
@@ -903,10 +903,10 @@ export function registerTools(server: McpServer): void {
       inputSchema: closed(discoverWellfoundShape),
       outputSchema: open(discoverWellfoundOutputSchema),
     },
-    async (args, extra) =>
+    async (args, ctx) =>
       guarded(
         "discover_wellfound",
-        extra,
+        ctx,
         async () => {
           const result = await discoverWellfound(args);
           return {
@@ -1102,10 +1102,10 @@ export function registerTools(server: McpServer): void {
           ),
       }),
     },
-    async ({ sites }, extra) =>
+    async ({ sites }, ctx) =>
       guarded(
         "scan_site",
-        extra,
+        ctx,
         async () => {
           const results = await Promise.all(sites.map((site) => scanSite(site)));
           const boards = results.flatMap((r) => r.boards);
@@ -1168,10 +1168,10 @@ export function registerTools(server: McpServer): void {
           ),
       }),
     },
-    async (args, extra) =>
+    async (args, ctx) =>
       guarded(
         "expand_career_page",
-        extra,
+        ctx,
         async () => {
           const results = await Promise.all(
             args.urls.map((url) =>
@@ -1265,10 +1265,10 @@ export function registerTools(server: McpServer): void {
           ),
       }),
     },
-    async (args, extra) =>
+    async (args, ctx) =>
       guarded(
         "vendor_search",
-        extra,
+        ctx,
         async () => {
           const result = await vendorSearch(args);
           return {
@@ -1414,8 +1414,8 @@ export function registerTools(server: McpServer): void {
       inputSchema: closed({ sweep_id: z.string().describe("The id plan_search or deep_sweep returned.") }),
       outputSchema: open(cancelSweepOutputSchema),
     },
-    async ({ sweep_id }, extra) =>
-      guarded("cancel_sweep", extra, () => ({ sweep_id, outcome: cancelSweep(sweep_id) }), { structured: true }),
+    async ({ sweep_id }, ctx) =>
+      guarded("cancel_sweep", ctx, () => ({ sweep_id, outcome: cancelSweep(sweep_id) }), { structured: true }),
   );
 
   server.registerTool(
@@ -1524,10 +1524,10 @@ export function registerTools(server: McpServer): void {
       }),
       outputSchema: open(discoverHackerNewsOutputSchema),
     },
-    async (args, extra) =>
+    async (args, ctx) =>
       guarded(
         "discover_hacker_news",
-        extra,
+        ctx,
         async () => {
           const result = await discoverHackerNewsBoards({
             queries: args.queries,
@@ -1574,10 +1574,10 @@ export function registerTools(server: McpServer): void {
       }),
       outputSchema: open(discoverBlueskyOutputSchema),
     },
-    async (args, extra) =>
+    async (args, ctx) =>
       guarded(
         "discover_bluesky",
-        extra,
+        ctx,
         async () => {
           const result = await discoverBlueskyBoards({ feeds: args.feeds, maxPages: args.max_pages });
           return {
