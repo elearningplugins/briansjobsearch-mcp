@@ -6,11 +6,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
@@ -93,7 +90,7 @@
       },
       "name": "find_jobs",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -413,11 +410,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
@@ -500,7 +494,7 @@
       },
       "name": "plan_search",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "active_sweeps": {
@@ -776,11 +770,8 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "concurrency": {
@@ -842,7 +833,7 @@
       },
       "name": "verify_jobs",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -1018,11 +1009,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "boards": {
@@ -1132,7 +1120,7 @@
       },
       "name": "expand_boards",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -1298,11 +1286,8 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "allow_partial": {
@@ -1398,7 +1383,7 @@
       },
       "name": "render_report",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -1427,18 +1412,15 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {},
         "type": "object"
       },
       "name": "list_sources",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "board_refresh": {
@@ -1658,11 +1640,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "allow_unfiltered": {
@@ -1701,7 +1680,7 @@
       },
       "name": "catalog_boards",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -1798,11 +1777,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "sites": {
@@ -1819,7 +1795,7 @@
       },
       "name": "scan_site",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -1896,11 +1872,8 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "follow": {
@@ -1939,7 +1912,7 @@
       },
       "name": "expand_career_page",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -2065,11 +2038,8 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "sweep_id": {
@@ -2081,7 +2051,7 @@
       },
       "name": "cancel_sweep",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "outcome": {
@@ -2102,11 +2072,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "since": {
@@ -2127,7 +2094,7 @@
       },
       "name": "sweep_results",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "cursors": {
@@ -2406,11 +2373,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
@@ -2493,7 +2457,7 @@
       },
       "name": "find_jobs",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -2813,11 +2777,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "catalog_budget_ms": {
@@ -2900,7 +2861,7 @@
       },
       "name": "plan_search",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "active_sweeps": {
@@ -3176,11 +3137,8 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "concurrency": {
@@ -3242,7 +3200,7 @@
       },
       "name": "verify_jobs",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -3418,11 +3376,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "boards": {
@@ -3532,7 +3487,7 @@
       },
       "name": "expand_boards",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -3698,11 +3653,8 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "allow_partial": {
@@ -3798,7 +3750,7 @@
       },
       "name": "render_report",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -3827,11 +3779,8 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "limit": {
@@ -3855,7 +3804,7 @@
       },
       "name": "discover_wellfound",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "count": {
@@ -3903,18 +3852,15 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {},
         "type": "object"
       },
       "name": "list_sources",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "board_refresh": {
@@ -4134,11 +4080,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "allow_unfiltered": {
@@ -4177,7 +4120,7 @@
       },
       "name": "catalog_boards",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -4274,11 +4217,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "sites": {
@@ -4295,7 +4235,7 @@
       },
       "name": "scan_site",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -4372,11 +4312,8 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "follow": {
@@ -4415,7 +4352,7 @@
       },
       "name": "expand_career_page",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "jobs": {
@@ -4541,11 +4478,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "budget_ms": {
@@ -4588,7 +4522,7 @@
       },
       "name": "vendor_search",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -4770,11 +4704,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "concurrency": {
@@ -4825,7 +4756,7 @@
       },
       "name": "deep_sweep",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "active_sweeps": {
@@ -4864,11 +4795,8 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "sweep_id": {
@@ -4880,7 +4808,7 @@
       },
       "name": "cancel_sweep",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "outcome": {
@@ -4901,11 +4829,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "since": {
@@ -4926,7 +4851,7 @@
       },
       "name": "sweep_results",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "cursors": {
@@ -5203,11 +5128,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "per_query": {
@@ -5229,7 +5151,7 @@
       },
       "name": "discover_hacker_news",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -5294,11 +5216,8 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "feeds": {
@@ -5317,7 +5236,7 @@
       },
       "name": "discover_bluesky",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "boards": {
@@ -5384,11 +5303,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "execution": {
-        "taskSupport": "forbidden"
-      },
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "directive": {
@@ -5481,7 +5397,7 @@
       },
       "name": "refine_search",
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": {},
         "properties": {
           "changes": {

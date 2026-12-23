@@ -80,7 +80,7 @@
     "release:tag": "changeset git-tag"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.3",
+    "@modelcontextprotocol/server": "2.6.0",
     "undici": "^7.30.5",
     "zod": "^4.6.7"
   },
@@ -90,6 +90,7 @@
     "@emnapi/core": "^1.11.3",
     "@emnapi/runtime": "^1.11.3",
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/client": "2.6.0",
     "@stryker-mutator/api": "^10.1.1",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/typescript-checker": "^10.1.1",

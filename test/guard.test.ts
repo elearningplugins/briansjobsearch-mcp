@@ -12,13 +12,15 @@ test.afterEach(() => {
 function extra(progressToken?: string | number): McpExtra & { sent: unknown[] } {
   const sent: unknown[] = [];
   return {
-    signal: AbortSignal.timeout(60_000),
-    _meta: progressToken === undefined ? {} : { progressToken },
-    sendNotification: async (n) => {
-      sent.push(n);
+    mcpReq: {
+      signal: AbortSignal.timeout(60_000),
+      _meta: progressToken === undefined ? {} : { progressToken },
+      notify: async (n: unknown) => {
+        sent.push(n);
+      },
     },
     sent,
-  } as McpExtra & { sent: unknown[] };
+  } as unknown as McpExtra & { sent: unknown[] };
 }
 
 test("guarded returns textResult JSON for successful handlers", async () => {
@@ -67,9 +69,14 @@ test("guarded wraps handler failures as isError tool results", async () => {
 
 test("guarded can run under the MCP abort signal", async () => {
   const ac = new AbortController();
-  const out = (await guarded("plan_search", { signal: ac.signal } as McpExtra, () => ({ fine: true }), {
-    signal: true,
-  })) as { isError?: boolean; content: Array<{ text: string }> };
+  const out = (await guarded(
+    "plan_search",
+    { mcpReq: { signal: ac.signal } } as unknown as McpExtra,
+    () => ({ fine: true }),
+    {
+      signal: true,
+    },
+  )) as { isError?: boolean; content: Array<{ text: string }> };
   assert.equal(out.isError, undefined);
   assert.deepEqual(JSON.parse(out.content[0]!.text), { fine: true });
 });

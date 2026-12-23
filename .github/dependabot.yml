@@ -8,7 +8,7 @@ updates:
     groups:
       mcp-sdk:
         patterns:
-          - "@modelcontextprotocol/sdk"
+          - "@modelcontextprotocol/*"
       stryker:
         patterns:
           - "@stryker-mutator/*"

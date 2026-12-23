@@ -7,14 +7,17 @@ function extra(overrides: Partial<McpExtra> & { progressToken?: string | number 
   const sent: unknown[] = [];
   const { progressToken, ...rest } = overrides;
   return {
-    signal: AbortSignal.timeout(60_000),
-    _meta: progressToken === undefined ? {} : { progressToken },
-    sendNotification: async (n) => {
-      sent.push(n);
-    },
     ...rest,
+    mcpReq: {
+      signal: AbortSignal.timeout(60_000),
+      _meta: progressToken === undefined ? {} : { progressToken },
+      notify: async (n: unknown) => {
+        sent.push(n);
+      },
+      ...rest.mcpReq,
+    },
     sent,
-  } as McpExtra & { sent: unknown[] };
+  } as unknown as McpExtra & { sent: unknown[] };
 }
 
 test("notifyProgress is a no-op without a progress token", async () => {
@@ -37,7 +40,7 @@ test("notifyProgress sends notifications/progress when token is set", async () =
 test("withMcpSignal runs work under the client abort signal", async () => {
   const ac = new AbortController();
   let seen = false;
-  await withMcpSignal({ signal: ac.signal } as McpExtra, async () => {
+  await withMcpSignal({ mcpReq: { signal: ac.signal } } as unknown as McpExtra, async () => {
     seen = ac.signal.aborted === false;
   });
   assert.equal(seen, true);

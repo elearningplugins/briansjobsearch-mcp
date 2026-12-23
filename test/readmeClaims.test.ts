@@ -2,8 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { checkFlags, parseArgs } from "../src/cli/args.js";
 import { expandInputFromFlags } from "../src/cli/inputs.js";

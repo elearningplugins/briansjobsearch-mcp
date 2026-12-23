@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 
 import { packageVersion } from "../version.js";
 import { registerTools, SERVER_INSTRUCTIONS } from "./registerTools.js";
