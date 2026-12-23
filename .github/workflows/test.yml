@@ -76,6 +76,11 @@ jobs:
           cd "$RUNNER_TEMP/install with space"
           npm init -y > /dev/null
           npm install --omit=dev --no-audit --no-fund "$RUNNER_TEMP"/briansjobsearch-mcp-*.tgz
+      # The lockfile audit checks the versions this repo pins; a user's install resolves the newest in range, so audit that tree too.
+      - name: Audit the dependencies a user's install resolves
+        if: matrix.node-version == 20
+        working-directory: ${{ runner.temp }}/install with space
+        run: npm audit --omit=dev
       - name: Smoke-test the installed executable
         if: matrix.node-version == 20
         env:
