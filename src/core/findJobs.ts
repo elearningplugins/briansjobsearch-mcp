@@ -480,7 +480,7 @@ async function runPipeline(
       apply_url: fields.apply_url,
       snippet: fields.snippet,
       // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
-      salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
+      salary: fields.salary ?? (extractSalary(fields.snippet) || null),
     };
     if (fields.listed) listedByPlatform.add(job.apply_url);
     return { job, closed: Boolean(fields.closed) };

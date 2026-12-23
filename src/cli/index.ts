@@ -24,6 +24,7 @@ import {
 } from "../core/catalog.js";
 import { renderReport, snapWindow, WINDOW_ORDER } from "../report/html.js";
 import { packageVersion } from "../version.js";
+import { boardsSummary } from "./boardsSummary.js";
 import type { Sponsor } from "../report/types.js";
 import { writeFileSync, readFileSync } from "node:fs";
 import type { FindJobsInput } from "../core/types.js";
@@ -59,12 +60,12 @@ Usage:
 
 Options for \`find\`:
   --roles <a,b>          Required. Comma-separated job titles.
-  --keywords <a,b>       Skills or domain terms.
+  --keywords <a,b>       Skills or domain terms. A job matching a role OR a keyword is kept, so this widens.
   --location <text>      e.g. "United States", "London".
   --remote               Include remote-focused results (default).
   --no-remote            Exclude them.
   --freshness <hours>    Default 24.
-  --seniority <level>    intern|junior|mid|senior|lead|staff|director
+  --seniority <level>    intern|junior|mid|senior|lead|staff|director. Ranks that level first; others still appear.
   --sources <a,b>        Subset of ATS slugs (see \`bjs sources\`).
   --exclude <a,b>        Terms or companies to filter out.
   --limit <n>            Default 25, cap ${MAX_LIMIT}.
@@ -107,7 +108,8 @@ Options for \`expand\`:
   --boards <s:t,...>     Boards as source:token, e.g. ashby:acme.
   --companies <a,b>      Employer names to resolve to boards.
   --roles, --keywords, --exclude, --location, --freshness, --limit, --remote,
-  --no-remote            Filters, as expand_boards takes them over MCP.
+  --no-remote            Filters, as expand_boards takes them over MCP. --keywords widens: a job
+                         matching a role OR a keyword is kept.
   --role-breadth <b>     near|broad. How far --roles reaches into adjacent titles.
   --no-widen             Match only the titles given (widen_roles: false).
   --drop-undated         Leave out postings with no date (include_undated: false).
@@ -207,8 +209,8 @@ function render(result: Awaited<ReturnType<typeof findJobs>>): string {
   const cat = result.meta.catalog;
   if (cat) {
     lines.push(
-      `catalog: read ${cat.boards_read} of ${cat.slice_total} board(s) over ${cat.pages} page(s) in ${cat.elapsed_ms}ms, ` +
-        `${cat.jobs_found} job(s)${cat.exhausted ? ", slice exhausted" : ", budget reached"}`,
+      `catalog: ${boardsSummary(cat)} over ${cat.pages} page(s) in ${cat.elapsed_ms}ms, ` +
+        `${cat.jobs_found} job(s)${cat.exhausted ? ", every board tried" : ", budget reached"}`,
     );
   }
   lines.push(
@@ -261,9 +263,26 @@ async function main() {
   if (command === "report") {
     // Checked before the input is read, so a mistyped window is named rather than surfacing as a parse error.
     const window = typeof flags.window === "string" ? reportWindowFlag(flags.window) : undefined;
+    if (typeof flags.in !== "string" && process.stdin.isTTY) {
+      throw new CliUsageError("report needs --in <jobs.json> or the JSON on stdin");
+    }
     const raw = typeof flags.in === "string" ? readFileSync(flags.in, "utf8") : await readStdin();
-    const parsed = JSON.parse(raw) as { jobs?: unknown };
-    const jobs = (Array.isArray(parsed) ? parsed : (parsed.jobs ?? [])) as Parameters<typeof renderReport>[0]["jobs"];
+    if (!raw.trim()) throw new CliUsageError("report needs --in <jobs.json> or the JSON on stdin; none was given");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      throw new CliUsageError(`report input is not JSON: ${(error as Error).message}`);
+    }
+    const list = Array.isArray(parsed) ? parsed : (parsed as { jobs?: unknown } | null)?.jobs;
+    // A file with no job list at all is a wrong file, not an empty search, so it is named rather than rendered as nothing.
+    if (!Array.isArray(list)) {
+      throw new CliUsageError(
+        'report input has no jobs: give a JSON array of jobs or an object with a "jobs" array, as `bjs find --json` writes',
+      );
+    }
+    const jobs = list as Parameters<typeof renderReport>[0]["jobs"];
+    if (!jobs.length) process.stderr.write("warning: the input lists no jobs, so the report is empty\n");
 
     const html = renderReport({
       jobs,
@@ -291,6 +310,20 @@ async function main() {
       process.exit(2);
     }
     const started = Date.now();
+    // Ctrl-C keeps what was found on screen; this says how far the sweep got and where --offset picks it up.
+    const startOffset = numberFlag(flags, "offset", { min: 0, integer: true }) ?? 0;
+    let reached: { boards_read: number; slice_total: number; jobs: number; resume_offset?: number } | undefined;
+    const interrupted = () => {
+      const where = reached
+        ? `read ${reached.boards_read} of ${reached.slice_total} board(s)${startOffset ? ` starting at offset ${startOffset}` : ""}, ${reached.jobs} match(es)` +
+          (reached.resume_offset !== undefined && reached.resume_offset < reached.slice_total
+            ? `; resume with --offset ${reached.resume_offset} and the same options`
+            : "")
+        : "before the first page of boards finished";
+      process.stderr.write(`\nInterrupted: ${where}.\n`);
+      process.exit(130);
+    };
+    process.once("SIGINT", interrupted);
     const result = await catalogSweep(
       {
         roles,
@@ -300,7 +333,7 @@ async function main() {
         freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }),
         exhaustive: Boolean(flags.all),
         concurrency: numberFlag(flags, "concurrency", { min: 1, max: 16, integer: true }) ?? 4,
-        start_offset: numberFlag(flags, "offset", { min: 0, integer: true }),
+        start_offset: startOffset || undefined,
         limit: numberFlag(flags, "limit", { min: 1, integer: true }) ?? 200,
         remote: remoteFlag(flags),
         widen_roles: Boolean(flags.widen),
@@ -313,7 +346,8 @@ async function main() {
           process.stdout.write(
             `${(job.posted_at ?? "undated").slice(0, 10)}  ${job.source.padEnd(16)} ${job.company.slice(0, 28).padEnd(30)} ${job.title}\n    ${job.apply_url}\n`,
           ),
-        onProgress: ({ boards_read, slice_total, jobs, phase }) => {
+        onProgress: ({ boards_read, slice_total, jobs, phase, resume_offset }) => {
+          if (!phase) reached = { boards_read, slice_total, jobs, resume_offset };
           if (phase) {
             process.stderr.write(`  … ${phase}\n`);
             return;
@@ -329,10 +363,11 @@ async function main() {
         onWarning: (warning) => process.stderr.write(`  ! ${warning}\n`),
       },
     );
+    process.off("SIGINT", interrupted);
     const m = result.meta;
     process.stderr.write(
-      `read ${m.boards_read} of ${m.slice_total} board(s) in ${Math.round(m.elapsed_ms / 1000)}s — ` +
-        `${result.jobs.length} match(es)${m.exhausted ? ", slice exhausted" : ", stopped early"}\n`,
+      `${boardsSummary(m)} in ${Math.round(m.elapsed_ms / 1000)}s — ` +
+        `${result.jobs.length} match(es)${m.exhausted ? ", every board tried" : ", stopped early"}\n`,
     );
     // Warnings are printed by onWarning as they happen, not replayed here.
     return;

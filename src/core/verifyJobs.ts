@@ -253,7 +253,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         apply_url: fields.apply_url,
         snippet: fields.snippet,
         // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
-        salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
+        salary: fields.salary ?? (extractSalary(fields.snippet) || null),
       };
       job.company = knownEmployer(job.company, job.apply_url);
       if (fields.listed) listedByPlatform.add(job.apply_url);

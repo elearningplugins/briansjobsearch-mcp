@@ -423,7 +423,7 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
     snippet: (ld?.description ? decodeEntities(stripTags(decodeEntities(ld.description))) : hit.snippet).slice(0, 400),
     source: sourceForUrl(hit.url),
     // Read from the whole posting rather than the snippet, but not from a list of other employers' jobs below it, whose pay is theirs.
-    salary: salaryFromLd(ld?.baseSalary) ?? extractSalary(stripTags(withoutOtherJobs(html))) ?? null,
+    salary: salaryFromLd(ld?.baseSalary) ?? (extractSalary(stripTags(withoutOtherJobs(html))) || null),
     // TELECOMMUTE is schema.org's own word for remote and contains no "remote"
     // substring, so matching on the word alone marked fully-remote postings as
     // onsite — HomeTeams' "Remote (Work from Home)" role among them.
@@ -585,14 +585,14 @@ export function salaryFromLd(value: unknown): string | null {
   const min = Number(amount.minValue);
   const max = Number(amount.maxValue);
   if (Number.isFinite(min) && Number.isFinite(max) && min > 0 && max > 0) {
-    return `${currency}${min.toLocaleString()} - ${currency}${max.toLocaleString()}${unit}`;
+    return `${currency}${min.toLocaleString("en-US")} - ${currency}${max.toLocaleString("en-US")}${unit}`;
   }
 
   const single = Number(amount.value);
   // A lone figure is only pay when it is plausibly pay-sized; schema.org
   // templates emit 0 and 1 as placeholders more often than you would hope.
   if (Number.isFinite(single) && single >= 1000) {
-    return `${currency}${single.toLocaleString()}${unit}`;
+    return `${currency}${single.toLocaleString("en-US")}${unit}`;
   }
   return null;
 }

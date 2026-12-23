@@ -98,8 +98,38 @@ function leverText(posting: Record<string, unknown>): string {
 /** A Lever posting's pay, from its `salaryRange` or else its text; shared by board reads and verify_jobs so the two agree. */
 export function leverPay(posting: Record<string, unknown>): string | null {
   const range = (posting.salaryRange ?? {}) as Record<string, unknown>;
-  if (range.min) return `$${Number(range.min).toLocaleString()} - $${Number(range.max).toLocaleString()}`;
-  return extractSalary(leverText(posting)) || null;
+  return leverRange(range) ?? (extractSalary(leverText(posting)) || null);
+}
+
+const LEVER_INTERVALS: Record<string, string> = {
+  "per-year-salary": "per year",
+  "per-month-salary": "per month",
+  "per-week-salary": "per week",
+  "per-day-wage": "per day",
+  "per-hour-wage": "per hour",
+  "one-time": "one-time",
+};
+
+const LEVER_SYMBOLS: Record<string, string> = { USD: "$", GBP: "\u00a3", EUR: "\u20ac" };
+
+/** Lever's structured range in the currency and period it states: Airalo's UK role is "£72,400 - £108,600 per year", never dollars. */
+function leverRange(range: Record<string, unknown>): string | null {
+  const figure = (value: unknown) => {
+    const amount = Number(value);
+    return value !== null && value !== "" && Number.isFinite(amount) && amount > 0 ? amount : null;
+  };
+  const min = figure(range.min);
+  const max = figure(range.max);
+  if (min === null && max === null) return null;
+  const code = typeof range.currency === "string" ? range.currency.trim().toUpperCase() : "";
+  const symbol = LEVER_SYMBOLS[code];
+  const money = (amount: number) => `${symbol ?? ""}${amount.toLocaleString("en-US")}`;
+  let figures: string;
+  if (min !== null && max !== null && max > min) figures = `${money(min)} - ${money(max)}`;
+  else if (min === null) figures = `up to ${money(max!)}`;
+  else figures = max === min ? money(min) : `from ${money(min)}`;
+  const period = typeof range.interval === "string" ? LEVER_INTERVALS[range.interval] : undefined;
+  return [figures, !symbol && code ? code : "", period ?? ""].filter(Boolean).join(" ");
 }
 
 function closedPosting(url: string, company: string): EnrichedFields {

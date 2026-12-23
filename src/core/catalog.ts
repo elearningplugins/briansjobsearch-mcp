@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
+import { countryName } from "./location.js";
 // eslint-disable-next-line import-x/no-cycle -- see the matching note in learnedBoards.ts
 import {
   readLearned,
@@ -400,6 +401,11 @@ function norm(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/** A country compared in one spelling, so "US" and "usa" find the boards recorded as "united states". */
+function normCountry(value: string | null | undefined): string {
+  return norm(countryName(value));
+}
+
 /**
  * Filters the catalog down to a page of boards.
  *
@@ -418,7 +424,7 @@ function filterRows(
   return catalog.filter((row) => {
     if (sourceSet && !sourceSet.has(row.source)) return false;
     for (const [wanted, value] of [
-      [country, norm(row.country)],
+      [country, normCountry(row.country)],
       [industry, norm(row.industry)],
     ] as const) {
       if (!wanted) continue;
@@ -451,7 +457,7 @@ export function catalogSliceRows(filter: CatalogFilter, catalog: CatalogRow[] = 
     catalog,
     {
       sourceSet: sources.length ? new Set(sources) : null,
-      country: norm(filter.country),
+      country: normCountry(filter.country),
       industry: norm(filter.industry),
       keepUnknown: filter.include_unclassified ?? false,
     },
@@ -483,7 +489,7 @@ export function catalogBoards(filter: CatalogFilter, catalog: CatalogRow[] = loa
 
   const sources = (filter.sources ?? []).map(norm).filter(Boolean);
   const sourceSet = sources.length ? new Set(sources) : null;
-  const country = norm(filter.country);
+  const country = normCountry(filter.country);
   const industry = norm(filter.industry);
 
   const keepUnknown = filter.include_unclassified ?? false;
@@ -607,11 +613,11 @@ export function catalogIndustries(
 ): Array<{ industry: string; boards: number }> {
   const sources = (filter.sources ?? []).map(norm).filter(Boolean);
   const sourceSet = sources.length ? new Set(sources) : null;
-  const country = norm(filter.country);
+  const country = normCountry(filter.country);
   const counts = new Map<string, number>();
   for (const row of catalog) {
     if (sourceSet && !sourceSet.has(row.source)) continue;
-    if (country && norm(row.country) !== country) continue;
+    if (country && normCountry(row.country) !== country) continue;
     if (!row.industry) continue;
     counts.set(row.industry, (counts.get(row.industry) ?? 0) + 1);
   }
