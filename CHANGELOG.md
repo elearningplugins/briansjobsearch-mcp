@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- [#247](https://github.com/elearningplugins/briansjobsearch-mcp/pull/247) [`dd3c029`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/dd3c029b400b5fee97504817c1bf347fe28a2ec5) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Move to the MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.6.0). The server now answers clients on the 2026-07-28 protocol as well as 2025-era ones, through the SDK's `serveStdio`. An install pulls in 5 dependency packages instead of 96, since the v1 SDK's HTTP and client code (Express, Hono, jose and others) is gone; the stdio server never loaded it. Hidden tools are now filtered from the listing through the SDK's public middleware rather than a private field. The tools, their inputs and their results are unchanged. Tool schemas now declare JSON Schema 2020-12, and the listing no longer carries `execution.taskSupport`, which v2 removed.
+
 ## 0.4.25
 
 ### Patch Changes
