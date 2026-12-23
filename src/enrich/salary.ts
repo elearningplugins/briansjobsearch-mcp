@@ -76,9 +76,9 @@ const CURRENCY_CODES_ALT = CURRENCY_CODES.join("|");
 // A code written against the dollar sign ("COP$12,000,000", "MX$70,000", "R$8.000") names a currency that is not dollars, so it stays with the figure.
 const CURRENCY = `\\b(?:COP|MX|MXN|R|CA|AU|NZ|HK|SG|S|NT|CL|CLP|AR|ARS)\\$|\\$|US\\$|C\\$|A\\$|€|£|¥|₹|\\b(?:${CURRENCY_CODES_ALT})\\b`;
 
-/** 120,000 · 120000 · 120k · 120.5 — the shapes pay is written in. */
+/** 120,000 · 120000 · 120k · 120.5 — the shapes pay is written in; a group cut short ("$122,86", an employer's typo) is kept whole, so the figure is never read as $122. */
 const NUMBER =
-  "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{2,3}(?:\\.\\d+)?\\s?[kK]|\\d{4,7}(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d+)?";
+  "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?(?![\\d,])|\\d{1,3}(?:,\\d{3})*,\\d{1,2}(?![\\d,])|\\d{2,3}(?:\\.\\d+)?\\s?[kK]|\\d{4,7}(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d+)?";
 
 /** An optional trailing period: /yr, per hour, /month … */
 const PER = "(?:\\s*(?:\\/|per\\s+)\\s*(?:yr|year|annum|hr|hour|month|mo|week|wk))?";
