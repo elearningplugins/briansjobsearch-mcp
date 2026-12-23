@@ -2402,9 +2402,14 @@ export function teamtailorWorkplace(status: string): Workplace | null {
 }
 
 async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
-  const url = `https://${encodeURIComponent(token)}.teamtailor.com/jobs.rss`;
+  return teamtailorFeed(`https://${encodeURIComponent(token)}.teamtailor.com/jobs.rss`, companyFromToken(token));
+}
+
+/** A Teamtailor feed, on teamtailor.com or an employer's own careers domain; with no company given, the feed's own title names it, and a feed Teamtailor did not write gives nothing. */
+async function teamtailorFeed(url: string, named?: string): Promise<RawPosting[] | null> {
   const feed = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1 }));
-  if (!feed.ok) return null;
+  if (!feed.ok || (!named && !/teamtailor\.com/i.test(feed.text.slice(0, 2000)))) return null;
+  const company = named || decodeEntities(feed.text.match(/<channel>\s*<title>([^<]*)<\/title>/i)?.[1]?.trim() ?? "");
 
   return parseTeamtailorFeed(feed.text).map((item) => {
     const location = [item.city, item.country].filter(Boolean).join(", ");
@@ -2413,7 +2418,7 @@ async function fetchTeamtailor(token: string): Promise<RawPosting[] | null> {
     const fallback = /\bremote\b|work from home|\bwfh\b|anywhere/i.test(`${location} ${item.title}`);
     return {
       title: decodeEntities(item.title),
-      company: companyFromToken(token),
+      company,
       location,
       posted_at: Number.isNaN(stamp) ? null : new Date(stamp).toISOString(),
       apply_url: item.link,
@@ -2738,6 +2743,9 @@ const FETCHERS: Record<
   apple: (_token, roles) => fetchApple(undefined, roles),
 };
 
+/** A Teamtailor posting's path, "/jobs/8913164-frontend-engineer", which careers sites on an employer's own domain keep. */
+export const TEAMTAILOR_PATH = /^https?:\/\/[^/]+\/jobs\/\d+(?:-[^/?#]*)?\/?(?:[?#]|$)/i;
+
 /** Platforms whose feed reads a posting better than its page: the page swaps title and company, drops the place, or misses the date. */
 const FEED_VERIFIED = new Set<BoardSource>(["personio", "trakstar", "breezy", "teamtailor"]);
 
@@ -2755,6 +2763,12 @@ function postingKey(url: string): string {
 export async function postingFromBoard(url: string): Promise<RawPosting | null> {
   if (/^https:\/\/recruiting\.paylocity\.com\/recruiting\/jobs\/Details\/\d+/i.test(url)) return paylocityPosting(url);
   const board = boardFromUrl(url);
+  if (!board && TEAMTAILOR_PATH.test(url)) {
+    // A Teamtailor careers site on the employer's own domain serves the same feed beside its postings.
+    const postings = await teamtailorFeed(`${new URL(url).origin}/jobs.rss`);
+    const key = postingKey(url);
+    return postings?.find((posting) => posting.apply_url && postingKey(posting.apply_url) === key) ?? null;
+  }
   if (!board) return null;
   if (board.source === "bamboohr") return bambooPosting(board.token, url);
   if (!FEED_VERIFIED.has(board.source)) return null;

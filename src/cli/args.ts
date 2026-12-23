@@ -84,7 +84,7 @@ const COMMAND_FLAGS: Record<string, string> = {
   queries: SEARCH_FLAGS,
   verify: "urls freshness no-liveness drop-undated exclude limit json",
   expand:
-    "urls boards companies roles role-breadth no-widen keywords exclude freshness drop-undated limit remote no-remote json",
+    "urls boards companies roles role-breadth no-widen keywords exclude location freshness drop-undated limit remote no-remote json",
   catalog:
     "sources country industry company limit offset industries export-learned out report file-issue yes allow-unfiltered include-unclassified json",
   scan: "sites json",

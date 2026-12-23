@@ -28,7 +28,8 @@ export { looksClosed, parseJobPostingJsonLd, companyFromHost } from "./page.js";
 export async function enrich(hit: RawHit): Promise<EnrichedFields> {
   const slug = sourceForUrl(hit.url);
   try {
-    if (FEED_SLUGS.has(slug)) {
+    // A link shaped like a Teamtailor posting may sit on the employer's own domain, where only the feed says how the job is worked.
+    if (FEED_SLUGS.has(slug) || (slug === "web" && TEAMTAILOR_LINK.test(hit.url))) {
       const fromFeed = await enrichFromFeed(hit);
       if (fromFeed) return merge(hit, fromFeed);
     }
@@ -72,6 +73,8 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
 
 /** Platforms whose board feed verify_jobs reads, as expand_boards does, because their pages swap title and company, drop the place or miss the date. */
 const FEED_SLUGS = new Set(["personio", "trakstar", "breezy", "teamtailor", "bamboohr", "paylocity"]);
+/** Kept in step with TEAMTAILOR_PATH in the board reader, which is loaded only on use. */
+const TEAMTAILOR_LINK = /^https?:\/\/[^/]+\/jobs\/\d+(?:-[^/?#]*)?\/?(?:[?#]|$)/i;
 
 /** The posting as its board's feed states it, with the page asked only for a date or pay the feed leaves out; null when the feed does not list it. */
 async function enrichFromFeed(hit: RawHit): Promise<EnrichedFields | null> {

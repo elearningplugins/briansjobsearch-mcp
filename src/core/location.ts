@@ -709,9 +709,16 @@ const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|vari
 // Read on text whose spaces are squeezed (see squeezed); a pattern that starts with \s* or \s+ is slow on a long run of spaces.
 const MULTI_LOC_SPLIT = / ?; ?| or /i;
 
-/** A location with every run of whitespace made one space and cut to a sane length, so no pattern here can be slowed by a crafted string. */
+/** A location with every run of whitespace made one space and cut to a sane length, so no pattern here can be slowed by a crafted string; a place in parentheses is read as one more part ("Remote (Canada)" as "Remote, Canada"). */
 function squeezed(raw: string): string {
-  return raw.slice(0, 1000).replace(/\s+/g, " ");
+  return (
+    raw
+      .slice(0, 1000)
+      .replace(/\s+/g, " ")
+      // How the job is worked is not a place ("Austin, TX (Hybrid)"); remote words stay, since a part saying only that reads as remote.
+      .replace(/ ?\((?:hybrid|on-?site|in[- ]office|office|in[- ]person)\)/gi, "")
+      .replace(/ ?\(([^()]*)\)/g, ", $1")
+  );
 }
 
 export interface ParsedLocation {
@@ -1038,6 +1045,15 @@ export function locationJudge(
   };
 
   const order: LocationFit[] = ["match", "possible", "elsewhere", "abroad"];
-  return (raw, remote) =>
-    places.map((place) => judgeOne(place, raw, remote)).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!;
+  // Each place a posting lists is judged on its own, so "Remote Ireland; Remote, United Kingdom" is abroad and "United States or Canada" a match.
+  return (raw, remote) => {
+    const parts = squeezed(raw)
+      .split(MULTI_LOC_SPLIT)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const listed = parts.length > 1 ? parts : [raw];
+    return places
+      .flatMap((place) => listed.map((part) => judgeOne(place, part, remote)))
+      .sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!;
+  };
 }
