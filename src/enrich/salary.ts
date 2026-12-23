@@ -166,7 +166,7 @@ function bestCurrencyMatch(normalized: string): RegExpMatchArray | null {
 
 /** Words that make a figure a perk or bonus rather than base pay. */
 const BENEFIT =
-  /\b(?:allowances?|stipends?|reimburse(?:ment|ments|d)?|budgets?|bonus(?:es)?|sign(?:ing|-on)|relocation|referral|equity|stock|rsus?|tuition|gym|home\s+office|per\s+diem|perks?|401\s?k|vouchers?|contribut(?:e|es|ed|ing|ion|ions)|subsid(?:y|ies|ise|ised|ize|ized))\b/gi;
+  /\b(?:allowances?|stipends?|reimburse(?:ment|ments|d)?|budgets?|bonus(?:es)?|sign(?:ing|-on)|relocation|referral|equity|stock|rsus?|tuition|gym|home\s+office|per\s+diem|perks?|401\s?k|vouchers?|courses?|conferences?|certifications?|learning|wellness|well-?being|fitness|childcare|contribut(?:e|es|ed|ing|ion|ions)|subsid(?:y|ies|ise|ised|ize|ized))\b/gi;
 
 /** Whether a perk word sits between the figure and the nearest pay word before it, or names the figure right after it. */
 function isBenefitFigure(normalized: string, index: number | undefined, length: number): boolean {

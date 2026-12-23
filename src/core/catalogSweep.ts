@@ -120,6 +120,8 @@ export interface CatalogSweepDeps {
     jobs: number;
     phase?: string;
     throttled?: Record<string, number>;
+    /** Where `start_offset` resumes a stopped sweep without skipping a board: every page before it has finished. */
+    resume_offset?: number;
   }) => void;
   /**
    * Called for every warning as it is raised, rather than only in the result.
@@ -423,11 +425,16 @@ export async function catalogSweep(
     }
   };
   // The boards still refused travel with each update, so a sweep cancelled mid-retry can say how many it never read.
+  // Pages finish out of order, so the safe place to resume is the first page not yet finished.
+  const finishedPages = new Set<number>();
+  let unfinishedPage = 0;
+  const firstOffset = Math.max(0, input.start_offset ?? 0);
   const progress = (phase?: string) =>
     deps.onProgress?.({
       boards_read: boardsRead,
       slice_total: total,
       jobs: jobs.length,
+      resume_offset: Math.min(sweepOrder.length, firstOffset + unfinishedPage * CATALOG_SWEEP_PAGE),
       ...(phase ? { phase } : {}),
       ...(Object.keys(throttled).length ? { throttled: { ...throttled } } : {}),
     });
@@ -466,6 +473,8 @@ export async function catalogSweep(
       }
       pagesRead++;
       boardsRead += ordered.length;
+      finishedPages.add(index);
+      while (finishedPages.has(unfinishedPage)) unfinishedPage++;
       slowestPage = Math.max(slowestPage, now() - pageStarted);
       progress();
 

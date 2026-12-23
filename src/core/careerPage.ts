@@ -314,17 +314,39 @@ export async function expandCareerPage(url: string, opts: CareerPageOptions = {}
 
   // Each requisition meets the role, expiry and date tests on its own, so an old or expired one cannot stand in for a fresh one that shares its label.
   let expired = 0;
+  let offRole = 0;
+  let outOfWindow = 0;
+  let undatedLeft = 0;
   const eligible = all.filter(({ job, expires }) => {
-    if (roles.length && !titleMatches(job.title, roles)) return false;
+    if (roles.length && !titleMatches(job.title, roles)) {
+      offRole++;
+      return false;
+    }
     if (expires < now) {
       expired++;
       return false;
     }
     const place = placeInWindow(job.posted_at, hours, now);
-    if (place === "undated") return opts.include_undated ?? true;
+    if (place === "undated") {
+      if (opts.include_undated ?? true) return true;
+      undatedLeft++;
+      return false;
+    }
+    if (place !== "inside") outOfWindow++;
     return place === "inside";
   });
   if (expired) warnings.push(`Left out ${expired} posting(s) on ${url} that the employer marked as expired.`);
+  // An empty answer from a page that did list jobs says why, so it is not read as the company not hiring.
+  if (all.length && !eligible.length) {
+    const why = [
+      offRole && `${offRole} did not match the roles asked for`,
+      outOfWindow && `${outOfWindow} were posted outside the ${hours}-hour window`,
+      undatedLeft && `${undatedLeft} had no date`,
+    ].filter(Boolean);
+    warnings.push(
+      `Read ${all.length} posting(s) on ${url}, but none were kept: ${why.join("; ") || "all were marked expired"}. Widen the roles or the window to see them.`,
+    );
+  }
 
   // Grouped only now, from what is eligible: postings without their own link are told apart by what they state, and are not merged on the page's shared address.
   const single = firstOfEach(eligible);

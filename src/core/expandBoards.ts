@@ -1605,10 +1605,8 @@ export function parsePersonioXml(xml: string): Array<Record<string, string>> {
       createdAt: field("createdAt"),
       office: field("office"),
       schedule: field("schedule"),
-      description: field("jobDescription")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
+      // The description is markup inside the XML, so "&amp;" in it is an entity to decode, not text to show.
+      description: plainText(field("jobDescription")),
     });
   }
   return out;
@@ -1812,7 +1810,7 @@ function adpPay(
   if (!Number.isFinite(min) || !Number.isFinite(max) || !min || !max) return null;
   const code = range?.minimumRate?.currencyCode ?? range?.maximumRate?.currencyCode ?? "USD";
   const symbol = code === "USD" ? "$" : code === "GBP" ? "\u00a3" : code === "EUR" ? "\u20ac" : `${code} `;
-  return `${symbol}${Number(min).toLocaleString()} - ${symbol}${Number(max).toLocaleString()}`;
+  return `${symbol}${Number(min).toLocaleString("en-US")} - ${symbol}${Number(max).toLocaleString("en-US")}`;
 }
 
 /**
@@ -2437,8 +2435,13 @@ async function teamtailorFeed(url: string, named?: string): Promise<RawPosting[]
  */
 export function recruiteePay(salary: JsonRecord | null | undefined): string | null {
   if (!salary) return null;
-  const min = text(salary.min).trim();
-  const max = text(salary.max).trim();
+  // A zero is a field left empty, not a job that pays nothing: one Recruitee board showed "0 - 0 DKK per month".
+  const stated = (value: unknown) => {
+    const figure = text(value).trim();
+    return /^0+(?:[.,]0+)?$/.test(figure) ? "" : figure;
+  };
+  const min = stated(salary.min);
+  const max = stated(salary.max);
   if (!min && !max) return null;
   const currency = text(salary.currency).trim();
   const period = text(salary.period).trim();
@@ -2851,9 +2854,14 @@ function isOpaqueToken(token: string): boolean {
 const SHORT_NAME_EXCEPTIONS = new Set(["box", "wix", "aol", "nio", "elf"]);
 
 /** The employer a board posting names, or the catalog's record when the feed names none or only a name guessed from the token; a missing name is kept rather than invented. */
+/** A form's sample text standing where a name belongs, as one catalog row had "Company name". */
+const PLACEHOLDER_NAME =
+  /^(?:the\s+|your\s+)?(?:company|employer|organi[sz]ation)(?:\s+name)?$|^(?:n\/?a|tbd|test|example)$/i;
+
 function boardCompany(stated: string, board: BoardRef): string {
   const recorded = board.name?.trim();
-  if (!recorded) return stated;
+  if (!recorded || PLACEHOLDER_NAME.test(recorded))
+    return PLACEHOLDER_NAME.test(stated.trim()) ? companyFromToken(board.token) : stated;
   return !stated.trim() || stated === companyFromToken(board.token) ? recorded : stated;
 }
 
@@ -3003,10 +3011,17 @@ export function titleMatches(title: string, roles: string[]): boolean {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
   };
-  return roles.some(
-    (role) => role.toLowerCase().split(/\s+/).filter(Boolean).every(hasWord) && !managesSomethingElse(title, role),
-  );
+  // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; a manager or director of it is a different job, asked for by name.
+  const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
+  return roles.some((role) => {
+    const words = role.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.every(hasWord)) return !managesSomethingElse(title, role);
+    return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
+  });
 }
+
+/** Levels that keep a title the same job: an intern, apprentice, graduate or lead of it. */
+const EARLY_OR_LEAD = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|graduate|working student|lead)\b/;
 
 /**
  * Expands search hits into whole ATS boards, and keeps what is genuinely new.
@@ -4180,7 +4195,7 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
           const min = Number(range[1]);
           const max = Number(range[2]);
           if (Number.isFinite(min) && Number.isFinite(max) && min > 0) {
-            job.salary = `${symbol}${min.toLocaleString()} - ${symbol}${max.toLocaleString()}`;
+            job.salary = `${symbol}${min.toLocaleString("en-US")} - ${symbol}${max.toLocaleString("en-US")}`;
             return;
           }
         }

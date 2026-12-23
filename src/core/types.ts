@@ -91,6 +91,12 @@ export interface FindJobsMeta {
   };
   catalog?: {
     boards_read: number;
+    /** Boards still refused with HTTP 429 after retries, per platform; tried, so counted in boards_read, but unread. */
+    throttled?: Record<string, number>;
+    /** Boards on pages that failed outright, counted in boards_read. */
+    boards_failed?: number;
+    /** Boards whose own read was refused or broken, counted in boards_read. */
+    boards_unreadable?: number;
     /** Boards that answered but were read only in part. */
     boards_partial?: number;
     /** Why a budgeted sample stopped before the end of its slice. */

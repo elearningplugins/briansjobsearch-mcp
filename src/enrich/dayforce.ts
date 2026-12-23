@@ -56,7 +56,7 @@ export async function enrichDayforce(url: string): Promise<EnrichedFields | null
     apply_url: url,
     snippet: description.slice(0, 400),
     source: "dayforce",
-    salary: extractSalary(description) ?? null,
+    salary: extractSalary(description) || null,
     workplace,
     remote: workplace === "remote",
     ...(ends < Date.now() ? { closed: "expired" as const, closedDetail: text(job.postingExpiryTimestampUTC) } : {}),

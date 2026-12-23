@@ -147,6 +147,7 @@ const COUNTRIES = new Map<string, string>([
   // flag and, where the country was the last segment, lost it from the display.
   ["sa", "Saudi Arabia"],
   ["saudi arabia", "Saudi Arabia"],
+  ["ksa", "Saudi Arabia"],
   ["mt", "Malta"],
   ["malta", "Malta"],
   ["hr", "Croatia"],
@@ -192,6 +193,69 @@ const COUNTRIES = new Map<string, string>([
   ["nepal", "Nepal"],
   ["hk", "Hong Kong"],
   ["hong kong", "Hong Kong"],
+  ["united arab emirates", "United Arab Emirates"],
+  ["russia", "Russia"],
+  ["russian federation", "Russia"],
+  ["luxembourg", "Luxembourg"],
+  ["iceland", "Iceland"],
+  ["belarus", "Belarus"],
+  ["moldova", "Moldova"],
+  ["albania", "Albania"],
+  ["north macedonia", "North Macedonia"],
+  ["macedonia", "North Macedonia"],
+  ["bosnia and herzegovina", "Bosnia and Herzegovina"],
+  ["bosnia", "Bosnia and Herzegovina"],
+  ["kosovo", "Kosovo"],
+  ["liechtenstein", "Liechtenstein"],
+  ["monaco", "Monaco"],
+  ["andorra", "Andorra"],
+  ["türkiye", "Turkey"],
+  ["turkiye", "Turkey"],
+  ["korea", "South Korea"],
+  ["republic of korea", "South Korea"],
+  ["azerbaijan", "Azerbaijan"],
+  ["kazakhstan", "Kazakhstan"],
+  ["uzbekistan", "Uzbekistan"],
+  ["kyrgyzstan", "Kyrgyzstan"],
+  ["mongolia", "Mongolia"],
+  ["cambodia", "Cambodia"],
+  ["myanmar", "Myanmar"],
+  ["brunei", "Brunei"],
+  ["macau", "Macau"],
+  ["macao", "Macau"],
+  ["jordan", "Jordan"],
+  ["lebanon", "Lebanon"],
+  ["kuwait", "Kuwait"],
+  ["bahrain", "Bahrain"],
+  ["oman", "Oman"],
+  ["iraq", "Iraq"],
+  ["algeria", "Algeria"],
+  ["ghana", "Ghana"],
+  ["ethiopia", "Ethiopia"],
+  ["uganda", "Uganda"],
+  ["tanzania", "Tanzania"],
+  ["rwanda", "Rwanda"],
+  ["senegal", "Senegal"],
+  ["cameroon", "Cameroon"],
+  ["côte d'ivoire", "Côte d'Ivoire"],
+  ["ivory coast", "Côte d'Ivoire"],
+  ["zambia", "Zambia"],
+  ["zimbabwe", "Zimbabwe"],
+  ["botswana", "Botswana"],
+  ["namibia", "Namibia"],
+  ["mozambique", "Mozambique"],
+  ["mauritius", "Mauritius"],
+  ["nicaragua", "Nicaragua"],
+  ["honduras", "Honduras"],
+  ["panama", "Panama"],
+  ["belize", "Belize"],
+  ["jamaica", "Jamaica"],
+  ["trinidad and tobago", "Trinidad and Tobago"],
+  ["barbados", "Barbados"],
+  ["bahamas", "Bahamas"],
+  ["bolivia", "Bolivia"],
+  ["paraguay", "Paraguay"],
+  ["venezuela", "Venezuela"],
 ]);
 
 /** US states, so "Virginia" and "VA" sort together. */
@@ -386,6 +450,58 @@ const COUNTRY_CODES = new Map<string, string>([
   ["Hong Kong", "HK"],
   ["Georgia", "GE"],
   ["Nepal", "NP"],
+  ["Russia", "RU"],
+  ["Luxembourg", "LU"],
+  ["Iceland", "IS"],
+  ["Belarus", "BY"],
+  ["Moldova", "MD"],
+  ["Albania", "AL"],
+  ["North Macedonia", "MK"],
+  ["Bosnia and Herzegovina", "BA"],
+  ["Liechtenstein", "LI"],
+  ["Monaco", "MC"],
+  ["Andorra", "AD"],
+  ["Azerbaijan", "AZ"],
+  ["Kazakhstan", "KZ"],
+  ["Uzbekistan", "UZ"],
+  ["Kyrgyzstan", "KG"],
+  ["Mongolia", "MN"],
+  ["Cambodia", "KH"],
+  ["Myanmar", "MM"],
+  ["Brunei", "BN"],
+  ["Macau", "MO"],
+  ["Jordan", "JO"],
+  ["Lebanon", "LB"],
+  ["Kuwait", "KW"],
+  ["Bahrain", "BH"],
+  ["Oman", "OM"],
+  ["Iraq", "IQ"],
+  ["Algeria", "DZ"],
+  ["Ghana", "GH"],
+  ["Ethiopia", "ET"],
+  ["Uganda", "UG"],
+  ["Tanzania", "TZ"],
+  ["Rwanda", "RW"],
+  ["Senegal", "SN"],
+  ["Cameroon", "CM"],
+  ["Côte d'Ivoire", "CI"],
+  ["Zambia", "ZM"],
+  ["Zimbabwe", "ZW"],
+  ["Botswana", "BW"],
+  ["Namibia", "NA"],
+  ["Mozambique", "MZ"],
+  ["Mauritius", "MU"],
+  ["Nicaragua", "NI"],
+  ["Honduras", "HN"],
+  ["Panama", "PA"],
+  ["Belize", "BZ"],
+  ["Jamaica", "JM"],
+  ["Trinidad and Tobago", "TT"],
+  ["Barbados", "BB"],
+  ["Bahamas", "BS"],
+  ["Bolivia", "BO"],
+  ["Paraguay", "PY"],
+  ["Venezuela", "VE"],
 ]);
 
 /**
@@ -403,6 +519,15 @@ export function countryFromAlpha2(code: string | null | undefined): string | nul
   if (wanted.length !== 2) return null;
   for (const [name, iso] of COUNTRY_CODES) if (iso === wanted) return name;
   return null;
+}
+
+/** One spelling for a country however it is written ("US", "usa", "United States"), or the text as given when it is not a known country. */
+export function countryName(text: string | null | undefined): string {
+  const key = String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  return COUNTRIES.get(key) ?? key;
 }
 
 export function flagFor(country: string | null | undefined): string {
@@ -623,6 +748,43 @@ const CITY_COUNTRIES = new Map<string, string>([
   ["melbourne", "Australia"],
   ["brisbane", "Australia"],
   ["auckland", "New Zealand"],
+  ["riyadh", "Saudi Arabia"],
+  ["jeddah", "Saudi Arabia"],
+  ["doha", "Qatar"],
+  ["kuwait city", "Kuwait"],
+  ["manama", "Bahrain"],
+  ["muscat", "Oman"],
+  ["amman", "Jordan"],
+  ["beirut", "Lebanon"],
+  ["yerevan", "Armenia"],
+  ["baku", "Azerbaijan"],
+  ["almaty", "Kazakhstan"],
+  ["tashkent", "Uzbekistan"],
+  ["minsk", "Belarus"],
+  ["reykjavik", "Iceland"],
+  ["tirana", "Albania"],
+  ["skopje", "North Macedonia"],
+  ["sarajevo", "Bosnia and Herzegovina"],
+  ["chisinau", "Moldova"],
+  ["pristina", "Kosovo"],
+  ["accra", "Ghana"],
+  ["addis ababa", "Ethiopia"],
+  ["kampala", "Uganda"],
+  ["dar es salaam", "Tanzania"],
+  ["kigali", "Rwanda"],
+  ["dakar", "Senegal"],
+  ["tegucigalpa", "Honduras"],
+  ["san pedro sula", "Honduras"],
+  ["managua", "Nicaragua"],
+  ["montevideo", "Uruguay"],
+  ["asunción", "Paraguay"],
+  ["asuncion", "Paraguay"],
+  ["caracas", "Venezuela"],
+  ["dhaka", "Bangladesh"],
+  ["ho chi minh city", "Vietnam"],
+  ["taipei", "Taiwan"],
+  ["phnom penh", "Cambodia"],
+  ["ulaanbaatar", "Mongolia"],
 ]);
 
 const REMOTE_WORDS = /\b(remote|work from home|wfh|telecommute|distributed|anywhere|virtual)\b/i;
@@ -887,7 +1049,13 @@ function parseLocationSegment(original: string): ParsedLocation {
     // A full country name in the country-first position is explicit enough on
     // its own. Only short codes such as CA/IN/DE still need city evidence when
     // they collide with a state abbreviation.
-    if (namedCountry && (head.length > 2 || !US_STATES.has(head) || cityCountry === namedCountry)) {
+    // "Mexico, NY" and "Lebanon, PA" are American towns: a state after a country's name is the American city-state order, except where the country's own region codes are the same letters (Western Australia's WA, Brazil's PA and SC).
+    const tail = parts[parts.length - 1]!;
+    const usTown =
+      parts.length === 2 &&
+      US_STATES.has(tail.toLowerCase()) &&
+      (tail.length > 2 || (tail === tail.toUpperCase() && namedCountry !== "Australia" && namedCountry !== "Brazil"));
+    if (namedCountry && !usTown && (head.length > 2 || !US_STATES.has(head) || cityCountry === namedCountry)) {
       country = namedCountry;
       parts.shift();
       countryFirst = true;

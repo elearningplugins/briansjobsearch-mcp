@@ -253,7 +253,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         apply_url: fields.apply_url,
         snippet: fields.snippet,
         // The enricher reads the whole page; the snippet is 400 characters and almost never reaches the pay, which is usually stated at the foot.
-        salary: fields.salary ?? extractSalary(fields.snippet) ?? null,
+        salary: fields.salary ?? (extractSalary(fields.snippet) || null),
       };
       job.company = knownEmployer(job.company, job.apply_url);
       if (fields.listed) listedByPlatform.add(job.apply_url);
@@ -345,12 +345,19 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   }
 
   // Grouped only now, and only rows with one link status, so a row never shows a link with another requisition's verification.
-  const jobs = groupRequisitions(
+  const grouped = groupRequisitions(
     live.map((job): Job => ({
       ...job,
       link_status: !requireLive ? "unchecked" : blockedLive.has(job.apply_url) ? "unconfirmed" : "confirmed",
     })),
-  ).slice(0, limit);
+  );
+  const jobs = grouped.slice(0, limit);
+  // A cut nobody is told about reads as the whole answer.
+  if (grouped.length > jobs.length) {
+    warnings.push(
+      `Returned ${jobs.length} of ${grouped.length} live posting(s), the limit of ${limit}; pass a higher limit (up to 100) to see the rest.`,
+    );
+  }
   // Counted against what is actually returned, alternates included, because the limit can cut away the very postings the host refused to confirm.
   const unverifiedUrls = jobs
     .flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])])
