@@ -72,7 +72,9 @@ function foldAccents(name: string): string {
 function nameWords(name: string): string[] {
   const plain = foldAccents(name)
     .replace(/\([^)]*\)/g, " ")
-    .replace(/['’]/g, "");
+    .replace(/['’]/g, "")
+    // Hyphens become spaces before legal words are shed, so "LTD-AAA" loses "ltd" just as "Ltd Aaa" does.
+    .replace(/-/g, " ");
   return normalizeCompanyName(plain)
     .split(/[\s-]+/)
     .filter((word) => word && word !== "and");

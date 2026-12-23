@@ -273,3 +273,10 @@ test("a name made from the token is recognised however either is punctuated", ()
   assert.equal(nameIsToken("Second-Nature", "secondnature"), true);
   assert.equal(nameIsToken("SECOND NATURE", "second-nature"), true);
 });
+
+test("a legal word joined by a hyphen is shed like one joined by a space", () => {
+  // Found by the property above on Windows CI (seed -1198938438): "ltd aaa" against "LTD-AAA".
+  assert.equal(sameCompany("ltd aaa", "LTD-AAA"), true);
+  assert.equal(sameCompany("Acme Inc", "ACME-INC"), true);
+  assert.equal(sameCompany("Summit-Technologies", "Summit Digital"), false);
+});
