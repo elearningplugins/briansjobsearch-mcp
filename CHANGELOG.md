@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.24
+
+### Patch Changes
+
+- [#240](https://github.com/elearningplugins/briansjobsearch-mcp/pull/240) [`c1d7ab3`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/c1d7ab3dda0c03bd1a0370fc03a720d8185086af) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix what GitHub's first CodeQL scan found in the shipped code:
+  
+  - Board and employer detection accepts a platform's own domain and its subdomains, never a look-alike such as "notgreenhouse.io".
+  - Search results are stripped of every tag and decoded once, so "&amp;lt;" stays "&lt;".
+  - Locations are read with their spaces squeezed, so a long run of spaces no longer takes seconds to parse.
+  - The board domains in the site scanner are escaped fully.
+  - The lint and test workflows declare read-only permissions.
+
+- [#241](https://github.com/elearningplugins/briansjobsearch-mcp/pull/241) [`7185ce3`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/7185ce31194dfb2ad52a3d36e3192e7286b9af8f) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Fix an end-user review's findings in 0.4.23:
+  
+  - `bjs expand --location` works; the help named the flag, but the command refused it.
+  - A `location` search judges each place a posting lists, and reads a place in parentheses, so "Remote (Canada)" and "Remote Ireland; Remote, United Kingdom" are left out of a "United States" search. "Remote (US or Canada)" is kept. An arrangement in parentheses, as in "Austin, TX (Hybrid)", is not read as a place.
+  - A pay figure with a thousands group cut short ("$82,275 - $122,86 / year", an employer's typo) is kept as written instead of cut to "$122".
+  - verify_jobs reads a Teamtailor job on the employer's own careers domain from its feed, so a fully remote job is no longer marked not remote.
+  - A remote role posted once per city with the same pay on the same day is one row, with every city's link kept.
+
 ## 0.4.23
 
 ### Patch Changes
