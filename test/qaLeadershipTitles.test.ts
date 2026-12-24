@@ -194,3 +194,59 @@ test("a Workday board the time limit cuts short keeps the pages it read and says
   assert.equal(result.meta.boards_partial?.length, 1, JSON.stringify(result.warnings));
   assert.match(result.meta.boards_partial?.[0]?.reason ?? "", /time limit.*of the 5000 postings/);
 });
+
+test("a Workday board that reports exactly 2,000 postings is called partial, since Workday lists no further", async () => {
+  // Leidos reports 2,000 and answers every offset past it with its first page again.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/job/")) {
+      const body = { jobPostingInfo: { startDate: new Date().toISOString().slice(0, 10) } };
+      return { status: 200, ok: true, url, json: async () => body, text: async () => "" } as Response;
+    }
+    const { offset } = JSON.parse(init?.body as string) as { offset: number };
+    const from = offset >= 2_000 ? 0 : offset;
+    const rows = Array.from({ length: 20 }, (_, k) => ({
+      title: `Mechanic ${from + k}`,
+      externalPath: `/job/US/R${from + k}`,
+      locationsText: "Reston, VA",
+      postedOn: "Posted Today",
+    }));
+    return Response.json({ total: offset === 0 || offset >= 2_000 ? 2_000 : 0, jobPostings: rows });
+  }) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "workday", token: "leidos.wd5/external" }],
+    roles: ["QA Manager"],
+  });
+  assert.equal(result.meta.postings_seen, 2_000);
+  assert.match(result.meta.boards_partial?.[0]?.reason ?? "", /at most 2,000/);
+});
+
+test("the Workday ceiling can be set, and a board past it is called partial", async () => {
+  process.env.BJS_WORKDAY_MAX_POSTINGS = "100";
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/job/")) {
+      const body = { jobPostingInfo: { startDate: new Date().toISOString().slice(0, 10) } };
+      return { status: 200, ok: true, url, json: async () => body, text: async () => "" } as Response;
+    }
+    const { offset } = JSON.parse(init?.body as string) as { offset: number };
+    const rows = Array.from({ length: 20 }, (_, k) => ({
+      title: `Mechanic ${offset + k}`,
+      externalPath: `/job/US/R${offset + k}`,
+      locationsText: "Austin, TX",
+      postedOn: "Posted Today",
+    }));
+    return Response.json({ total: offset === 0 ? 18_414 : 0, jobPostings: rows });
+  }) as typeof fetch;
+  try {
+    const result = await expandBoards({
+      boards: [{ source: "workday", token: "cvshealth.wd1/careers" }],
+      roles: ["QA Manager"],
+    });
+    assert.equal(result.meta.postings_seen, 100);
+    assert.match(result.meta.boards_partial?.[0]?.reason ?? "", /of the 18414 postings/);
+  } finally {
+    delete process.env.BJS_WORKDAY_MAX_POSTINGS;
+  }
+});

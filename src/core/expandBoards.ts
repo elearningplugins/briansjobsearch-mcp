@@ -1159,8 +1159,13 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/** An emergency ceiling for a board whose paging never ends, not a budget: 500 pages of 20 is 10,000 postings, and the run's time limit, cancellation and Workday's refusals decide how much is read before it. */
-const WORKDAY_MAX_PAGES = 500;
+/** An emergency ceiling for a board whose paging never ends, not a budget; the largest of 1,208 boards surveyed on 2026-12-23 held 18,414 (CVS Health) and the 99.9th percentile 6,357. */
+const workdayMaxPages = () => {
+  const raw = Number(process.env.BJS_WORKDAY_MAX_POSTINGS);
+  return Math.max(1, Math.ceil((Number.isFinite(raw) && raw > 0 ? raw : 50_000) / 20));
+};
+/** Some Workday boards report exactly this many and answer every later offset with their first page again, so the total is the listing's limit rather than the board's size. */
+const WORKDAY_LISTING_LIMIT = 2_000;
 
 /** Times one Workday board waits out a refusal before the read is called partial. */
 const WORKDAY_THROTTLE_RETRIES = 3;
@@ -1180,6 +1185,7 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
   // Workday answers a page size above 20 with HTTP 400, so the board is paged; its order is not reliably newest first, so the whole board is read rather than its first pages.
   type WorkdayPosting = { title?: string; externalPath?: string; locationsText?: string; postedOn?: string };
   let waits = 0;
+  let stated = false;
   const request = (offset: number) =>
     httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
       method: "POST",
@@ -1190,7 +1196,7 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
       retries: 1,
     });
   const paged = await readPages<WorkdayPosting>(
-    WORKDAY_MAX_PAGES,
+    workdayMaxPages(),
     async (offset) => {
       let response: Response;
       for (;;) {
@@ -1211,8 +1217,9 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
       if (!response.ok) return response.status;
       const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
       const rows = page.jobPostings ?? [];
-      // Only the first page reliably states the total and readPages keeps the largest; a board stating none counts one past each full page, so it reads on until a short page.
-      return { rows, total: page.total || offset + rows.length + (rows.length === 20 ? 1 : 0) };
+      // Only the first page reliably states the total and readPages keeps the largest; a board whose first page states none counts one past each full page, so it reads on until a short page.
+      if (!offset) stated = (page.total ?? 0) > 0;
+      return { rows, total: stated ? (page.total ?? 0) : offset + rows.length + (rows.length === 20 ? 1 : 0) };
     },
     (job) => job.externalPath || undefined,
   );
@@ -1233,6 +1240,12 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
     remote: /remote/i.test(job.locationsText ?? ""),
     dayResolutionOnly: true,
   }));
+  if (!paged.stoppedBy && paged.total === WORKDAY_LISTING_LIMIT) {
+    return partialRead(
+      read,
+      `Workday lists at most 2,000 postings for this board, so it may hold more than the ${read.length} read`,
+    );
+  }
   return pagedPostings(paged, read, "Workday");
 }
 
