@@ -157,21 +157,27 @@ test("a Workday board is read past its second page", async () => {
 });
 
 test("a Workday board longer than the reader's limit is reported as read in part", async () => {
+  // The ceiling is 50,000 postings, so this sets a lower one rather than serving 2,500 pages.
+  process.env.BJS_WORKDAY_MAX_POSTINGS = "200";
   workdayBoard(201);
   let state: string | undefined;
   const run = createSweepRunner(
     { roles, sources: ["workday"], exhaustive: true },
     { catalog: [{ ...board("longboard"), name: "Review", industry: "", country: "" }] },
   );
-  await run({
-    onJob: () => {},
-    onRevise: () => {},
-    onProgress: () => {},
-    onWarning: () => {},
-    onLeg: (id, _label, update) => {
-      if (id === "catalog") state = update.state;
-    },
-  });
+  try {
+    await run({
+      onJob: () => {},
+      onRevise: () => {},
+      onProgress: () => {},
+      onWarning: () => {},
+      onLeg: (id, _label, update) => {
+        if (id === "catalog") state = update.state;
+      },
+    });
+  } finally {
+    delete process.env.BJS_WORKDAY_MAX_POSTINGS;
+  }
   assert.equal(state, "capped");
 });
 
