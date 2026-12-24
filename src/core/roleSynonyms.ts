@@ -514,6 +514,11 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
+    // "Server" alone is left out as a trigger and a title, since it names a computer as often as a job.
+    triggers: ["waiter", "waitstaff", "restaurant server", "food server", "banquet server", "cocktail server"],
+    titles: ["Waiter", "Restaurant Server", "Food Server", "Banquet Server", "Food and Beverage Server"],
+  },
+  {
     triggers: [
       "instructional designer",
       "curriculum",

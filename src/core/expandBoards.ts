@@ -16,7 +16,15 @@ import { workdayDetailUrl } from "../enrich/workday.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { normalizeTitle, roleSpellings, singularWord, typoOf } from "./titleEquivalents.js";
+import {
+  fieldFormOf,
+  looseSpellings,
+  normalizeTitle,
+  roleSpellings,
+  shortFormsOf,
+  singularWord,
+  typoOf,
+} from "./titleEquivalents.js";
 import { currentDeadline, withDeadline } from "./deadline.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
@@ -3051,15 +3059,44 @@ export function titleMatches(title: string, roles: string[]): boolean {
   // Both sides are compared in one spelling, so "Sr. ML Engineer" and "Senior Machine Learning Engineer" read alike.
   const haystack = normalizeTitle(title, true);
   const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
-  const hasWord = (word: string) => {
+  const titleWordSet = new Set(titleWords);
+  // Two title words written together, so a search for "datascientist" finds "Data Scientist", as AugLy's split and merge perturbations show people type.
+  const joinedTitleWords = new Set(
+    titleWords
+      .slice(1)
+      .map((word, i) => titleWords[i]! + word)
+      .filter((joined) => joined.length >= 6),
+  );
+  // A word of letters, digits, + and # is looked up in the title's words; only a word with other punctuation, such as "r&d", needs the slower pattern.
+  const literally = (word: string) => {
+    if (/^[a-z0-9+#]+$/.test(word)) return titleWordSet.has(word) || titleWordSet.has(`${word}s`);
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
+  };
+  const hasWord = (word: string) => {
     return (
-      new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack) ||
+      literally(word) ||
+      joinedTitleWords.has(word) ||
+      shortFormsOf(word).some((short) => titleWordSet.has(short)) ||
       titleWords.some((titleWord) => typoOf(word, titleWord))
     );
   };
-  // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; a manager or director of it is a different job, asked for by name.
-  const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
+  const hasFieldForm = (word: string) => {
+    const other = fieldFormOf(word);
+    return other !== undefined && hasWord(other);
+  };
+  // Every search word is in the title, or two adjacent search words are one title word, as "Supply Chain" is in "Supplychain Analyst"; `field` also takes a job's field for the job.
+  const hasAll = (words: string[], field: boolean, from = 0): boolean =>
+    from >= words.length ||
+    ((hasWord(words[from]!) || (field && hasFieldForm(words[from]!))) && hasAll(words, field, from + 1)) ||
+    (from + 1 < words.length &&
+      (words[from]! + words[from + 1]!).length >= 6 &&
+      titleWordSet.has(words[from]! + words[from + 1]!) &&
+      hasAll(words, field, from + 2));
+  // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; an intern is never the manager its title names, but a lead titled manager or director is a different job.
+  const fieldForm =
+    EARLY_CAREER.test(haystack) ||
+    (EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack));
   return roles.flatMap(spellingsOf).some((role) => {
     const written = role.split(/\s+/).filter(Boolean);
     const meaningful = written
@@ -3068,8 +3105,8 @@ export function titleMatches(title: string, roles: string[]): boolean {
       .map(singularWord);
     // A role of filler words alone keeps them, so it still matches only itself rather than every title.
     const words = meaningful.length ? meaningful : written;
-    if (words.every(hasWord)) return !managesSomethingElse(haystack, written.map(singularWord).join(" "));
-    return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
+    if (hasAll(words, false)) return !managesSomethingElse(haystack, written.map(singularWord).join(" "));
+    return fieldForm && hasAll(words, true);
   });
 }
 
@@ -3078,7 +3115,7 @@ const roleSpellingCache = new Map<string, string[]>();
 function spellingsOf(role: string): string[] {
   let spellings = roleSpellingCache.get(role);
   if (!spellings) {
-    spellings = roleSpellings(role);
+    spellings = [...new Set(roleSpellings(role).flatMap(looseSpellings))];
     if (roleSpellingCache.size > 5_000) roleSpellingCache.clear();
     roleSpellingCache.set(role, spellings);
   }
@@ -3100,6 +3137,7 @@ function trimEdgePunctuation(word: string): string {
 const FILLER_WORDS = new Set(["of", "the", "and", "&", "for", "a", "an", "-", "–", "|", "/"]);
 
 /** Levels that keep a title the same job: an intern, apprentice, graduate or lead of it. */
+const EARLY_CAREER = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|working student)\b/;
 const EARLY_OR_LEAD = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|graduate|working student|lead)\b/;
 
 /**
