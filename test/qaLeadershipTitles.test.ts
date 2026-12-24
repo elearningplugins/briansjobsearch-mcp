@@ -2,6 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { resetBoardCache } from "../src/core/boardCache.js";
+import { withDeadline } from "../src/core/deadline.js";
 import { expandBoards, titleMatches } from "../src/core/expandBoards.js";
 import { widenRoles } from "../src/core/roleSynonyms.js";
 import { setDnsLookupForTests } from "../src/core/safeUrl.js";
@@ -155,4 +156,41 @@ test("a Workday board that refuses partway through is waited out and read to the
   } finally {
     delete process.env.BJS_WORKDAY_THROTTLE_WAIT_MS;
   }
+});
+
+test("a Workday board the time limit cuts short keeps the pages it read and says so", async () => {
+  const total = 5_000;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/job/")) {
+      const body = { jobPostingInfo: { startDate: new Date().toISOString().slice(0, 10) } };
+      return { status: 200, ok: true, url, json: async () => body, text: async () => "" } as Response;
+    }
+    const { offset } = JSON.parse(init?.body as string) as { offset: number };
+    // The first page answers at once, so the read always has something to keep; later pages take a while, and give up when the deadline does.
+    if (offset > 0) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 50);
+        init?.signal?.addEventListener("abort", () => (clearTimeout(timer), reject(init.signal?.reason)));
+      });
+    }
+    const rows = Array.from({ length: 20 }, (_, k) => ({
+      title: offset + k === 3 ? "QA Manager" : `Mechanic ${offset + k}`,
+      externalPath: `/job/US/R${offset + k}`,
+      locationsText: "Austin, TX",
+      postedOn: "Posted Today",
+    }));
+    return Response.json({ total: offset === 0 ? total : 0, jobPostings: rows });
+  }) as typeof fetch;
+
+  const result = await withDeadline(400, () =>
+    expandBoards({
+      boards: [{ source: "workday", token: "huge.wd5/careers" }],
+      roles: ["QA Manager"],
+      defer_salary: true,
+    }),
+  );
+  assert.ok((result.meta.postings_seen ?? 0) >= 20, `seen ${result.meta.postings_seen}`);
+  assert.equal(result.meta.boards_partial?.length, 1, JSON.stringify(result.warnings));
+  assert.match(result.meta.boards_partial?.[0]?.reason ?? "", /time limit.*of the 5000 postings/);
 });

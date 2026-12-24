@@ -689,7 +689,12 @@ export async function readPages<T>(
       // The body is read inside the guard, so a later page that breaks off or is not JSON keeps the pages already read.
       page = await fetchPage(offset);
     } catch (error) {
-      if (!pages || isAbortError(error)) throw error;
+      if (!pages) throw error;
+      // The run's time limit ends the read, but the pages already read are the board as far as it got, reported as partial rather than lost.
+      if (isAbortError(error)) {
+        stoppedBy = "the time limit ended the read";
+        break;
+      }
       throttled = error instanceof RateLimitedError;
       stoppedBy = `a later page could not be read (${error instanceof Error ? error.message : String(error)})`;
       break;
@@ -1154,8 +1159,8 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/** Pages read from one Workday board before the read is called partial: 100 pages of 20 is 2,000 postings, about 70 seconds at Workday's pace. */
-const WORKDAY_MAX_PAGES = 100;
+/** An emergency ceiling for a board whose paging never ends, not a budget: 500 pages of 20 is 10,000 postings, and the run's time limit, cancellation and Workday's refusals decide how much is read before it. */
+const WORKDAY_MAX_PAGES = 500;
 
 /** Times one Workday board waits out a refusal before the read is called partial. */
 const WORKDAY_THROTTLE_RETRIES = 3;
@@ -3023,14 +3028,23 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
   return roles.some((role) => {
     const written = role.toLowerCase().split(/\s+/).filter(Boolean);
-    const meaningful = written
-      .map((word) => word.replace(/^[,;:()"']+|[,;:()"']+$/g, ""))
-      .filter((word) => word && !FILLER_WORDS.has(word));
+    const meaningful = written.map(trimEdgePunctuation).filter((word) => word && !FILLER_WORDS.has(word));
     // A role of filler words alone keeps them, so it still matches only itself rather than every title.
     const words = meaningful.length ? meaningful : written;
     if (words.every(hasWord)) return !managesSomethingElse(title, role);
     return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
   });
+}
+
+const EDGE_PUNCTUATION = new Set([",", ";", ":", "(", ")", '"', "'"]);
+
+/** A word without the commas, quotes and brackets at its ends, trimmed by index because the anchored regex for it backtracks polynomially. */
+function trimEdgePunctuation(word: string): string {
+  let start = 0;
+  let end = word.length;
+  while (start < end && EDGE_PUNCTUATION.has(word[start]!)) start++;
+  while (end > start && EDGE_PUNCTUATION.has(word[end - 1]!)) end--;
+  return word.slice(start, end);
 }
 
 /** Words a role can hold that a title may leave out: "Director of Quality Assurance" is posted as "Director, Quality Assurance". */

@@ -157,8 +157,8 @@ test("a Workday board is read past its second page", async () => {
 });
 
 test("a Workday board longer than the reader's limit is reported as read in part", async () => {
-  // The limit is 100 pages of 20.
-  workdayBoard(2_001);
+  // The ceiling is 500 pages of 20.
+  workdayBoard(10_001);
   let state: string | undefined;
   const run = createSweepRunner(
     { roles, sources: ["workday"], exhaustive: true },
