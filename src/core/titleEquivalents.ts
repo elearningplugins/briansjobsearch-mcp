@@ -1,3 +1,5 @@
+import { TITLE_WORDS } from "./titleWords.js";
+
 /** One spelling for the many ways a job title is written, so a search and a posting compare like with like. Every phrase here was seen both spelled out and abbreviated in the site's own searches. */
 
 /** A lookup table with no inherited keys, so a title word such as "constructor" is never read as one of Object's own properties. */
@@ -296,6 +298,8 @@ export function typoOf(word: string, titleWord: string): boolean {
   if (word.length < 6 || titleWord[0] !== word[0] || word === titleWord) return false;
   const [a, b] = [word, /[^s]s$/.test(titleWord) && !word.endsWith("s") ? titleWord.slice(0, -1) : titleWord];
   if (a === b) return false;
+  // Two real words a letter apart are two jobs ("Senior" and "Sensor", "Writer" and "Waiter"); a slip leaves at least one side misspelled.
+  if (isKnownWord(a) && (isKnownWord(b) || isKnownWord(titleWord))) return false;
   if (a.length === b.length) {
     const diff = [...a].flatMap((letter, i) => (letter === b[i] ? [] : [i]));
     // A last letter changed is another word ("managed" for "manager"), never a slip.
@@ -397,4 +401,9 @@ export function looseSpellings(spelling: string): string[] {
     for (const variant of variants) out.add(variant.join(" "));
   }
   return [...out];
+}
+
+/** A word spelled right: one of O*NET's occupation-title words or a word this table corrects typos to. */
+function isKnownWord(word: string): boolean {
+  return TITLE_WORDS.has(word) || VOCABULARY.has(word);
 }

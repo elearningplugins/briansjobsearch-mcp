@@ -61,6 +61,7 @@
     "test": "npm run build && node scripts/run-tests.mjs",
     "test:catalog": "npm run build && node scripts/run-tests.mjs --live dist/test/catalog.test.js",
     "catalog:export": "npm run build && node dist/scripts/catalogExport.js",
+    "title-words": "npm run build && node dist/scripts/titleWords.js",
     "catalog:promote": "npm run build && node dist/scripts/catalogPromote.js",
     "catalog:rename": "npm run build && node dist/scripts/catalogRename.js",
     "boards:audit": "npm run build && node dist/scripts/boardsAudit.js",

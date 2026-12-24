@@ -181,6 +181,9 @@ const SAME_JOB: Array<[string, string]> = [
   ["Node.js Engineer", "Node.js Developer"],
   ["Business Intelligence Developer", "BI Engineer"],
   ["Agentic AI", "AI Agent Engineer"],
+  ["Director of Operations", "Director of Business Operations"],
+  ["Director of Operations", "Director of Sales Operations"],
+  ["Operations Manager", "Manager, Business Operations"],
 ];
 
 /** Different jobs that share words, an acronym or a near spelling. */
@@ -200,7 +203,6 @@ const DIFFERENT_JOB: Array<[string, string]> = [
   ["Data Scientist", "Data Analyst"],
   ["Marketing Manager", "Market Manager"],
   ["Sales Manager", "Sales Engineer"],
-  ["Operations Manager", "Senior Manager, Human Resources Operations"],
   ["Waiter", "Linux Server Administrator"],
   ["Administrator", "Administrative Assistant"],
   ["Ops Manager", "DevOps Manager"],
@@ -211,6 +213,16 @@ const DIFFERENT_JOB: Array<[string, string]> = [
   ["Mechanical Engineer", "Mechanical Developer"],
   ["Data Scientist", "Data Science Manager"],
   ["Insurance Agent", "Agentic AI Engineer"],
+  // Two real words one letter apart are two jobs, never a typo of each other.
+  ["Sensor Engineer", "Senior Engineer"],
+  ["Technical Writer", "Technical Waiter"],
+  ["Waiter", "Writer"],
+  ["Patent Specialist", "Patient Specialist"],
+  ["Patient Specialist", "Patent Specialist"],
+  ["Banking Associate", "Baking Associate"],
+  ["Baking Associate", "Banking Associate"],
+  ["Truck Driver", "Truck Diver"],
+  ["Painter", "Printer Technician"],
 ];
 
 for (const [role, title] of SAME_JOB) {
@@ -222,6 +234,7 @@ const DIFFERENT_AS_TYPED: Array<[string, string]> = [
   ["Senior Software Engineer", "Software Engineer"],
   ["Java Developer", "JavaScript Engineer"],
   ["C Developer", "C# Developer"],
+  ["Senior Software Engineer", "Sensor Software Engineer"],
 ];
 
 for (const [role, title] of DIFFERENT_AS_TYPED) {

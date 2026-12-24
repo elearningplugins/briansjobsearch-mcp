@@ -2958,8 +2958,8 @@ function managesSomethingElse(title: string, role: string): boolean {
       ? other(words[at - 1]) && words[at - 2] !== "and"
       : asked.includes(word) &&
         word !== "of" &&
-        // "Director, Sales Engineering" heads sales engineering: a function word the role names, qualified by another function, is that other job.
-        (other(words[at + 1]) || (isFunction(word) && other(words[at - 1]))),
+        // "Director, Sales Engineering" heads sales engineering, not engineering; other functions are shared, so "Director of Business Operations" is still a director of operations.
+        (other(words[at + 1]) || (word === "engineering" && other(words[at - 1]))),
   );
 }
 
