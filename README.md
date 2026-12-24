@@ -8,13 +8,19 @@ An older search result can still point to the right employer. The server can fol
 the employer's current board and find roles that haven't appeared in search results yet. It checks
 posting dates where available and can verify individual apply links.
 
-**Start with [Install](#install).** For a quick test, call `list_sources` with `{}`.
-A first search is small: `plan_search` only writes a plan, and `find_jobs` stops searching after about
-20 seconds. A full sweep, which can send requests to tens of thousands of employers and run for over an
-hour, starts only when you pass `full_sweep: true`. See
-[Privacy](#privacy) and [Limitations](#limitations) before running a large search.
+**Looking for a job? Start with a full sweep.** It checks every employer board in the scope you
+choose, including postings that haven't reached search results yet, and shows matches as it finds them.
 
-[Search workflows](#two-ways-to-run-it) · [Tools](#tools) · [Reports](#html-report) ·
+- **Full sweep** (recommended): attempts every board in your catalog scope, in the background.
+  It can take over an hour and send thousands of requests from your computer. You decide when it
+  starts and can stop it at any time.
+- **Quick search**: first results in under a minute, from web search and a small sample of employer boards.
+  Few or no results often means the sample missed the right employers, not that there are no jobs.
+
+Neither starts until you ask. See [Privacy](#privacy) and [Limitations](#limitations) before a large search.
+
+[Install](#install) · [Run your first job search](#run-your-first-job-search) ·
+[How full sweeps work](#how-full-sweeps-work) · [Tools](#tools) · [Reports](#html-report) ·
 [CLI](#cli) · [Settings](#environment) · [Validation](#validating-coverage)
 
 ## Install
@@ -94,6 +100,102 @@ This README on GitHub describes `main`, which can be ahead of the newest
 version, read the README in that package or at that release's tag. [server.json](server.json)
 describes the package for the MCP Registry. See the
 [public distribution steps](CONTRIBUTING.md#public-distribution-opt-in).
+
+## Run your first job search
+
+Once connected, describe the job in plain English. You don't need to know the tool names or write JSON.
+
+### Recommended: a full sweep
+
+Copy this prompt and change the roles, place and time window to fit your search.
+
+> Find software engineering jobs in the United States posted within the last 24 hours. Include
+> backend, frontend and full-stack engineering roles.
+>
+> Start a full background sweep of US employers across all industries, and use your own web search
+> to find more employers while it runs. Show me matching jobs as you find them, with verified
+> posting dates, apply links and salary where the posting states it.
+>
+> When it finishes, make an HTML report and tell me how many employer boards were checked, how
+> many couldn't be read and whether any were read only in part.
+
+### Quick search
+
+To try it out first:
+
+> Find remote software engineering jobs in the United States posted within the last 24 hours. Run a
+> quick search and tell me how much of the employer catalog you checked.
+
+> [!IMPORTANT]
+> A quick search checks only a sample of employer boards. Few or no results may mean the sample was
+> too small. Ask for a full sweep for broader coverage.
+
+## Choose your search method
+
+|                                   | Full sweep                | Quick search                             | Specific employers          |
+| --------------------------------- | ------------------------- | ---------------------------------------- | --------------------------- |
+| Best for                          | Actively job hunting      | Trying the tool                          | Tracking companies you know |
+| Typical duration                  | Minutes to over an hour   | Under a minute                           | Seconds to minutes          |
+| Employer coverage                 | Every board in your scope | Web search plus a small sample of boards | The employers you name      |
+| Needs a search API key            | No                        | No, but free search engines may block it | No                          |
+| Finds postings search hasn't seen | Yes                       | Only on the boards it reaches            | Yes                         |
+| Runs in the background            | Yes                       | No                                       | No                          |
+
+## Search prompt examples
+
+**QA leadership**
+
+> Find remote QA leadership roles open to candidates in the United States, posted within the last
+> seven days. Include QA Manager, Quality Assurance Manager, Quality Engineering Manager, Director
+> of QA, Director of Quality Engineering and Head of QA. Run a full sweep across all industries,
+> since software quality leaders also work at insurance, healthcare, financial services and
+> security companies. Leave individual-contributor roles out of the final list. Verify the
+> postings and make an HTML report.
+
+**Product management**
+
+> Find remote product management roles posted within the last 48 hours: Product Manager, Senior
+> Product Manager, Technical Product Manager and Product Owner. Run a full sweep and put roles that
+> publish a salary range first.
+
+**Career change**
+
+> I'm moving from instructional design into customer education and learning experience design.
+> Suggest related job titles, then run a full sweep for remote US roles posted within the last
+> seven days. Explain why each role fits my background.
+
+**Specific employers**
+
+> Check the job boards of Stripe, Cloudflare, Figma, Datadog and Twilio for software engineering
+> roles posted within the last seven days. Verify each apply link and make a report.
+
+**From a resume**
+
+> Read my resume and suggest the job titles I should search for, including ones I might have
+> missed. Show me the search before starting a full sweep, and keep my personal details out of
+> search queries.
+
+## Getting better results
+
+**Search across industries.** An employer's industry can differ from the work you do. A software
+quality manager might work at a company listed under computer software, computer and network
+security, insurance, financial services, health care or telecommunications. A sweep filters on one
+industry at a time, so leave the industry open unless the industry itself matters to you.
+
+**Name several titles.** Employers call the same job different things, especially for management
+roles. List the variations you'd accept; the server also adds closely related titles.
+
+**Ask how much was covered.** Zero matches after checking 50 of 3,099 boards means 1.6% of that
+scope was checked. Ask your assistant:
+
+> How many employer boards did you check, out of how many? Were any searches rate limited or
+> incomplete? Would a full sweep cover more?
+
+**Name employers directly.** The catalog keeps growing, but it won't have every employer. If you
+know a company is hiring, ask your assistant to check its careers page or job board directly.
+
+**Keep your client open.** A sweep runs on your computer. Closing your MCP client or restarting the
+server stops it.
 
 ## Two ways to run it
 
@@ -181,11 +283,32 @@ page with `next_offset: null`; add `industry` or pass `allow_unfiltered: true` t
 A `sources` list that names no searchable platform starts no sweep and names the problem
 tokens in `guidance`. Unknown tokens in a mixed list are ignored and named.
 
-### Long searches
+### How full sweeps work
 
 A full sweep attempts the selected catalog slice and can also query the SmartRecruiters
-and Workable indexes and [Wellfound](#wellfound). The following example requests a
-narrower slice **and starts network activity**.
+and Workable indexes and [Wellfound](#wellfound). This example sweeps US employers on every
+supported platform and in every industry, **and starts network activity**.
+
+```json
+{
+  "roles": ["Software Engineer", "Backend Engineer", "Frontend Engineer", "Full Stack Engineer"],
+  "location": "United States",
+  "catalog_country": "united states",
+  "catalog_include_unclassified": false,
+  "freshness_hours": 24,
+  "full_sweep": true
+}
+```
+
+- Omit `sources` to sweep every supported platform, and omit `catalog_industry` to sweep every industry.
+- `catalog_include_unclassified: false` keeps employers whose country is recorded. Leave it out to also
+  read boards with no recorded country, which finds more but can take several times as long.
+- Set `freshness_hours` to `168` for seven days.
+- `catalog_country` is where the employer is; a job's location is separate. Confirm each job's location
+  and eligibility.
+- Call it first without `full_sweep` to see how many boards it would read.
+
+To finish sooner, narrow the slice to one platform and one industry:
 
 ```json
 {
