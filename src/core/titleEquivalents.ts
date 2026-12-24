@@ -1,5 +1,10 @@
 /** One spelling for the many ways a job title is written, so a search and a posting compare like with like. Every phrase here was seen both spelled out and abbreviated in the site's own searches. */
 
+/** A lookup table with no inherited keys, so a title word such as "constructor" is never read as one of Object's own properties. */
+function withoutPrototype<T>(entries: Record<string, T>): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, entries);
+}
+
 /** Spelled-out phrases and the token both sides are rewritten to; the longest phrases are matched first, so "chief information security officer" is never read as "cio". */
 const PHRASES: Array<[string, string]> = [
   ["software development engineer in test", "sdet"],
@@ -99,7 +104,7 @@ const PHRASES: Array<[string, string]> = [
 ];
 
 /** Single words written short; "eng" and "dev" are left alone, since they stand for engineering and development as often as engineer and developer. */
-const WORDS: Record<string, string> = {
+const WORDS: Record<string, string> = withoutPrototype({
   sr: "senior",
   snr: "senior",
   jr: "junior",
@@ -161,10 +166,10 @@ const WORDS: Record<string, string> = {
   "2": "ii",
   "3": "iii",
   "4": "iv",
-};
+});
 
 /** Acronyms with more than one common meaning, searched under each; "TPM" is a program manager at one employer and a product manager at the next. */
-const AMBIGUOUS: Record<string, string[]> = {
+const AMBIGUOUS: Record<string, string[]> = withoutPrototype({
   tpm: ["technical program manager", "technical product manager"],
   pm: ["product manager", "project manager", "program manager"],
   admin: ["administrator", "administrative"],
@@ -172,13 +177,13 @@ const AMBIGUOUS: Record<string, string[]> = {
   rep: ["representative"],
   reps: ["representative"],
   dev: ["developer", "development"],
-};
+});
 
 /** Misspellings that are also words, searched both ways: "costumer service" is nearly always customer service, but a theatre still hires costumers. */
-const MAYBE_MISSPELLED: Record<string, string[]> = {
+const MAYBE_MISSPELLED: Record<string, string[]> = withoutPrototype({
   costumer: ["customer"],
   principle: ["principal"],
-};
+});
 
 /** The short forms a posting may use for a search word, so "Administrator" finds "Sales Force Admin" and "Operations Manager" finds "Ops Manager". */
 const SHORT_FORMS = new Map<string, string[]>();
@@ -192,7 +197,7 @@ export function shortFormsOf(word: string): string[] {
 }
 
 /** Misspellings seen in the site's searches that the one-slip rule cannot reach, because the word is short or the slip moves two letters. */
-const MISSPELLINGS: Record<string, string> = {
+const MISSPELLINGS: Record<string, string> = withoutPrototype({
   cheif: "chief",
   jounir: "junior",
   manegment: "management",
@@ -200,7 +205,7 @@ const MISSPELLINGS: Record<string, string> = {
   acess: "access",
   promt: "prompt",
   suppy: "supply",
-};
+});
 
 const PHRASE_PATTERN = new RegExp(
   `\\b(?:${[...PHRASES]
@@ -305,7 +310,7 @@ export function typoOf(word: string, titleWord: string): boolean {
 }
 
 /** A field named for the job that does it, read so only when it ends the search: "Data Science" finds data scientists, "Prompt Engineering" prompt engineers. */
-const FIELD_TO_ROLE: Record<string, string> = {
+const FIELD_TO_ROLE: Record<string, string> = withoutPrototype({
   engineering: "engineer",
   development: "developer",
   management: "manager",
@@ -324,7 +329,7 @@ const FIELD_TO_ROLE: Record<string, string> = {
   testing: "tester",
   annotation: "annotator",
   marketing: "marketer",
-};
+});
 
 /** A job and its field, which an intern or lead title uses for the other: "Product Management Intern" is a product manager intern. */
 const FIELD_PAIRS = new Map<string, string>([
@@ -344,7 +349,7 @@ export function fieldFormOf(word: string): string | undefined {
 }
 
 /** Words the matcher also reads another way; kept out of widening, where "tech" or "testing" would pull in whole families of titles. */
-const LOOSE_WORDS: Record<string, string[]> = {
+const LOOSE_WORDS: Record<string, string[]> = withoutPrototype({
   testing: ["test", "tester"],
   lab: ["laboratory"],
   laboratory: ["lab"],
@@ -358,7 +363,7 @@ const LOOSE_WORDS: Record<string, string[]> = {
   finance: ["financial"],
   financial: ["finance"],
   agentic: ["agent"],
-};
+});
 
 /** Phrases that name the same job, each read as the other. */
 const LOOSE_PHRASES: Array<[RegExp, string]> = [

@@ -331,3 +331,10 @@ test("property: adding a plain word to a search only ever narrows what it finds,
     { numRuns: 200 },
   );
 });
+
+test("words that name built-in object properties are ordinary title words", () => {
+  for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+    assert.equal(titleMatches(`Senior ${word} Engineer`, [`${word} engineer`]), true, word);
+    assert.equal(titleMatches("Software Engineer", [word]), false, word);
+  }
+});
