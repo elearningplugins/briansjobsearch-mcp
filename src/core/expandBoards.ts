@@ -16,6 +16,7 @@ import { workdayDetailUrl } from "../enrich/workday.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { normalizeTitle, roleSpellings, singularWord, typoOf } from "./titleEquivalents.js";
 import { currentDeadline, withDeadline } from "./deadline.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
@@ -2929,15 +2930,18 @@ const MANAGES = /^(?:manager|director|lead|head|vp|chief)s?$/;
 
 /** Whether a title holding all of a management role's words names the manager of a different function. */
 function managesSomethingElse(title: string, role: string): boolean {
-  const split = (value: string): string[] => [
-    ...(value
-      .toLowerCase()
-      .replace(/&|\//g, " and ")
-      .match(/[\p{L}\p{N}+#]+/gu) ?? []),
-  ];
+  const split = (value: string): string[] =>
+    [
+      ...(value
+        .toLowerCase()
+        .replace(/&|\//g, " and ")
+        .match(/[\p{L}\p{N}+#]+/gu) ?? []),
+    ].map(singularWord);
   const [words, asked] = [split(title), split(role)];
   if (!asked.some((word) => MANAGES.test(word))) return false;
-  const other = (word?: string) => word !== undefined && OTHER_FUNCTIONS.has(word) && !asked.includes(word);
+  // Both sides are singular here, so "operation" is looked up as the "operations" the list holds.
+  const isFunction = (word: string) => OTHER_FUNCTIONS.has(word) || OTHER_FUNCTIONS.has(`${word}s`);
+  const other = (word?: string) => word !== undefined && isFunction(word) && !asked.includes(word);
   const follows = (at: number) => asked.every((word, i) => [word, `${word}s`].includes(words[at + i] ?? ""));
   // The role written out settles it, unless it runs on into another function, as "Director of Product Marketing" does.
   if (words.some((_, at) => follows(at) && !(asked.includes("of") && other(words[at + asked.length])))) return false;
@@ -2947,7 +2951,7 @@ function managesSomethingElse(title: string, role: string): boolean {
       : asked.includes(word) &&
         word !== "of" &&
         // "Director, Sales Engineering" heads sales engineering: a function word the role names, qualified by another function, is that other job.
-        (other(words[at + 1]) || (OTHER_FUNCTIONS.has(word) && other(words[at - 1]))),
+        (other(words[at + 1]) || (isFunction(word) && other(words[at - 1]))),
   );
 }
 
@@ -3044,28 +3048,41 @@ export function embeddedBoardCompanies(urls: string[]): string[] {
  */
 export function titleMatches(title: string, roles: string[]): boolean {
   if (!roles.length) return true;
-  const haystack = title.toLowerCase();
+  // Both sides are compared in one spelling, so "Sr. ML Engineer" and "Senior Machine Learning Engineer" read alike.
+  const haystack = normalizeTitle(title, true);
+  const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
   const hasWord = (word: string) => {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
+    return (
+      new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack) ||
+      titleWords.some((titleWord) => typoOf(word, titleWord))
+    );
   };
   // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; a manager or director of it is a different job, asked for by name.
   const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
-  return roles.flatMap(qaSpellings).some((role) => {
-    const written = role.toLowerCase().split(/\s+/).filter(Boolean);
-    const meaningful = written.map(trimEdgePunctuation).filter((word) => word && !FILLER_WORDS.has(word));
+  return roles.flatMap(spellingsOf).some((role) => {
+    const written = role.split(/\s+/).filter(Boolean);
+    const meaningful = written
+      .map(trimEdgePunctuation)
+      .filter((word) => word && !FILLER_WORDS.has(word))
+      .map(singularWord);
     // A role of filler words alone keeps them, so it still matches only itself rather than every title.
     const words = meaningful.length ? meaningful : written;
-    if (words.every(hasWord)) return !managesSomethingElse(title, role);
+    if (words.every(hasWord)) return !managesSomethingElse(haystack, written.map(singularWord).join(" "));
     return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
   });
 }
 
-/** A role as written, plus its other spelling of quality assurance: "QA Manager" is posted as "Quality Assurance Manager" and the other way round. */
-function qaSpellings(role: string): string[] {
-  if (/\bqa\b/i.test(role)) return [role, role.replace(/\bqa\b/gi, "Quality Assurance")];
-  if (/\bquality\s+assurance\b/i.test(role)) return [role, role.replace(/\bquality\s+assurance\b/gi, "QA")];
-  return [role];
+/** Each role's searches in the one spelling, kept because a board read asks the same few roles of every posting. */
+const roleSpellingCache = new Map<string, string[]>();
+function spellingsOf(role: string): string[] {
+  let spellings = roleSpellingCache.get(role);
+  if (!spellings) {
+    spellings = roleSpellings(role);
+    if (roleSpellingCache.size > 5_000) roleSpellingCache.clear();
+    roleSpellingCache.set(role, spellings);
+  }
+  return spellings;
 }
 
 const EDGE_PUNCTUATION = new Set([",", ";", ":", "(", ")", '"', "'"]);
