@@ -40,3 +40,17 @@ b999e3f6940337632020bf41802bd12961333bca:test-runs/2026-08-26/stale-google-8page
 
 # Breezy board slug enrollment123-inc in the end-to-end test contribution (2026-12-24)
 2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:149
+# Paylocity board UUIDs and SmartRecruiters slugs in the same contribution (2026-12-24)
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:274
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:279
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:284
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:289
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:294
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:299
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:304
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:309
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:314
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:319
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:324
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:559
+2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:639
