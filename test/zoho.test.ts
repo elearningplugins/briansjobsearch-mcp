@@ -232,11 +232,10 @@ test("zohoTitleSlug strips punctuation and collapses whitespace", () => {
   assert.equal(zohoTitleSlug("  A / B (C)  "), "A-B-C");
 });
 
-test("widened QA roles match titles that literal QA Engineer misses", () => {
-  // "Staff Quality Assurance Engineer" has neither contiguous "qa" nor the
-  // two-word phrase; widening reaches it through Quality Assurance synonyms.
+test("QA roles match titles that spell out Quality Assurance, literally and widened", () => {
+  // The matcher reads QA and Quality Assurance as the same words, so the literal role reaches it too.
   const title = "Staff Quality Assurance Engineer";
-  assert.equal(titleMatches(title, ["QA Engineer"]), false);
+  assert.equal(titleMatches(title, ["QA Engineer"]), true);
   assert.equal(titleMatches(title, widenRoles(["QA"])), true);
   assert.equal(titleMatches("Senior QA Automation Engineer", widenRoles(["QA Automation Engineer"])), true);
 });

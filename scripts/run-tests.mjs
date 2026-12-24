@@ -19,7 +19,14 @@ const learned = join(tmpdir(), `bjs-test-learned-${process.pid}.jsonl`);
 const env = {
   ...process.env,
   BJS_LEARNED_BOARDS: learned,
-  ...(live ? {} : { BJS_HOST_COOLOFF_MS: "0", BJS_FAMILY_MEMORY: "off", BJS_BOARD_REFRESH: "off" }),
+  ...(live
+    ? {}
+    : {
+        BJS_HOST_COOLOFF_MS: "0",
+        BJS_WORKDAY_THROTTLE_WAIT_MS: "0",
+        BJS_FAMILY_MEMORY: "off",
+        BJS_BOARD_REFRESH: "off",
+      }),
 };
 const guard = live ? [] : ["--import", "./dist/test/helpers/noNetwork.js"];
 const result = spawnSync(process.execPath, [...guard, "--test", ...files], { stdio: "inherit", env });

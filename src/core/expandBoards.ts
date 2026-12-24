@@ -15,7 +15,9 @@ import { extractSalary } from "../enrich/salary.js";
 import { workdayDetailUrl } from "../enrich/workday.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
-import { currentDeadline } from "./deadline.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { currentDeadline, withDeadline } from "./deadline.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
 import { classifyWorkplace, countryFromAlpha2, locationJudge, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
@@ -652,7 +654,8 @@ function partialRead(postings: RawPosting[], reason: string): RawPosting[] {
 const throttledReads = new WeakSet<RawPosting[]>();
 
 /** One page of a paged board API: its rows and the total the platform states, or the HTTP status of a refusal. */
-type BoardPage<T> = { rows: T[]; total: number } | number;
+/** One page of a board, or the HTTP status that refused it; `complete` says the platform has shown its last page when it states no total. */
+type BoardPage<T> = { rows: T[]; total: number; complete?: boolean } | number;
 
 /** What a paged board read retrieved, and why it stopped if it stopped short: the coverage every paged reader reports the same way. */
 export interface PagedRead<T> {
@@ -688,7 +691,12 @@ export async function readPages<T>(
       // The body is read inside the guard, so a later page that breaks off or is not JSON keeps the pages already read.
       page = await fetchPage(offset);
     } catch (error) {
-      if (!pages || isAbortError(error)) throw error;
+      if (!pages) throw error;
+      // The run's time limit or a cancellation ends the read, but the pages already read are the board as far as it got, reported as partial rather than lost; any other abort is a failed page.
+      if (isAbortError(error) && currentDeadline()?.aborted) {
+        stoppedBy = "the time limit or a cancellation ended the read";
+        break;
+      }
       throttled = error instanceof RateLimitedError;
       stoppedBy = `a later page could not be read (${error instanceof Error ? error.message : String(error)})`;
       break;
@@ -705,7 +713,7 @@ export async function readPages<T>(
     // A platform's total counts rows, and a row can repeat a posting already sent, so every stated row arriving completes the read; a whole page resent past the end does not.
     const rowsComplete = total > 0 && offset + page.rows.length >= total && page.rows.length <= total - offset;
     offset += page.rows.length;
-    if (seen.size >= total || rowsComplete) break;
+    if (seen.size >= total || rowsComplete || page.complete) break;
     // An empty or repeated page means the platform will not hand over the rest, which is a short read, never the end of the board.
     if (!page.rows.length || seen.size === before) {
       stoppedBy = "the platform stopped returning new postings";
@@ -1153,8 +1161,24 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/** How many postings one Workday board is read for, at 20 a request. */
-const MAX_WORKDAY_POSTINGS = 200;
+/** An emergency ceiling for a board whose paging never ends, not a budget; the largest of 1,208 boards surveyed on 2026-12-23 held 18,414 (CVS Health) and the 99.9th percentile 6,357. */
+const workdayMaxPages = () => {
+  const raw = Number(process.env.BJS_WORKDAY_MAX_POSTINGS);
+  return Math.max(1, Math.ceil((Number.isFinite(raw) && raw > 0 ? raw : 50_000) / 20));
+};
+/** Some Workday boards report exactly this many and answer every later offset with their first page again, so the total is the listing's limit rather than the board's size. */
+const WORKDAY_LISTING_LIMIT = 2_000;
+
+/** Whether the current board read's caller retries throttled boards itself, as a sweep does through onThrottled. */
+const callerRetriesThrottled = new AsyncLocalStorage<boolean>();
+
+/** Times one Workday board waits out a refusal before the read is called partial. */
+const WORKDAY_THROTTLE_RETRIES = 3;
+/** How long a refused Workday board is left before its next page: some tenants refuse after about ten quick pages and answer again 30 to 60 seconds later. */
+const workdayThrottleWaitMs = () => {
+  const raw = Number(process.env.BJS_WORKDAY_THROTTLE_WAIT_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 45_000;
+};
 
 /** Workday, whose token is "<tenant>.<wdN>/<site>" and whose dates are day-resolution prose, so never high confidence. */
 async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
@@ -1163,44 +1187,53 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
   if (!host || !site || !tenant) return [];
 
   const base = `https://${host}.myworkdayjobs.com`;
-  // Workday answers a page size above 20 with HTTP 400, so the board is paged; its order is not reliably newest first, so age never ends the read.
+  // Workday answers a page size above 20 with HTTP 400, so the board is paged; its order is not reliably newest first, so the whole board is read rather than its first pages.
   type WorkdayPosting = { title?: string; externalPath?: string; locationsText?: string; postedOn?: string };
-  const collected: WorkdayPosting[] = [];
-  // Only the first page reliably states the total: later ones usually say 0, which once ended every board at 40 postings.
-  let total = 0;
-  let shortRead: string | undefined;
-  let throttled = false;
-
-  for (let offset = 0; offset < MAX_WORKDAY_POSTINGS; offset += 20) {
-    let postings: WorkdayPosting[];
-    try {
-      const response = await httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ limit: 20, offset, searchText: "" }),
-        publicOnly: true,
-        timeoutMs: 25_000,
-        retries: 1,
-      });
-      if (!response.ok) {
-        // A refused first page is a board nobody could read, never an empty one; a refused later page leaves a partial read.
-        if (offset === 0) return null;
-        shortRead = `a later page answered HTTP ${response.status}`;
-        break;
+  let waits = 0;
+  let stated = false;
+  const request = (offset: number) =>
+    httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ limit: 20, offset, searchText: "" }),
+      publicOnly: true,
+      timeoutMs: 25_000,
+      retries: 1,
+    });
+  const paged = await readPages<WorkdayPosting>(
+    workdayMaxPages(),
+    async (offset) => {
+      let response: Response;
+      for (;;) {
+        try {
+          response = await request(offset);
+          break;
+        } catch (error) {
+          // A refusal partway through is waited out and the same page asked again; the first page, a spent allowance or the run's deadline ends the read with what it has.
+          // A sweep comes back for refused boards itself, so only a direct read waits, and a sweep's slot is never held.
+          const waitHere = !callerRetriesThrottled.getStore();
+          if (!offset || !waitHere || !(error instanceof RateLimitedError) || waits >= WORKDAY_THROTTLE_RETRIES)
+            throw error;
+          waits++;
+          try {
+            await delay(workdayThrottleWaitMs(), undefined, { signal: currentDeadline() });
+          } catch {
+            throw error;
+          }
+        }
       }
+      if (!response.ok) return response.status;
       const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
-      postings = page.jobPostings ?? [];
-      total = Math.max(total, page.total ?? 0);
-    } catch (error) {
-      // A later page that failed leaves the earlier pages standing; the caller's own cancellation still ends the read.
-      if (offset === 0 || currentDeadline()?.aborted) throw error;
-      throttled = error instanceof RateLimitedError;
-      shortRead = `a later page could not be read (${error instanceof Error ? error.message : String(error)})`;
-      break;
-    }
-    collected.push(...postings);
-    if (postings.length < 20 || (total > 0 && collected.length >= total)) break;
-  }
+      const rows = page.jobPostings ?? [];
+      // Only the first page reliably states the total and readPages keeps the largest; a board whose first page states none counts one past each full page, so it reads on until a short page.
+      if (!offset) stated = (page.total ?? 0) > 0;
+      if (stated) return { rows, total: page.total ?? 0 };
+      return { rows, total: offset + rows.length + (rows.length === 20 ? 1 : 0), complete: rows.length < 20 };
+    },
+    (job) => job.externalPath || undefined,
+  );
+  if (!paged) return null;
+  const collected = paged.rows;
 
   const read = collected.map((job) => ({
     title: job.title ?? "",
@@ -1216,11 +1249,13 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
     remote: /remote/i.test(job.locationsText ?? ""),
     dayResolutionOnly: true,
   }));
-  if (throttled) throttledReads.add(read);
-  if (shortRead) return partialRead(read, shortRead);
-  // Fewer than the board says it holds, whether the page cap or a page that came back short ended the read.
-  const short = total > collected.length || (total === 0 && collected.length >= MAX_WORKDAY_POSTINGS);
-  return short ? partialRead(read, `read ${collected.length} of ${total || "an unstated number of"} postings`) : read;
+  if (!paged.stoppedBy && paged.total === WORKDAY_LISTING_LIMIT) {
+    return partialRead(
+      read,
+      `Workday lists at most 2,000 postings for this board, so it may hold more than the ${read.length} read`,
+    );
+  }
+  return pagedPostings(paged, read, "Workday");
 }
 
 /** Rippling's board carries no dates, but each posting page states createdOn. */
@@ -2886,11 +2921,11 @@ export function companyFromToken(token: string): string {
 
 /** Functions with managers of their own, so "Product Marketing Manager" and "Engineering Manager, Product" are not product managers. */
 const OTHER_FUNCTIONS = new Set(
-  "marketing engineering sales account accounts design finance support recruiting legal hr program project business pricing operations partnerships revenue".split(
+  "marketing engineering sales account accounts design finance support recruiting legal hr program project business pricing operations partnerships revenue quality qa test safety".split(
     " ",
   ),
 );
-const MANAGES = /^(?:manager|director|lead|head)s?$/;
+const MANAGES = /^(?:manager|director|lead|head|vp|chief)s?$/;
 
 /** Whether a title holding all of a management role's words names the manager of a different function. */
 function managesSomethingElse(title: string, role: string): boolean {
@@ -2909,7 +2944,10 @@ function managesSomethingElse(title: string, role: string): boolean {
   return words.some((word, at) =>
     MANAGES.test(word)
       ? other(words[at - 1]) && words[at - 2] !== "and"
-      : asked.includes(word) && word !== "of" && other(words[at + 1]),
+      : asked.includes(word) &&
+        word !== "of" &&
+        // "Director, Sales Engineering" heads sales engineering: a function word the role names, qualified by another function, is that other job.
+        (other(words[at + 1]) || (OTHER_FUNCTIONS.has(word) && other(words[at - 1]))),
   );
 }
 
@@ -3013,12 +3051,36 @@ export function titleMatches(title: string, roles: string[]): boolean {
   };
   // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; a manager or director of it is a different job, asked for by name.
   const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
-  return roles.some((role) => {
-    const words = role.toLowerCase().split(/\s+/).filter(Boolean);
+  return roles.flatMap(qaSpellings).some((role) => {
+    const written = role.toLowerCase().split(/\s+/).filter(Boolean);
+    const meaningful = written.map(trimEdgePunctuation).filter((word) => word && !FILLER_WORDS.has(word));
+    // A role of filler words alone keeps them, so it still matches only itself rather than every title.
+    const words = meaningful.length ? meaningful : written;
     if (words.every(hasWord)) return !managesSomethingElse(title, role);
     return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
   });
 }
+
+/** A role as written, plus its other spelling of quality assurance: "QA Manager" is posted as "Quality Assurance Manager" and the other way round. */
+function qaSpellings(role: string): string[] {
+  if (/\bqa\b/i.test(role)) return [role, role.replace(/\bqa\b/gi, "Quality Assurance")];
+  if (/\bquality\s+assurance\b/i.test(role)) return [role, role.replace(/\bquality\s+assurance\b/gi, "QA")];
+  return [role];
+}
+
+const EDGE_PUNCTUATION = new Set([",", ";", ":", "(", ")", '"', "'"]);
+
+/** A word without the commas, quotes and brackets at its ends, trimmed by index because the anchored regex for it backtracks polynomially. */
+function trimEdgePunctuation(word: string): string {
+  let start = 0;
+  let end = word.length;
+  while (start < end && EDGE_PUNCTUATION.has(word[start]!)) start++;
+  while (end > start && EDGE_PUNCTUATION.has(word[end - 1]!)) end--;
+  return word.slice(start, end);
+}
+
+/** Words a role can hold that a title may leave out: "Director of Quality Assurance" is posted as "Director, Quality Assurance". */
+const FILLER_WORDS = new Set(["of", "the", "and", "&", "for", "a", "an", "-", "–", "|", "/"]);
 
 /** Levels that keep a title the same job: an intern, apprentice, graduate or lead of it. */
 const EARLY_OR_LEAD = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|graduate|working student|lead)\b/;
@@ -3035,6 +3097,17 @@ const EARLY_OR_LEAD = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|g
  * Stateless by construction: board tokens are rediscovered from the search
  * results each run, never stored.
  */
+/** How long an expand_boards tool call reads before answering with what it has, since MCP clients commonly give up on a call at 60 seconds. */
+const expandBudgetMs = () => {
+  const raw = Number(process.env.BJS_EXPAND_BUDGET_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 50_000;
+};
+
+/** expandBoards under the tool call's own time limit, so a long board read returns partial results rather than outliving the client. */
+export function expandBoardsWithBudget(input: ExpandBoardsInput): Promise<ExpandBoardsResult> {
+  return withDeadline(expandBudgetMs(), () => expandBoards(input));
+}
+
 export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoardsResult> {
   const started = Date.now();
   const warnings: string[] = [];
@@ -3248,7 +3321,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const read =
         board.source === "lever"
           ? await fetchLever(board.token, roles, fetchText, board.region)
-          : await FETCHERS[board.source](board.token, roles, fetchText, keywords);
+          : await callerRetriesThrottled.run(Boolean(input.onThrottled), () =>
+              FETCHERS[board.source](board.token, roles, fetchText, keywords),
+            );
       const shortBy = read ? partialReads.get(read) : undefined;
       // A caller that goes back for rate-limited boards is told of this one that way; its retry settles whether the board stays partial.
       if (read && throttledReads.has(read) && input.onThrottled) {

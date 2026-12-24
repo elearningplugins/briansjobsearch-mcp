@@ -702,32 +702,35 @@ in them and check the destination before sharing personal information. See
 Set these variables on the server process and restart it after changes. Time settings
 ending in `_MS` are in milliseconds.
 
-| Variable                    | Default               | Purpose                                                             |
-| --------------------------- | --------------------- | ------------------------------------------------------------------- |
-| `BJS_ADVANCED_TOOLS`        | unset                 | Set to `1` or `true` to list all registered tools.                  |
-| `BJS_MAX_TOOL_RESULT_BYTES` | `2000000`             | Maximum serialized tool result size. Use smaller pages if exceeded. |
-| `BJS_SWEEP_TTL_MS`          | `86400000`            | Lifetime of a completed sweep before expiry.                        |
-| `BJS_SWEEP_START_BURST`     | `3`                   | Number of starts available in a burst.                              |
-| `BJS_LEARNED_BOARDS`        | local state file      | Override the learned board path or set to `off`.                    |
-| `BJS_FAMILY_MEMORY`         | local state file      | Override the matched board path or set to `off`.                    |
-| `BJS_BOARD_REFRESH`         | enabled with learning | Set to `off` to disable automatic discovery refreshes.              |
-| `BJS_BOARD_REFRESH_STATE`   | local state file      | Override the refresh schedule path.                                 |
-| `BJS_BOARD_REFRESH_TTL_MS`  | `86400000`            | Time before a successful refresh becomes stale.                     |
-| `BJS_REPORT_DIR`            | folder in system temp | Root for MCP reports.                                               |
-| `BJS_BOARD_CACHE_MAX_BYTES` | `268435456`           | Byte budget for the parsed board cache (256 MiB).                   |
-| `BJS_CACHE_TTL_MS`          | `0`                   | Reuse time for completed requests in the separate request cache.    |
-| `BJS_LOG_LEVEL`             | `info`                | `silent`, `error`, `warn`, `info` or `debug`. Logs go to stderr.    |
-| `BJS_USER_AGENT`            | project user agent    | Override the outbound user agent.                                   |
-| `BJS_HOST_MAX_CONCURRENT`   | `16`                  | Per-host concurrency ceiling.                                       |
-| `BJS_HOST_MIN_CONCURRENT`   | `2`                   | Floor when throttling reduces concurrency.                          |
-| `BJS_HOST_COOLOFF_MS`       | `1500`                | Initial pause after HTTP 429.                                       |
-| `BJS_HOST_COOLOFF_MAX_MS`   | `60000`               | Maximum per-host pause.                                             |
-| `BJS_HOST_MAX_WAIT_MS`      | `10000`               | Maximum wait for a host's pause to end.                             |
-| `BJS_SEARCH_BUDGET_MS`      | `20000`               | How long `find_jobs` spends on web searches.                        |
-| `BJS_SWEEP_RETRY_PAUSE_MS`  | `60000`               | Base pause before retrying throttled boards in a full sweep.        |
-| `BJS_POOL_RECYCLE_ORIGINS`  | `1000`                | Distinct origins before connection pool recycling.                  |
-| `BJS_POOL_RECYCLE`          | automatic             | Set to `off` to disable recycling.                                  |
-| `BJS_MCP_STDIO`             | set by the MCP server | Disables Chrome CDP and OpenSERP search in stdio mode.              |
+| Variable                       | Default               | Purpose                                                                            |
+| ------------------------------ | --------------------- | ---------------------------------------------------------------------------------- |
+| `BJS_ADVANCED_TOOLS`           | unset                 | Set to `1` or `true` to list all registered tools.                                 |
+| `BJS_MAX_TOOL_RESULT_BYTES`    | `2000000`             | Maximum serialized tool result size. Use smaller pages if exceeded.                |
+| `BJS_SWEEP_TTL_MS`             | `86400000`            | Lifetime of a completed sweep before expiry.                                       |
+| `BJS_SWEEP_START_BURST`        | `3`                   | Number of starts available in a burst.                                             |
+| `BJS_LEARNED_BOARDS`           | local state file      | Override the learned board path or set to `off`.                                   |
+| `BJS_FAMILY_MEMORY`            | local state file      | Override the matched board path or set to `off`.                                   |
+| `BJS_BOARD_REFRESH`            | enabled with learning | Set to `off` to disable automatic discovery refreshes.                             |
+| `BJS_BOARD_REFRESH_STATE`      | local state file      | Override the refresh schedule path.                                                |
+| `BJS_BOARD_REFRESH_TTL_MS`     | `86400000`            | Time before a successful refresh becomes stale.                                    |
+| `BJS_REPORT_DIR`               | folder in system temp | Root for MCP reports.                                                              |
+| `BJS_BOARD_CACHE_MAX_BYTES`    | `268435456`           | Byte budget for the parsed board cache (256 MiB).                                  |
+| `BJS_CACHE_TTL_MS`             | `0`                   | Reuse time for completed requests in the separate request cache.                   |
+| `BJS_LOG_LEVEL`                | `info`                | `silent`, `error`, `warn`, `info` or `debug`. Logs go to stderr.                   |
+| `BJS_USER_AGENT`               | project user agent    | Override the outbound user agent.                                                  |
+| `BJS_HOST_MAX_CONCURRENT`      | `16`                  | Per-host concurrency ceiling.                                                      |
+| `BJS_HOST_MIN_CONCURRENT`      | `2`                   | Floor when throttling reduces concurrency.                                         |
+| `BJS_HOST_COOLOFF_MS`          | `1500`                | Initial pause after HTTP 429.                                                      |
+| `BJS_HOST_COOLOFF_MAX_MS`      | `60000`               | Maximum per-host pause.                                                            |
+| `BJS_HOST_MAX_WAIT_MS`         | `10000`               | Maximum wait for a host's pause to end.                                            |
+| `BJS_SEARCH_BUDGET_MS`         | `20000`               | How long `find_jobs` spends on web searches.                                       |
+| `BJS_SWEEP_RETRY_PAUSE_MS`     | `60000`               | Base pause before retrying throttled boards in a full sweep.                       |
+| `BJS_EXPAND_BUDGET_MS`         | `50000`               | How long an `expand_boards` call reads before returning what it has.               |
+| `BJS_WORKDAY_MAX_POSTINGS`     | `50000`               | Emergency ceiling on postings read from one Workday board.                         |
+| `BJS_WORKDAY_THROTTLE_WAIT_MS` | `45000`               | Wait before asking a Workday board that refused a page again, outside full sweeps. |
+| `BJS_POOL_RECYCLE_ORIGINS`     | `1000`                | Distinct origins before connection pool recycling.                                 |
+| `BJS_POOL_RECYCLE`             | automatic             | Set to `off` to disable recycling.                                                 |
+| `BJS_MCP_STDIO`                | set by the MCP server | Disables Chrome CDP and OpenSERP search in stdio mode.                             |
 
 ## Validating coverage
 
