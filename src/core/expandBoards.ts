@@ -3109,7 +3109,10 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const fieldForm =
     EARLY_CAREER.test(haystack) ||
     (EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack));
+  // A sales engineer is presales work whatever else the title names, so a search for another kind of engineer does not find one.
+  const salesEngineer = /\bsales engineer/.test(haystack);
   return roles.flatMap(spellingsOf).some((role) => {
+    if (salesEngineer && /\w+ engineer/.test(role) && !/\b(?:pre)?sales?\b/.test(role)) return false;
     const written = role.split(/\s+/).filter(Boolean);
     const meaningful = written
       .map(trimEdgePunctuation)

@@ -388,3 +388,13 @@ test("a country typed into the title box is named as a place", () => {
   ]);
   assert.deepEqual(rolePlaceWords(["USA"]), [], "a role that is only a place is left alone");
 });
+
+test("a sales engineer posting matches only a search that mentions sales", () => {
+  assert.equal(titleMatches("Regional Sales Engineer, Platform", widenRoles(["software engineer"], "broad")), false);
+  assert.equal(titleMatches("Sales Engineer, Platform", ["platform engineer"]), false);
+  assert.equal(titleMatches("Senior Sales Engineer", widenRoles(["sales engineer"], "broad")), true);
+  assert.equal(titleMatches("Sales Engineer", widenRoles(["presales engineer"], "broad")), true);
+  assert.equal(titleMatches("Software Engineer, Sales Platform", ["software engineer"]), true);
+  assert.equal(titleMatches("Sales Engineer", ["engineer"]), true, "a bare engineer search still finds one");
+  assert.equal(titleMatches("Sales Engineer", ["sale engineer"]), true);
+});
