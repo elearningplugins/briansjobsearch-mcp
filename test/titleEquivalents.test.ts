@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 
-import { titleMatches } from "../src/core/expandBoards.js";
+import { rolePlaceWords, titleMatches } from "../src/core/expandBoards.js";
 import { widenRoles } from "../src/core/roleSynonyms.js";
 import { normalizeTitle, roleSpellings, typoOf } from "../src/core/titleEquivalents.js";
 
@@ -184,6 +184,19 @@ const SAME_JOB: Array<[string, string]> = [
   ["Director of Operations", "Director of Business Operations"],
   ["Director of Operations", "Director of Sales Operations"],
   ["Operations Manager", "Manager, Business Operations"],
+  ["Cybersecurity Analyst", "Information Security Analyst"],
+  ["Cybersecurity Analyst", "Cyber Security Analyst"],
+  ["Information Security Analyst", "Cybersecurity Analyst"],
+  ["GRC Analyst", "Governance, Risk and Compliance Analyst"],
+  ["GRC Analyst", "Governance Risk & Compliance Analyst"],
+  ["Governance Risk and Compliance Analyst", "GRC Analyst"],
+  ["Business Analyst", "Senior BA"],
+  ["QA Engineer", "QA/QC Engineer"],
+  ["Registered Nurse", "Charge Nurse/RN"],
+  ["Accounts Payable Specialist", "Senior Specialist/AP"],
+  ["cloud engineer usa", "Cloud Engineer"],
+  ["data analyst united states", "Data Analyst"],
+  ["software engineer uk", "Software Engineer"],
 ];
 
 /** Different jobs that share words, an acronym or a near spelling. */
@@ -235,6 +248,8 @@ const DIFFERENT_AS_TYPED: Array<[string, string]> = [
   ["Java Developer", "JavaScript Engineer"],
   ["C Developer", "C# Developer"],
   ["Senior Software Engineer", "Sensor Software Engineer"],
+  ["Business Analyst", "Vendedor - Salvador/BA"],
+  ["Business Analyst", "Assistente Administrativo - Feira de Santana/BA"],
 ];
 
 for (const [role, title] of DIFFERENT_AS_TYPED) {
@@ -350,4 +365,26 @@ test("words that name built-in object properties are ordinary title words", () =
     assert.equal(titleMatches(`Senior ${word} Engineer`, [`${word} engineer`]), true, word);
     assert.equal(titleMatches("Software Engineer", [word]), false, word);
   }
+});
+
+/** End-to-end test 2026-12-24, bug 10: titles a sweep's default broad widening should reach. */
+const RELATED_BROADLY: Array<[string, string]> = [
+  ["cybersecurity analyst", "SOC Analyst"],
+  ["cybersecurity analyst", "Security Analyst"],
+  ["copywriter", "Content Writer"],
+  [".net developer", "C# Developer"],
+  ["c# developer", ".NET Developer"],
+];
+
+for (const [role, title] of RELATED_BROADLY) {
+  test(`"${role}" widened broadly finds "${title}"`, () =>
+    assert.equal(titleMatches(title, widenRoles([role], "broad")), true));
+}
+
+test("a country typed into the title box is named as a place", () => {
+  assert.deepEqual(rolePlaceWords(["cloud engineer usa", "QA Engineer", "data analyst United States"]), [
+    "usa",
+    "united states",
+  ]);
+  assert.deepEqual(rolePlaceWords(["USA"]), [], "a role that is only a place is left alone");
 });
