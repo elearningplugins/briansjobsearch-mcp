@@ -13,7 +13,7 @@ body:
         npx -y -p briansjobsearch-mcp bjs catalog --file-issue elearningplugins/briansjobsearch-mcp
         ```
 
-        The second command prints the issue and files it only when you run it again with `--yes`. It lists every board `bjs` has reached on your machine, so read it before you post it.
+        The second command prepares an issue listing the boards `bjs` has learned on your machine that the catalog shipped with your version doesn't have. They can include employers from your earlier searches, so read the whole list before sharing it. Nothing is filed until you run the command again with `--yes`, which needs the [GitHub CLI](https://cli.github.com/) installed and signed in.
 
         Use this form if you would rather not run anything.
   - type: textarea

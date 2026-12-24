@@ -1,0 +1,62 @@
+name: Installation or connection problem
+description: Trouble installing the server or connecting it to your AI app.
+title: "Install: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, try the [Install](https://github.com/elearningplugins/briansjobsearch-mcp#install) and [Check the connection](https://github.com/elearningplugins/briansjobsearch-mcp#check-the-connection) steps in the README. Two common fixes:
+
+        - If you cloned the repository, use the **absolute path** to `dist/src/mcp/index.js` in your app's config, and restart the app after editing it.
+        - If the app can't find `node`, set `command` to the path that `node -p "process.execPath"` prints.
+  - type: dropdown
+    id: host
+    attributes:
+      label: Which AI app?
+      options:
+        - Claude Desktop
+        - Claude Code
+        - Cursor
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: method
+    attributes:
+      label: How did you install it?
+      options:
+        - Cloned the repository and built it
+        - From npm
+        - Other
+        - Not sure
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The step you were on, and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Your MCP config entry
+      description: Optional. Replace your username and anything private in paths.
+      render: json
+  - type: textarea
+    id: errors
+    attributes:
+      label: Error messages
+      description: Optional. Output of `node --version` and any error the app or terminal showed.
+      render: text
