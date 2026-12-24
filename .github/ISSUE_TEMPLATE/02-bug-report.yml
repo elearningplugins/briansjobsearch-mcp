@@ -1,0 +1,42 @@
+name: Bug report
+description: Something crashed, stopped working or behaved unexpectedly. Not for security problems.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If this happened in an AI conversation, paste this prompt there first. Your assistant can fill in most of the details.
+
+        ```text
+        Help me write a public GitHub bug report for Brian's Job Search MCP, using this conversation and the tool results you can see. Include: a short suggested title; server version and install method; AI app, operating system and Node.js version; steps to reproduce; the tool names and their arguments with personal details removed; what should have happened; what happened; error messages and warnings, quoted; whether it happened more than once; and anything already tried. Don't run anything or post anything. Leave out API keys, personal details, private links, resume text and file paths. Write "Unknown" for anything you can't see, and keep what you saw apart from what you suspect. Return Markdown I can review.
+        ```
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Your assistant's report
+      description: Optional. Paste the report from the prompt above.
+      render: markdown
+  - type: textarea
+    id: errors
+    attributes:
+      label: Error messages or logs
+      description: Optional. Remove API keys and personal details first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Optional. `bjs --version` prints it.
+  - type: input
+    id: host
+    attributes:
+      label: AI app and operating system
+      description: Optional. For example "Claude Desktop on macOS" or "Cursor on Windows".

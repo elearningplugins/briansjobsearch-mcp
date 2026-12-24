@@ -729,6 +729,15 @@ ending in `_MS` are in milliseconds.
 | `BJS_POOL_RECYCLE`          | automatic             | Set to `off` to disable recycling.                                  |
 | `BJS_MCP_STDIO`             | set by the MCP server | Disables Chrome CDP and OpenSERP search in stdio mode.              |
 
+## Reporting a problem
+
+If a search missed jobs you expected, or returned the wrong ones, [open an issue](https://github.com/elearningplugins/briansjobsearch-mcp/issues/new/choose)
+and pick **Missing or wrong job results**. The form has a prompt to paste into the same AI
+conversation: your assistant then writes a report of the searches it ran, the arguments it used,
+how many employer boards were checked, and how many jobs it got versus how many it showed you.
+Read it before posting, since issues are public. Report security problems privately through the
+[vulnerability reporting form](https://github.com/elearningplugins/briansjobsearch-mcp/security/advisories/new).
+
 ## Validating coverage
 
 Run `npm run check` for the project checks and `npm test` for the automated test suite.

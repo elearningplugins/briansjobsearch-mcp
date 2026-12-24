@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest something new or better.
+title: "Idea: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens when you try it today?
+  - type: textarea
+    id: wish
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: An example request and the result you'd expect
+      description: Optional. Since you use it by talking to your assistant, the words you'd type help most.
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often would you use this?
+      options:
+        - Every search
+        - Weekly
+        - Now and then
+        - Once
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Anything you do instead today?
