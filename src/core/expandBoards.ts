@@ -16,6 +16,7 @@ import { workdayDetailUrl } from "../enrich/workday.js";
 import { locationText, parseJobPostingJsonLd, salaryFromLd } from "../enrich/page.js";
 import { log } from "../log.js";
 import { currentDeadline } from "./deadline.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
 import { classifyWorkplace, countryFromAlpha2, locationJudge, parseLocation, remoteForWorkplace } from "./location.js";
 import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
@@ -1153,8 +1154,16 @@ async function fetchBreezy(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/** How many postings one Workday board is read for, at 20 a request. */
-const MAX_WORKDAY_POSTINGS = 200;
+/** Pages read from one Workday board before the read is called partial: 100 pages of 20 is 2,000 postings, about 70 seconds at Workday's pace. */
+const WORKDAY_MAX_PAGES = 100;
+
+/** Times one Workday board waits out a refusal before the read is called partial. */
+const WORKDAY_THROTTLE_RETRIES = 3;
+/** How long a refused Workday board is left before its next page: some tenants refuse after about ten quick pages and answer again 30 to 60 seconds later. */
+const workdayThrottleWaitMs = () => {
+  const raw = Number(process.env.BJS_WORKDAY_THROTTLE_WAIT_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 45_000;
+};
 
 /** Workday, whose token is "<tenant>.<wdN>/<site>" and whose dates are day-resolution prose, so never high confidence. */
 async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
@@ -1163,44 +1172,47 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
   if (!host || !site || !tenant) return [];
 
   const base = `https://${host}.myworkdayjobs.com`;
-  // Workday answers a page size above 20 with HTTP 400, so the board is paged; its order is not reliably newest first, so age never ends the read.
+  // Workday answers a page size above 20 with HTTP 400, so the board is paged; its order is not reliably newest first, so the whole board is read rather than its first pages.
   type WorkdayPosting = { title?: string; externalPath?: string; locationsText?: string; postedOn?: string };
-  const collected: WorkdayPosting[] = [];
-  // Only the first page reliably states the total: later ones usually say 0, which once ended every board at 40 postings.
-  let total = 0;
-  let shortRead: string | undefined;
-  let throttled = false;
-
-  for (let offset = 0; offset < MAX_WORKDAY_POSTINGS; offset += 20) {
-    let postings: WorkdayPosting[];
-    try {
-      const response = await httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ limit: 20, offset, searchText: "" }),
-        publicOnly: true,
-        timeoutMs: 25_000,
-        retries: 1,
-      });
-      if (!response.ok) {
-        // A refused first page is a board nobody could read, never an empty one; a refused later page leaves a partial read.
-        if (offset === 0) return null;
-        shortRead = `a later page answered HTTP ${response.status}`;
-        break;
+  let waits = 0;
+  const request = (offset: number) =>
+    httpFetch(`${base}/wday/cxs/${tenant}/${site}/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ limit: 20, offset, searchText: "" }),
+      publicOnly: true,
+      timeoutMs: 25_000,
+      retries: 1,
+    });
+  const paged = await readPages<WorkdayPosting>(
+    WORKDAY_MAX_PAGES,
+    async (offset) => {
+      let response: Response;
+      for (;;) {
+        try {
+          response = await request(offset);
+          break;
+        } catch (error) {
+          // A refusal partway through is waited out and the same page asked again; the first page, a spent allowance or the run's deadline ends the read with what it has.
+          if (!offset || !(error instanceof RateLimitedError) || waits >= WORKDAY_THROTTLE_RETRIES) throw error;
+          waits++;
+          try {
+            await delay(workdayThrottleWaitMs(), undefined, { signal: currentDeadline() });
+          } catch {
+            throw error;
+          }
+        }
       }
+      if (!response.ok) return response.status;
       const page = (await response.json()) as { total?: number; jobPostings?: WorkdayPosting[] };
-      postings = page.jobPostings ?? [];
-      total = Math.max(total, page.total ?? 0);
-    } catch (error) {
-      // A later page that failed leaves the earlier pages standing; the caller's own cancellation still ends the read.
-      if (offset === 0 || currentDeadline()?.aborted) throw error;
-      throttled = error instanceof RateLimitedError;
-      shortRead = `a later page could not be read (${error instanceof Error ? error.message : String(error)})`;
-      break;
-    }
-    collected.push(...postings);
-    if (postings.length < 20 || (total > 0 && collected.length >= total)) break;
-  }
+      const rows = page.jobPostings ?? [];
+      // Only the first page reliably states the total and readPages keeps the largest; a board stating none counts one past each full page, so it reads on until a short page.
+      return { rows, total: page.total || offset + rows.length + (rows.length === 20 ? 1 : 0) };
+    },
+    (job) => job.externalPath || undefined,
+  );
+  if (!paged) return null;
+  const collected = paged.rows;
 
   const read = collected.map((job) => ({
     title: job.title ?? "",
@@ -1216,11 +1228,7 @@ async function fetchWorkday(token: string): Promise<RawPosting[] | null> {
     remote: /remote/i.test(job.locationsText ?? ""),
     dayResolutionOnly: true,
   }));
-  if (throttled) throttledReads.add(read);
-  if (shortRead) return partialRead(read, shortRead);
-  // Fewer than the board says it holds, whether the page cap or a page that came back short ended the read.
-  const short = total > collected.length || (total === 0 && collected.length >= MAX_WORKDAY_POSTINGS);
-  return short ? partialRead(read, `read ${collected.length} of ${total || "an unstated number of"} postings`) : read;
+  return pagedPostings(paged, read, "Workday");
 }
 
 /** Rippling's board carries no dates, but each posting page states createdOn. */
@@ -3014,11 +3022,19 @@ export function titleMatches(title: string, roles: string[]): boolean {
   // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; a manager or director of it is a different job, asked for by name.
   const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
   return roles.some((role) => {
-    const words = role.toLowerCase().split(/\s+/).filter(Boolean);
+    const written = role.toLowerCase().split(/\s+/).filter(Boolean);
+    const meaningful = written
+      .map((word) => word.replace(/^[,;:()"']+|[,;:()"']+$/g, ""))
+      .filter((word) => word && !FILLER_WORDS.has(word));
+    // A role of filler words alone keeps them, so it still matches only itself rather than every title.
+    const words = meaningful.length ? meaningful : written;
     if (words.every(hasWord)) return !managesSomethingElse(title, role);
     return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
   });
 }
+
+/** Words a role can hold that a title may leave out: "Director of Quality Assurance" is posted as "Director, Quality Assurance". */
+const FILLER_WORDS = new Set(["of", "the", "and", "&", "for", "a", "an", "-", "–", "|", "/"]);
 
 /** Levels that keep a title the same job: an intern, apprentice, graduate or lead of it. */
 const EARLY_OR_LEAD = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|graduate|working student|lead)\b/;

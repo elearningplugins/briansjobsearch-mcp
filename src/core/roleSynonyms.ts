@@ -50,6 +50,10 @@ interface SynonymGroup {
    * So breadth becomes the caller's choice rather than a property of the table.
    */
   broad?: string[];
+  /** Titles a leadership role widens to in place of `titles`, since a director of QA is not looking for QA engineer postings. */
+  leaders?: string[];
+  /** Leadership titles that reach outside software, emitted only at broad breadth. */
+  broadLeaders?: string[];
 }
 
 const GROUPS: SynonymGroup[] = [
@@ -70,6 +74,22 @@ const GROUPS: SynonymGroup[] = [
     // Engineer" into manufacturing QA, "Automation Engineer" into industrial
     // automation, "Release Engineer" into build and infrastructure.
     broad: ["Quality Engineer", "Test Engineer", "Automation Engineer", "Release Engineer"],
+    leaders: [
+      "QA Manager",
+      "Quality Assurance Manager",
+      "QA Engineering Manager",
+      "Quality Engineering Manager",
+      "Director of QA",
+      "Director of Quality Assurance",
+      "Director of Quality Engineering",
+      "Head of QA",
+      "Head of Quality Assurance",
+      "Head of Quality Engineering",
+      "VP of Quality Engineering",
+      "VP of Quality Assurance",
+    ],
+    // "Quality Manager" and "Test Manager" are as often a plant's or a lab's as software's.
+    broadLeaders: ["Quality Manager", "Test Manager", "Director of Quality", "Head of Quality", "VP of Quality"],
   },
   {
     triggers: ["product manager", "product owner", "product lead", "pm"],
@@ -521,6 +541,8 @@ const GROUPS: SynonymGroup[] = [
   },
   {
     triggers: ["engineering manager", "director of engineering", "vp of engineering", "head of engineering"],
+    // "Quality Engineering Manager" holds "engineering manager" but leads QA, which the quality group widens.
+    excludes: ["quality", "qa", "test"],
     titles: [
       "Engineering Manager",
       "Senior Engineering Manager",
@@ -588,11 +610,27 @@ function matchesTrigger(base: string, trigger: string): boolean {
  */
 export type RoleBreadth = "near" | "broad";
 
+/** Words that make a role a leadership one; "lead" is left out, because a QA Lead is as often a senior engineer. */
+const LEADS_PEOPLE = /\b(?:manager|director|head|vp|vice president|chief)\b/i;
+const LEAD = /\b(?:lead|leader)\b/i;
+
+/** What two titles share when they name the same search: base titles for most, the whole title for a leadership one, whose seniority words are the job. */
+function titleKey(title: string): string {
+  return LEADS_PEOPLE.test(title)
+    ? title
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    : baseTitle(title);
+}
+
 export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
-  const bases = roles.map(baseTitle).filter(Boolean);
+  const written = roles.filter((role) => baseTitle(role));
+  const bases = written.map(baseTitle);
   if (!bases.length) return [];
 
-  const asked = new Set(bases);
+  const asked = new Set(written.map(titleKey));
   const out = new Set<string>();
 
   for (const group of GROUPS) {
@@ -607,14 +645,24 @@ export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): 
     // breadth: asking for "Release Engineer" must still reach its own group, or
     // a title the table can emit widens to nothing when asked back.
     const owned = new Set([...group.titles, ...(group.broad ?? [])].map(baseTitle));
-    const fires = bases.some(
-      (base) => owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger)),
-    );
-    if (!fires) continue;
-    if (group.excludes?.some((phrase) => bases.some((base) => base.includes(phrase)))) continue;
-    const titles = breadth === "near" ? group.titles : [...group.titles, ...(group.broad ?? [])];
+    // Excludes veto only the role holding the phrase, so "Quality Engineering Manager" asked beside "Engineering Manager" still widens the second.
+    const firing = written.filter((role, i) => {
+      const base = bases[i]!;
+      if (group.excludes?.some((phrase) => base.includes(phrase))) return false;
+      return owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger));
+    });
+    if (!firing.length) continue;
+    // A group with leadership titles gives them to a role that leads people, and its other titles to every other role; a lead gets both.
+    const leaders = group.leaders ? firing.filter((role) => LEADS_PEOPLE.test(role) || LEAD.test(role)) : [];
+    const contributors = group.leaders ? firing.filter((role) => !LEADS_PEOPLE.test(role)) : firing;
+    const titles = [
+      ...(contributors.length ? group.titles : []),
+      ...(contributors.length && breadth === "broad" ? (group.broad ?? []) : []),
+      ...(leaders.length ? (group.leaders ?? []) : []),
+      ...(leaders.length && breadth === "broad" ? (group.broadLeaders ?? []) : []),
+    ];
     for (const title of titles) {
-      if (!asked.has(baseTitle(title))) out.add(title);
+      if (!asked.has(titleKey(title))) out.add(title);
     }
   }
 
@@ -651,12 +699,12 @@ export function widenRoles(roles: string[], breadth: RoleBreadth = "broad"): str
     if (!trimmed || written.has(trimmed.toLowerCase())) continue;
     written.add(trimmed.toLowerCase());
     out.push(trimmed);
-    const base = baseTitle(trimmed);
-    if (base) bases.add(base);
+    const key = titleKey(trimmed);
+    if (key) bases.add(key);
   }
-  // Adjacent titles are deduplicated on their base titles, since only they come from the synonym table.
+  // Adjacent titles are deduplicated on their keys, since only they come from the synonym table.
   for (const role of adjacentRoles(roles, breadth)) {
-    const key = baseTitle(role);
+    const key = titleKey(role);
     if (!key || bases.has(key)) continue;
     bases.add(key);
     out.push(role);
