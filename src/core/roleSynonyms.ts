@@ -19,6 +19,8 @@
  * actually cost matches, kept small enough to read and argue with.
  */
 
+import { roleSpellings } from "./titleEquivalents.js";
+
 /**
  * Each entry: the trigger words that select the group, then the titles it
  * expands to. A group fires when the role term contains any trigger as a whole
@@ -107,7 +109,17 @@ const GROUPS: SynonymGroup[] = [
     leaders: ["Director of Product", "Head of Product", "VP of Product", "Director of Product Management"],
   },
   {
-    triggers: ["software engineer", "developer", "swe", "programmer", "mobile engineer", "ios", "android"],
+    triggers: [
+      "software engineer",
+      "developer",
+      "swe",
+      "sde",
+      "software development engineer",
+      "programmer",
+      "mobile engineer",
+      "ios",
+      "android",
+    ],
     titles: [
       "Software Engineer",
       "Software Developer",
@@ -502,6 +514,11 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
+    // "Server" alone is left out as a trigger and a title, since it names a computer as often as a job.
+    triggers: ["waiter", "waitstaff", "restaurant server", "food server", "banquet server", "cocktail server"],
+    titles: ["Waiter", "Restaurant Server", "Food Server", "Banquet Server", "Food and Beverage Server"],
+  },
+  {
     triggers: [
       "instructional designer",
       "curriculum",
@@ -633,8 +650,11 @@ function titleKey(title: string): string {
 
 export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
   const written = roles.filter((role) => baseTitle(role));
-  const bases = written.map(baseTitle);
-  if (!bases.length) return [];
+  if (!written.length) return [];
+  // Each role is recognised under every spelling the matcher reads it as, so "SDE", "ML Engineer" and "software devloper" reach the groups their spelled-out forms do.
+  const spelled = written.map((role) =>
+    [...new Set([baseTitle(role), ...roleSpellings(role).map(baseTitle)])].filter(Boolean),
+  );
 
   const asked = new Set(written.map(titleKey));
   const out = new Set<string>();
@@ -654,12 +674,11 @@ export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): 
     const ownedLeaders = new Set([...(group.leaders ?? []), ...(group.broadLeaders ?? [])].map(titleKey));
     // Excludes veto only the role holding the phrase, so "Quality Engineering Manager" asked beside "Engineering Manager" still widens the second.
     const firing = written.filter((role, i) => {
-      const base = bases[i]!;
-      if (group.excludes?.some((phrase) => base.includes(phrase))) return false;
+      const bases = spelled[i]!;
+      if (group.excludes?.some((phrase) => bases.some((base) => base.includes(phrase)))) return false;
       return (
-        owned.has(base) ||
         ownedLeaders.has(titleKey(role)) ||
-        group.triggers.some((trigger) => matchesTrigger(base, trigger))
+        bases.some((base) => owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger)))
       );
     });
     if (!firing.length) continue;
