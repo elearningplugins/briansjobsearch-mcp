@@ -63,7 +63,8 @@ test("runPlanSearch documents what the background sweep honors", () => {
   );
   assert.ok(result.sweep_filter_contract);
   assert.ok(result.sweep_filter_contract!.applies.roles.includes("Test Engineer"));
-  assert.deepEqual(result.sweep_filter_contract!.not_applied.sort(), ["keywords", "location"]);
+  assert.deepEqual(result.sweep_filter_contract!.not_applied.sort(), ["keywords"]);
+  assert.equal(result.sweep_filter_contract!.applies.location, "Chicago");
   assert.ok(result.guidance.some((g) => /widened broadly/i.test(g)));
 });
 

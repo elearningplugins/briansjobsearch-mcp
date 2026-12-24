@@ -159,7 +159,9 @@ test("narrowing sources narrows the per-leg contract too", () => {
     { roles: ["QA Engineer"], location: "Austin" },
     { roles: ["QA Engineer"], sources: ["greenhouse"] },
   );
-  assert.ok(contract.not_applied.includes("location"));
+  // The sweep keeps jobs in the location's country, so location is applied rather than left to web searches.
+  assert.equal(contract.applies.location, "Austin");
+  assert.ok(!contract.not_applied.includes("location"));
   assert.ok(contract.legs.length > 0);
 });
 
