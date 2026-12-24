@@ -3051,7 +3051,7 @@ export function titleMatches(title: string, roles: string[]): boolean {
   };
   // "Software Engineering Intern" and "Software Engineering Lead" are the role named by its field; a manager or director of it is a different job, asked for by name.
   const fieldForm = EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack);
-  return roles.some((role) => {
+  return roles.flatMap(qaSpellings).some((role) => {
     const written = role.toLowerCase().split(/\s+/).filter(Boolean);
     const meaningful = written.map(trimEdgePunctuation).filter((word) => word && !FILLER_WORDS.has(word));
     // A role of filler words alone keeps them, so it still matches only itself rather than every title.
@@ -3059,6 +3059,13 @@ export function titleMatches(title: string, roles: string[]): boolean {
     if (words.every(hasWord)) return !managesSomethingElse(title, role);
     return fieldForm && words.at(-1) === "engineer" && [...words.slice(0, -1), "engineering"].every(hasWord);
   });
+}
+
+/** A role as written, plus its other spelling of quality assurance: "QA Manager" is posted as "Quality Assurance Manager" and the other way round. */
+function qaSpellings(role: string): string[] {
+  if (/\bqa\b/i.test(role)) return [role, role.replace(/\bqa\b/gi, "Quality Assurance")];
+  if (/\bquality\s+assurance\b/i.test(role)) return [role, role.replace(/\bquality\s+assurance\b/gi, "QA")];
+  return [role];
 }
 
 const EDGE_PUNCTUATION = new Set([",", ";", ":", "(", ")", '"', "'"]);

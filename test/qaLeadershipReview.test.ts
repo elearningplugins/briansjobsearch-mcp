@@ -142,3 +142,19 @@ test("a product manager search keeps to product manager titles, and a product le
   assert.equal(director.includes("Head of Product"), true);
   assert.equal(titleMatches("Senior Product Manager", director), false);
 });
+
+test("QA and Quality Assurance are the same words to the matcher, both ways", () => {
+  const roles = widenRoles(["QA"], "near");
+  for (const title of [
+    "Director, QA",
+    "Quality Assurance Engineer",
+    "Financial Crimes Quality Assurance QA Analyst II",
+    "Training and Quality Assurance Manager",
+  ]) {
+    assert.equal(titleMatches(title, roles), true, title);
+  }
+  assert.equal(titleMatches("Senior QA Manager", ["Quality Assurance Manager"]), true);
+  assert.equal(titleMatches("Quality Assurance Manager", ["QA Manager"]), true);
+  // "Quality" alone is not quality assurance.
+  assert.equal(titleMatches("Quality Manager", ["QA Manager"]), false);
+});
