@@ -239,11 +239,15 @@ test("a deep sweep does not widen titles behind the caller's back", async () => 
   }
 });
 
-test("the server's instructions tell a host the catalog sweep is opt-in and how to start and stop it", async () => {
+test("the server's instructions leave the catalog sweep to the user, start it when asked, and say how to stop it", async () => {
   const { client, close } = await connect();
   try {
     const instructions = client.getInstructions() ?? "";
-    assert.match(instructions, /full catalog sweep is opt-in/i);
+    assert.match(instructions, /full catalog sweep is the user's call/i);
+    assert.match(
+      instructions,
+      /ask for a full sweep, or for every job or as many as possible, call plan_search with full_sweep: true straight away/,
+    );
     assert.match(instructions, /full_sweep: true/);
     assert.match(instructions, /cancel_sweep/);
     assert.match(instructions, /sweep_results/i);
@@ -700,6 +704,56 @@ test("a sweep that finished cleanly stamps nothing on the report", async () => {
       sweep_id: sweep.id,
     });
     assert.doesNotMatch(readFileSync(body.path, "utf8"), /id="coverage"/);
+  } finally {
+    await close();
+  }
+});
+
+/** End-to-end test bug 1: an 11 MB render_report call closed the connection, so a finished sweep renders from its own jobs without the caller resending them. */
+test("render_report with only a sweep_id renders that sweep's jobs at its window", async () => {
+  const { client, close } = await connect();
+  try {
+    const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 168 } as never, async ({ onJob, onLeg }) => {
+      for (let i = 0; i < 3; i++) {
+        onJob({
+          id: `j${i}`,
+          title: `QA Engineer ${i}`,
+          company: "Acme",
+          location: "",
+          remote: false,
+          posted_at: null,
+          freshness_confidence: "low",
+          source: "greenhouse",
+          apply_url: `https://job-boards.greenhouse.io/acme/jobs/${1000 + i}`,
+          snippet: "",
+          salary: null,
+        } as never);
+      }
+      onLeg?.("catalog", "ATS catalog", { state: "complete" });
+      return { boards_read: 1, slice_total: 1 };
+    });
+    for (let i = 0; i < 50 && listSweeps().find((v) => v.id === handle.id)?.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const body = await callJson(client, "render_report", { sweep_id: handle.id, title: "QA", open: false });
+    assert.equal(body.jobs, 3);
+    const html = readFileSync(body.path, "utf8");
+    for (let i = 0; i < 3; i++) assert.match(html, new RegExp(`QA Engineer ${i}`));
+    assert.match(html, /<option value="168" selected/, "opens on the sweep's own week, not 24 hours");
+  } finally {
+    await close();
+  }
+});
+
+test("render_report with neither jobs nor a sweep_id says what it needs", async () => {
+  const { client, close } = await connect();
+  try {
+    const result = (await client.callTool({ name: "render_report", arguments: { open: false } })) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    assert.equal(result.isError, true);
+    assert.match(result.content[0]!.text, /jobs.*sweep_id|sweep_id.*jobs/);
   } finally {
     await close();
   }

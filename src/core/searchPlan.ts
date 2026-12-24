@@ -5,6 +5,15 @@ import type { FindJobsInput } from "./types.js";
 import { catalogSliceRows, UNFILTERED_SLICE_MAX } from "./catalog.js";
 import { normalizeSources } from "./sources.js";
 
+/** The plan's line about its catalog step, which a sweep plan drops because the sweep reads that catalog itself. */
+export const CATALOG_GUIDANCE =
+  "Run the `catalog` slice alongside these searches, not after them: it names board tokens outright, where search only reveals the ones that happen to rank. It is a partial list of employers and says so, which is why the searches still matter.";
+
+/** Where a plan stops, which a sweep plan drops because a sweep is for every job. */
+export function stopGuidance(limit: number): string {
+  return `Stop once you have ${limit} verified postings, or once the priority-1 and priority-2 searches are exhausted. When the user wants as many as possible, keep going past that, raise \`limit\`, and offer a full sweep.`;
+}
+
 /** Precise searches a plan carries: more than a caller will run, and each costs bytes in the reply; one widened role used to plan 624. */
 export const MAX_PLANNED_SEARCHES = 60;
 /** Board-discovery sweeps a plan carries. */
@@ -330,10 +339,11 @@ function buildFullPlan(input: FindJobsInput): SearchPlan {
     })
     .sort((a, b) => a.priority - b.priority);
 
+  const catalog = plannedCatalog(input);
   return {
     searches,
     board_discovery: discoverySweeps(input, freshnessHours),
-    catalog: plannedCatalog(input),
+    catalog,
     next_step: {
       tool: "expand_boards",
       first:
@@ -360,7 +370,7 @@ function buildFullPlan(input: FindJobsInput): SearchPlan {
     },
     guidance: [
       "Run everything in `board_discovery` first and treat them differently from the rest: they are deliberately broad, and their job is to reveal which *companies* are hiring on Greenhouse, Lever, Ashby and the other expandable platforms — not to return good jobs. Judge them by how many distinct boards they surface. Never discard one of their hits for looking stale or off-title; a stale hit is still a board, and expand_boards will read everything that board posted today.",
-      "Run the `catalog` slice alongside these searches, not after them: it names board tokens outright, where search only reveals the ones that happen to rank. It is a partial list of employers and says so, which is why the searches still matter.",
+      ...(catalog ? [CATALOG_GUIDANCE] : []),
       "After running these searches, pass every URL you collected to expand_boards — stale results included. That step is not optional: it is what finds jobs posted today, which no search engine can rank yet. Then verify_jobs, then render_report.",
       "Zoho Recruit is expandable the same way Greenhouse, Lever and Ashby are: any `*.zohorecruit.com` hit (including a stale or closed requisition) is a pointer to the employer Careers portal. Pass it to expand_boards — do not stop at the single posting Google ranked, and do not rely on title-only `site:zohorecruit.com` for same-day roles. Prefer `site:{subdomain}.zohorecruit.com` once you have a portal pointer; use industry-copy sweeps on `site:zohorecruit.com` when the employer is still unknown.",
       `Run these searches with your own web search tool, highest priority first, one per ATS platform, targeting the last ${freshnessHours} hours.`,
@@ -373,7 +383,7 @@ function buildFullPlan(input: FindJobsInput): SearchPlan {
       "Deduplicate on the apply URL first, then on company plus title.",
       "Only trust a posted date you read from the posting itself. If you cannot establish one, say the date is unknown rather than implying the job is fresh.",
       'Never try to *constrain* the search by date — that is different from asking it to report ages. Recency operators are unreliable or ignored: the literal phrase "posted in the past 24 hours" acts as a relevance constraint and made results markedly older, the current year is inert for job postings, and negative terms, `after:` and `inurl:` are frequently dropped. Ask for ages, filter them yourself, and enforce every exclusion on the results rather than in the query.',
-      `Stop once you have ${input.limit ?? 25} verified postings, or once the priority-1 and priority-2 searches are exhausted.`,
+      stopGuidance(input.limit ?? 25),
     ],
   };
 }

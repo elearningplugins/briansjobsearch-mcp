@@ -213,7 +213,7 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     keyless: true,
     perPosting: true,
     date: "datePosted (posting page)",
-    precision: "time",
+    precision: "day",
     pay: null,
     remote: null,
     notes: "The reader checks each posting page for a structured publication date.",
