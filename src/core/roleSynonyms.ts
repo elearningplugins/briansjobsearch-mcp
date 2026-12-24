@@ -54,6 +54,8 @@ interface SynonymGroup {
   leaders?: string[];
   /** Leadership titles that reach outside software, emitted only at broad breadth. */
   broadLeaders?: string[];
+  /** Whether "manager" in a role means leading people here, as in "QA Manager"; a Product Manager leads no one. */
+  managerLeads?: boolean;
 }
 
 const GROUPS: SynonymGroup[] = [
@@ -90,6 +92,7 @@ const GROUPS: SynonymGroup[] = [
     ],
     // "Quality Manager" and "Test Manager" are as often a plant's or a lab's as software's.
     broadLeaders: ["Quality Manager", "Test Manager", "Director of Quality", "Head of Quality", "VP of Quality"],
+    managerLeads: true,
   },
   {
     triggers: ["product manager", "product owner", "product lead", "pm"],
@@ -100,8 +103,8 @@ const GROUPS: SynonymGroup[] = [
       "Product Lead",
       "Technical Product Manager",
       "Group Product Manager",
-      "Director of Product",
     ],
+    leaders: ["Director of Product", "Head of Product", "VP of Product", "Director of Product Management"],
   },
   {
     triggers: ["software engineer", "developer", "swe", "programmer", "mobile engineer", "ios", "android"],
@@ -610,19 +613,22 @@ function matchesTrigger(base: string, trigger: string): boolean {
  */
 export type RoleBreadth = "near" | "broad";
 
-/** Words that make a role a leadership one; "lead" is left out, because a QA Lead is as often a senior engineer. */
-const LEADS_PEOPLE = /\b(?:manager|director|head|vp|vice president|chief)\b/i;
+/** Words that make a role a leadership one; "lead" is left out, because a QA Lead is as often a senior engineer, and "manager" counts only where a group says so. */
+const LEADS_PEOPLE = /\b(?:director|head|vp|vice president|chief)\b/i;
+const MANAGER = /\bmanager\b/i;
 const LEAD = /\b(?:lead|leader)\b/i;
 
-/** What two titles share when they name the same search: base titles for most, the whole title for a leadership one, whose seniority words are the job. */
+/** Words that change only a job's level; director, head, VP and lead name a different job and stay. */
+const LEVEL_ONLY = new Set(SENIORITY.filter((word) => !["director", "head", "vp", "lead"].includes(word)));
+
+/** What two titles share when they name the same search: "Senior Product Manager" folds into "Product Manager", while "Director of QA" and "Head of QA" stay apart. */
 function titleKey(title: string): string {
-  return LEADS_PEOPLE.test(title)
-    ? title
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-    : baseTitle(title);
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((word) => word && !LEVEL_ONLY.has(word))
+    .join(" ");
 }
 
 export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
@@ -645,16 +651,25 @@ export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): 
     // breadth: asking for "Release Engineer" must still reach its own group, or
     // a title the table can emit widens to nothing when asked back.
     const owned = new Set([...group.titles, ...(group.broad ?? [])].map(baseTitle));
+    const ownedLeaders = new Set([...(group.leaders ?? []), ...(group.broadLeaders ?? [])].map(titleKey));
     // Excludes veto only the role holding the phrase, so "Quality Engineering Manager" asked beside "Engineering Manager" still widens the second.
     const firing = written.filter((role, i) => {
       const base = bases[i]!;
       if (group.excludes?.some((phrase) => base.includes(phrase))) return false;
-      return owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger));
+      return (
+        owned.has(base) ||
+        ownedLeaders.has(titleKey(role)) ||
+        group.triggers.some((trigger) => matchesTrigger(base, trigger))
+      );
     });
     if (!firing.length) continue;
     // A group with leadership titles gives them to a role that leads people, and its other titles to every other role; a lead gets both.
-    const leaders = group.leaders ? firing.filter((role) => LEADS_PEOPLE.test(role) || LEAD.test(role)) : [];
-    const contributors = group.leaders ? firing.filter((role) => !LEADS_PEOPLE.test(role)) : firing;
+    const leads = (role: string) => LEADS_PEOPLE.test(role) || (group.managerLeads === true && MANAGER.test(role));
+    // A lead is read both ways only where a manager leads people, as a QA Lead is as often a senior engineer as a manager.
+    const leaders = group.leaders
+      ? firing.filter((role) => leads(role) || (group.managerLeads === true && LEAD.test(role)))
+      : [];
+    const contributors = group.leaders ? firing.filter((role) => !leads(role)) : firing;
     const titles = [
       ...(contributors.length ? group.titles : []),
       ...(contributors.length && breadth === "broad" ? (group.broad ?? []) : []),

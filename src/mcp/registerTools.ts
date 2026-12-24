@@ -8,7 +8,7 @@ import { runPlanSearch } from "../core/planSearchRun.js";
 import { createSweepRunner } from "../core/sweepRunner.js";
 import { normalizeRoles } from "../core/normalize.js";
 import { verifyJobs, MAX_VERIFY_URLS } from "../core/verifyJobs.js";
-import { BOARD_SOURCES, expandBoards } from "../core/expandBoards.js";
+import { BOARD_SOURCES, expandBoardsWithBudget } from "../core/expandBoards.js";
 import {
   catalogBoards,
   catalogIndustries,
@@ -810,7 +810,7 @@ export function registerTools(server: McpServer): void {
       }),
     },
     async (args, ctx) =>
-      guarded("expand_boards", ctx, () => expandBoards(args), {
+      guarded("expand_boards", ctx, () => expandBoardsWithBudget(args), {
         signal: true,
         structured: true,
         progress: { start: "Reading ATS boards…", done: "Board expansion complete." },
