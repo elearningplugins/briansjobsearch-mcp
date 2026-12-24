@@ -69,7 +69,6 @@ body:
     attributes:
       label: Your assistant's diagnostic report
       description: Optional, but it's the most useful part. Paste the report from step 1.
-      render: markdown
   - type: textarea
     id: examples
     attributes:

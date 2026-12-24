@@ -8,7 +8,7 @@ body:
       value: |
         Before filing, try the [Install](https://github.com/elearningplugins/briansjobsearch-mcp#install) and [Check the connection](https://github.com/elearningplugins/briansjobsearch-mcp#check-the-connection) steps in the README. Two common fixes:
 
-        - Use the **absolute path** to `dist/src/mcp/index.js` in your app's config, and restart the app after editing it.
+        - If you cloned the repository, use the **absolute path** to `dist/src/mcp/index.js` in your app's config, and restart the app after editing it.
         - If the app can't find `node`, set `command` to the path that `node -p "process.execPath"` prints.
   - type: dropdown
     id: host

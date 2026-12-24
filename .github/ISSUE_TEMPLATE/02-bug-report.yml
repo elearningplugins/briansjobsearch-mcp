@@ -23,7 +23,6 @@ body:
     attributes:
       label: Your assistant's report
       description: Optional. Paste the report from the prompt above.
-      render: markdown
   - type: textarea
     id: errors
     attributes:
