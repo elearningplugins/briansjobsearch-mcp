@@ -910,6 +910,8 @@ function placeOnly(parsed: ParsedLocation): string {
   if (parsed.city || parsed.region) {
     return [parsed.city, parsed.country === "United States" ? parsed.region : null].filter(Boolean).join(", ");
   }
+  // A part that is only the country adds nothing before it, so "Poland | Remote" shows "Poland", not "Poland, Poland".
+  if (parsed.country && parsed.display === parsed.country) return "";
   return parsed.display;
 }
 
@@ -1173,6 +1175,9 @@ export function locationLabel(raw: string | null | undefined, jobIsRemote = fals
 /** How a posting's stated place sits against the one a search asked for. */
 export type LocationFit = "match" | "possible" | "elsewhere" | "abroad";
 
+/** Canadian province and territory codes, which settle a trailing "CA" as Canada ("Calgary, AB, CA"). */
+const CA_PROVINCES = new Set(["ab", "bc", "mb", "nb", "nl", "ns", "nt", "nu", "on", "pe", "qc", "sk", "yt"]);
+
 /** Whether the text itself names the country it parsed to, or a lone city makes it certain, so a guess from "London, ON" never counts as abroad. */
 function countryIsSure(parsed: ParsedLocation): boolean {
   if (!parsed.country) return false;
@@ -1183,8 +1188,10 @@ function countryIsSure(parsed: ParsedLocation): boolean {
   const stateCodeOnly = naming.every(
     (part) => part.length === 2 && part === part.toUpperCase() && US_STATES.has(part.toLowerCase()),
   );
-  if (naming.length && stateCodeOnly)
+  if (naming.length && stateCodeOnly) {
+    if (parsed.country === "Canada" && CA_PROVINCES.has(parsed.region.toLowerCase())) return true;
     return parts.some((part) => CITY_COUNTRIES.get(part.toLowerCase()) === parsed.country);
+  }
   return naming.length > 0;
 }
 
@@ -1250,7 +1257,9 @@ export function locationJudge(
       .split(MULTI_LOC_SPLIT)
       .map((part) => part.trim())
       .filter(Boolean);
-    const listed = parts.length > 1 ? parts : [raw];
+    // A part that says only "Remote" belongs to the places beside it, so "Poland | Remote" is Poland, worked remotely.
+    const placed = parts.filter((part) => !isRemoteOnly(parseLocationSegment(part)));
+    const listed = parts.length > 1 ? (placed.length ? placed : parts) : [raw];
     return places
       .flatMap((place) => listed.map((part) => judgeOne(place, part, remote)))
       .sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!;

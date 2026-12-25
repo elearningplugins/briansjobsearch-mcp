@@ -341,3 +341,13 @@ test("a state code with no city to back a foreign reading is never surely abroad
     assert.equal(judge(raw, false), "abroad", raw);
   }
 });
+
+/** Review of the end-to-end fixes: a province code before "CA", and a remote part beside a country, let Canadian and Polish jobs into US sweeps. */
+test("a province before CA is Canada, and a remote part takes the country beside it", () => {
+  const judge = locationJudge("US")!;
+  for (const raw of ["Calgary, AB, CA", "Halifax, NS, CA", "Regina, SK, CA", "Poland | Remote", "Remote | Poland"]) {
+    assert.equal(judge(raw, false), "abroad", raw);
+  }
+  assert.equal(judge("Remote | Austin, TX", true), "match");
+  assert.equal(parseLocation("Poland | Remote").display, "Poland");
+});
