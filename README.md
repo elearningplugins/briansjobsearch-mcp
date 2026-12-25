@@ -304,8 +304,9 @@ supported platform and in every industry, **and starts network activity**.
 - `catalog_include_unclassified: false` keeps employers whose country is recorded. Leave it out to also
   read boards with no recorded country, which finds more but can take several times as long.
 - Set `freshness_hours` to `168` for seven days.
-- `catalog_country` is where the employer is; a job's location is separate. Confirm each job's location
-  and eligibility.
+- `catalog_country` picks employers by where they are. The sweep also leaves out jobs stated to be in
+  another country than `location`, or than `catalog_country` when no `location` is given. A job with no
+  location, or remote with no country, is kept, so confirm each job's location and eligibility.
 - Call it first without `full_sweep` to see how many boards it would read.
 
 To finish sooner, narrow the slice to one platform and one industry:
@@ -333,8 +334,9 @@ To finish sooner, narrow the slice to one platform and one industry:
   also match SDET and Test Engineer; `role_breadth: "near"` leaves out hardware test roles.
   Review adjacent matches for relevance.
 - Read `sweep_filter_contract.legs` for the filters each source uses. Keywords and seniority
-  guide web searches. The catalog does not enforce a job location. Wellfound can use a
-  location term. Recheck location and eligibility before recommending a job.
+  guide web searches. Every leg leaves out jobs stated to be in another country, but a city or
+  state is not enforced. Wellfound can use a location term. Recheck location and eligibility
+  before recommending a job.
 - A successful start returns `sweep_id`. If `sweep_status` is `"rejected"`, the plan is still
   usable. Read `sweep_rejection_reason` and any `active_sweeps` before trying again.
 - When the plan would exceed `BJS_MAX_TOOL_RESULT_BYTES`, the lowest-priority searches are left

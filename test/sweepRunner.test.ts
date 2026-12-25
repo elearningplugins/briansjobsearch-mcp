@@ -125,3 +125,96 @@ test("no such warning when the caller named no sources at all", async (t) => {
   await runner({ onJob: () => {}, onProgress: () => {}, onWarning: (w) => warnings.push(w) });
   assert.equal(/No cross-company index covers/.test(warnings.join(" ")), false);
 });
+
+/** End-to-end test 2026-12-24, bug 2: a US sweep's report opened with Bengaluru, Gurgaon, Pune and Vietnam. */
+test("a sweep with a country or location leaves out jobs stated to be in another country", async () => {
+  const job = (id: string, location: string, remote = false) => ({
+    id,
+    title: "Software Engineer",
+    company: "Acme",
+    location,
+    remote,
+    posted_at: null,
+    freshness_confidence: "low",
+    source: "greenhouse",
+    apply_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+    snippet: "",
+    salary: null,
+  });
+  const emitted = [
+    job("1", "Bengaluru, Karnataka, India"),
+    job("2", "Austin, TX"),
+    job("3", ""),
+    job("4", "Remote - Vietnam", true),
+    job("5", "Remote", true),
+    job("6", "New York, NY, United States"),
+  ];
+  for (const scope of [{ country: "united states" }, { location: "United States" }]) {
+    const kept: string[] = [];
+    const warnings: string[] = [];
+    const runner = createSweepRunner(
+      { roles: ["Software Engineer"], sources: ["greenhouse"], ...scope },
+      {
+        sweep: (async (_input: unknown, _catalog: unknown, deps: { onJob: (j: unknown) => void }) => {
+          for (const j of emitted) deps.onJob(j);
+          return { jobs: emitted, meta: { boards_read: 1, slice_total: 1, exhausted: true } };
+        }) as never,
+      },
+    );
+    await runner({ onJob: (j) => kept.push(j.id), onProgress: () => {}, onWarning: (w) => warnings.push(w) });
+    assert.deepEqual(kept, ["2", "3", "5", "6"], JSON.stringify(scope));
+    assert.ok(
+      warnings.some((w) => /Left out 2 job\(s\) stated to be in another country/.test(w)),
+      warnings.join("\n"),
+    );
+  }
+});
+
+/** Review of the end-to-end fixes: "Remote" or "Remote, US" as the location let Bangalore through, and real US places read as Israel or Morocco were dropped. */
+test("a remote location still filters by country, and US places with odd shapes stay", async () => {
+  const job = (id: string, location: string, remote = false) => ({
+    id,
+    title: "Software Engineer",
+    company: "Acme",
+    location,
+    remote,
+    posted_at: null,
+    freshness_confidence: "low",
+    source: "greenhouse",
+    apply_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+    snippet: "",
+    salary: null,
+  });
+  const emitted = [
+    job("1", "Bangalore, India"),
+    job("2", "Remote - India", true),
+    job("3", "Chicago, Chicago, IL"),
+    job("4", "US, Boston, MA"),
+    job("5", "Remote (United States | Canada)", true),
+    job("6", "Remote", true),
+  ];
+  for (const scope of [
+    { country: "US", location: "Remote" },
+    { country: "US", location: "Remote, US" },
+    { location: "Remote, US" },
+  ]) {
+    const kept: string[] = [];
+    const runner = createSweepRunner(
+      { roles: ["Software Engineer"], sources: ["greenhouse"], ...scope },
+      {
+        sweep: (async (_input: unknown, _catalog: unknown, deps: { onJob: (j: unknown) => void }) => {
+          for (const j of emitted) deps.onJob(j);
+          return { jobs: emitted, meta: { boards_read: 1, slice_total: 1, exhausted: true } };
+        }) as never,
+      },
+    );
+    await runner({ onJob: (j) => kept.push(j.id), onProgress: () => {}, onWarning: () => {} });
+    assert.deepEqual(kept, ["3", "4", "5", "6"], JSON.stringify(scope));
+  }
+});
+
+test("the filter contract says a sweep applies its location as a country", () => {
+  const sweep = sweepInputFromFindJobs({ roles: ["QA"], location: "United States" });
+  assert.equal(sweep.filter_contract!.not_applied.includes("location"), false);
+  assert.equal(sweep.filter_contract!.applies.location, "United States");
+});

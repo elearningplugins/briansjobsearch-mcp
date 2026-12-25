@@ -8,6 +8,7 @@ import {
   classifyWorkplace,
   countryFromAlpha2,
   remoteForWorkplace,
+  locationJudge,
 } from "../src/core/location.js";
 
 /**
@@ -301,4 +302,52 @@ test("optional office visits and onboarding preserve remote wording", () => {
   assert.equal(classifyWorkplace(null, "Hybrid Remote with optional onsite onboarding"), "hybrid");
   assert.equal(classifyWorkplace("TELECOMMUTE", "On-site onboarding"), "remote");
   assert.equal(classifyWorkplace("OnSite", "Remote with optional onsite attendance"), "onsite");
+});
+
+/** Review of the end-to-end fixes: a state code after a US city read as Israel or Morocco, and alternatives in parentheses read as one place. */
+test("three-part US locations and parenthesised alternatives keep their country", () => {
+  assert.equal(parseLocation("Chicago, Chicago, IL").country, "United States");
+  assert.equal(parseLocation("Chicago, Chicago, IL").region, "IL");
+  assert.equal(parseLocation("Springfield, Springfield, IL").country, "United States");
+  assert.equal(parseLocation("US, Boston, MA").country, "United States");
+  assert.equal(parseLocation("US, Boston, MA").city, "Boston");
+  assert.equal(parseLocation("US, Boston, MA").region, "MA");
+  assert.equal(parseLocation("Tel Aviv, Tel Aviv, IL").country, "Israel");
+  assert.equal(parseLocation("Remote (United States | Canada)").country, null);
+  assert.equal(parseLocation("Remote (United States | Canada)").remote, true);
+});
+
+test("a remote search that names a country judges by that country", () => {
+  const judge = locationJudge("Remote, US");
+  assert.ok(judge);
+  assert.equal(judge("Remote - India", true), "abroad");
+  assert.equal(judge("Austin, TX", false), "match");
+  assert.equal(judge("Remote (United States | Canada)", true), "match");
+  assert.equal(locationJudge("Remote"), null);
+});
+
+test("a state code with no city to back a foreign reading is never surely abroad", () => {
+  const judge = locationJudge("US")!;
+  for (const raw of [
+    "Springfield, Sangamon, IL",
+    "Peoria, Peoria County, IL",
+    "Wilmington, New Castle, DE",
+    "Boise, Ada, ID",
+    "Remote, USA | Remote, Canada",
+  ]) {
+    assert.notEqual(judge(raw, false), "abroad", raw);
+  }
+  for (const raw of ["Tel Aviv, Tel Aviv, IL", "Berlin, DE", "Pune, IN", "Remote (India)", "Toronto, ON, Canada"]) {
+    assert.equal(judge(raw, false), "abroad", raw);
+  }
+});
+
+/** Review of the end-to-end fixes: a province code before "CA", and a remote part beside a country, let Canadian and Polish jobs into US sweeps. */
+test("a province before CA is Canada, and a remote part takes the country beside it", () => {
+  const judge = locationJudge("US")!;
+  for (const raw of ["Calgary, AB, CA", "Halifax, NS, CA", "Regina, SK, CA", "Poland | Remote", "Remote | Poland"]) {
+    assert.equal(judge(raw, false), "abroad", raw);
+  }
+  assert.equal(judge("Remote | Austin, TX", true), "match");
+  assert.equal(parseLocation("Poland | Remote").display, "Poland");
 });

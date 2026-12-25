@@ -32,6 +32,8 @@ export interface SweepFilterContract {
     sources: string[] | null;
     catalog_country: string | null;
     catalog_industry: string | null;
+    /** The place jobs are kept for: a job stated to be in another country is left out. */
+    location: string | null;
     remote: boolean | null;
     exclude: string[] | null;
   };
@@ -59,7 +61,7 @@ export function legFilterContracts(sources?: string[]): LegFilterContract[] {
 export function buildSweepFilterContract(input: FindJobsInput, sweep: CatalogSweepInput): SweepFilterContract {
   const notApplied: string[] = [];
   if (input.keywords?.length) notApplied.push("keywords");
-  if (input.location?.trim()) notApplied.push("location");
+
   if (input.seniority?.trim()) notApplied.push("seniority");
 
   return {
@@ -70,6 +72,7 @@ export function buildSweepFilterContract(input: FindJobsInput, sweep: CatalogSwe
       sources: sweep.sources?.length ? sweep.sources : null,
       catalog_country: sweep.country ?? null,
       catalog_industry: sweep.industry ?? null,
+      location: input.location?.trim() || null,
       remote: input.remote ?? null,
       exclude: input.exclude?.length ? input.exclude : null,
     },
@@ -80,7 +83,8 @@ export function buildSweepFilterContract(input: FindJobsInput, sweep: CatalogSwe
       (sweep.role_breadth === "near"
         ? "Titles are widened to near titles only (QA also matches SDET and Quality Assurance Engineer, not hardware test roles). "
         : "Titles are widened broadly (QA also matches SDET, Test Engineer, Quality Engineer, Software Engineer in Test, etc.). ") +
-      "Use the web-search queries from plan_search for keyword, location, or seniority refinements. " +
+      "Jobs stated to be in another country than `location`, or than `catalog_country` when no location is given, are left out; jobs with no location stay. " +
+      "Use the web-search queries from plan_search for keyword, city, or seniority refinements. " +
       "`legs` says which filters each leg applied to its own results, because they differ — the Wellfound " +
       "browse leg uses a location term, and the catalog slices by country instead.",
   };

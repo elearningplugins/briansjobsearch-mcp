@@ -11,6 +11,7 @@ import { normalizeRoles } from "./normalize.js";
 import { allDefaultSources } from "./sources.js";
 import { startSweep, type SweepHandle, type SweepRunner } from "./sweepJobs.js";
 import { withAbortSignal } from "./deadline.js";
+import { locationJudge } from "./location.js";
 import type { FindJobsInput } from "./types.js";
 
 export interface SweepRunnerDeps {
@@ -33,8 +34,24 @@ export interface SweepRunnerDeps {
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
 export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDeps = {}): SweepRunner {
-  return async ({ onJob, onRevise, onProgress, onWarning, onLeg, signal }) => {
+  return async ({ onJob: publish, onRevise, onProgress, onWarning, onLeg, signal }) => {
     if (signal?.aborted) throw signal.reason;
+    // The place asked for, or the catalog's country, filters jobs too: picking employers by country still returned their jobs abroad. Only a job surely stated to be in another country is left out; one with no location, or remote anywhere, stays.
+    // A location that names no place, such as "Remote", falls back to the country.
+    const judgedBy = [input.location?.trim(), input.country?.trim()].find((place) => place && locationJudge(place));
+    const judge = locationJudge(judgedBy);
+    let abroad = 0;
+    const onJob: typeof publish = (job) => {
+      if (judge?.(job.location, job.remote) === "abroad") abroad++;
+      else publish(job);
+    };
+    const reportAbroad = () => {
+      if (abroad) {
+        onWarning?.(
+          `Left out ${abroad} job(s) stated to be in another country than "${judgedBy}". Jobs with no location, or remote anywhere, are kept.`,
+        );
+      }
+    };
     // Kept so a leg that dies late reports the coverage it did reach; returning zeroes made the store overwrite real progress with them.
     let reached = { boards_read: 0, slice_total: 0 };
     const trackProgress: typeof onProgress = (progress) => {
@@ -238,6 +255,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
         `The catalog leg failed after reading ${reached.boards_read} of ${reached.slice_total} boards: ${String(error)}. ` +
           "The jobs already found stand; the boards it had not yet reached went unread.",
       );
+      reportAbroad();
       return reached;
     }
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
@@ -266,6 +284,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       rate_limited: throttled > 0,
       ...(detail ? { detail } : {}),
     });
+    reportAbroad();
     return {
       boards_read: result.meta.boards_read,
       slice_total: result.meta.slice_total,

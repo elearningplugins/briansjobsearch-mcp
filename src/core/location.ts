@@ -867,9 +867,9 @@ export function remoteForWorkplace(workplace: Workplace | null | undefined, fall
 
 /** Values that name no place at all. */
 const NON_PLACES = /^(worldwide|global|multiple locations?|\d+\s+locations?|various|flexible|n\/?a|tbd|-)$/i;
-/** Several offices in one string — semicolons or "or" between alternatives. */
+/** Several offices in one string — semicolons, "or" or a spaced pipe between alternatives. */
 // Read on text whose spaces are squeezed (see squeezed); a pattern that starts with \s* or \s+ is slow on a long run of spaces.
-const MULTI_LOC_SPLIT = / ?; ?| or /i;
+const MULTI_LOC_SPLIT = / ?; ?| or | \| /i;
 
 /** A location with every run of whitespace made one space and cut to a sane length, so no pattern here can be slowed by a crafted string; a place in parentheses is read as one more part ("Remote (Canada)" as "Remote, Canada"). */
 function squeezed(raw: string): string {
@@ -879,7 +879,8 @@ function squeezed(raw: string): string {
       .replace(/\s+/g, " ")
       // How the job is worked is not a place ("Austin, TX (Hybrid)"); remote words stay, since a part saying only that reads as remote.
       .replace(/ ?\((?:hybrid|on-?site|in[- ]office|office|in[- ]person)\)/gi, "")
-      .replace(/ ?\(([^()]*)\)/g, ", $1")
+      // Alternatives inside parentheses are separate places: "Remote (United States | Canada)".
+      .replace(/ ?\(([^()]*)\)/g, (_m, inner: string) => `, ${inner.replace(/ ?\| ?/g, "; ")}`)
   );
 }
 
@@ -909,6 +910,8 @@ function placeOnly(parsed: ParsedLocation): string {
   if (parsed.city || parsed.region) {
     return [parsed.city, parsed.country === "United States" ? parsed.region : null].filter(Boolean).join(", ");
   }
+  // A part that is only the country adds nothing before it, so "Poland | Remote" shows "Poland", not "Poland, Poland".
+  if (parsed.country && parsed.display === parsed.country) return "";
   return parsed.display;
 }
 
@@ -1006,6 +1009,7 @@ function parseLocationSegment(original: string): ParsedLocation {
   let country: string | null = null;
   let region: string | null = null;
   let city: string | null = null;
+  let usStateTail = false;
 
   // A two-letter code can be both a state and a country — CA is California and
   // Canada, IN is Indiana and India, DE is Delaware and Germany. Shape decides:
@@ -1026,7 +1030,24 @@ function parseLocationSegment(original: string): ParsedLocation {
     const looksIsoCode = raw.length === 2 && raw === last && parts.slice(0, -1).some((part) => /[A-Z]/.test(part));
     // A known city settles a code too: "Pune, IN" is India, while "Indianapolis, IN" stays Indiana.
     const confirmedNamedCountry = Boolean(cityCountry) && cityCountry === namedCountry;
-    const ambiguous = parts.length === 2 && US_STATES.has(last) && !looksIsoCode && !confirmedNamedCountry;
+    // "Chicago, Chicago, IL" and "US, Boston, MA" end on a state: a US city, a repeated city-and-county or a leading US says so, while "Tel Aviv, Tel Aviv, IL" stays Israel.
+    const cityOf = (part: string) => CITY_COUNTRIES.get((CITY_ALIASES.get(part.toLowerCase()) ?? part).toLowerCase());
+    usStateTail =
+      parts.length >= 3 &&
+      raw.length === 2 &&
+      raw === raw.toUpperCase() &&
+      US_STATES.has(last) &&
+      !parts.slice(0, -1).some((part) => cityOf(part) && cityOf(part) !== "United States") &&
+      parts
+        .slice(0, -1)
+        .some(
+          (part, i) =>
+            cityOf(part) === "United States" ||
+            COUNTRIES.get(part.toLowerCase()) === "United States" ||
+            part.toLowerCase() === parts[i + 1]?.toLowerCase(),
+        );
+    const ambiguous =
+      (parts.length === 2 && US_STATES.has(last) && !looksIsoCode && !confirmedNamedCountry) || usStateTail;
     if (namedCountry && !ambiguous) {
       country = namedCountry;
       parts.pop();
@@ -1061,7 +1082,9 @@ function parseLocationSegment(original: string): ParsedLocation {
       countryFirst = true;
     }
   }
-  if (countryFirst && parts.length > 1) {
+  if (countryFirst && country === "United States" && parts.length > 1 && US_STATES.has(parts.at(-1)!.toLowerCase())) {
+    region = US_STATES.get(parts.pop()!.toLowerCase())!;
+  } else if (countryFirst && parts.length > 1) {
     const head = parts.shift()!;
     region =
       country === "United States" && US_STATES.has(head.toLowerCase())
@@ -1073,7 +1096,7 @@ function parseLocationSegment(original: string): ParsedLocation {
     if (country === "United States" && US_STATES.has(mid)) {
       region = US_STATES.get(mid)!;
       parts.pop();
-    } else if (!country && US_STATES.has(mid) && parts.length === 2) {
+    } else if (!country && US_STATES.has(mid) && (parts.length === 2 || usStateTail)) {
       // "Austin, TX" with no country: American convention, and the state is the tell.
       region = US_STATES.get(mid)!;
       country = "United States";
@@ -1152,13 +1175,24 @@ export function locationLabel(raw: string | null | undefined, jobIsRemote = fals
 /** How a posting's stated place sits against the one a search asked for. */
 export type LocationFit = "match" | "possible" | "elsewhere" | "abroad";
 
+/** Canadian province and territory codes, which settle a trailing "CA" as Canada ("Calgary, AB, CA"). */
+const CA_PROVINCES = new Set(["ab", "bc", "mb", "nb", "nl", "ns", "nt", "nu", "on", "pe", "qc", "sk", "yt"]);
+
 /** Whether the text itself names the country it parsed to, or a lone city makes it certain, so a guess from "London, ON" never counts as abroad. */
 function countryIsSure(parsed: ParsedLocation): boolean {
   if (!parsed.country) return false;
   if (parsed.country === "United States" || !parsed.region) return true;
-  return parsed.raw
-    .split(/[,;|/·]|\s[-–—]\s/)
-    .some((part) => COUNTRIES.get(part.trim().toLowerCase()) === parsed.country);
+  const parts = parsed.raw.split(/[,;|/·]|\s[-–—]\s/).map((part) => part.trim());
+  const naming = parts.filter((part) => COUNTRIES.get(part.toLowerCase()) === parsed.country);
+  // An upper-case code that is also a state ("Springfield, Sangamon, IL") is sure only when a known city backs the country up.
+  const stateCodeOnly = naming.every(
+    (part) => part.length === 2 && part === part.toUpperCase() && US_STATES.has(part.toLowerCase()),
+  );
+  if (naming.length && stateCodeOnly) {
+    if (parsed.country === "Canada" && CA_PROVINCES.has(parsed.region.toLowerCase())) return true;
+    return parts.some((part) => CITY_COUNTRIES.get(part.toLowerCase()) === parsed.country);
+  }
+  return naming.length > 0;
 }
 
 /** Judges postings against a requested place, or returns null when the request names no place to judge by. */
@@ -1185,6 +1219,10 @@ export function locationJudge(
       const country = state ? "United States" : (COUNTRIES.get(key) ?? null);
       const parsed = parseLocationSegment(part);
       if (state || country) return { state, city: null, country, countryStated: true, wholeCountry: !state };
+      // "Remote, US" names a country to judge by; "Remote" alone names none.
+      if (!parsed.city && parsed.country) {
+        return { state: null, city: null, country: parsed.country, countryStated: true, wholeCountry: true };
+      }
       if (isRemoteOnly(parsed) || !parsed.city) return null;
       const countryStated = parsed.region !== null || part.includes(",");
       return { state: null, city: parsed.city, country: parsed.country, countryStated, wholeCountry: false };
@@ -1219,7 +1257,9 @@ export function locationJudge(
       .split(MULTI_LOC_SPLIT)
       .map((part) => part.trim())
       .filter(Boolean);
-    const listed = parts.length > 1 ? parts : [raw];
+    // A part that says only "Remote" belongs to the places beside it, so "Poland | Remote" is Poland, worked remotely.
+    const placed = parts.filter((part) => !isRemoteOnly(parseLocationSegment(part)));
+    const listed = parts.length > 1 ? (placed.length ? placed : parts) : [raw];
     return places
       .flatMap((place) => listed.map((part) => judgeOne(place, part, remote)))
       .sort((a, b) => order.indexOf(a) - order.indexOf(b))[0]!;
