@@ -2,6 +2,7 @@ import { buildSearchPlan, CATALOG_GUIDANCE, stopGuidance, type SearchPlan } from
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { adjacentRoles } from "./roleSynonyms.js";
 import { normalizeRoles } from "./normalize.js";
+import { rolePlaceNotes } from "./expandBoards.js";
 import { resolveSources } from "./queries.js";
 import { selectRoutes, sourceSelectionWarnings } from "./routeRegistry.js";
 import { normalizeSources } from "./sources.js";
@@ -57,7 +58,10 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   // Resolved once, as find_jobs does, so the plan, the preview and the sweep all read the same runnable list and a typo never runs as an empty sweep.
   const named = normalizeSources(input.sources);
   const resolved = resolveSources(named);
-  const sourceNotes = named ? sourceSelectionWarnings(named, resolved, selectRoutes(named)) : [];
+  const sourceNotes = [
+    ...rolePlaceNotes(normalizeRoles(input.roles)),
+    ...(named ? sourceSelectionWarnings(named, resolved, selectRoutes(named)) : []),
+  ];
   const normalized = { ...input, roles, ...(named ? { sources: resolved.map((s) => s.slug) } : {}) };
   if (named && !resolved.length) {
     // Planned from the names as given, so nothing searchable plans no searches rather than falling back to every platform.

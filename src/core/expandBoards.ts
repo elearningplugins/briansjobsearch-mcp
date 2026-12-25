@@ -3050,6 +3050,18 @@ export function embeddedBoardCompanies(urls: string[]): string[] {
   return [...out];
 }
 
+/** Brazilian and US state codes, which job boards append to a city as "Salvador/BA" or "Austin/TX"; RN is left out because in a title it is a registered nurse. */
+const STATE_CODES =
+  "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RS RO RR SC SP SE TO AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MI MN MO NE NV NH NJ NM NY NC ND OH OK OR RI SD TN TX UT VT VA WA WV WI WY".split(
+    " ",
+  );
+
+/** A title whose last part, after a dash, bar or comma, is a capitalised place name, a slash and a state code. */
+const PLACE_STATE_SUFFIX = new RegExp(
+  `(\\s[-\u2013\u2014|,]\\s*[^-\u2013\u2014|,/]*\\p{Lu}\\p{Ll}{2,})\\s*/\\s*(?:${STATE_CODES.join("|")})\\s*$`,
+  "u",
+);
+
 /**
  * Whole words, not substrings.
  *
@@ -3071,8 +3083,8 @@ export function embeddedBoardCompanies(urls: string[]): string[] {
  */
 export function titleMatches(title: string, roles: string[]): boolean {
   if (!roles.length) return true;
-  // Both sides are compared in one spelling, so "Sr. ML Engineer" and "Senior Machine Learning Engineer" read alike.
-  const haystack = normalizeTitle(title, true);
+  // Both sides are compared in one spelling, so "Sr. ML Engineer" and "Senior Machine Learning Engineer" read alike; a trailing "Place/XX" state code is a location, so "Salvador/BA" is not a business analyst.
+  const haystack = normalizeTitle(title.replace(PLACE_STATE_SUFFIX, "$1"), true);
   const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
   const titleWordSet = new Set(titleWords);
   // Two title words written together, so a search for "datascientist" finds "Data Scientist", as AugLy's split and merge perturbations show people type.
@@ -3112,14 +3124,20 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const fieldForm =
     EARLY_CAREER.test(haystack) ||
     (EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack));
+  // A sales engineer is presales work whatever else the title names, so a search for another kind of engineer does not find one, unless a slash or pipe names a second job beside it ("Solutions Architect / Sales Engineer").
+  const salesEngineer = title
+    .split(/\s*\|\s*|\s+\/\s*|\s*\/\s+/)
+    .filter((part) => part.trim())
+    .every((part) => /\bsales engineer/.test(normalizeTitle(part, true)));
   return roles.flatMap(spellingsOf).some((role) => {
+    if (salesEngineer && /\w+ engineer/.test(role) && !/\b(?:pre)?sales?\b/.test(role)) return false;
     const written = role.split(/\s+/).filter(Boolean);
     const meaningful = written
       .map(trimEdgePunctuation)
       .filter((word) => word && !FILLER_WORDS.has(word))
       .map(singularWord);
-    // A role of filler words alone keeps them, so it still matches only itself rather than every title.
-    const words = meaningful.length ? meaningful : written;
+    // A role of filler words alone keeps them, so it still matches only itself rather than every title; a country typed after the title is a place, not a title word.
+    const words = withoutTrailingPlaces(meaningful.length ? meaningful : written);
     if (hasAll(words, false)) return !managesSomethingElse(haystack, written.map(singularWord).join(" "));
     return fieldForm && hasAll(words, true);
   });
@@ -3151,6 +3169,110 @@ function trimEdgePunctuation(word: string): string {
 /** Words a role can hold that a title may leave out: "Director of Quality Assurance" is posted as "Director, Quality Assurance". */
 const FILLER_WORDS = new Set(["of", "the", "and", "&", "for", "a", "an", "-", "–", "|", "/"]);
 
+/** Countries and regions people type after a title, in the matcher's spelling ("united states" is read as "usa"); no posting title carries them, so they are read as places. */
+const PLACE_WORDS = new Set([
+  "usa",
+  "us",
+  "uk",
+  "canada",
+  "india",
+  "australia",
+  "germany",
+  "ireland",
+  "europe",
+  "emea",
+  "apac",
+  "latam",
+  "philippines",
+  "singapore",
+  "brazil",
+  "mexico",
+  "japan",
+  "france",
+  "spain",
+  "italy",
+  "portugal",
+  "netherlands",
+  "poland",
+  "romania",
+  "ukraine",
+  "sweden",
+  "norway",
+  "denmark",
+  "finland",
+  "switzerland",
+  "austria",
+  "belgium",
+  "israel",
+  "uae",
+  "dubai",
+  "pakistan",
+  "bangladesh",
+  "nigeria",
+  "kenya",
+  "egypt",
+  "argentina",
+  "colombia",
+  "chile",
+  "peru",
+  "vietnam",
+  "indonesia",
+  "malaysia",
+  "thailand",
+  "emirates",
+]);
+
+/** Two-word countries people type after a title, read as places the same way. */
+const PLACE_PHRASES = new Set([
+  "new zealand",
+  "south africa",
+  "saudi arabia",
+  "hong kong",
+  "costa rica",
+  "south korea",
+]);
+
+/** A role's words without the places typed after it, keeping at least one word. */
+function withoutTrailingPlaces(words: string[]): string[] {
+  let end = words.length;
+  for (;;) {
+    // Longest place first, so "united arab emirates" goes whole rather than leaving "united arab"; role words arrive singular, so "philippines" is "philippine" here.
+    const tail = (n: number) => words.slice(end - n, end).join(" ");
+    if (end > 3 && tail(3).replace(/s?$/, "s") === "united arab emirates") end -= 3;
+    else if (end > 2 && PLACE_PHRASES.has(tail(2))) end -= 2;
+    else if (end > 1 && (PLACE_WORDS.has(words[end - 1]!) || PLACE_WORDS.has(`${words[end - 1]}s`))) end--;
+    else break;
+  }
+  return end === words.length ? words : words.slice(0, end);
+}
+
+/** The places at the end of a role as written, including the spelled-out forms the matcher reads as one word. */
+const TRAILING_PLACES = new RegExp(
+  `(?:\\s+(?:united states|united kingdom|united arab emirates|${[...PLACE_PHRASES, ...PLACE_WORDS].join("|")}))+\\s*$`,
+  "i",
+);
+
+/** What a search says about places typed into its roles, one line per role, or nothing. */
+export function rolePlaceNotes(roles: string[]): string[] {
+  return roles.flatMap((role) => {
+    const [place] = rolePlaceWords([role]);
+    return place
+      ? [
+          `Read "${place}" in "${role.trim()}" as a place, not part of the job title, so titles match without it. Titles do not filter by place: use location or catalog_country for that.`,
+        ]
+      : [];
+  });
+}
+
+/** The countries and regions typed at the end of these roles, as written, so a search can say it read them as places rather than title words. */
+export function rolePlaceWords(roles: string[]): string[] {
+  return roles.flatMap((role) => {
+    const place = ` ${role.trim()}`.match(TRAILING_PLACES)?.[0];
+    // A role that is only a place keeps it as its title, as the matcher does.
+    return place && place.trim().length < role.trim().length ? [place.trim().toLowerCase()] : [];
+  });
+}
+
 /** Levels that keep a title the same job: an intern, apprentice, graduate or lead of it. */
 const EARLY_CAREER = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|working student)\b/;
 const EARLY_OR_LEAD = /\b(?:intern(?:ship)?|co-?op|apprentice(?:ship)?|trainee|graduate|working student|lead)\b/;
@@ -3180,7 +3302,7 @@ export function expandBoardsWithBudget(input: ExpandBoardsInput): Promise<Expand
 
 export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoardsResult> {
   const started = Date.now();
-  const warnings: string[] = [];
+  const warnings: string[] = rolePlaceNotes(input.roles ?? []);
 
   // Named companies become boards before anything else, so they expand exactly
   // as a board found through search would.

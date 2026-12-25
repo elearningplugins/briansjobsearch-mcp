@@ -325,6 +325,17 @@ test("find_jobs returns jobs it had no time to check as unchecked, not as dead o
   assert.notEqual(result.jobs[0]?.link_status, "confirmed");
 });
 
+test("a country typed into a role is named as a place in the plan and the board read", async () => {
+  const plan = runPlanSearch({ roles: ["cloud engineer usa"] });
+  assert.match(plan.guidance.join("\n"), /Read "usa" in "cloud engineer usa" as a place/);
+  globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: [] }), { status: 200 })) as typeof fetch;
+  const read = await expandBoards({ boards: [{ source: "greenhouse", token: "acme" }], roles: ["cloud engineer usa"] });
+  assert.ok(
+    read.warnings.some((w) => /Read "usa" in "cloud engineer usa" as a place/.test(w)),
+    read.warnings.join("\n"),
+  );
+});
+
 test("a sweep plan never tells the caller to run a catalog step or to stop at a handful of jobs", () => {
   const startFullSweep = () => ({ id: "s", status: "running" as const });
   const guidance = runPlanSearch({ roles, full_sweep: true }, { startFullSweep }).guidance.join("\n");
