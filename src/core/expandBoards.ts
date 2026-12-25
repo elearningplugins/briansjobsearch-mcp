@@ -3109,8 +3109,11 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const fieldForm =
     EARLY_CAREER.test(haystack) ||
     (EARLY_OR_LEAD.test(haystack) && !/\b(?:manager|director|head|vp|vice president)\b/.test(haystack));
-  // A sales engineer is presales work whatever else the title names, so a search for another kind of engineer does not find one.
-  const salesEngineer = /\bsales engineer/.test(haystack);
+  // A sales engineer is presales work whatever else the title names, so a search for another kind of engineer does not find one, unless a slash or pipe names a second job beside it ("Solutions Architect / Sales Engineer").
+  const salesEngineer = title
+    .split(/\s*\|\s*|\s+\/\s*|\s*\/\s+/)
+    .filter((part) => part.trim())
+    .every((part) => /\bsales engineer/.test(normalizeTitle(part, true)));
   return roles.flatMap(spellingsOf).some((role) => {
     if (salesEngineer && /\w+ engineer/.test(role) && !/\b(?:pre)?sales?\b/.test(role)) return false;
     const written = role.split(/\s+/).filter(Boolean);
@@ -3165,17 +3168,72 @@ const PLACE_WORDS = new Set([
   "emea",
   "apac",
   "latam",
+  "philippines",
+  "singapore",
+  "brazil",
+  "mexico",
+  "japan",
+  "france",
+  "spain",
+  "italy",
+  "portugal",
+  "netherlands",
+  "poland",
+  "romania",
+  "ukraine",
+  "sweden",
+  "norway",
+  "denmark",
+  "finland",
+  "switzerland",
+  "austria",
+  "belgium",
+  "israel",
+  "uae",
+  "dubai",
+  "pakistan",
+  "bangladesh",
+  "nigeria",
+  "kenya",
+  "egypt",
+  "argentina",
+  "colombia",
+  "chile",
+  "peru",
+  "vietnam",
+  "indonesia",
+  "malaysia",
+  "thailand",
+  "emirates",
+]);
+
+/** Two-word countries people type after a title, read as places the same way. */
+const PLACE_PHRASES = new Set([
+  "new zealand",
+  "south africa",
+  "saudi arabia",
+  "hong kong",
+  "costa rica",
+  "south korea",
 ]);
 
 /** A role's words without the places typed after it, keeping at least one word. */
 function withoutTrailingPlaces(words: string[]): string[] {
   let end = words.length;
-  while (end > 1 && PLACE_WORDS.has(words[end - 1]!)) end--;
+  for (;;) {
+    // Role words arrive singular, so "philippines" is "philippine" here.
+    if (end > 1 && (PLACE_WORDS.has(words[end - 1]!) || PLACE_WORDS.has(`${words[end - 1]}s`))) end--;
+    else if (end > 2 && PLACE_PHRASES.has(`${words[end - 2]} ${words[end - 1]}`)) end -= 2;
+    else break;
+  }
   return end === words.length ? words : words.slice(0, end);
 }
 
 /** The places at the end of a role as written, including the spelled-out forms the matcher reads as one word. */
-const TRAILING_PLACES = new RegExp(`(?:\\s+(?:united states|united kingdom|${[...PLACE_WORDS].join("|")}))+\\s*$`, "i");
+const TRAILING_PLACES = new RegExp(
+  `(?:\\s+(?:united states|united kingdom|united arab emirates|${[...PLACE_PHRASES, ...PLACE_WORDS].join("|")}))+\\s*$`,
+  "i",
+);
 
 /** What a search says about places typed into its roles, one line per role, or nothing. */
 export function rolePlaceNotes(roles: string[]): string[] {

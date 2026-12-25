@@ -398,3 +398,23 @@ test("a sales engineer posting matches only a search that mentions sales", () =>
   assert.equal(titleMatches("Sales Engineer", ["engineer"]), true, "a bare engineer search still finds one");
   assert.equal(titleMatches("Sales Engineer", ["sale engineer"]), true);
 });
+
+/** Review of the end-to-end fixes: a title naming two jobs lost the one that is not sales. */
+test("a title that names another job beside sales engineer still matches that job", () => {
+  assert.equal(titleMatches("Solutions Architect / Sales Engineer", ["solutions engineer"]), true);
+  assert.equal(titleMatches("Solutions Engineer | Sales Engineer", ["solutions engineer"]), true);
+  assert.equal(titleMatches("Sales Engineer - Platform", ["platform engineer"]), false);
+});
+
+/** Review of the end-to-end fixes: "cloud engineer philippines" found nothing and said nothing. */
+test("more countries typed into the title box are read as places", () => {
+  for (const place of ["philippines", "singapore", "brazil", "mexico", "japan", "poland", "netherlands", "uae"]) {
+    assert.equal(titleMatches("Cloud Engineer", [`cloud engineer ${place}`]), true, place);
+    assert.deepEqual(rolePlaceWords([`cloud engineer ${place}`]), [place]);
+  }
+  assert.deepEqual(rolePlaceWords(["data analyst new zealand", "qa engineer south africa"]), [
+    "new zealand",
+    "south africa",
+  ]);
+  assert.equal(titleMatches("Data Analyst", ["data analyst new zealand"]), true);
+});
