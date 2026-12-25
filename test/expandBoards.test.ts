@@ -897,6 +897,96 @@ test("ApplicantPro postings take date, workplace type and pay from the board fee
   assert.equal(job!.salary, "$57,603.52 - $77,396.80 per year");
 });
 
+test("isolved postings carry their titles and dates from the shared ApplicantPro feed", async () => {
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    asked.push(url);
+    const body = url.includes("/core/jobs/")
+      ? JSON.stringify({
+          data: {
+            jobs: [
+              {
+                id: 1909335,
+                title: "Brand & Marketing Manager",
+                jobUrl: "https://galtrx.isolvedhire.com/jobs/1909335",
+                startDateRef: "Nov 20, 2026",
+                workplaceType: "Onsite",
+                jobLocation: "Atlanta, GA, USA",
+                iso3: "USA",
+              },
+            ],
+          },
+        })
+      : "{ componentData: { domainId : 8920, } }";
+    return { ok: true, status: 200, text: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "isolved", token: "galtrx" }],
+    roles: ["marketing manager"],
+    freshness_hours: 24 * 365 * 20,
+  });
+  const job = result.jobs.find((j) => j.title === "Brand & Marketing Manager");
+  assert.ok(job, "a titled isolved posting should match its role");
+  assert.equal(job!.posted_at, "2026-11-20");
+  assert.equal(job!.apply_url, "https://galtrx.isolvedhire.com/jobs/1909335");
+  assert.ok(
+    asked.every((url) => url.startsWith("https://galtrx.isolvedhire.com/")),
+    "isolved boards are read on their own host",
+  );
+});
+
+test("an UltiPro board that lives only on recruiting.ultipro.com is read there", async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    if (url.startsWith("https://recruiting2.ultipro.com/")) {
+      return { ok: false, status: 404, text: async () => "Not Found", json: async () => ({}) } as unknown as Response;
+    }
+    const body = { opportunities: [{ Id: "abc", Title: "Payroll Specialist", PostedDate: "2026-12-20T15:00:00Z" }] };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "ultipro", token: "COO5000COOP/609ec056-be55-474e-9859-a522bc040aca" }],
+    roles: ["payroll specialist"],
+    freshness_hours: 24 * 365 * 20,
+  });
+  const job = result.jobs.find((j) => j.title === "Payroll Specialist");
+  assert.ok(job, "the board should be read on the host that serves it");
+  assert.equal(
+    job!.apply_url,
+    "https://recruiting.ultipro.com/COO5000COOP/JobBoard/609ec056-be55-474e-9859-a522bc040aca/OpportunityDetail?opportunityId=abc",
+  );
+});
+
+test("an UltiPro board with more than 100 postings is read to its stated total", async () => {
+  const skips: number[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const skip = (JSON.parse(init?.body as string) as { opportunitySearch: { Skip: number } }).opportunitySearch.Skip;
+    skips.push(skip);
+    const count = Math.min(100, 103 - skip);
+    const body = {
+      totalCount: 103,
+      opportunities: Array.from({ length: count }, (_, i) => ({
+        Id: `id-${skip + i}`,
+        Title: `Payroll Specialist ${skip + i}`,
+        PostedDate: "2026-12-20T15:00:00Z",
+      })),
+    };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body } as Response;
+  }) as typeof fetch;
+
+  const result = await expandBoards({
+    boards: [{ source: "ultipro", token: "ACME1000/6bd3d301-045d-403b-a42f-c23b64fa8249" }],
+    roles: ["payroll specialist"],
+    freshness_hours: 24 * 365 * 20,
+    limit: 500,
+  });
+  assert.deepEqual(skips, [0, 100]);
+  assert.equal(result.jobs.length, 103);
+});
+
 test("Trakstar board tokens are read from both its hosts", () => {
   assert.deepEqual(boardFromUrl("https://sunsetsignsoc.hire.trakstar.com/jobs/fk0p5a4"), {
     source: "trakstar",
@@ -1521,6 +1611,45 @@ test("a platform's own front page is not a board", () => {
     "https://apply.workable.com/",
     "https://app.breezy.hr/",
     "https://support.recruitee.com/",
+  ]) {
+    assert.equal(boardFromUrl(url), null, url);
+  }
+});
+
+test("a locale or routing segment before the company is not the company", () => {
+  const cases: Array<[string, { source: string; token: string }]> = [
+    ["https://ats.rippling.com/en-GB/acme/jobs", { source: "rippling", token: "acme" }],
+    ["https://ats.rippling.com/en-US/acme/jobs/123", { source: "rippling", token: "acme" }],
+    ["https://ats.rippling.com/fr/acme/jobs", { source: "rippling", token: "acme" }],
+    ["https://jobs.jobvite.com/careers/acme", { source: "jobvite", token: "acme" }],
+    ["https://jobs.jobvite.com/careers/acme/job/o123", { source: "jobvite", token: "acme" }],
+    [
+      "https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/7a3c",
+      { source: "smartrecruiters", token: "Acme" },
+    ],
+  ];
+  for (const [url, expected] of cases) assert.deepEqual(boardFromUrl(url), expected, url);
+  for (const url of [
+    "https://ats.rippling.com/aa",
+    "https://ats.rippling.com/aa/jobs",
+    "https://ats.rippling.com/aa/jobs/123",
+  ]) {
+    assert.deepEqual(boardFromUrl(url), { source: "rippling", token: "aa" }, url);
+  }
+  assert.equal(boardFromUrl("https://jobs.jobvite.com/careers"), null);
+  assert.equal(boardFromUrl("https://ats.rippling.com/en-GB"), null);
+  assert.equal(boardFromUrl("https://ats.rippling.com/en-GB/jobs"), null);
+});
+
+test("a placeholder in a link is not a company", () => {
+  for (const url of [
+    "https://job-boards.greenhouse.io/{slug}",
+    "https://boards.greenhouse.io/%7Bslug%7D",
+    "https://jobs.ashbyhq.com/{company}/abc",
+    "https://jobs.lever.co/...",
+    "https://jobs.lever.co/%E2%80%A6",
+    "https://jobs.lever.co/<company>",
+    "https://{company}.bamboohr.com/careers",
   ]) {
     assert.equal(boardFromUrl(url), null, url);
   }
