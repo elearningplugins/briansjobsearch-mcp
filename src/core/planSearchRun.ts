@@ -1,7 +1,8 @@
-import { buildSearchPlan, type SearchPlan } from "./searchPlan.js";
+import { buildSearchPlan, CATALOG_GUIDANCE, stopGuidance, type SearchPlan } from "./searchPlan.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
 import { adjacentRoles } from "./roleSynonyms.js";
 import { normalizeRoles } from "./normalize.js";
+import { rolePlaceNotes } from "./expandBoards.js";
 import { resolveSources } from "./queries.js";
 import { selectRoutes, sourceSelectionWarnings } from "./routeRegistry.js";
 import { normalizeSources } from "./sources.js";
@@ -36,6 +37,13 @@ export interface PlanSearchResult extends SearchPlan {
   sweep_filter_contract?: SweepFilterContract;
 }
 
+/** About how long a sweep of this many boards takes, from end-to-end runs on one home connection: 51,542 boards in 53 minutes, 198,445 in 3 hours. */
+function sweepDuration(boards: number): string {
+  const minutes = Math.max(1, Math.round(boards / 1_000));
+  const time = minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 30) / 2} hours`;
+  return `roughly ${time} for ${boards} board(s) at about 1,000 a minute, longer when platforms rate-limit, then up to an hour checking pay; jobs can be shown as they arrive`;
+}
+
 /** A full sweep sends requests to thousands of employers for an hour or more, so it runs only when asked for. */
 export function planSearchFullSweep(input: FindJobsInput): boolean {
   return input.full_sweep === true;
@@ -50,7 +58,10 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   // Resolved once, as find_jobs does, so the plan, the preview and the sweep all read the same runnable list and a typo never runs as an empty sweep.
   const named = normalizeSources(input.sources);
   const resolved = resolveSources(named);
-  const sourceNotes = named ? sourceSelectionWarnings(named, resolved, selectRoutes(named)) : [];
+  const sourceNotes = [
+    ...rolePlaceNotes(normalizeRoles(input.roles)),
+    ...(named ? sourceSelectionWarnings(named, resolved, selectRoutes(named)) : []),
+  ];
   const normalized = { ...input, roles, ...(named ? { sources: resolved.map((s) => s.slug) } : {}) };
   if (named && !resolved.length) {
     // Planned from the names as given, so nothing searchable plans no searches rather than falling back to every platform.
@@ -87,7 +98,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
       input.use_catalog === false ? 0 : sweepSlicePreview(sweepInputFromFindJobs(normalized), deps.catalog).boards;
     const offer = boards
       ? [
-          `No background sweep was started. If this is not enough, offer the user a full sweep: full_sweep: true reads ${boards} board(s), which can take over an hour and send that many requests from their network.`,
+          `No background sweep was started. If this is not enough, offer the user a full sweep: full_sweep: true reads ${boards} board(s), which takes ${sweepDuration(boards)}, and sends that many requests from their network.`,
         ]
       : [];
     return fitted({ ...plan, full_sweep: false, guidance: [...sourceNotes, ...offer, ...plan.guidance] });
@@ -96,7 +107,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   // Counted before kickoff, so a filter that matches nothing but unclassified boards is visible before an hour is spent reading them.
   const slice = sweepSlicePreview(sweepInputFromFindJobs(normalized), deps.catalog);
   const sliceLine =
-    `The catalog sweep reads ${slice.boards} board(s)` +
+    `Tell the user it takes ${sweepDuration(slice.boards)}. The catalog sweep reads ${slice.boards} board(s)` +
     (slice.unclassified
       ? `, ${slice.unclassified} of them only because they have no recorded country or industry. Pass catalog_include_unclassified: false for a strict slice of ${slice.boards - slice.unclassified}.`
       : ".");
@@ -169,7 +180,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
       "No catalog_boards step is included: the sweep is already reading that catalog slice, so poll sweep_results instead.",
       ...sourceNotes,
       sweepFilterContract.note,
-      ...plan.guidance,
+      ...plan.guidance.filter((line) => line !== CATALOG_GUIDANCE && line !== stopGuidance(input.limit ?? 25)),
     ],
   };
   // Already running, so the id must reach the caller: optional plan content gives way first.

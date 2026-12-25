@@ -224,6 +224,8 @@ const GROUPS: SynonymGroup[] = [
       "penetration",
       "pentest",
       "grc",
+      "cybersecurity",
+      "information security",
     ],
     titles: [
       "Security Engineer",
@@ -295,6 +297,15 @@ const GROUPS: SynonymGroup[] = [
       "Information Developer",
       "Documentation Specialist",
     ],
+  },
+  {
+    triggers: ["copywriter", "copy writer", "content writer", "content strategist", "content editor", "copyeditor"],
+    titles: ["Copywriter", "Content Writer", "Content Strategist", "Content Editor", "Copy Editor"],
+  },
+  {
+    // .NET and C# name one stack; "dotnet" is how the matcher spells ".NET".
+    triggers: ["dotnet", "csharp"],
+    titles: [".NET Developer", "C# Developer", ".NET Engineer", "C# Engineer"],
   },
   {
     triggers: ["recruiter", "talent acquisition", "sourcer", "recruiting"],
@@ -421,7 +432,29 @@ const GROUPS: SynonymGroup[] = [
       "Respiratory Therapist",
       "Pharmacy Technician",
       "Phlebotomist",
+    ],
+    // Clinical research is office and site work on trials, with a family of its own below.
+    excludes: ["clinical research", "clinical trial", "clinical data", "clinical operations", "clinical project"],
+  },
+  {
+    triggers: [
+      "clinical research",
+      "clinical trial",
+      "clinical data",
+      "clinical operations",
+      "clinical project",
+      "study coordinator",
+      "research coordinator",
+    ],
+    titles: [
       "Clinical Research Coordinator",
+      "Clinical Research Associate",
+      "Clinical Research Manager",
+      "Clinical Trial Manager",
+      "Clinical Project Manager",
+      "Clinical Data Manager",
+      "Clinical Operations Manager",
+      "Study Coordinator",
     ],
   },
   {
@@ -490,16 +523,7 @@ const GROUPS: SynonymGroup[] = [
     ],
   },
   {
-    triggers: [
-      "supply chain",
-      "logistics",
-      "procurement",
-      "warehouse",
-      "inventory",
-      "buyer",
-      "purchasing",
-      "fulfillment",
-    ],
+    triggers: ["supply chain", "logistics", "procurement", "inventory", "buyer", "purchasing", "sourcing"],
     titles: [
       "Supply Chain Manager",
       "Supply Chain Analyst",
@@ -509,8 +533,31 @@ const GROUPS: SynonymGroup[] = [
       "Buyer",
       "Purchasing Manager",
       "Inventory Analyst",
-      "Warehouse Supervisor",
+      "Sourcing Specialist",
+    ],
+    // Warehouse floor work is a family of its own below.
+    excludes: ["warehouse", "fulfillment", "forklift", "material handler", "inventory associate", "inventory clerk"],
+  },
+  {
+    triggers: [
+      "warehouse",
+      "fulfillment",
+      "forklift",
+      "material handler",
+      "picker",
+      "packer",
+      "shipping and receiving",
+      "inventory associate",
+      "inventory clerk",
+    ],
+    titles: [
       "Warehouse Associate",
+      "Warehouse Supervisor",
+      "Material Handler",
+      "Forklift Operator",
+      "Shipping and Receiving Clerk",
+      "Fulfillment Associate",
+      "Inventory Associate",
     ],
   },
   {
@@ -598,12 +645,16 @@ const SENIORITY = [
 
 /** Strips seniority words, so "Senior QA Engineer II" reduces to "qa engineer". */
 export function baseTitle(role: string): string {
-  return role
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((word) => word && !SENIORITY.includes(word))
-    .join(" ");
+  return (
+    role
+      .toLowerCase()
+      // C# keeps its sharp as a word, so a C# search and a C search reach different families.
+      .replace(/\bc#/g, "csharp")
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((word) => word && !SENIORITY.includes(word))
+      .join(" ")
+  );
 }
 
 function matchesTrigger(base: string, trigger: string): boolean {

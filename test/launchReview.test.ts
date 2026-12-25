@@ -324,3 +324,43 @@ test("find_jobs returns jobs it had no time to check as unchecked, not as dead o
   assert.equal(result.jobs.length, 1);
   assert.notEqual(result.jobs[0]?.link_status, "confirmed");
 });
+
+test("a country typed into a role is named as a place in the plan and the board read", async () => {
+  const plan = runPlanSearch({ roles: ["cloud engineer usa"] });
+  assert.match(plan.guidance.join("\n"), /Read "usa" in "cloud engineer usa" as a place/);
+  globalThis.fetch = (async () => new Response(JSON.stringify({ jobs: [] }), { status: 200 })) as typeof fetch;
+  const read = await expandBoards({ boards: [{ source: "greenhouse", token: "acme" }], roles: ["cloud engineer usa"] });
+  assert.ok(
+    read.warnings.some((w) => /Read "usa" in "cloud engineer usa" as a place/.test(w)),
+    read.warnings.join("\n"),
+  );
+});
+
+test("a sweep plan never tells the caller to run a catalog step or to stop at a handful of jobs", () => {
+  const startFullSweep = () => ({ id: "s", status: "running" as const });
+  const guidance = runPlanSearch({ roles, full_sweep: true }, { startFullSweep }).guidance.join("\n");
+  assert.match(guidance, /No catalog_boards step/);
+  assert.doesNotMatch(guidance, /Run the `catalog` slice/);
+  assert.doesNotMatch(guidance, /Stop once you have/);
+});
+
+test("a plan's stopping point says to keep going when the user wants every job", () => {
+  const guidance = runPlanSearch({ roles }).guidance.join("\n");
+  assert.match(guidance, /Stop once you have 25 verified postings/);
+  assert.match(guidance, /as many as possible/);
+});
+
+test("starting or offering a sweep says roughly how long it takes", () => {
+  const startFullSweep = () => ({ id: "s", status: "running" as const });
+  const rows = Array.from({ length: 51_000 }, (_, i) => ({
+    source: "greenhouse" as const,
+    token: `b${i}`,
+    name: "",
+    industry: "",
+    country: "",
+  }));
+  const started = runPlanSearch({ roles, full_sweep: true }, { startFullSweep, catalog: rows }).guidance.join("\n");
+  assert.match(started, /roughly 51 minutes/);
+  const offered = runPlanSearch({ roles }, { catalog: rows }).guidance.join("\n");
+  assert.match(offered, /roughly 51 minutes/);
+});

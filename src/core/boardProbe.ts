@@ -12,6 +12,11 @@ export async function probeBoards(boards: BoardRef[]): Promise<BoardRef[]> {
     defer_salary: true,
     limit: 1,
   });
-  const live = new Set(result.meta.boards.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`));
+  // SmartRecruiters answers any company name with an empty list, so only a posting proves one of its boards is real.
+  const live = new Set(
+    result.meta.boards
+      .filter((b) => b.reachable && (b.source !== "smartrecruiters" || b.postings > 0))
+      .map((b) => `${b.source}:${b.token}`),
+  );
   return boards.filter((b) => live.has(`${b.source}:${b.token}`));
 }

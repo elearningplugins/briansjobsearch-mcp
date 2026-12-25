@@ -197,3 +197,33 @@ test("the breadth choice is what decides whether a hardware role matches", () =>
   // The near set must not have become so narrow that it misses the real thing.
   assert.equal(titleMatches("Senior Quality Assurance Engineer", near), true);
 });
+
+/** End-to-end test 2026-12-24, bug 3: "clinical research" widened to nurses and therapists, and "procurement" to warehouse staff. */
+test("widening stays within the kind of work searched for", () => {
+  const research = adjacentRoles(["clinical research"]).map((t) => t.toLowerCase());
+  for (const title of ["registered nurse", "physical therapist", "occupational therapist", "medical assistant"]) {
+    assert.ok(!research.includes(title), `clinical research must not add ${title}`);
+  }
+  assert.ok(research.includes("clinical trial manager"), research.join(", "));
+
+  const nursing = adjacentRoles(["registered nurse"]).map((t) => t.toLowerCase());
+  assert.ok(nursing.includes("licensed practical nurse"));
+  assert.ok(!nursing.includes("clinical research coordinator"));
+
+  for (const office of ["procurement", "supply chain analyst", "buyer", "purchasing manager"]) {
+    const widened = adjacentRoles([office]).map((t) => t.toLowerCase());
+    assert.ok(
+      !widened.some((t) => t.startsWith("warehouse")),
+      `${office} must not add warehouse jobs: ${widened.join(", ")}`,
+    );
+  }
+  assert.ok(
+    adjacentRoles(["procurement"])
+      .map((t) => t.toLowerCase())
+      .includes("buyer"),
+  );
+
+  const warehouse = adjacentRoles(["warehouse associate"]).map((t) => t.toLowerCase());
+  assert.ok(warehouse.includes("material handler"), warehouse.join(", "));
+  assert.ok(!warehouse.includes("supply chain analyst"));
+});
