@@ -3221,9 +3221,11 @@ const PLACE_PHRASES = new Set([
 function withoutTrailingPlaces(words: string[]): string[] {
   let end = words.length;
   for (;;) {
-    // Role words arrive singular, so "philippines" is "philippine" here.
-    if (end > 1 && (PLACE_WORDS.has(words[end - 1]!) || PLACE_WORDS.has(`${words[end - 1]}s`))) end--;
-    else if (end > 2 && PLACE_PHRASES.has(`${words[end - 2]} ${words[end - 1]}`)) end -= 2;
+    // Longest place first, so "united arab emirates" goes whole rather than leaving "united arab"; role words arrive singular, so "philippines" is "philippine" here.
+    const tail = (n: number) => words.slice(end - n, end).join(" ");
+    if (end > 3 && tail(3).replace(/s?$/, "s") === "united arab emirates") end -= 3;
+    else if (end > 2 && PLACE_PHRASES.has(tail(2))) end -= 2;
+    else if (end > 1 && (PLACE_WORDS.has(words[end - 1]!) || PLACE_WORDS.has(`${words[end - 1]}s`))) end--;
     else break;
   }
   return end === words.length ? words : words.slice(0, end);

@@ -417,4 +417,6 @@ test("more countries typed into the title box are read as places", () => {
     "south africa",
   ]);
   assert.equal(titleMatches("Data Analyst", ["data analyst new zealand"]), true);
+  assert.equal(titleMatches("Cloud Engineer", ["cloud engineer united arab emirates"]), true);
+  assert.deepEqual(rolePlaceWords(["cloud engineer united arab emirates"]), ["united arab emirates"]);
 });
