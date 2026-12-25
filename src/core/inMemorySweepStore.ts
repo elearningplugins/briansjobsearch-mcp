@@ -119,6 +119,7 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
     next_cursor: record.stream.length,
     meta: {
       roles: record.input.roles,
+      ...(record.input.freshness_hours ? { freshness_hours: record.input.freshness_hours } : {}),
       boards_read: record.boards_read,
       slice_total: record.slice_total,
       ...(record.status === "running" && record.phase ? { phase: record.phase } : {}),
