@@ -94,6 +94,8 @@ export interface SweepView {
     /** Boards that answered but were read only in part, so postings on them are missing. */
     boards_partial?: number;
     filter_contract?: SweepFilterContract;
+    /** The window the sweep kept postings from, in hours. */
+    freshness_hours?: number;
   };
 }
 

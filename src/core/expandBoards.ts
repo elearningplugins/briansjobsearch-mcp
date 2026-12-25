@@ -364,7 +364,23 @@ function decodedSegments(pathname: string): string[] | null {
 }
 
 /** Pulls the board token out of a posting URL: a stale search result still points to a company, since search ranks new postings badly but shows who hires on which ATS. */
+/** A token copied from documentation or a template ({slug}, <company>, ...) rather than a real board. */
+function isPlaceholderToken(token: string): boolean {
+  return /[{}<>]/.test(token) || /^[.\u2026]+$/.test(token);
+}
+
 export function boardFromUrl(url: string): BoardRef | null {
+  const ref = boardRefFromUrl(url);
+  return ref && !isPlaceholderToken(ref.token) ? ref : null;
+}
+
+/** A locale code such as en, en-GB or pt-br that some platforms put before the company. */
+const LOCALE_SEGMENT = /^[a-z]{2}(?:[-_][a-z]{2})?$/i;
+
+/** A locale with a region, such as en-GB, which is never a company's slug. */
+const REGIONAL_LOCALE = /^[a-z]{2}[-_][a-z]{2}$/i;
+
+function boardRefFromUrl(url: string): BoardRef | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -419,15 +435,28 @@ export function boardFromUrl(url: string): BoardRef | null {
     return token && token.toLowerCase() !== "posting-api" ? { source: "ashby", token } : null;
   }
   // careers.smartrecruiters.com/<company> is the same board's own front page.
-  if (host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com")
+  if (host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") {
+    // One-click apply links name the company after /oneclick-ui/company/.
+    if (segments[0]?.toLowerCase() === "oneclick-ui") {
+      return segments[1]?.toLowerCase() === "company" && segments[2]
+        ? { source: "smartrecruiters", token: segments[2] }
+        : null;
+    }
     return token ? { source: "smartrecruiters", token } : null;
+  }
   if (host === "jobs.dayforcehcm.com") {
     // Current URLs are /<locale>/<tenant>/<board>/jobs/<id>; older links omit
     // the locale. The board code is not needed by the anonymous tenant feed.
     const tenant = /^[a-z]{2}-[A-Z]{2}$/.test(segments[0] ?? "") ? segments[1] : segments[0];
     return tenant && !RESERVED_PATHS.has(tenant.toLowerCase()) ? { source: "dayforce", token: tenant } : null;
   }
-  if (host === "ats.rippling.com") return token ? { source: "rippling", token } : null;
+  if (host === "ats.rippling.com") {
+    // Localized boards put the locale first (ats.rippling.com/en-GB/<company>/jobs); two-letter companies are real, so a bare "fr" is a locale only when a company follows it.
+    const next = segments[1] && !/^jobs?$/i.test(segments[1]) ? segments[1] : undefined;
+    const localized = token && (REGIONAL_LOCALE.test(token) || (LOCALE_SEGMENT.test(token) && next));
+    const company = localized ? next : token;
+    return company ? { source: "rippling", token: company } : null;
+  }
   // ADP serves boards from two hosts: workforcenow keys the account on a cid
   // query parameter, myjobs puts it in the path.
   if (host === "myjobs.adp.com") {
@@ -449,6 +478,8 @@ export function boardFromUrl(url: string): BoardRef | null {
     // jobs.jobvite.com/job/<id> names a posting, not a company board — the company
     // sits in the first segment on real boards (jobs.jobvite.com/<company>/job/...).
     if (segments[0] === "job") return null;
+    // jobs.jobvite.com/careers/<company> is the same board under a routing prefix.
+    if (segments[0].toLowerCase() === "careers") return segments[1] ? { source: "jobvite", token: segments[1] } : null;
     return { source: "jobvite", token: segments[0] };
   }
   // Oracle HCM: the host names the tenant and one tenant may run several career
@@ -1589,52 +1620,71 @@ async function fetchJoin(
   return shortRead ? partialRead(postings, shortRead) : postings;
 }
 
-/**
- * UltiPro/UKG. The token is "<tenant>/<boardId>"; its board view takes a POST
- * and answers with PostedDate per opportunity.
- */
+interface UltiproOpportunity {
+  Id?: string;
+  Title?: string;
+  PostedDate?: string;
+  BriefDescription?: string;
+  Locations?: unknown;
+  JobLocationType?: string;
+}
+
+/** Pages read from one UltiPro board before the read is called partial: 50 pages of 100 is 5,000 postings. */
+const ULTIPRO_MAX_PAGES = 50;
+
+/** UltiPro/UKG: the token is "<tenant>/<boardId>", and its board view takes a POST and answers 100 opportunities a page with PostedDate and a total. */
 async function fetchUltipro(token: string): Promise<RawPosting[] | null> {
   const [tenant, boardId] = token.split("/");
   if (!tenant || !boardId) return [];
 
-  const base = `https://recruiting2.ultipro.com/${encodeURIComponent(tenant)}/JobBoard/${encodeURIComponent(boardId)}`;
-  const response = await httpFetch(`${base}/JobBoardView/LoadSearchResults`, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({
-      opportunitySearch: { Top: 100, Skip: 0, QueryString: "", OrderBy: [{ Value: "postedDateDesc" }] },
-    }),
-    timeoutMs: 25_000,
-    retries: 1,
-  });
-  if (!response.ok) return null;
-
-  const body = (await response.json()) as {
-    opportunities?: Array<{
-      Id?: string;
-      Title?: string;
-      PostedDate?: string;
-      BriefDescription?: string;
-      Locations?: unknown;
-      JobLocationType?: string;
-    }>;
-  };
-  return (body.opportunities ?? []).map((job) => {
-    const location = ultiproLocation(job.Locations);
-    return {
-      title: job.Title ?? "",
-      company: companyFromToken(tenant),
-      location,
-      ...postedDate(job.PostedDate),
-      apply_url: job.Id ? `${base}/OpportunityDetail?opportunityId=${job.Id}` : "",
-      snippet: (job.BriefDescription ?? "")
-        .replace(/<[^>]+>/g, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 300),
-      remote: /remote/i.test(`${job.JobLocationType ?? ""} ${location}`),
-    };
-  });
+  // Each board lives on one of two hosts and answers 404 on the other, so the older host is tried when the newer one has no such board.
+  for (const host of ["recruiting2.ultipro.com", "recruiting.ultipro.com"]) {
+    const base = `https://${host}/${encodeURIComponent(tenant)}/JobBoard/${encodeURIComponent(boardId)}`;
+    let missing = false;
+    const read = await readPages<UltiproOpportunity>(
+      ULTIPRO_MAX_PAGES,
+      async (offset) => {
+        const response = await httpFetch(`${base}/JobBoardView/LoadSearchResults`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            opportunitySearch: { Top: 100, Skip: offset, QueryString: "", OrderBy: [{ Value: "postedDateDesc" }] },
+          }),
+          timeoutMs: 25_000,
+          retries: 1,
+        });
+        if (!response.ok) {
+          missing = !offset && response.status === 404;
+          return response.status;
+        }
+        const body = (await response.json()) as { opportunities?: UltiproOpportunity[]; totalCount?: number };
+        return { rows: body.opportunities ?? [], total: Number(body.totalCount) || 0 };
+      },
+      (job) => job.Id,
+    );
+    if (!read) {
+      if (missing) continue;
+      return null;
+    }
+    const postings = read.rows.map((job) => {
+      const location = ultiproLocation(job.Locations);
+      return {
+        title: job.Title ?? "",
+        company: companyFromToken(tenant),
+        location,
+        ...postedDate(job.PostedDate),
+        apply_url: job.Id ? `${base}/OpportunityDetail?opportunityId=${job.Id}` : "",
+        snippet: (job.BriefDescription ?? "")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 300),
+        remote: /remote/i.test(`${job.JobLocationType ?? ""} ${location}`),
+      };
+    });
+    return pagedPostings(read, postings, "UltiPro");
+  }
+  return null;
 }
 
 /** Personio publishes an XML feed per board, with createdAt on each position. */
@@ -1946,44 +1996,9 @@ async function fetchJazzHr(token: string): Promise<RawPosting[] | null> {
   }));
 }
 
-/**
- * isolved Hire, served on `<company>.isolvedhire.com`.
- *
- * Also recorded as undated by the dataset's crawler while its posting pages
- * carry a schema.org `datePosted`. 3,160 companies, and one of the platforms
- * the coverage review flagged as missing entirely.
- */
-async function fetchIsolved(token: string): Promise<RawPosting[] | null> {
-  // The jobs page is client-rendered and carries no links, but the site
-  // publishes a sitemap listing every posting.
-  const response = await httpFetch(`https://${encodeURIComponent(token)}.isolvedhire.com/sitemap.xml`, {
-    headers: { accept: "application/xml" },
-    timeoutMs: 20_000,
-    retries: 1,
-  });
-  if (!response.ok) return null;
-
-  const xml = (await response.text()).slice(0, 600_000);
-  const seen = new Set<string>();
-  const out: RawPosting[] = [];
-  for (const match of xml.matchAll(/<loc>[^<]*\/jobs\/(\d+)(?:\.html)?<\/loc>/g)) {
-    const id = match[1];
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push({
-      title: "",
-      company: companyFromToken(token),
-      location: "",
-      // The sitemap states <lastmod>, which is when the page changed rather
-      // than when the job was posted — close enough to mislead, so it is not
-      // used. The posting page carries a real schema.org datePosted, and the
-      // enricher reads it.
-      posted_at: null,
-      apply_url: `https://${token}.isolvedhire.com/jobs/${id}`,
-      snippet: "",
-    });
-  }
-  return out;
+/** isolved Hire is ApplicantPro on another domain: `<company>.isolvedhire.com` serves the same board feed, titles and dates included. */
+function fetchIsolved(token: string): Promise<RawPosting[] | null> {
+  return fetchApplicantPro(token, "isolvedhire.com");
 }
 
 /** Oracle's own workplace field where it is stated, the location text otherwise. */
@@ -2216,8 +2231,8 @@ const APPLICANTPRO_PARAMS = JSON.stringify({
   showDate: 1,
 });
 
-async function fetchApplicantPro(token: string): Promise<RawPosting[] | null> {
-  const base = `https://${encodeURIComponent(token)}.applicantpro.com`;
+async function fetchApplicantPro(token: string, domain = "applicantpro.com"): Promise<RawPosting[] | null> {
+  const base = `https://${encodeURIComponent(token)}.${domain}`;
   const page = await boardCache.run(`${base}/jobs/`, () =>
     httpText(`${base}/jobs/`, { timeoutMs: 20_000, retries: 1 }),
   );
@@ -2776,7 +2791,7 @@ const FETCHERS: Record<
   jobscore: fetchJobscore,
   gohire: fetchGoHire,
   bamboohr: fetchBambooHr,
-  applicantpro: fetchApplicantPro,
+  applicantpro: (token) => fetchApplicantPro(token),
   trakstar: fetchTrakstar,
   pinpoint: fetchPinpoint,
   teamtailor: fetchTeamtailor,

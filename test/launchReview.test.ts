@@ -335,3 +335,32 @@ test("a country typed into a role is named as a place in the plan and the board 
     read.warnings.join("\n"),
   );
 });
+
+test("a sweep plan never tells the caller to run a catalog step or to stop at a handful of jobs", () => {
+  const startFullSweep = () => ({ id: "s", status: "running" as const });
+  const guidance = runPlanSearch({ roles, full_sweep: true }, { startFullSweep }).guidance.join("\n");
+  assert.match(guidance, /No catalog_boards step/);
+  assert.doesNotMatch(guidance, /Run the `catalog` slice/);
+  assert.doesNotMatch(guidance, /Stop once you have/);
+});
+
+test("a plan's stopping point says to keep going when the user wants every job", () => {
+  const guidance = runPlanSearch({ roles }).guidance.join("\n");
+  assert.match(guidance, /Stop once you have 25 verified postings/);
+  assert.match(guidance, /as many as possible/);
+});
+
+test("starting or offering a sweep says roughly how long it takes", () => {
+  const startFullSweep = () => ({ id: "s", status: "running" as const });
+  const rows = Array.from({ length: 51_000 }, (_, i) => ({
+    source: "greenhouse" as const,
+    token: `b${i}`,
+    name: "",
+    industry: "",
+    country: "",
+  }));
+  const started = runPlanSearch({ roles, full_sweep: true }, { startFullSweep, catalog: rows }).guidance.join("\n");
+  assert.match(started, /roughly 51 minutes/);
+  const offered = runPlanSearch({ roles }, { catalog: rows }).guidance.join("\n");
+  assert.match(offered, /roughly 51 minutes/);
+});

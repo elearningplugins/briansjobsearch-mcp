@@ -434,7 +434,7 @@ function sweepReach(meta: { boards_read: number; slice_total: number; phase?: st
     return "reading the cross-company indexes; the board catalog has not started, so there is no total yet";
   return meta.phase
     ? `it has tried all ${meta.slice_total} boards once and is now ${meta.phase}`
-    : `${meta.boards_read} of ${meta.slice_total} boards read (${sweepPercent(meta)}%)`;
+    : `${meta.boards_read} of ${meta.slice_total} boards attempted (${sweepPercent(meta)}%)`;
 }
 
 /** What the passes after the first can still add: a pay check adds no postings, while a retry round adds both. */
@@ -454,6 +454,14 @@ function partialGap(phase?: string): string {
 
 /** What to tell a client polling a sweep that has not finished. */
 function runningLine(view: SweepView, cursor: number): string {
+  // The pay pass adds no postings and can take most of an hour, so the jobs are presented as ready rather than as a search still under way.
+  if (view.meta.phase && /^checking pay/.test(view.meta.phase)) {
+    return (
+      `Every board has been tried and the sweep is now ${view.meta.phase}: no more jobs will be added, only pay. ` +
+      `The ${view.meta.found} job(s) found are usable now; show them to the user. Call again with since: ${cursor} until status is no longer "running" to pick up pay, then render the report. ` +
+      "If the user wants the report before then, pass allow_partial: true to render_report."
+    );
+  }
   const missing = view.meta.phase
     ? stillToCome(view.meta.phase)
     : "most of the catalog may be unread, and the sweep's own pay pass has not run";
@@ -474,8 +482,10 @@ function endedLine(view: SweepView): string {
     return `Failed: ${reach} before it stopped${view.error ? ` (${view.error})` : ""}; postings on the rest are missing.`;
   const { found, undated = 0, boards_read, slice_total } = view.meta;
   const gaps = terminalGapNote(view);
+  const hours = view.meta.freshness_hours;
   const leads = found
-    ? ` These are leads: ${undated} of ${found} have no known posting date, and others may have aged out or closed during the sweep, so pass the ones you plan to show to verify_jobs.`
+    ? ` These are leads: ${undated} of ${found} have no known posting date, and others may have aged out or closed during the sweep, so pass the ones you plan to show to verify_jobs with freshness_hours: ${hours ?? "the sweep's window"} (its default is 24). ` +
+      `To report the whole sweep, call render_report with sweep_id: "${view.id}" and no jobs; resending thousands of jobs can close the connection.`
     : "";
   return `Finished: ${found} match(es), ${boards_read} of ${slice_total} boards attempted.${gaps ? ` ${gaps}` : ""}${leads}`;
 }
@@ -497,13 +507,14 @@ const renderReportShape = {
     .string()
     .optional()
     .describe(
-      "The sweep these jobs came from, when they came from one. Coverage is stamped on the page from this sweep and no other — without it, a report rendered while some unrelated sweep happens to be running would carry that sweep's numbers, which describe a search the reader never made.",
+      "The sweep these jobs came from, when they came from one. Coverage is stamped on the page from this sweep and no other — without it, a report rendered while some unrelated sweep happens to be running would carry that sweep's numbers, which describe a search the reader never made. Omit `jobs` to render every job the sweep found straight from memory, which is how to report a large sweep.",
     ),
   jobs: z
     .array(jobShape)
     .min(1)
+    .optional()
     .describe(
-      "The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here.",
+      "The verified jobs to render — pass through what verify_jobs and expand_boards returned, unchanged. Never hand-write or embellish a job here. Omit it with a `sweep_id` to render the whole sweep; one call carries at most a few thousand jobs, and a larger one can close the connection.",
     ),
   title: z
     .string()
@@ -562,7 +573,7 @@ export const SERVER_INSTRUCTIONS = [
   "",
   "  plan_search -> run the searches yourself -> expand_boards -> verify_jobs -> render_report",
   "",
-  "**A full catalog sweep is opt-in.** Start with the plan, its searches and its `catalog` step, which take minutes. When that is not enough, offer the user a full sweep and, if they agree, call plan_search with full_sweep: true. Poll sweep_results every few seconds — the cross-company indexes answer in seconds, the catalog can take over an hour — and call cancel_sweep when the user has what they need.",
+  "**A full catalog sweep is the user's call.** When they ask for a full sweep, or for every job or as many as possible, call plan_search with full_sweep: true straight away and tell them how long it will take. Otherwise start with the plan, its searches and its `catalog` step, which take minutes, and when that is not enough, offer a full sweep and start it if they agree. Poll sweep_results every few seconds — the cross-company indexes answer in seconds, the catalog can take over an hour — and call cancel_sweep when the user has what they need.",
   "",
   FULL_SWEEP_NETWORK_WARNING,
   "",
@@ -852,16 +863,25 @@ export function registerTools(server: McpServer): void {
           );
         }
 
-        const passed = args.jobs as Parameters<typeof renderReport>[0]["jobs"];
+        type ReportJobs = Parameters<typeof renderReport>[0]["jobs"];
+        const found = finalView?.kind === "found" ? finalView.view : null;
+        if (!args.jobs && !found) {
+          return errorResult(
+            finalView?.kind === "expired"
+              ? `Sweep ${claimed} has expired, so its jobs are gone; pass \`jobs\` to render them.`
+              : "Nothing to render: pass `jobs`, or a `sweep_id` from this session to render every job that sweep found.",
+          );
+        }
         // The sweep's final copies, not whatever an early poll handed over: pay found by its last pass reaches the report even when the caller never re-read.
-        const jobs =
-          finalView?.kind === "found"
-            ? (reconcileWithSweep(passed as Job[], finalView.view.jobs).jobs as typeof passed)
-            : passed;
+        const jobs = (
+          args.jobs ? (found ? reconcileWithSweep(args.jobs as Job[], found.jobs).jobs : args.jobs) : found!.jobs
+        ) as ReportJobs;
+        // A sweep rendered from memory opens on its own window, which the caller may not have restated.
+        const window = args.window ?? (found?.meta.freshness_hours ? String(found.meta.freshness_hours) : undefined);
         const html = renderReport({
           jobs,
           title: args.title,
-          window: snapWindow(args.window),
+          window: snapWindow(window),
           query: args.query,
           coverage_note: running
             ? `Partial results: this was built while a catalog sweep was still running${running.phase || !running.slice_total ? `: ${sweepReach(running)}` : `, from ${running.boards_read} of ${running.slice_total} boards (${sweepPercent(running)}%)`}. ${partialGap(running.phase)}`

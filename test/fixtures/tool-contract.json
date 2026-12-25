@@ -1378,7 +1378,6 @@
             "type": "string"
           }
         },
-        "required": ["jobs"],
         "type": "object"
       },
       "name": "render_report",
@@ -3745,7 +3744,6 @@
             "type": "string"
           }
         },
-        "required": ["jobs"],
         "type": "object"
       },
       "name": "render_report",
