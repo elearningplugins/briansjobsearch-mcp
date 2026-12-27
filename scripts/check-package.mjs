@@ -26,6 +26,17 @@ for (const file of required) if (!files.includes(file)) problems.push(`missing r
 if (!files.some((file) => file.startsWith("data/catalog/")))
   problems.push("missing the board catalog under data/catalog/");
 
+// A very long line reads to package scanners such as Socket as obfuscated code, so no shipped script may hold one.
+const MAX_LINE = 2000;
+for (const file of files.filter((path) => path.endsWith(".js"))) {
+  const longest = Math.max(
+    ...readFileSync(file, "utf8")
+      .split("\n")
+      .map((line) => line.length),
+  );
+  if (longest > MAX_LINE) problems.push(`${file} has a ${longest}-character line; scanners can flag it as obfuscated`);
+}
+
 // npm shows this README beside the package, where a relative link to a file that was not packed leads nowhere.
 for (const [, target] of readFileSync("README.md", "utf8").matchAll(/\]\((?!https?:|#|mailto:)([^)#\s]+)/g))
   if (!files.includes(target)) problems.push(`README.md links to ${target}, which is not in the package`);
