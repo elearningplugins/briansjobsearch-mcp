@@ -1,6 +1,6 @@
 {
   "name": "briansjobsearch-mcp",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Find jobs that Google, LinkedIn and Indeed haven't found yet. MCP server and CLI that reads Greenhouse, Lever, Ashby, Workday and 25 more ATS job boards directly, with posting dates from the employer's own board.",
   "keywords": [
     "mcp",
