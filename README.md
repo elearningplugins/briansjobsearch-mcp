@@ -9,21 +9,21 @@
 
 A free [MCP](https://modelcontextprotocol.io/) server and CLI that reads employer job boards directly
 (Greenhouse, Lever, Ashby, Workday and 25 more applicant tracking systems) and reports each
-posting's date from the employer's own board. Ask Claude or Cursor for "remote QA manager jobs
-posted in the last 24 hours" and get postings that may not be in any search engine yet, with
-apply links checked.
+posting's date from the employer's own board when it gives one. Ask Claude or Cursor for "remote QA
+manager jobs posted in the last 24 hours" and get postings that may not be in any search engine yet.
+`verify_jobs` checks each apply link before you apply and marks any it can't confirm.
 
 ```bash
-claude mcp add --transport stdio briansjobsearch -- npx -y briansjobsearch-mcp
+claude mcp add --transport stdio briansjobsearch -- npx -y briansjobsearch-mcp@latest
 ```
 
 Other clients and the CLI: [Install](#install).
 
 ### Why search engines miss new jobs
 
-Search engines and job sites show when _they_ found a posting. Google's "past 24 hours" filter goes
-by crawl date, and LinkedIn often receives postings hours or days after the employer publishes
-them. A job posted this morning can be invisible to all of them.
+Search engines can take time to discover a job posting, and their date filters don't guarantee when
+an employer published a role. Job sites can also receive postings hours or days after the employer
+publishes them. A job posted this morning may still be missing from all of them.
 
 An old search result still tells you where a company hosts its job board. This server reads that
 board as it is right now, including roles posted today. A full sweep does the same for about
@@ -60,7 +60,7 @@ package, so there is nothing else to download.
 ### Claude Code
 
 ```bash
-claude mcp add --transport stdio briansjobsearch -- npx -y briansjobsearch-mcp
+claude mcp add --transport stdio briansjobsearch -- npx -y briansjobsearch-mcp@latest
 ```
 
 To remove it, run `claude mcp remove briansjobsearch`.
@@ -74,7 +74,7 @@ Merge this entry into your client's MCP configuration, then restart the client.
   "mcpServers": {
     "briansjobsearch": {
       "command": "npx",
-      "args": ["-y", "briansjobsearch-mcp"]
+      "args": ["-y", "briansjobsearch-mcp@latest"]
     }
   }
 }
@@ -89,11 +89,12 @@ If the app can't find `npx`, set `command` to the full path that `which npx` pri
 
 ```bash
 npm install -g briansjobsearch-mcp
-bjs expand --companies "Stripe" --roles "Software Engineer" --freshness 168
+bjs expand --companies "Stripe" --roles "Software Engineer" --freshness 168 --drop-undated
 ```
 
 The second command reads Stripe's job board and lists software engineering roles posted in the last
-seven days, in a few seconds. Run `bjs --help` for the other commands, or see [CLI](#cli).
+seven days, in a few seconds. `--drop-undated` leaves out postings whose board gives no date; without
+it they are kept. Run `bjs --help` for the other commands, or see [CLI](#cli).
 
 ### Check the connection
 
@@ -112,7 +113,8 @@ arguments to individual MCP tools. Your client handles the protocol messages.
 
 ### Pin a version
 
-`npx -y briansjobsearch-mcp` runs the newest release. To stay on one version, use
+`npx -y briansjobsearch-mcp@latest` runs the newest release. Without `@latest`, npx can run a copy
+already installed on your computer, which may be older. To stay on one version, use
 `briansjobsearch-mcp@<version>`, as in the
 [npm config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.npm.example.json).
 This README on GitHub describes `main`, which can be ahead of the newest
