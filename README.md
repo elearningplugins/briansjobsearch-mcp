@@ -1,17 +1,46 @@
 # briansjobsearch-mcp
 
-Find recent openings on company job boards with [Brian's Job Search](https://briansjobsearch.com).
-This local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server and CLI read public
-applicant tracking systems (ATS) such as Greenhouse, Lever, Ashby and Workday.
+**Find jobs that Google, LinkedIn and Indeed haven't found yet.**
 
-An older search result can still point to the right employer. The server can follow that lead, read
-the employer's current board and find roles that haven't appeared in search results yet. It checks
-posting dates where available and can verify individual apply links.
+[![npm version](https://img.shields.io/npm/v/briansjobsearch-mcp)](https://www.npmjs.com/package/briansjobsearch-mcp)
+[![npm downloads](https://img.shields.io/npm/dm/briansjobsearch-mcp)](https://www.npmjs.com/package/briansjobsearch-mcp)
+[![GitHub stars](https://img.shields.io/github/stars/elearningplugins/briansjobsearch-mcp)](https://github.com/elearningplugins/briansjobsearch-mcp/stargazers)
+[![License: MIT and CC BY 4.0](https://img.shields.io/badge/license-MIT%20%2B%20CC%20BY%204.0-blue)](LICENSE)
+
+A free [MCP](https://modelcontextprotocol.io/) server and CLI that reads employer job boards directly
+(Greenhouse, Lever, Ashby, Workday and 25 more applicant tracking systems) and reports each
+posting's date from the employer's own board. Ask Claude or Cursor for "remote QA manager jobs
+posted in the last 24 hours" and get postings that may not be in any search engine yet, with
+apply links checked.
+
+```bash
+claude mcp add --transport stdio briansjobsearch -- npx -y briansjobsearch-mcp
+```
+
+Other clients and the CLI: [Install](#install).
+
+### Why search engines miss new jobs
+
+Search engines and job sites show when _they_ found a posting. Google's "past 24 hours" filter goes
+by crawl date, and LinkedIn often receives postings hours or days after the employer publishes
+them. A job posted this morning can be invisible to all of them.
+
+An old search result still tells you where a company hosts its job board. This server reads that
+board as it is right now, including roles posted today. A full sweep does the same for about
+198,000 employer job boards in its bundled list.
+
+- **Dates you can check.** Posting ages come from the employer's job board. Results without one are marked unverified.
+- **Pay only when it's posted.** Salary stays blank unless the posting states it.
+- **Runs on your computer.** No account, and no API key for the core workflow. Your resume never goes to the server.
+
+Built by [Brian Batt](https://briansjobsearch.com) after a 2023 layoff, when every "new" listing
+already had hundreds of applicants. If it finds you a job worth applying to, star the repo so other
+job seekers can find it too.
 
 **Looking for a job? Start with a full sweep.** It checks every employer board in the scope you
 choose, including postings that haven't reached search results yet, and shows matches as it finds them.
 
-- **Full sweep** (recommended): attempts every board in your catalog scope, in the background.
+- **Full sweep** (recommended): attempts every board in your scope, in the background.
   It can take over an hour and send thousands of requests from your computer. You decide when it
   starts and can stop it at any time.
 - **Quick search**: first results in under a minute, from web search and a small sample of employer boards.
@@ -25,55 +54,46 @@ Neither starts until you ask. See [Privacy](#privacy) and [Limitations](#limitat
 
 ## Install
 
-### Clone and build
-
-The package requires Node.js 20.18.1 or newer. Use Node.js 24 with npm for development. The repository includes the board catalog.
-Run these commands from a terminal with access to the repository.
-
-```bash
-git clone https://github.com/elearningplugins/briansjobsearch-mcp
-cd briansjobsearch-mcp
-npm ci
-node dist/src/cli/index.js sources
-```
-
-`npm ci` installs the locked dependencies, including the development tools, and runs the
-`prepare` script to build `dist/`. If you disabled lifecycle scripts, run `npm run build`
-explicitly. Rebuild after changing the source. The last command prints the available sources
-without contacting job sites.
+You need [Node.js](https://nodejs.org/) 20.18.1 or newer. The employer board list ships inside the
+package, so there is nothing else to download.
 
 ### Claude Code
 
-From the clone directory in a POSIX shell, register the built server using
-[Claude Code's stdio transport](https://code.claude.com/docs/en/mcp).
-
 ```bash
-claude mcp add --transport stdio briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
+claude mcp add --transport stdio briansjobsearch -- npx -y briansjobsearch-mcp
 ```
 
-To remove the entry, run `claude mcp remove briansjobsearch`.
+To remove it, run `claude mcp remove briansjobsearch`.
 
-### Claude Desktop and Cursor
+### Claude Desktop, Cursor and other MCP clients
 
-Merge this entry into your client's MCP configuration. Replace the example path with the
-**absolute path** to the built file. If the app cannot find `node`, set `command` to the
-absolute path printed by `node -p "process.execPath"`. Escape Windows backslashes in JSON.
+Merge this entry into your client's MCP configuration, then restart the client.
 
 ```json
 {
   "mcpServers": {
     "briansjobsearch": {
-      "command": "node",
-      "args": ["/path/to/briansjobsearch-mcp/dist/src/mcp/index.js"]
+      "command": "npx",
+      "args": ["-y", "briansjobsearch-mcp"]
     }
   }
 }
 ```
 
-See the [local config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.local.example.json) and the setup guides
-for [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) and
-[Cursor](https://cursor.com/docs/context/mcp). Restart the client after editing the config.
-Keep stdout reserved for MCP messages. The direct `node` command avoids npm's startup banners.
+If the app can't find `npx`, set `command` to the full path that `which npx` prints (on Windows,
+`where npx`, with backslashes escaped in JSON). See the setup guides for
+[Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) and
+[Cursor](https://cursor.com/docs/context/mcp).
+
+### Command line
+
+```bash
+npm install -g briansjobsearch-mcp
+bjs expand --companies "Stripe" --roles "Software Engineer" --freshness 168
+```
+
+The second command reads Stripe's job board and lists software engineering roles posted in the last
+seven days, in a few seconds. Run `bjs --help` for the other commands, or see [CLI](#cli).
 
 ### Check the connection
 
@@ -90,16 +110,39 @@ Ask your assistant to call `list_sources` with `{}`. Look for `sources`, `routes
 Expect `full_sweep: false`, a `searches` array and no `sweep_id`. The examples below are
 arguments to individual MCP tools. Your client handles the protocol messages.
 
-### Package distribution
+### Pin a version
 
-The clone instructions work independently of npm publication. Use the
-[npm config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.npm.example.json) only after confirming that its
-pinned version is published under the expected package name.
+`npx -y briansjobsearch-mcp` runs the newest release. To stay on one version, use
+`briansjobsearch-mcp@<version>`, as in the
+[npm config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.npm.example.json).
 This README on GitHub describes `main`, which can be ahead of the newest
 [release](https://github.com/elearningplugins/briansjobsearch-mcp/releases). For a pinned
 version, read the README in that package or at that release's tag. [server.json](server.json)
-describes the package for the MCP Registry. See the
-[public distribution steps](CONTRIBUTING.md#public-distribution-opt-in).
+describes the package for the MCP Registry.
+
+### Build from source
+
+To change the code or run unreleased features from `main`, use Node.js 24 with npm:
+
+```bash
+git clone https://github.com/elearningplugins/briansjobsearch-mcp
+cd briansjobsearch-mcp
+npm ci
+node dist/src/cli/index.js sources
+```
+
+`npm ci` installs the locked dependencies and runs the `prepare` script to build `dist/`. If you
+disabled lifecycle scripts, run `npm run build`. Rebuild after changing the source. To register the
+build with Claude Code, run this from the clone directory in a POSIX shell:
+
+```bash
+claude mcp add --transport stdio briansjobsearch -- node "$PWD/dist/src/mcp/index.js"
+```
+
+In other clients, set `command` to `node` and `args` to the absolute path of
+`dist/src/mcp/index.js`. See the
+[local config example](https://github.com/elearningplugins/briansjobsearch-mcp/blob/main/docs/mcp-stdio-config.local.example.json)
+and the [public distribution steps](CONTRIBUTING.md#public-distribution-opt-in).
 
 ## Run your first job search
 

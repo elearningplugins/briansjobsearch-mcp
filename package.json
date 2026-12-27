@@ -1,7 +1,27 @@
 {
   "name": "briansjobsearch-mcp",
   "version": "0.5.1",
-  "description": "MCP server that finds fresh, live job postings straight from company ATS platforms, using the Brian's Job Search methodology.",
+  "description": "Find jobs that Google, LinkedIn and Indeed haven't found yet. MCP server and CLI that reads Greenhouse, Lever, Ashby, Workday and 25 more ATS job boards directly, with posting dates from the employer's own board.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "job-search",
+    "jobs",
+    "job-board",
+    "job-postings",
+    "job-hunting",
+    "career",
+    "ats",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "workday",
+    "claude",
+    "cursor",
+    "ai-agents",
+    "cli"
+  ],
   "mcpName": "io.github.elearningplugins/briansjobsearch-mcp",
   "license": "MIT AND CC-BY-4.0",
   "author": {
