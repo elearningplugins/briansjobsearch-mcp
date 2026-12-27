@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2
+
+### Patch Changes
+
+- [#261](https://github.com/elearningplugins/briansjobsearch-mcp/pull/261) [`45d2153`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/45d21536ee02fb1cfdd7c3d89b9c26318b697b4c) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The README now opens with what the server is for, finding jobs that Google, LinkedIn and Indeed haven't found yet, and installs from npm: one `npx -y briansjobsearch-mcp@latest` line for Claude Code, Claude Desktop, Cursor and other clients, and `npm install -g briansjobsearch-mcp` for the `bjs` command line. Cloning and building moved to a "Build from source" section for people changing the code. The npm package has a clearer description and search keywords (`mcp`, `mcp-server`, `job-search`, `greenhouse`, `lever`, `ashby`, `workday` and others), so it can be found on npm. The opening no longer promises checked apply links or says Google's date filter goes by crawl date, and the first CLI example drops undated postings so it lists only roles it can date to the last seven days.
+
+- [#260](https://github.com/elearningplugins/briansjobsearch-mcp/pull/260) [`71a226e`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/71a226e46b156eb4f5b566f8ca201a55e48ee541) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The built-in list of job-title words now ships one word per line instead of as a single 85,000-character line, which package scanners such as Socket can flag as obfuscated code. The words are unchanged.
+
 ## 0.5.1
 
 ### Patch Changes
