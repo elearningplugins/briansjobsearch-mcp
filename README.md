@@ -430,6 +430,11 @@ job.
   is `failed` when no board answered and `capped` when any board stayed unreadable, such as a
   `403` or a `429` that was later refused outright. An index leg is `capped` when the
   sweep's limit cut matching postings.
+- `meta.boards_skipped` counts boards with no full read: unreadable, read only in part, or
+  still refused with HTTP 429. Once the sweep ends, call `sweep_results` with
+  `export_skipped: true` to save them as a CSV (platform, token, company, board link, reason)
+  in the report folder. Its path comes back as `skipped_boards_file`. On the command line,
+  `bjs sweep --skipped boards.csv` writes the same file.
 
 ### `catalog_boards`
 

@@ -6,6 +6,7 @@ import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
+import { mergeSkipped, type SkippedBoard } from "./skippedBoards.js";
 import { currentDeadline, withAbortSignal, withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -149,6 +150,8 @@ export interface CatalogSweepDeps {
 export interface CatalogSweepResult {
   jobs: Job[];
   warnings: string[];
+  /** Each board with no full read, and why, so a caller can list or retry them rather than only count them. */
+  skipped: SkippedBoard[];
   meta: {
     boards_read: number;
     slice_total: number;
@@ -404,6 +407,7 @@ export async function catalogSweep(
   };
 
   let boardsFailed = 0;
+  const failedBoards: Array<{ source: string; token: string }> = [];
   // Per board, settled after retries: a board refused with 429 that later answers moves to answered, one later refused outright to unreadable.
   const answeredBoards = new Set<string>();
   const unreadableBoards = new Set<string>();
@@ -470,6 +474,7 @@ export async function catalogSweep(
         // One bad page is not a reason to abandon the pages behind it.
         emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
         boardsFailed += ordered.length;
+        for (const ref of ordered) failedBoards.push(ref);
       }
       pagesRead++;
       boardsRead += ordered.length;
@@ -687,9 +692,20 @@ export async function catalogSweep(
     elapsed_ms: elapsed,
     exhausted,
   });
+  const fromKey = (key: string) => {
+    const at = key.indexOf(":");
+    return { source: key.slice(0, at), token: key.slice(at + 1) };
+  };
+  const skipped = mergeSkipped([
+    ...[...refused.values()].map((ref) => ({ source: ref.source, token: ref.token, reason: "rate_limited" as const })),
+    ...[...unreadableBoards].map((key) => ({ ...fromKey(key), reason: "unreadable" as const })),
+    ...failedBoards.map((ref) => ({ source: ref.source, token: ref.token, reason: "failed_page" as const })),
+    ...[...partialBoards].map((key) => ({ ...fromKey(key), reason: "partial" as const })),
+  ]);
   return {
     jobs,
     warnings,
+    skipped,
     meta: {
       boards_read: boardsRead,
       ...(boardsFailed ? { boards_failed: boardsFailed } : {}),

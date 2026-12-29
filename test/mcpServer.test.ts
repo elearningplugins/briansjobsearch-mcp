@@ -745,6 +745,39 @@ test("render_report with only a sweep_id renders that sweep's jobs at its window
   }
 });
 
+/** A tester's sweep left 5,701 boards unread and 487 part-read, and the cut-off warnings could not say which. */
+test("sweep_results exports a finished sweep's skipped boards as a CSV, and never sends the list in a poll", async () => {
+  const { client, close } = await connect();
+  try {
+    const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 24 } as never, async ({ onLeg }) => {
+      onLeg?.("catalog", "ATS catalog", { state: "complete" });
+      return {
+        boards_read: 3,
+        slice_total: 3,
+        skipped_boards: [
+          { source: "gohire", token: "FiVs9w8z", reason: "rate_limited" as const },
+          { source: "greenhouse", token: "acme", reason: "partial" as const },
+        ],
+      };
+    });
+    for (let i = 0; i < 50 && listSweeps().find((v) => v.id === handle.id)?.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const polled = await callJson(client, "sweep_results", { sweep_id: handle.id });
+    assert.equal(polled.meta.boards_skipped, 2);
+    assert.equal("skipped_boards" in polled, false, "the list itself stays out of a poll");
+    assert.match(polled.next_step, /export_skipped: true/);
+    const saved = await callJson(client, "sweep_results", { sweep_id: handle.id, export_skipped: true });
+    assert.ok(saved.skipped_boards_file?.endsWith(".csv"), String(saved.skipped_boards_file));
+    const csv = readFileSync(saved.skipped_boards_file!, "utf8").trimEnd().split("\n");
+    assert.equal(csv[0], "platform,token,company,board_url,reason");
+    assert.equal(csv.length, 3);
+    assert.match(saved.next_step, /Saved the 2 board\(s\)/);
+  } finally {
+    await close();
+  }
+});
+
 test("render_report with neither jobs nor a sweep_id says what it needs", async () => {
   const { client, close } = await connect();
   try {

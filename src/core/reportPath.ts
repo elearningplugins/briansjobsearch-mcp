@@ -119,6 +119,21 @@ function createExclusive(file: string, html: string): void {
   }
 }
 
+/** Writes a CSV of boards a sweep skipped under the report root, in a new timestamped file, and returns its path. */
+export function writeSkippedBoardsCsv(csv: string): string {
+  const root = prepareRoot(reportRoot());
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  for (let attempt = 0; ; attempt++) {
+    const file = join(root, `bjs-skipped-boards-${stamp}-${randomBytes(4).toString("hex")}.csv`);
+    try {
+      createExclusive(file, csv);
+      return file;
+    } catch (error) {
+      if (!(error instanceof ReportPathError) || attempt >= 4) throw error;
+    }
+  }
+}
+
 /** Writes a report under the report root by default, or anywhere when BJS_REPORT_ALLOW_ARBITRARY is set, and returns its path. */
 export function writeReport(path: string | undefined, title: string | undefined, html: string): string {
   if (path && allowArbitraryPaths()) {

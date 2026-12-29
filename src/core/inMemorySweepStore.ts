@@ -3,6 +3,7 @@ import { log } from "../log.js";
 import { JobStream } from "./jobStream.js";
 import { isTerminal, LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
+import type { SkippedBoard } from "./skippedBoards.js";
 import { allDefaultSources } from "./sources.js";
 import type { SweepHandle, SweepLookup, SweepLookupOptions, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
 
@@ -31,6 +32,7 @@ interface SweepRecord {
   throttled?: Record<string, number>;
   throttle_recovered?: Record<string, number>;
   boards_partial?: number;
+  skipped_boards?: SkippedBoard[];
   abort: AbortController;
 }
 
@@ -117,6 +119,7 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
       : [...record.warnings],
     next_cursor: record.stream.length,
+    ...(record.skipped_boards?.length ? { skipped_boards: record.skipped_boards } : {}),
     meta: {
       roles: record.input.roles,
       ...(record.input.freshness_hours ? { freshness_hours: record.input.freshness_hours } : {}),
@@ -136,6 +139,7 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
       throttled: record.throttled,
       throttle_recovered: record.throttle_recovered,
       ...(record.boards_partial ? { boards_partial: record.boards_partial } : {}),
+      ...(record.skipped_boards?.length ? { boards_skipped: record.skipped_boards.length } : {}),
       filter_contract: record.input.filter_contract,
     },
   };
@@ -298,6 +302,7 @@ export class InMemorySweepStore {
           record.throttled = meta.throttled;
           record.throttle_recovered = meta.throttle_recovered;
           record.boards_partial = meta.boards_partial;
+          record.skipped_boards = meta.skipped_boards;
         }
         record.finished_at = Date.now();
         log.info("sweep finished", {

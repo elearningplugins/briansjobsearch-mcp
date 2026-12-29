@@ -1,6 +1,7 @@
 import type { Job } from "./types.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
+import type { SkippedBoard } from "./skippedBoards.js";
 import { getSweepStore } from "./sweepStore.js";
 import type { LegStatus, LegUpdate, LegState } from "./legStatus.js";
 
@@ -35,6 +36,8 @@ export interface SweepRunner {
     throttled?: Record<string, number>;
     throttle_recovered?: Record<string, number>;
     boards_partial?: number;
+    /** The boards with no full read, and why; kept for an export rather than sent with every poll. */
+    skipped_boards?: SkippedBoard[];
   }>;
 }
 
@@ -66,6 +69,8 @@ export interface SweepView {
   revised_at?: number[];
   /** The revision of each retired slot, for the same reason. */
   retired_at?: number[];
+  /** The boards a finished sweep had no full read of, for sweep_results to export; never sent in a poll. */
+  skipped_boards?: SkippedBoard[];
   meta: {
     roles: string[];
     boards_read: number;
@@ -93,6 +98,8 @@ export interface SweepView {
     throttle_recovered?: Record<string, number>;
     /** Boards that answered but were read only in part, so postings on them are missing. */
     boards_partial?: number;
+    /** Boards with no full read (unreadable, read in part, or still refused); export them with sweep_results export_skipped. */
+    boards_skipped?: number;
     filter_contract?: SweepFilterContract;
     /** The window the sweep kept postings from, in hours. */
     freshness_hours?: number;

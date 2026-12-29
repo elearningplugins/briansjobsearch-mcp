@@ -427,6 +427,8 @@ export const sweepResultsOutputSchema = {
   retired: z.array(z.number()).optional(),
   meta: open(sweepViewMetaShape),
   next_step: z.string(),
+  /** Where export_skipped wrote the CSV of boards with no full read. */
+  skipped_boards_file: z.string().optional(),
 };
 
 export const discoverHackerNewsOutputSchema = {

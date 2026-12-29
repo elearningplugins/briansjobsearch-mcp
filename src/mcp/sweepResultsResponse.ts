@@ -7,6 +7,8 @@ export interface SweepResultsStructuredOptions {
   next_step: string | ((next_cursor: number) => string);
   /** Test seam — default reads BJS_MAX_TOOL_RESULT_BYTES. */
   max_bytes?: number;
+  /** Where export_skipped wrote the skipped boards, when it did. */
+  skipped_boards_file?: string;
 }
 
 /** One change below the cursor: a slot's new copy, or its retirement, stamped with the revision it happened at. */
@@ -102,6 +104,7 @@ function buildPayload(
     retired: _t,
     retired_at: _ta,
     revision: _v,
+    skipped_boards: _s,
     ...rest
   } = view;
   return {
@@ -116,6 +119,7 @@ function buildPayload(
       : {}),
     ...(retiredKept.length ? { retired: retiredKept } : {}),
     next_step: notes.join(" "),
+    ...(opts.skipped_boards_file ? { skipped_boards_file: opts.skipped_boards_file } : {}),
     // `search_id` is the same value under the name a comprehensive run uses.
     search_id: view.id,
   };
