@@ -71,6 +71,9 @@ export function tokenCandidates(company: string): string[] {
 /** Platforms that answer "does this board exist?" in one request; Zoho's answer is a page with `input#jobs`. */
 export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby" | "bamboohr" | "workable" | "zoho">;
 
+/** Every platform the resolver can ask about a token. */
+const PROBEABLE = new Set<string>(["greenhouse", "lever", "ashby", "bamboohr", "workable", "zoho"]);
+
 const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
   lever: (t) => `https://api.lever.co/v0/postings/${encodeURIComponent(t)}?mode=json`,
@@ -93,7 +96,8 @@ export interface ResolvedBoard extends BoardRef {
   /** The name the board states about itself, or the asked name when the board states none. */
   name: string;
   resolved_by: ResolvedBy;
-  postings: number;
+  /** Postings the probe saw; absent for a board taken from the list on a platform the resolver cannot probe, read in full later anyway. */
+  postings?: number;
 }
 
 /** A board that answered to a name but was not used, because it names someone else or nothing says whose it is. */
@@ -267,6 +271,7 @@ export function confirmBoard(company: string, stated: string, basis: ProbeBasis)
 export async function resolveBoards(
   companies: string[],
   sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "workable", "bamboohr", "zoho"],
+  catalog: CatalogRow[] = loadCatalog(),
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];
@@ -276,10 +281,24 @@ export async function resolveBoards(
 
   for (const company of companies.map((c) => c.trim()).filter(Boolean)) {
     let found = false;
+    // The company dataset's boards on platforms no probe reaches (Workday, UltiPro…) are read as they are; a blind guess beside them found Guidehouse an empty Workable board instead of its Workday one.
+    const listed = new Set<string>();
+    for (const row of lookupByName(company, catalog)) {
+      // Only the company dataset's pairing is trusted unprobed; a bare imported row named "Amazon" on Breezy is someone else's (#95).
+      if (PROBEABLE.has(row.source) || !(row.industry || row.country)) continue;
+      const key = `${row.source}:${row.token.toLowerCase()}`;
+      if (listed.has(key)) continue;
+      listed.add(key);
+      boards.push({ source: row.source, token: row.token, company, name: row.name || company, resolved_by: "catalog" });
+    }
     // One round asks each platform at most once and asks them together, since they are different hosts; rounds stay paced, so no host sees a burst. One at a time, a name nobody uses took close to a minute.
     // A platform that throttled once is not asked again for this name: every later probe there would wait out the throttle and still be refused.
     const throttled = new Set<string>();
-    for (const all of probeRounds(probeCandidates(company, sources))) {
+    // With a listed board in hand, only the list's own rows are probed, never a guess from the name.
+    const candidates = probeCandidates(company, sources, catalog).filter(
+      ({ basis }) => !listed.size || basis === "dataset" || basis === "catalog",
+    );
+    for (const all of probeRounds(candidates)) {
       const round = all.filter(({ source }) => !throttled.has(source));
       if (!round.length) continue;
       if (attempts > 0) await sleep(PROBE_INTERVAL_MS);
@@ -321,7 +340,7 @@ export async function resolveBoards(
       }
       if (found) break;
     }
-    if (!found) unresolved.push(company);
+    if (!found && !listed.size) unresolved.push(company);
   }
 
   // Only confirmed boards are remembered, under the name the board states, which outranks a name guessed earlier.

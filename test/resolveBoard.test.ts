@@ -230,7 +230,8 @@ test("a board's own name decides, and without one only the catalog or the whole 
 
 test("a real portal that names a different company is turned away, and the name reports as unresolved", async () => {
   stubBoards({ "https://amazon.zohorecruit.com/jobs/Careers": zohoPortal("AudioTronix") });
-  const resolved = await resolveBoards(["Amazon"], ["zoho"]);
+  // An empty list, since the shipped one holds Amazon's real Workday board.
+  const resolved = await resolveBoards(["Amazon"], ["zoho"], []);
   assert.deepEqual(resolved.boards, []);
   assert.deepEqual(resolved.unresolved, ["Amazon"]);
   assert.deepEqual(resolved.rejected, [{ source: "zoho", token: "amazon", company: "Amazon", name: "AudioTronix" }]);
@@ -516,4 +517,56 @@ test("names are trimmed, blank ones skipped, and every probe is counted", async 
   assert.deepEqual(resolved.unresolved, []);
   assert.equal(resolved.boards[0]?.company, "Zzfixturetrim");
   assert.equal(resolved.attempts, 1);
+});
+
+/** A user's name lookup for Guidehouse read an empty guessed Workable board while the list held its real Workday board. */
+test("a company the list holds on a platform the resolver cannot probe resolves there, and no guess is tried", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "workday",
+      token: "guidehouse.wd1/external",
+      name: "Guidehouse",
+      industry: "management consulting",
+      country: "united states",
+    },
+  ];
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked.push(urlOf(input));
+    return Response.json({ name: "Guidehouse", jobs: [] });
+  }) as typeof fetch;
+  const resolved = await resolveBoards(["Guidehouse"], ["workable", "greenhouse"], catalog);
+  assert.deepEqual(resolved.unresolved, []);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token, resolved_by }) => [source, token, resolved_by]),
+    [["workday", "guidehouse.wd1/external", "catalog"]],
+  );
+  assert.deepEqual(asked, [], "no blind guess is probed");
+});
+
+test("a catalog row on a probeable platform is still probed beside a Workday row", async () => {
+  const catalog: CatalogRow[] = [
+    { source: "workday", token: "acmeco.wd1/external", name: "Acmeco", industry: "", country: "united states" },
+    { source: "greenhouse", token: "acmeco", name: "Acmeco", industry: "x", country: "united states" },
+  ];
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/acmeco/jobs": json({ jobs: [{ id: 1 }] }),
+    "https://boards-api.greenhouse.io/v1/boards/acmeco": json({ name: "Acmeco" }),
+  });
+  const resolved = await resolveBoards(["Acmeco"], ["greenhouse", "workable"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token }) => [source, token]),
+    [
+      ["workday", "acmeco.wd1/external"],
+      ["greenhouse", "acmeco"],
+    ],
+  );
+});
+
+test("an imported row with no dataset industry or country is not trusted unprobed", async () => {
+  const catalog: CatalogRow[] = [{ source: "breezy", token: "amazon", name: "Amazon", industry: "", country: "" }];
+  stubBoards({});
+  const resolved = await resolveBoards(["Amazon"], ["greenhouse"], catalog);
+  assert.deepEqual(resolved.boards, []);
+  assert.deepEqual(resolved.unresolved, ["Amazon"]);
 });
