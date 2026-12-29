@@ -1399,6 +1399,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "skipped_boards_file": {
+            "type": "string"
           }
         },
         "required": ["path", "jobs", "opened", "note"],
@@ -2075,9 +2078,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "export_skipped": {
-            "type": "boolean"
-          },
           "since": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -2350,9 +2350,6 @@
             "type": "number"
           },
           "search_id": {
-            "type": "string"
-          },
-          "skipped_boards_file": {
             "type": "string"
           },
           "status": {
@@ -3771,6 +3768,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "skipped_boards_file": {
+            "type": "string"
           }
         },
         "required": ["path", "jobs", "opened", "note"],
@@ -4837,9 +4837,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "export_skipped": {
-            "type": "boolean"
-          },
           "since": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -5112,9 +5109,6 @@
             "type": "number"
           },
           "search_id": {
-            "type": "string"
-          },
-          "skipped_boards_file": {
             "type": "string"
           },
           "status": {

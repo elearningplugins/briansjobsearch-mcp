@@ -30,14 +30,18 @@ export interface SweepRunner {
     /** A leg reporting on itself, so a run of five legs is not described by the catalog's board count alone. */
     onLeg?: (leg: string, label: string, update: LegUpdate) => void;
     signal?: AbortSignal;
+    /** Hands over a reader of the boards skipped so far, so a cancelled sweep can still list them. */
+    onSkipped?: (read: () => SkippedBoard[]) => void;
   }): Promise<{
     boards_read: number;
     slice_total: number;
     throttled?: Record<string, number>;
     throttle_recovered?: Record<string, number>;
     boards_partial?: number;
-    /** The boards with no full read, and why; kept for an export rather than sent with every poll. */
+    /** The boards with no full read, and why; kept for an export rather than sent with every poll. Absent when no list was made. */
     skipped_boards?: SkippedBoard[];
+    /** The list covers only the boards reached before the catalog leg stopped. */
+    skipped_boards_partial?: boolean;
   }>;
 }
 
@@ -69,8 +73,10 @@ export interface SweepView {
   revised_at?: number[];
   /** The revision of each retired slot, for the same reason. */
   retired_at?: number[];
-  /** The boards a finished sweep had no full read of, for sweep_results to export; never sent in a poll. */
+  /** The boards an ended sweep had no full read of, for render_report to save; empty when none, absent when no list was made, never sent in a poll. */
   skipped_boards?: SkippedBoard[];
+  /** The list covers only the boards reached before the sweep was cancelled or its catalog leg stopped. */
+  skipped_boards_partial?: boolean;
   meta: {
     roles: string[];
     boards_read: number;
@@ -98,7 +104,7 @@ export interface SweepView {
     throttle_recovered?: Record<string, number>;
     /** Boards that answered but were read only in part, so postings on them are missing. */
     boards_partial?: number;
-    /** Boards with no full read (unreadable, read in part, or still refused); export them with sweep_results export_skipped. */
+    /** Boards with no full read (unreadable, read in part, or still refused); render_report saves them as a CSV. */
     boards_skipped?: number;
     filter_contract?: SweepFilterContract;
     /** The window the sweep kept postings from, in hours. */

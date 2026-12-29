@@ -402,6 +402,26 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
 }
 
 /** What a finished sweep left unread, in one or two sentences, or nothing when it ended cleanly. */
+/** Saves an ended sweep's skipped boards as a CSV, saying what the list covers; a sweep with no list says so rather than claiming none were skipped. */
+function saveSkipped(view: SweepView): { file?: string; note?: string } {
+  const list = view.skipped_boards;
+  const ended = view.status === "cancelled" ? "it was cancelled" : "it stopped";
+  if (!list) {
+    return view.status === "done"
+      ? {}
+      : { note: `This sweep has no list of skipped boards: ${ended} before its catalog leg kept one.` };
+  }
+  const reach = view.skipped_boards_partial
+    ? ` It covers only the boards reached before ${ended}; boards never reached are not listed.`
+    : "";
+  if (!list.length)
+    return view.skipped_boards_partial
+      ? { note: `No board reached before ${ended} went without a full read.${reach}` }
+      : {};
+  const file = writeSkippedBoardsCsv(skippedBoardsCsv(list));
+  return { file, note: `Saved the ${list.length} board(s) with no full read, and why, to ${file}.${reach}` };
+}
+
 export function terminalGapNote(view: SweepView): string | undefined {
   if (view.status === "running") return undefined;
   const notes: string[] = [];
@@ -428,7 +448,7 @@ export function terminalGapNote(view: SweepView): string | undefined {
   }
   if (view.meta.boards_skipped) {
     notes.push(
-      `To list the ${view.meta.boards_skipped} board(s) with no full read and why, call sweep_results with sweep_id: "${view.id}" and export_skipped: true; it saves them as a CSV.`,
+      `${view.meta.boards_skipped} board(s) had no full read; render_report with this sweep_id saves them, and why, as a CSV beside the report.`,
     );
   }
   return notes.length ? notes.join(" ") : undefined;
@@ -900,6 +920,8 @@ export function registerTools(server: McpServer): void {
         });
 
         const path = writeReport(args.path, args.title, html);
+        // Saved beside the report once the sweep has ended, since a full sweep can skip thousands and a poll must not write files.
+        const skipped = found && found.status !== "running" ? saveSkipped(found) : {};
 
         const opened =
           args.open === false ? { opened: false, reason: "open: false was passed" } : await openInBrowser(path);
@@ -909,9 +931,12 @@ export function registerTools(server: McpServer): void {
           jobs: jobs.length,
           opened: opened.opened,
           ...(opened.reason ? { open_skipped_because: opened.reason } : {}),
-          note: opened.opened
-            ? "The report is open in the user's browser. Give them the path too, so they can reopen it."
-            : "The report was written but not opened. Give the user the path.",
+          note:
+            (opened.opened
+              ? "The report is open in the user's browser. Give them the path too, so they can reopen it."
+              : "The report was written but not opened. Give the user the path.") +
+            (skipped.note ? ` ${skipped.note}` : ""),
+          ...(skipped.file ? { skipped_boards_file: skipped.file } : {}),
         });
       } catch (error) {
         log.error("render_report failed", String(error));
@@ -1470,23 +1495,9 @@ export function registerTools(server: McpServer): void {
           .describe(
             "Your last `revision`. Returns `revised` jobs (replace at `revised_cursors`) and `retired` slots (drop).",
           ),
-        export_skipped: z
-          .boolean()
-          .optional()
-          .describe("Once the sweep ends, save boards with no full read to a CSV (skipped_boards_file)."),
       }),
     },
-    async ({ sweep_id, since, since_revision, export_skipped }) => {
-      // The skipped boards are known once the catalog leg ends, and only saved when asked, since a full sweep can skip thousands.
-      const exported = (view: SweepView): { file?: string; note?: string } => {
-        if (!export_skipped) return {};
-        if (view.status === "running")
-          return { note: "The skipped boards are known once the sweep ends; ask again then." };
-        if (!view.skipped_boards?.length)
-          return { note: "The sweep read every board it tried in full, so there is nothing to export." };
-        const file = writeSkippedBoardsCsv(skippedBoardsCsv(view.skipped_boards));
-        return { file, note: `Saved the ${view.skipped_boards.length} board(s) with no full read to ${file}.` };
-      };
+    async ({ sweep_id, since, since_revision }) => {
       if (sweep_id) {
         const lookup = lookupSweep(sweep_id, { since, since_revision });
         if (lookup.kind === "expired") {
@@ -1498,14 +1509,11 @@ export function registerTools(server: McpServer): void {
           );
         }
         const shown = lookup.view;
-        const saved = exported(shown);
         return sweepResultsStructured(shown, {
           next_step: (cursor) =>
-            (saved.note ? `${saved.note} ` : "") +
-            (shown.status === "running"
+            shown.status === "running"
               ? runningLine(shown, cursor)
-              : `${endedLine(shown)}${staleNote(shown, since, since_revision)}`),
-          ...(saved.file ? { skipped_boards_file: saved.file } : {}),
+              : `${endedLine(shown)}${staleNote(shown, since, since_revision)}`,
         });
       }
 
@@ -1521,14 +1529,11 @@ export function registerTools(server: McpServer): void {
           "No sweep has been started in this session. Start one with plan_search and full_sweep: true.",
         );
       }
-      const saved = exported(shown.view);
       return sweepResultsStructured(shown.view, {
         next_step: (cursor) =>
-          (saved.note ? `${saved.note} ` : "") +
-          (shown.view.status === "running"
+          shown.view.status === "running"
             ? runningLine(shown.view, cursor)
-            : `${endedLine(shown.view)}${staleNote(shown.view, since, since_revision)}`),
-        ...(saved.file ? { skipped_boards_file: saved.file } : {}),
+            : `${endedLine(shown.view)}${staleNote(shown.view, since, since_revision)}`,
       });
     },
   );

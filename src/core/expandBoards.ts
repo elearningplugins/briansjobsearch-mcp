@@ -343,6 +343,8 @@ export interface ExpandBoardsResult {
      * sample of Workable" instead of "this is Workable".
      */
     boards_throttled?: Record<string, number>;
+    /** Boards dropped before any request: a host that could not be confirmed public, or postings that are not distinct openings. */
+    boards_rejected?: Array<{ source: BoardSource; token: string; reason: "unconfirmed_host" | "excluded" }>;
     boards_expanded: number;
     postings_seen: number;
     fresh: number;
@@ -3383,12 +3385,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // rather than silently skipped, so a caller who asked for one by name learns
   // why it is missing.
   const excluded: string[] = [];
+  const rejected: NonNullable<ExpandBoardsResult["meta"]["boards_rejected"]> = [];
   for (const key of [...byKey.keys()]) {
     const ref = byKey.get(key)!;
     const reason = excludedBoardReason(ref.source, ref.token);
     if (reason) {
       byKey.delete(key);
       excluded.push(`${key} (${reason})`);
+      rejected.push({ source: ref.source, token: ref.token, reason: "excluded" });
     }
   }
   if (excluded.length) {
@@ -3400,7 +3404,11 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // A token that names a host is held to the rule a caller's URL is: a plain hostname that resolves publicly.
   const checked = await Promise.all([...byKey].map(async ([key, ref]) => ((await unsafeTokenHost(ref)) ? key : null)));
   const unsafe = checked.filter((key): key is string => key !== null);
-  for (const key of unsafe) byKey.delete(key);
+  for (const key of unsafe) {
+    const ref = byKey.get(key)!;
+    rejected.push({ source: ref.source, token: ref.token, reason: "unconfirmed_host" });
+    byKey.delete(key);
+  }
   if (unsafe.length) {
     warnings.push(
       `Skipped ${unsafe.length} board(s) whose host could not be confirmed as a public web address: ${unsafe.join(", ")}.`,
@@ -3411,6 +3419,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   if (!boards.length) {
     return empty(
+      rejected,
       warnings.concat(
         `No board could be identified from those URLs. ${Object.keys(FETCHERS).length} ATS platforms ` +
           "publish a whole board with publish timestamps — list_sources names them — and " +
@@ -4141,6 +4150,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       ...(roles.length ? { roles_matched: roles } : {}),
       boards_cached: servedFromCache || undefined,
       boards_throttled: throttledBySource(throttled),
+      ...(rejected.length ? { boards_rejected: rejected } : {}),
       boards_expanded: boards.length,
       postings_seen: seen,
       fresh: unique.length,
@@ -4551,12 +4561,17 @@ export async function attachSalaries(jobs: Job[], boardOfJob?: Map<string, Board
   });
 }
 
-function empty(warnings: string[], started: number): ExpandBoardsResult {
+function empty(
+  rejected: NonNullable<ExpandBoardsResult["meta"]["boards_rejected"]>,
+  warnings: string[],
+  started: number,
+): ExpandBoardsResult {
   return {
     jobs: [],
     warnings,
     meta: {
       boards: [],
+      ...(rejected.length ? { boards_rejected: rejected } : {}),
       boards_expanded: 0,
       postings_seen: 0,
       fresh: 0,

@@ -68,3 +68,23 @@ test("a sweep returns the boards it could not read, read in part, or was refused
     "refused:rate_limited",
   ]);
 });
+
+test("a board the reader refused to ask, for a host it could not confirm, is exported with that reason", async () => {
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], exhaustive: true },
+    [
+      { source: "oracle", token: "10.0.0.1:CX_1", name: "Bad", industry: "", country: "" },
+      { source: "greenhouse", token: "acme", name: "Acme", industry: "", country: "" },
+    ] as never,
+    {
+      expand: async () => ({
+        jobs: [],
+        warnings: [],
+        boards: [{ source: "greenhouse", token: "acme", reachable: true }],
+        rejected: [{ source: "oracle", token: "10.0.0.1:CX_1", reason: "unconfirmed_host" as const }],
+      }),
+    },
+  );
+  assert.deepEqual(result.skipped, [{ source: "oracle", token: "10.0.0.1:CX_1", reason: "unconfirmed_host" }]);
+  assert.match(skippedBoardsCsv(result.skipped, []), /host could not be confirmed as a public web address/);
+});

@@ -17,7 +17,14 @@ import {
 import { packageVersion } from "../src/version.js";
 import { rec, text } from "../src/core/json.js";
 import { checkRateLimit, resetRateLimits } from "../src/mcp/rateLimit.js";
-import { listSweeps, resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+import { cancelSweep, listSweeps, resetSweeps, startSweep } from "../src/core/sweepJobs.js";
+
+/** Waits for a stubbed sweep to leave "running". */
+async function settled(id: string): Promise<void> {
+  for (let i = 0; i < 50 && listSweeps().find((v) => v.id === id)?.status === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
 import { SOURCES } from "../src/core/sources.js";
 import { createSweepRunner } from "../src/core/sweepRunner.js";
 
@@ -746,9 +753,13 @@ test("render_report with only a sweep_id renders that sweep's jobs at its window
 });
 
 /** A tester's sweep left 5,701 boards unread and 487 part-read, and the cut-off warnings could not say which. */
-test("sweep_results exports a finished sweep's skipped boards as a CSV, and never sends the list in a poll", async () => {
+test("render_report saves a finished sweep's skipped boards as a CSV beside the report; sweep_results never writes or sends the list", async () => {
   const { client, close } = await connect();
   try {
+    const listed = await client.listTools();
+    const poll = listed.tools.find((t) => t.name === "sweep_results")!;
+    assert.equal(poll.annotations?.readOnlyHint, true);
+    assert.equal("export_skipped" in (poll.inputSchema.properties ?? {}), false, "polling stays read-only");
     const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 24 } as never, async ({ onLeg }) => {
       onLeg?.("catalog", "ATS catalog", { state: "complete" });
       return {
@@ -760,19 +771,58 @@ test("sweep_results exports a finished sweep's skipped boards as a CSV, and neve
         ],
       };
     });
-    for (let i = 0; i < 50 && listSweeps().find((v) => v.id === handle.id)?.status === "running"; i++) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
+    await settled(handle.id);
     const polled = await callJson(client, "sweep_results", { sweep_id: handle.id });
     assert.equal(polled.meta.boards_skipped, 2);
     assert.equal("skipped_boards" in polled, false, "the list itself stays out of a poll");
-    assert.match(polled.next_step, /export_skipped: true/);
-    const saved = await callJson(client, "sweep_results", { sweep_id: handle.id, export_skipped: true });
-    assert.ok(saved.skipped_boards_file?.endsWith(".csv"), String(saved.skipped_boards_file));
-    const csv = readFileSync(saved.skipped_boards_file!, "utf8").trimEnd().split("\n");
+    assert.equal("skipped_boards_file" in polled, false);
+    assert.match(polled.next_step, /render_report/);
+    const report = await callJson(client, "render_report", { sweep_id: handle.id, title: "QA", open: false });
+    assert.ok(report.skipped_boards_file?.endsWith(".csv"), String(report.skipped_boards_file));
+    const csv = readFileSync(report.skipped_boards_file!, "utf8").trimEnd().split("\n");
     assert.equal(csv[0], "platform,token,company,board_url,reason");
     assert.equal(csv.length, 3);
-    assert.match(saved.next_step, /Saved the 2 board\(s\)/);
+    assert.match(report.note, /2 board\(s\) with no full read/);
+  } finally {
+    await close();
+  }
+});
+
+test("a cancelled sweep's export lists what it knew, and says the boards it never reached are not in it", async () => {
+  const { client, close } = await connect();
+  try {
+    const handle = startSweep(
+      { roles: ["QA Engineer"], freshness_hours: 24 } as never,
+      async ({ onSkipped, signal }) => {
+        onSkipped?.(() => [
+          { source: "gohire", token: "FiVs9w8z", reason: "rate_limited" as const },
+          { source: "gohire", token: "KxTUyvz0", reason: "rate_limited" as const },
+        ]);
+        await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+        return { boards_read: 4, slice_total: 100 };
+      },
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    cancelSweep(handle.id);
+    const report = await callJson(client, "render_report", { sweep_id: handle.id, title: "QA", open: false });
+    assert.equal(readFileSync(report.skipped_boards_file!, "utf8").trimEnd().split("\n").length, 3);
+    assert.match(report.note, /cancelled/);
+    assert.doesNotMatch(report.note, /read every board/);
+  } finally {
+    await close();
+  }
+});
+
+test("a sweep that failed before listing its skipped boards says the list is unavailable, never that nothing was skipped", async () => {
+  const { client, close } = await connect();
+  try {
+    const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 24 } as never, async () => {
+      throw new Error("boom");
+    });
+    await settled(handle.id);
+    const report = await callJson(client, "render_report", { jobs: ONE_JOB, sweep_id: handle.id, open: false });
+    assert.equal("skipped_boards_file" in report, false);
+    assert.match(report.note, /no list of skipped boards/i);
   } finally {
     await close();
   }

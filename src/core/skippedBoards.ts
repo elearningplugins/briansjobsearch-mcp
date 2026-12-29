@@ -1,7 +1,7 @@
 import { careerUrl, loadCatalog, type CatalogRow } from "./catalog.js";
 
-/** Why a sweep has no full read of a board: still refused with HTTP 429, refused or broken outright, on a page that failed, or read only in part. */
-type SkipReason = "rate_limited" | "unreadable" | "failed_page" | "partial";
+/** Why a sweep has no full read of a board: still refused with HTTP 429, refused or broken outright, on a page that failed, never asked because its host could not be confirmed public or its postings are not openings, or read only in part. */
+type SkipReason = "rate_limited" | "unreadable" | "failed_page" | "unconfirmed_host" | "excluded" | "partial";
 
 export interface SkippedBoard {
   source: string;
@@ -10,12 +10,14 @@ export interface SkippedBoard {
 }
 
 /** Most serious first: a board both refused and part-read was refused. */
-const SEVERITY: SkipReason[] = ["rate_limited", "unreadable", "failed_page", "partial"];
+const SEVERITY: SkipReason[] = ["rate_limited", "unreadable", "failed_page", "unconfirmed_host", "excluded", "partial"];
 
 const REASON_TEXT: Record<SkipReason, string> = {
   rate_limited: "still refused with HTTP 429 (rate-limited)",
   unreadable: "could not be read",
   failed_page: "its page of boards failed",
+  unconfirmed_host: "not asked: its host could not be confirmed as a public web address",
+  excluded: "not asked: its postings are not distinct openings",
   partial: "read only in part",
 };
 

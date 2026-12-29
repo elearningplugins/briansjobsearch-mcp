@@ -33,7 +33,17 @@ interface SweepRecord {
   throttle_recovered?: Record<string, number>;
   boards_partial?: number;
   skipped_boards?: SkippedBoard[];
+  skipped_boards_partial?: boolean;
+  /** Reads the boards skipped so far, so a cancelled or failed sweep keeps what it knew. */
+  readSkipped?: () => SkippedBoard[];
   abort: AbortController;
+}
+
+/** Keeps the boards a sweep that stopped early had skipped, marked as covering only what it reached; a sweep that never started its list keeps none. */
+function keepSkipped(record: SweepRecord): void {
+  if (!record.readSkipped) return;
+  record.skipped_boards = record.readSkipped();
+  record.skipped_boards_partial = true;
 }
 
 const MAX_SWEEPS = 8;
@@ -119,7 +129,8 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
       ? [...record.warnings, `… and ${record.warnings_dropped} more warning(s), not kept.`]
       : [...record.warnings],
     next_cursor: record.stream.length,
-    ...(record.skipped_boards?.length ? { skipped_boards: record.skipped_boards } : {}),
+    ...(record.skipped_boards ? { skipped_boards: record.skipped_boards } : {}),
+    ...(record.skipped_boards_partial ? { skipped_boards_partial: true } : {}),
     meta: {
       roles: record.input.roles,
       ...(record.input.freshness_hours ? { freshness_hours: record.input.freshness_hours } : {}),
@@ -280,6 +291,9 @@ export class InMemorySweepStore {
         record.legs.register(leg, label);
         record.legs.update(leg, update);
       },
+      onSkipped: (read) => {
+        record.readSkipped = read;
+      },
       onWarning: (warning) => {
         if (abort.signal.aborted) return;
         // Capped rather than unbounded: an unreachable-board-heavy crawl raises one of these per page, and 2,500 of them held for a day is a leak and a payload nobody reads.
@@ -303,6 +317,7 @@ export class InMemorySweepStore {
           record.throttle_recovered = meta.throttle_recovered;
           record.boards_partial = meta.boards_partial;
           record.skipped_boards = meta.skipped_boards;
+          record.skipped_boards_partial = meta.skipped_boards_partial;
         }
         record.finished_at = Date.now();
         log.info("sweep finished", {
@@ -319,6 +334,7 @@ export class InMemorySweepStore {
         }
         record.status = "failed";
         record.error = String(error);
+        keepSkipped(record);
         record.finished_at = Date.now();
         log.warn("sweep failed", { id: record.id, error: String(error), status: record.status });
       });
@@ -343,6 +359,7 @@ export class InMemorySweepStore {
     if (!record) return "missing";
     if (record.status !== "running") return "not_running";
     record.abort.abort();
+    keepSkipped(record);
     // Marked now rather than when the runner next checks, so a poll straight after the call already says so.
     record.status = "cancelled";
     // Legs still under way end here, as capped, so no leg of a cancelled sweep reads as running.

@@ -230,6 +230,8 @@ export const renderReportOutputSchema = {
   opened: z.boolean(),
   open_skipped_because: z.string().optional(),
   note: z.string(),
+  /** Where the CSV of a sweep's boards with no full read was saved. */
+  skipped_boards_file: z.string().optional(),
 };
 
 export const discoverWellfoundOutputSchema = {
@@ -427,8 +429,6 @@ export const sweepResultsOutputSchema = {
   retired: z.array(z.number()).optional(),
   meta: open(sweepViewMetaShape),
   next_step: z.string(),
-  /** Where export_skipped wrote the CSV of boards with no full read. */
-  skipped_boards_file: z.string().optional(),
 };
 
 export const discoverHackerNewsOutputSchema = {

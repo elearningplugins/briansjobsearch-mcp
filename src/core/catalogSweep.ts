@@ -106,7 +106,11 @@ export interface CatalogSweepDeps {
     boards?: Array<{ source: string; token: string; reachable: boolean }>;
     /** Boards that answered but were read only in part. */
     partial?: Array<{ source: string; token: string; reason: string }>;
+    /** Boards dropped before any request was made. */
+    rejected?: Array<{ source: string; token: string; reason: "unconfirmed_host" | "excluded" }>;
   }>;
+  /** Hands over a reader of the boards skipped so far, so a sweep cancelled or failed midway can still list them. */
+  onSkipped?: (read: () => SkippedBoard[]) => void;
   now?: () => number;
   /** Waits out the pause before refused boards are read again. Injected for tests. */
   sleep?: (ms: number) => Promise<void>;
@@ -275,6 +279,7 @@ export async function catalogSweep(
         throttled_boards: refusedBoards,
         boards: result.meta.boards,
         partial: result.meta.boards_partial,
+        rejected: result.meta.boards_rejected,
       };
     });
 
@@ -412,12 +417,15 @@ export async function catalogSweep(
   const answeredBoards = new Set<string>();
   const unreadableBoards = new Set<string>();
   const partialBoards = new Set<string>();
+  const rejectedBoards = new Map<string, SkippedBoard>();
   const settle = (result: {
     boards?: Array<{ source: string; token: string; reachable: boolean }>;
     throttled_boards?: Array<{ source: string; token: string }>;
     partial?: Array<{ source: string; token: string }>;
+    rejected?: Array<{ source: string; token: string; reason: "unconfirmed_host" | "excluded" }>;
   }) => {
     for (const board of result.partial ?? []) partialBoards.add(`${board.source}:${board.token}`);
+    for (const board of result.rejected ?? []) rejectedBoards.set(`${board.source}:${board.token}`, { ...board });
     const stillRefused = new Set((result.throttled_boards ?? []).map((ref) => `${ref.source}:${ref.token}`));
     for (const board of result.boards ?? []) {
       const key = `${board.source}:${board.token}`;
@@ -428,6 +436,24 @@ export async function catalogSweep(
       } else unreadableBoards.add(key);
     }
   };
+  const fromKey = (key: string) => {
+    const at = key.indexOf(":");
+    return { source: key.slice(0, at), token: key.slice(at + 1) };
+  };
+  /** Every board with no full read so far, under its most serious reason. */
+  const skippedSoFar = () =>
+    mergeSkipped([
+      ...[...refused.values()].map((ref) => ({
+        source: ref.source,
+        token: ref.token,
+        reason: "rate_limited" as const,
+      })),
+      ...[...unreadableBoards].map((key) => ({ ...fromKey(key), reason: "unreadable" as const })),
+      ...failedBoards.map((ref) => ({ source: ref.source, token: ref.token, reason: "failed_page" as const })),
+      ...rejectedBoards.values(),
+      ...[...partialBoards].map((key) => ({ ...fromKey(key), reason: "partial" as const })),
+    ]);
+  deps.onSkipped?.(skippedSoFar);
   // The boards still refused travel with each update, so a sweep cancelled mid-retry can say how many it never read.
   // Pages finish out of order, so the safe place to resume is the first page not yet finished.
   const finishedPages = new Set<number>();
@@ -692,16 +718,7 @@ export async function catalogSweep(
     elapsed_ms: elapsed,
     exhausted,
   });
-  const fromKey = (key: string) => {
-    const at = key.indexOf(":");
-    return { source: key.slice(0, at), token: key.slice(at + 1) };
-  };
-  const skipped = mergeSkipped([
-    ...[...refused.values()].map((ref) => ({ source: ref.source, token: ref.token, reason: "rate_limited" as const })),
-    ...[...unreadableBoards].map((key) => ({ ...fromKey(key), reason: "unreadable" as const })),
-    ...failedBoards.map((ref) => ({ source: ref.source, token: ref.token, reason: "failed_page" as const })),
-    ...[...partialBoards].map((key) => ({ ...fromKey(key), reason: "partial" as const })),
-  ]);
+  const skipped = skippedSoFar();
   return {
     jobs,
     warnings,
