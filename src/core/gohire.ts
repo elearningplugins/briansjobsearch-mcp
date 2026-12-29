@@ -23,6 +23,11 @@ export function parseGoHireSitemap(text: string): Map<string, string[]> {
   return titles;
 }
 
+/** The code a board's address ends in, which is the board's identity in either form. */
+function goHireCode(token: string): string {
+  return token.slice(token.lastIndexOf("-") + 1).toLowerCase();
+}
+
 /** A company name written as GoHire writes it in an address: "A & B Tool Rentals Ltd" is "a-and-b-tool-rentals-ltd". */
 export function goHireNameSlug(name: string): string {
   return name
@@ -39,21 +44,26 @@ export function goHireBoardsToSkip(
   boards: ReadonlyArray<{ source: string; token: string; name?: string }>,
   sitemap: ReadonlyMap<string, string[]>,
   roles: string[],
+  everyBoard: ReadonlyArray<{ source: string; token: string; name?: string }> = boards,
 ): Set<string> {
   const skip = new Set<string>();
   if (!roles.length) return skip;
-  const gohire = boards.filter((board) => board.source === "gohire");
-  // A board stored by code is placed by its name, which only names the company when no other board shares it and it is not the code itself.
+  // A board stored by code is placed by its name, which only names the company when it is not the code itself and no board anywhere in the list shares it; counting only a filtered slice made a shared name look unique.
   const byName = (board: { token: string; name?: string }) =>
     board.name && board.name.toLowerCase() !== board.token.toLowerCase() ? goHireNameSlug(board.name) : "";
-  const named = new Map<string, number>();
-  for (const board of gohire) {
-    const slug = goHireCompanySlug(board.token) ? "" : byName(board);
-    if (slug) named.set(slug, (named.get(slug) ?? 0) + 1);
+  const named = new Map<string, Set<string>>();
+  const claim = (slug: string, token: string) => {
+    if (slug) named.set(slug, (named.get(slug) ?? new Set()).add(goHireCode(token)));
+  };
+  for (const board of everyBoard) {
+    if (board.source !== "gohire") continue;
+    claim(goHireCompanySlug(board.token) ?? "", board.token);
+    claim(byName(board), board.token);
   }
-  for (const board of gohire) {
+  for (const board of boards) {
+    if (board.source !== "gohire") continue;
     const fromName = byName(board);
-    const company = goHireCompanySlug(board.token) ?? (fromName && named.get(fromName) === 1 ? fromName : null);
+    const company = goHireCompanySlug(board.token) ?? (fromName && named.get(fromName)?.size === 1 ? fromName : null);
     const titles = company ? sitemap.get(company) : undefined;
     // The board reader matches the same slug-made titles, so a miss here is a miss there.
     if (titles && !titles.some((title) => titleMatches(title, roles))) skip.add(`${board.source}:${board.token}`);
@@ -97,7 +107,7 @@ export async function readdressGoHire(
 export function tidyGoHireRows<
   T extends { source: string; token: string; name: string; industry: string; country: string },
 >(rows: readonly T[]): T[] {
-  const codeOf = (token: string) => token.slice(token.lastIndexOf("-") + 1).toLowerCase();
+  const codeOf = goHireCode;
   const withoutCode = (name: string, code: string) =>
     name.replace(new RegExp(`\\s+${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"), "").trim() || name;
   const byCode = new Map<string, T[]>();

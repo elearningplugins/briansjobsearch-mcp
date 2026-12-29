@@ -155,7 +155,8 @@ export interface CatalogSweepDeps {
 /** GoHire's sitemap, or null when it cannot be read, in which case every GoHire board is opened. */
 async function readGoHireSitemap(): Promise<string | null> {
   try {
-    const response = await httpFetch(GOHIRE_SITEMAP, { timeoutMs: 30_000, retries: 1 });
+    // A short leash of its own, no retry: a failed download only means every GoHire board is opened.
+    const response = await httpFetch(GOHIRE_SITEMAP, { timeoutMs: 15_000, retries: 0 });
     return response.ok ? (await response.text()).slice(0, 20_000_000) : null;
   } catch (error) {
     log.info("gohire sitemap unread", { error: String(error) });
@@ -391,8 +392,13 @@ export async function catalogSweep(
     sweepRoles.length &&
     everyBoard.some((row) => row.source === "gohire")
   ) {
-    const sitemap = await (deps.goHireSitemap ?? readGoHireSitemap)();
-    if (sitemap) goHireSkip = goHireBoardsToSkip(everyBoard, parseGoHireSitemap(sitemap), sweepRoles);
+    // Under the sweep's cancellation and its own deadline, so cancel_sweep stops it and a slow host cannot hold the sweep past its budget.
+    const sitemap = await withAbortSignal(deps.signal, () =>
+      withDeadline(input.exhaustive ? undefined : budget, () => (deps.goHireSitemap ?? readGoHireSitemap)()),
+    );
+    if (deps.signal?.aborted) throw deps.signal.reason;
+    // Names are judged unique against the whole list, never the filtered slice.
+    if (sitemap) goHireSkip = goHireBoardsToSkip(everyBoard, parseGoHireSitemap(sitemap), sweepRoles, catalog);
     if (goHireSkip.size) {
       emit(
         `GoHire's job list showed no matching title at ${goHireSkip.size} GoHire board(s), so they were not opened. ` +
@@ -492,8 +498,9 @@ export async function catalogSweep(
         return;
       }
 
+      // The boards this page asks; ordered still drives progress and resume offsets.
+      const toRead = goHireSkip.size ? ordered.filter((b) => !goHireSkip.has(`${b.source}:${b.token}`)) : ordered;
       try {
-        const toRead = goHireSkip.size ? ordered.filter((b) => !goHireSkip.has(`${b.source}:${b.token}`)) : ordered;
         const result = toRead.length
           ? await expand({ boards: toRead, roles: sweepRoles })
           : { jobs: [], warnings: [], boards: [], throttled: {}, throttled_boards: [], partial: [] };
@@ -507,7 +514,7 @@ export async function catalogSweep(
         if (deps.signal?.aborted) throw deps.signal.reason;
         // One bad page is not a reason to abandon the pages behind it.
         emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
-        boardsFailed += ordered.length;
+        boardsFailed += toRead.length;
       }
       pagesRead++;
       boardsRead += ordered.length;
@@ -538,7 +545,8 @@ export async function catalogSweep(
   // Ambient rather than passed, because expandBoards reaches the network
   // through forty-odd per-platform readers. See deadline.ts.
   await withAbortSignal(deps.signal, () =>
-    withDeadline(input.exhaustive ? undefined : budget, () =>
+    // What is left of the budget, so time spent before the first page (the GoHire sitemap) is not granted again.
+    withDeadline(input.exhaustive ? undefined : Math.max(0, started + budget - now()), () =>
       Promise.all(Array.from({ length: workers }, () => worker())),
     ),
   );

@@ -229,7 +229,7 @@ export function resetShippedKeyCache(): void {
 function alreadyShipped(key: string): boolean {
   try {
     if (!shippedKeys) {
-      shippedKeys = new Set(shippedCatalog().map((r) => `${r.source}:${r.token}`));
+      shippedKeys = new Set(shippedCatalog().map((r) => boardKey(r.source, r.token)));
     }
     return shippedKeys.has(key);
   } catch {
@@ -265,8 +265,8 @@ export function recordLearnedBoards(
       const token = (sighting.token ?? "").trim();
       if (!token || !sighting.source) continue;
       const key = `${sighting.source}:${token}`;
-      // The export already holds this one, so remembering it would only cost an eviction (see LEARNED_BOARDS_MAX).
-      if (shipped(key)) continue;
+      // The export already holds this one, in any capitals or as a GoHire board's full address, so remembering it would only cost an eviction (see LEARNED_BOARDS_MAX).
+      if (shipped(boardKey(sighting.source, token))) continue;
       const known = index.get(key);
       if (known) {
         known.last_seen = new Date(now).toISOString();

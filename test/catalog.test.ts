@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { recordLearnedBoards, resetLearnedCache } from "../src/core/learnedBoards.js";
 import fc from "fast-check";
 
@@ -1158,14 +1159,14 @@ test("a board learned after the catalog was loaded is still in the catalog", () 
   process.env.BJS_LEARNED_BOARDS = path;
   try {
     const before = loadCatalog().length;
-    recordLearnedBoards([{ source: "workday", token: "gsk.wd5/GSKCareers", name: "GSK" }], { path });
+    recordLearnedBoards([{ source: "workday", token: "gsk.wd5/GSKFutureTalent", name: "GSK" }], { path });
     const after = loadCatalog();
     assert.equal(after.length, before + 1, "the catalog grew by the board just learned");
-    assert.ok(after.some((r) => r.token === "gsk.wd5/GSKCareers"));
+    assert.ok(after.some((r) => r.token === "gsk.wd5/GSKFutureTalent"));
     // The dataset already knows a GSK board, so the name now matches two —
     // which is right: they are two boards, and the caller chooses.
     assert.ok(
-      lookupByName("GSK", after).some((r) => r.token === "gsk.wd5/GSKCareers"),
+      lookupByName("GSK", after).some((r) => r.token === "gsk.wd5/GSKFutureTalent"),
       "the board just learned is findable by name",
     );
   } finally {
@@ -1390,4 +1391,42 @@ test("a careers URL only overrides the slug on the same platform", () => {
   );
   assert.equal(crossed!.token, "keptslug", "a different platform is a second board, not a correction");
   assert.equal(crossed!.career_url, "https://jobs.lever.co/elsewhere", "and is kept as the career URL");
+});
+
+/** The shipped list holds access-garage-doors-ltd-3jdiy4yc; a learned file from before it was folded, or a new sighting of the code, must not put 3JDIY4yc back beside it. */
+test("a learned GoHire code whose full address ships is not merged back as a second board", () => {
+  const dir = tempDir("bjs-gohire-");
+  const path = join(dir, "learned.jsonl");
+  resetLearnedCache();
+  resetCatalogCache();
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const shipped = loadCatalog().find((r) => r.source === "gohire" && r.token === "access-garage-doors-ltd-3jdiy4yc");
+    assert.ok(shipped, "the full address ships");
+    const at = new Date().toISOString();
+    // A legacy file, written before the fold, holds the code as its own board.
+    writeFileSync(
+      path,
+      `${JSON.stringify({ source: "gohire", token: "3JDIY4yc", name: "Access Garage Doors", first_seen: at, last_seen: at })}\n`,
+    );
+    resetLearnedCache();
+    resetCatalogCache();
+    const codes = () => loadCatalog().filter((r) => r.source === "gohire" && /3jdiy4yc$/i.test(r.token));
+    assert.deepEqual(
+      codes().map((r) => r.token),
+      ["access-garage-doors-ltd-3jdiy4yc"],
+    );
+    // A new sighting of the code after the list is loaded is not appended either.
+    recordLearnedBoards([{ source: "gohire", token: "3jdiy4yc", name: "Access Garage Doors" }], { path });
+    assert.deepEqual(
+      codes().map((r) => r.token),
+      ["access-garage-doors-ltd-3jdiy4yc"],
+    );
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
 });

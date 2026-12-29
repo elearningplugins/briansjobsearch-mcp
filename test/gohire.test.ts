@@ -219,3 +219,91 @@ test("a board stored by code is placed by its company name, unless that name is 
   assert.equal(goHireNameSlug("A & B Tool Rentals Ltd"), "a-and-b-tool-rentals-ltd");
   assert.equal(goHireNameSlug("Café Crème"), "cafe-creme");
 });
+
+/** Two shipped boards are both "Amplify" (Australia and the UK); a country filter left one in the slice, which then looked unique and was skipped unread. */
+test("a name shared anywhere in the list places neither board, whatever the sweep's country or industry", async () => {
+  const { catalogSweep } = await import("../src/core/catalogSweep.js");
+  const catalog = [
+    { source: "gohire", token: "uyQuVLk7", name: "Amplify", industry: "entertainment", country: "australia" },
+    {
+      source: "gohire",
+      token: "F4aIawqC",
+      name: "Amplify",
+      industry: "marketing and advertising",
+      country: "united kingdom",
+    },
+  ];
+  const sitemap = "http://jobs.gohire.io/amplify-10000001/driver-1/\n";
+  for (const filter of [{}, { country: "australia" }, { country: "united kingdom" }, { industry: "entertainment" }]) {
+    const opened: string[] = [];
+    await catalogSweep({ roles: ["QA Manager"], exhaustive: true, ...filter }, catalog as never, {
+      goHireSitemap: async () => sitemap,
+      expand: async ({ boards }) => {
+        opened.push(...boards.map((b) => b.token));
+        return { jobs: [], warnings: [] };
+      },
+    });
+    assert.equal(opened.length, Object.keys(filter).length ? 1 : 2, JSON.stringify(filter));
+  }
+});
+
+test("the sitemap download is cancelled with the sweep and runs under its deadline, and its time comes out of the budget", async () => {
+  const { catalogSweep } = await import("../src/core/catalogSweep.js");
+  const { currentDeadline } = await import("../src/core/deadline.js");
+  const row = { source: "gohire", token: "the-27th-parallel-fivs9w8z", name: "", industry: "", country: "" };
+  const controller = new AbortController();
+  let seen: AbortSignal | undefined;
+  await assert.rejects(
+    catalogSweep({ roles: ["QA Manager"], exhaustive: true }, [row] as never, {
+      signal: controller.signal,
+      goHireSitemap: async () => {
+        seen = currentDeadline();
+        controller.abort(new Error("cancelled"));
+        return null;
+      },
+      expand: async () => ({ jobs: [], warnings: [] }),
+    }),
+  );
+  assert.equal(seen?.aborted, true, "the download's signal follows the sweep's");
+
+  // A budgeted sweep's download runs under a deadline too, so a stalled host cannot hold the sweep past its budget.
+  let budgeted: AbortSignal | undefined;
+  let clock = 0;
+  const opened: string[] = [];
+  await catalogSweep(
+    { roles: ["QA Manager"], budget_ms: 60_000 },
+    [row, { ...row, source: "greenhouse", token: "acme" }] as never,
+    {
+      now: () => clock,
+      goHireSitemap: async () => {
+        budgeted = currentDeadline();
+        clock += 61_000;
+        return null;
+      },
+      expand: async ({ boards }) => {
+        opened.push(...boards.map((b) => b.token));
+        return { jobs: [], warnings: [] };
+      },
+    },
+  );
+  assert.ok(budgeted, "a budgeted download has a deadline");
+  assert.deepEqual(opened, [], "a download that spent the budget leaves no time to open boards");
+});
+
+test("a page that fails counts only the boards it tried, not the GoHire boards the sitemap ruled out", async () => {
+  const { catalogSweep } = await import("../src/core/catalogSweep.js");
+  const result = await catalogSweep(
+    { roles: ["QA Manager"], exhaustive: true },
+    [
+      { source: "gohire", token: "the-27th-parallel-fivs9w8z", name: "", industry: "", country: "" },
+      { source: "greenhouse", token: "acme", name: "", industry: "", country: "" },
+    ] as never,
+    {
+      goHireSitemap: async () => SITEMAP,
+      expand: async () => {
+        throw new Error("page broke");
+      },
+    },
+  );
+  assert.equal(result.meta.boards_failed, 1);
+});
