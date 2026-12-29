@@ -16,8 +16,8 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    # Common Crawl publishes about monthly, and the run that reads a new crawl spends up to 25 minutes checking its boards answer.
-    timeout-minutes: 45
+    # Common Crawl publishes about monthly, and the run that reads a new crawl spends up to 25 minutes checking its boards answer; learning GoHire addresses adds up to 10.
+    timeout-minutes: 50
     env:
       JOBSEEK: https://raw.githubusercontent.com/colophon-group/jobseek/main/apps/crawler/data
     steps:
@@ -37,6 +37,7 @@ jobs:
           --companies-csv "$JOBSEEK/companies.csv"
           --common-crawl latest
           --common-crawl-budget 25
+          --gohire-addresses 10
           --report "$RUNNER_TEMP/boards-report.md"
           --report-title "$RUNNER_TEMP/boards-report-title.txt"
       # README.md states the shipped board count, and CI fails the PR when it disagrees with the file.

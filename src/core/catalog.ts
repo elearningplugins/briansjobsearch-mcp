@@ -181,7 +181,7 @@ const CAREER_URL: Record<BoardSource, (token: string) => string> = {
   jazzhr: (t) => `https://${t}.applytojob.com/apply`,
   isolved: (t) => `https://${t}.isolvedhire.com/jobs/`,
   jobscore: (t) => `https://careers.jobscore.com/careers/${t}`,
-  gohire: (t) => `https://jobs.gohire.io/${t}`,
+  gohire: (t) => `https://jobs.gohire.io/${t}${t.includes("-") ? "/" : ""}`,
   bamboohr: (t) => `https://${t}.bamboohr.com/careers`,
   applicantpro: (t) => `https://${t}.applicantpro.com/jobs/`,
   trakstar: (t) => `https://${t}.hire.trakstar.com/`,
@@ -377,9 +377,11 @@ export function encodeCatalog(rows: CatalogRow[], meta: CatalogMeta): EncodedCat
   return { ...meta, fields: FIELDS, rows: [...kept.values()] };
 }
 
-/** A board's key with capitals folded: the platforms read "GUI1004GGINC" and "gui1004gginc" as one board, so the list holds it once. */
+/** A board's key with capitals folded, and GoHire's address cut to its code: the platforms read "GUI1004GGINC" and "gui1004gginc" as one board, so the list holds it once. */
 export function boardKey(source: string, token: string): string {
-  return `${source}:${token.trim().toLowerCase()}`;
+  const folded = token.trim().toLowerCase();
+  // GoHire's code ("fivs9w8z") and its full address ("the-27th-parallel-fivs9w8z") reach one board; the code is the address's last part.
+  return `${source}:${source === "gohire" ? folded.slice(folded.lastIndexOf("-") + 1) : folded}`;
 }
 
 /** The rows registry imports add to a list, each once in any capitals and credited to the first import that offered it, with excluded boards set aside. */

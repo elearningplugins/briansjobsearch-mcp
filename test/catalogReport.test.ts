@@ -75,6 +75,21 @@ test("a contribution sets apart what would not ship, and keeps it out of boards.
 
 // The refresh the weekly workflow opens as a pull request
 
+test("a refresh that moves GoHire boards to their full addresses says so, apart from adds and removals", () => {
+  const report = renderCatalogChange({
+    kind: "refresh",
+    catalogVersion: "v1",
+    before: SHIPPED,
+    added: [],
+    readdressed: 812,
+  });
+  assert.equal(report.title, "Boards: refresh readdresses 812 GoHire");
+  assert.match(
+    report.body,
+    /\*\*GoHire addresses:\*\* 812 board\(s\) now stored under the address their code redirected to/,
+  );
+});
+
 test("an additive refresh says so, with counts per platform and per source", () => {
   const report = renderCatalogChange({
     kind: "refresh",

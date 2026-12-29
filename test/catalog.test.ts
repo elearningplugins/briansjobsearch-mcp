@@ -19,6 +19,7 @@ import {
   decodeCatalog,
   encodeCatalog,
   importedBoards,
+  boardKey,
   lookupByName,
   loadCatalog,
   normalizeCompanyName,
@@ -300,6 +301,20 @@ test("encoding drops a token that differs only in capitals, filling the kept row
   assert.equal(decoded.rows[0]?.name, "Second Nature");
   assert.equal(decoded.rows[0]?.country, "united states");
   assert.equal(decoded.rows[0]?.career_url, "https://jobs.ashbyhq.com/Second-Nature");
+});
+
+test("a GoHire board's code and its full address are one board", () => {
+  const slug = {
+    ...SECOND_NATURE,
+    source: "gohire" as const,
+    token: "the-27th-parallel-fivs9w8z",
+    name: "The 27th Parallel",
+  };
+  const code = { ...slug, token: "FiVs9w8z", name: "FiVs9w8z" };
+  assert.equal(boardKey("gohire", code.token), boardKey("gohire", slug.token));
+  assert.notEqual(boardKey("greenhouse", "a-b"), boardKey("greenhouse", "b"));
+  const { added } = importedBoards([slug], [{ credit: "registry", rows: [code] }]);
+  assert.deepEqual(added, []);
 });
 
 test("a refresh adds only boards it does not already have in any capitals", () => {

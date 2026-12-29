@@ -6,6 +6,8 @@ import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
+import { GOHIRE_SITEMAP, goHireBoardsToSkip, parseGoHireSitemap } from "./gohire.js";
+import { httpFetch } from "./http.js";
 import { currentDeadline, withAbortSignal, withDeadline } from "./deadline.js";
 import type { CatalogRow } from "./catalog.js";
 import type { BoardRef } from "./expandBoards.js";
@@ -144,6 +146,19 @@ export interface CatalogSweepDeps {
   recordFamily?: (boards: BoardRef[], family: string | null) => void;
   /** The boards already known to carry this family. Injected for tests. */
   knownForFamily?: (family: string | null) => Set<string>;
+  /** GoHire's sitemap text, or null when it cannot be read. Injected for tests. */
+  goHireSitemap?: () => Promise<string | null>;
+}
+
+/** GoHire's sitemap, or null when it cannot be read, in which case every GoHire board is opened. */
+async function readGoHireSitemap(): Promise<string | null> {
+  try {
+    const response = await httpFetch(GOHIRE_SITEMAP, { timeoutMs: 30_000, retries: 1 });
+    return response.ok ? (await response.text()).slice(0, 20_000_000) : null;
+  } catch (error) {
+    log.info("gohire sitemap unread", { error: String(error) });
+    return null;
+  }
 }
 
 export interface CatalogSweepResult {
@@ -366,6 +381,20 @@ export async function catalogSweep(
     );
   }
 
+  // GoHire refuses a sweep that opens every board, and its one sitemap lists every job's title: a board whose company lists none that match is not opened.
+  let goHireSkip = new Set<string>();
+  // A full sweep only: a 12-second sample opens a few pages and would spend its clock on the download.
+  if (input.exhaustive && sweepRoles.length && everyBoard.some((row) => row.source === "gohire")) {
+    const sitemap = await (deps.goHireSitemap ?? readGoHireSitemap)();
+    if (sitemap) goHireSkip = goHireBoardsToSkip(everyBoard, parseGoHireSitemap(sitemap), sweepRoles);
+    if (goHireSkip.size) {
+      emit(
+        `GoHire's job list showed no matching title at ${goHireSkip.size} GoHire board(s), so they were not opened. ` +
+          "Boards it could not place were read as usual.",
+      );
+    }
+  }
+
   const pages: BoardRef[][] = [];
   for (let at = Math.max(0, input.start_offset ?? 0); at < sweepOrder.length; at += CATALOG_SWEEP_PAGE) {
     pages.push(sweepOrder.slice(at, at + CATALOG_SWEEP_PAGE));
@@ -458,13 +487,16 @@ export async function catalogSweep(
       }
 
       try {
-        const result = await expand({ boards: ordered, roles: sweepRoles });
+        const toRead = goHireSkip.size ? ordered.filter((b) => !goHireSkip.has(`${b.source}:${b.token}`)) : ordered;
+        const result = toRead.length
+          ? await expand({ boards: toRead, roles: sweepRoles })
+          : { jobs: [], warnings: [], boards: [], throttled: {}, throttled_boards: [], partial: [] };
         for (const [source, count] of Object.entries(result.throttled ?? {})) {
           throttled[source] = (throttled[source] ?? 0) + count;
         }
         for (const ref of result.throttled_boards ?? []) refused.set(`${ref.source}:${ref.token}`, ref as BoardRef);
         settle(result);
-        absorb(result, ordered);
+        absorb(result, toRead);
       } catch (error) {
         if (deps.signal?.aborted) throw deps.signal.reason;
         // One bad page is not a reason to abandon the pages behind it.

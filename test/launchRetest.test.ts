@@ -321,7 +321,7 @@ const askIndexes = async (input: object) => {
 test("a search with a place asks both indexes for that place first", async () => {
   const urls = await askIndexes({ location: "Chicago" });
   assert.match(urls[0]!, /smartrecruiters.*keyword=Data%20Analyst%20Chicago/);
-  assert.match(urls[1]!, /workable.*query=Data%20Analyst&location=Chicago/);
+  assert.match(urls[1]!, /workable.*query=Data%20Analyst&day_range=\d+&location=Chicago/);
   assert.equal(urls.length, 4, "then the wider search runs as before");
 });
 
