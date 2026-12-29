@@ -23,17 +23,37 @@ export function parseGoHireSitemap(text: string): Map<string, string[]> {
   return titles;
 }
 
+/** A company name written as GoHire writes it in an address: "A & B Tool Rentals Ltd" is "a-and-b-tool-rentals-ltd". */
+export function goHireNameSlug(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 /** GoHire boards the sitemap shows hold no job of these titles, as source:token keys; a board it cannot place is never skipped. */
 export function goHireBoardsToSkip(
-  boards: ReadonlyArray<{ source: string; token: string }>,
+  boards: ReadonlyArray<{ source: string; token: string; name?: string }>,
   sitemap: ReadonlyMap<string, string[]>,
   roles: string[],
 ): Set<string> {
   const skip = new Set<string>();
   if (!roles.length) return skip;
-  for (const board of boards) {
-    if (board.source !== "gohire") continue;
-    const company = goHireCompanySlug(board.token);
+  const gohire = boards.filter((board) => board.source === "gohire");
+  // A board stored by code is placed by its name, which only names the company when no other board shares it and it is not the code itself.
+  const byName = (board: { token: string; name?: string }) =>
+    board.name && board.name.toLowerCase() !== board.token.toLowerCase() ? goHireNameSlug(board.name) : "";
+  const named = new Map<string, number>();
+  for (const board of gohire) {
+    const slug = goHireCompanySlug(board.token) ? "" : byName(board);
+    if (slug) named.set(slug, (named.get(slug) ?? 0) + 1);
+  }
+  for (const board of gohire) {
+    const fromName = byName(board);
+    const company = goHireCompanySlug(board.token) ?? (fromName && named.get(fromName) === 1 ? fromName : null);
     const titles = company ? sitemap.get(company) : undefined;
     // The board reader matches the same slug-made titles, so a miss here is a miss there.
     if (titles && !titles.some((title) => titleMatches(title, roles))) skip.add(`${board.source}:${board.token}`);

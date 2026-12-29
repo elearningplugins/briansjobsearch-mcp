@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { goHireCompanySlug, parseGoHireSitemap, goHireBoardsToSkip, readdressGoHire } from "../src/core/gohire.js";
+import {
+  goHireCompanySlug,
+  goHireNameSlug,
+  parseGoHireSitemap,
+  goHireBoardsToSkip,
+  readdressGoHire,
+} from "../src/core/gohire.js";
 
 const SITEMAP = [
   "http://jobs.gohire.io/the-27th-parallel-10009483/social-media-manager-234754/",
@@ -185,4 +191,31 @@ test("the minute-long CLI sample checks GoHire's job list too; find_jobs' 12-sec
     );
     assert.equal(downloads, asked, String(budget));
   }
+});
+
+/** 1,127 of the 1,902 boards stored by code alone carry a name that is the sitemap's company part, so their name places them before the refresh learns their address. */
+test("a board stored by code is placed by its company name, unless that name is only the code or is shared", () => {
+  const titles = parseGoHireSitemap(SITEMAP);
+  const skip = goHireBoardsToSkip(
+    [
+      { source: "gohire", token: "FiVs9w8z", name: "The 27th Parallel" },
+      { source: "gohire", token: "KxTUyvz0", name: "A & B Tool Rentals Ltd" },
+      { source: "gohire", token: "ywshxkNX", name: "ywshxkNX" },
+      { source: "gohire", token: "papcOTuX", name: "Café Crème" },
+    ],
+    titles,
+    ["QA Manager"],
+  );
+  assert.deepEqual([...skip], ["gohire:FiVs9w8z"], "a name places a code board; A & B holds a QA Manager job");
+  const shared = goHireBoardsToSkip(
+    [
+      { source: "gohire", token: "FiVs9w8z", name: "The 27th Parallel" },
+      { source: "gohire", token: "Zz99Yy88", name: "The 27th Parallel" },
+    ],
+    titles,
+    ["QA Manager"],
+  );
+  assert.equal(shared.size, 0, "two boards with one name could be either company, so both are read");
+  assert.equal(goHireNameSlug("A & B Tool Rentals Ltd"), "a-and-b-tool-rentals-ltd");
+  assert.equal(goHireNameSlug("Café Crème"), "cafe-creme");
 });
