@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import {
   decodeCatalog,
   encodeCatalog,
+  importedBoards,
   rowFromDataset,
   countCatalog,
   gateCatalog,
@@ -26,7 +27,6 @@ import {
 } from "../src/core/atsScrapers.js";
 import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
-import { isExcludedBoard } from "../src/core/sources.js";
 import { renderCatalogChange } from "../src/core/catalogReport.js";
 import {
   COMMON_CRAWL_COLLINFO,
@@ -266,24 +266,10 @@ async function main(): Promise<void> {
   const imported = imports.flatMap((i) => i.rows);
   const corrected = correctSlugNames(withContributions, imported, names);
 
-  const known = new Set(corrected.rows.map(keyOf));
-  const origin = new Map<string, string>();
-  const excluded: CatalogRow[] = [];
-  const addedFromImports: CatalogRow[] = [];
-  for (const { credit: from, rows: listed } of imports) {
-    for (const row of listed) {
-      const key = keyOf(row);
-      if (known.has(key)) continue;
-      known.add(key);
-      // Excluded for everyone, whichever registry lists it, as mergeContributions does for contributions.
-      if (isExcludedBoard(row.source, row.token)) {
-        excluded.push(row);
-        continue;
-      }
-      origin.set(key, from);
-      addedFromImports.push(row);
-    }
-  }
+  // Matched in any capitals, so a registry that recases a token does not add a board the list already has.
+  const { added, excluded } = importedBoards(corrected.rows, imports);
+  const origin = new Map(added.map(({ row, from }) => [keyOf(row), from]));
+  const addedFromImports = added.map(({ row }) => row);
   const everything = [...corrected.rows, ...addedFromImports];
 
   // Nothing ships that cannot address its own board. The audit that found

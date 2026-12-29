@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { log } from "../log.js";
 // eslint-disable-next-line import-x/no-cycle -- catalog merges learned rows and this filters against shipped keys; both are lazy calls, so the cycle is safe at load time (issue #109 follow-up)
-import { shippedCatalog } from "./catalog.js";
+import { boardKey, shippedCatalog } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
 import { isExcludedBoard } from "./sources.js";
 
@@ -385,19 +385,14 @@ export interface BoardContribution {
   name: string;
 }
 
-/** A board's key with case folded, for spotting the same board written two ways. */
-function foldedKey(source: string, token: string): string {
-  return `${source}:${token.trim().toLowerCase()}`;
-}
-
 /** Learned boards the shipped export lacks, each once under the store's name for it, sorted so files diff cleanly. */
 export function learnedContribution(learned: LearnedBoard[], shipped: CatalogRow[]): BoardContribution[] {
   // Folded for case: "Cisco_Careers" beside a shipped "cisco_careers" reads the same board, so it adds nothing.
-  const known = new Set(shipped.map((r) => foldedKey(r.source, r.token)));
+  const known = new Set(shipped.map((r) => boardKey(r.source, r.token)));
   return coalesceLearned(learned)
     .filter((b) => {
-      if (!b.token.trim() || known.has(foldedKey(b.source, b.token))) return false;
-      known.add(foldedKey(b.source, b.token));
+      if (!b.token.trim() || known.has(boardKey(b.source, b.token))) return false;
+      known.add(boardKey(b.source, b.token));
       return true;
     })
     .map((b) => ({ source: b.source, token: b.token, name: b.name }))
@@ -414,12 +409,12 @@ export function learnedContribution(learned: LearnedBoard[], shipped: CatalogRow
  * telling lies.
  */
 export function mergeContributions(dataset: CatalogRow[], contributions: BoardContribution[]): CatalogRow[] {
-  const known = new Set(dataset.map((r) => foldedKey(r.source, r.token)));
+  const known = new Set(dataset.map((r) => boardKey(r.source, r.token)));
   const added: CatalogRow[] = [];
   for (const entry of contributions) {
     if (!entry?.source) throw new Error(`contributed board has no source: ${JSON.stringify(entry)}`);
     if (!entry?.token?.trim()) throw new Error(`contributed board has no token: ${JSON.stringify(entry)}`);
-    const key = foldedKey(entry.source, entry.token);
+    const key = boardKey(entry.source, entry.token);
     if (known.has(key)) continue;
     // A contribution file arrives from whoever ran a sweep, and an excluded
     // board is excluded for everyone. Without this, any user who reached

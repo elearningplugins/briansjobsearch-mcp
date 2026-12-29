@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
 import { countryName } from "./location.js";
+import { isExcludedBoard } from "./sources.js";
 // eslint-disable-next-line import-x/no-cycle -- see the matching note in learnedBoards.ts
 import {
   readLearned,
@@ -365,16 +366,41 @@ export function catalogUnchanged(
  * point of the shipped catalog is that it fits in the package.
  */
 export function encodeCatalog(rows: CatalogRow[], meta: CatalogMeta): EncodedCatalog {
-  const seen = new Set<string>();
-  const out: Array<Array<string>> = [];
+  const kept = new Map<string, string[]>();
   for (const row of rows) {
-    const key = `${row.source}:${row.token}`;
-    // The same token on two platforms is two boards; the same one twice is not.
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push([row.source, row.token, row.name, row.industry, row.country, row.career_url ?? ""]);
+    const encoded = [row.source, row.token, row.name, row.industry, row.country, row.career_url ?? ""];
+    // The same token on two platforms is two boards; the same one twice, in any capitals, is not, and the first row keeps it while a later one only fills its gaps.
+    const first = kept.get(boardKey(row.source, row.token));
+    if (!first) kept.set(boardKey(row.source, row.token), encoded);
+    else for (let i = 2; i < encoded.length; i++) if (!first[i]) first[i] = encoded[i]!;
   }
-  return { ...meta, fields: FIELDS, rows: out };
+  return { ...meta, fields: FIELDS, rows: [...kept.values()] };
+}
+
+/** A board's key with capitals folded: the platforms read "GUI1004GGINC" and "gui1004gginc" as one board, so the list holds it once. */
+export function boardKey(source: string, token: string): string {
+  return `${source}:${token.trim().toLowerCase()}`;
+}
+
+/** The rows registry imports add to a list, each once in any capitals and credited to the first import that offered it, with excluded boards set aside. */
+export function importedBoards(
+  existing: CatalogRow[],
+  imports: Array<{ credit: string; rows: CatalogRow[] }>,
+): { added: Array<{ row: CatalogRow; from: string }>; excluded: CatalogRow[] } {
+  const known = new Set(existing.map((row) => boardKey(row.source, row.token)));
+  const added: Array<{ row: CatalogRow; from: string }> = [];
+  const excluded: CatalogRow[] = [];
+  for (const { credit: from, rows } of imports) {
+    for (const row of rows) {
+      const key = boardKey(row.source, row.token);
+      if (known.has(key)) continue;
+      known.add(key);
+      // Excluded for everyone, whichever registry lists it, as mergeContributions does for contributions.
+      if (isExcludedBoard(row.source, row.token)) excluded.push(row);
+      else added.push({ row, from });
+    }
+  }
+  return { added, excluded };
 }
 
 export function decodeCatalog(encoded: EncodedCatalog): CatalogMeta & { rows: CatalogRow[] } {
