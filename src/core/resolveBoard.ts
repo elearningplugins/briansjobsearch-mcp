@@ -139,15 +139,16 @@ export function probeCandidates(
   company: string,
   sources: ProbeableSource[],
   catalog: CatalogRow[] = loadCatalog(),
-): Array<{ source: ProbeableSource; token: string; basis: ProbeBasis }> {
+): Array<{ source: ProbeableSource; token: string; basis: ProbeBasis; listed: boolean }> {
   const probeable = new Set<string>(sources);
-  const out: Array<{ source: ProbeableSource; token: string; basis: ProbeBasis }> = [];
+  const out: Array<{ source: ProbeableSource; token: string; basis: ProbeBasis; listed: boolean }> = [];
   const seen = new Set<string>();
-  const push = (source: ProbeableSource, token: string, basis: ProbeBasis) => {
+  // Whether a list row named it is kept apart from the basis, which says how much confirming it needs: a listed first-word token is still the list's.
+  const push = (source: ProbeableSource, token: string, basis: ProbeBasis, listed = false) => {
     const key = `${source}:${token}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ source, token, basis });
+    out.push({ source, token, basis, listed });
   };
 
   const firstWord = firstWordToken(company);
@@ -157,12 +158,12 @@ export function probeCandidates(
     const source = row.source as ProbeableSource;
     // Only the company dataset gives a row an industry or country, and it pairs companies with boards independently.
     if (row.industry || row.country) {
-      push(source, row.token, "dataset");
+      push(source, row.token, "dataset", true);
       continue;
     }
     // A contributed row whose token is the name's first word is a promoted guess (#95); "summit:eu" is "summit".
     const base = source === "zoho" ? splitZohoToken(row.token)[0] : row.token;
-    push(source, row.token, base === firstWord ? "first word" : "catalog");
+    push(source, row.token, base === firstWord ? "first word" : "catalog", true);
   }
   for (const { token, whole } of tokenGuesses(company)) {
     for (const source of sources) push(source, token, whole ? "whole name" : "first word");
@@ -286,6 +287,8 @@ export async function resolveBoards(
     for (const row of lookupByName(company, catalog)) {
       // Only the company dataset's pairing is trusted unprobed; a bare imported row named "Amazon" on Breezy is someone else's (#95).
       if (PROBEABLE.has(row.source) || !(row.industry || row.country)) continue;
+      // Under the company's own name only: the lookup folds accents, so "Dürr Group" would otherwise be handed Dörr Group's board unread.
+      if (!sameCompany(company, row.name)) continue;
       const key = `${row.source}:${row.token.toLowerCase()}`;
       if (listed.has(key)) continue;
       listed.add(key);
@@ -296,7 +299,7 @@ export async function resolveBoards(
     const throttled = new Set<string>();
     // With a listed board in hand, only the list's own rows are probed, never a guess from the name.
     const candidates = probeCandidates(company, sources, catalog).filter(
-      ({ basis }) => !listed.size || basis === "dataset" || basis === "catalog",
+      (candidate) => !listed.size || candidate.listed,
     );
     for (const all of probeRounds(candidates)) {
       const round = all.filter(({ source }) => !throttled.has(source));
