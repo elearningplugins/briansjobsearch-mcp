@@ -18,6 +18,7 @@ import {
   countCatalog,
   decodeCatalog,
   encodeCatalog,
+  importedBoards,
   lookupByName,
   loadCatalog,
   normalizeCompanyName,
@@ -283,6 +284,36 @@ test("encoding drops a duplicate source:token, keeping the first row", () => {
   const decoded = decodeCatalog(encodeCatalog([SECOND_NATURE, dup], { version: "v1" }));
   assert.equal(decoded.rows.length, 1);
   assert.equal(decoded.rows[0]?.name, "Second Nature");
+});
+
+/** The 2026-12-29 refresh offered 2,320 boards already shipped in other capitals ("GUI1004GGINC" beside "gui1004gginc"), and the boards read the same either way. */
+test("encoding drops a token that differs only in capitals, filling the kept row's gaps", () => {
+  const upper = {
+    ...SECOND_NATURE,
+    token: "Second-Nature",
+    name: "Second Nature Inc",
+    career_url: "https://jobs.ashbyhq.com/Second-Nature",
+  };
+  const decoded = decodeCatalog(encodeCatalog([{ ...SECOND_NATURE, country: "" }, upper], { version: "v1" }));
+  assert.equal(decoded.rows.length, 1);
+  assert.equal(decoded.rows[0]?.token, "second-nature");
+  assert.equal(decoded.rows[0]?.name, "Second Nature");
+  assert.equal(decoded.rows[0]?.country, "united states");
+  assert.equal(decoded.rows[0]?.career_url, "https://jobs.ashbyhq.com/Second-Nature");
+});
+
+test("a refresh adds only boards it does not already have in any capitals", () => {
+  const existing = [SECOND_NATURE];
+  const offered = [
+    { ...SECOND_NATURE, token: "SECOND-NATURE", industry: "", country: "" },
+    { ...SECOND_NATURE, token: "third-nature" },
+    { ...SECOND_NATURE, token: "Third-Nature" },
+  ];
+  const { added } = importedBoards(existing, [{ credit: "registry", rows: offered }]);
+  assert.deepEqual(
+    added.map(({ row, from }) => [row.token, from]),
+    [["third-nature", "registry"]],
+  );
 });
 
 test("the same token on two different platforms is two boards, not a duplicate", () => {
@@ -644,7 +675,15 @@ test("property: encode/decode round-trips any catalog", () => {
     fc.property(fc.array(rowArb, { maxLength: 40 }), (rows) => {
       // fast-check hands back null-prototype records; spread them so the
       // comparison is about the values, not the prototype.
-      const unique = [...new Map(rows.map((r) => [`${r.source}:${r.token}`, { ...r }])).values()];
+      // Unique the way the list is: one board per token in any capitals.
+      const seen = new Set<string>();
+      const unique = rows
+        .filter(
+          (r) =>
+            !seen.has(`${r.source}:${r.token.trim().toLowerCase()}`) &&
+            seen.add(`${r.source}:${r.token.trim().toLowerCase()}`),
+        )
+        .map((r) => ({ ...r }));
       assert.deepEqual(decodeCatalog(encodeCatalog(unique, { version: "v1" })).rows, unique);
     }),
   );
