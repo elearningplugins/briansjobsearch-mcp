@@ -163,3 +163,26 @@ test("a board stored under its full address is read in one request, with the sla
     ["https://jobs.gohire.io/the-27th-parallel-fivs9w8z/"],
   );
 });
+
+test("the minute-long CLI sample checks GoHire's job list too; find_jobs' 12-second sample does not", async () => {
+  const { catalogSweep, CLI_SWEEP_BUDGET_MS } = await import("../src/core/catalogSweep.js");
+  assert.equal(CLI_SWEEP_BUDGET_MS, 60_000);
+  for (const [budget, asked] of [
+    [CLI_SWEEP_BUDGET_MS, 1],
+    [undefined, 0],
+  ] as const) {
+    let downloads = 0;
+    await catalogSweep(
+      { roles: ["QA Manager"], budget_ms: budget },
+      [{ source: "gohire", token: "the-27th-parallel-fivs9w8z", name: "", industry: "", country: "" }] as never,
+      {
+        goHireSitemap: async () => {
+          downloads++;
+          return SITEMAP;
+        },
+        expand: async () => ({ jobs: [], warnings: [] }),
+      },
+    );
+    assert.equal(downloads, asked, String(budget));
+  }
+});

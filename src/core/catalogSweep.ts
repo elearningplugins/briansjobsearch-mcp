@@ -38,6 +38,8 @@ export const CATALOG_SWEEP_PAGE = 50;
  * network, which is 100-150 boards read that search never revealed.
  */
 export const CATALOG_SWEEP_BUDGET_MS = 12_000;
+/** The CLI's bounded `bjs sweep`: a terminal has no host deadline, so it reads for a minute. */
+export const CLI_SWEEP_BUDGET_MS = 60_000;
 /**
  * Warnings kept. A sweep is thousands of pages and most of them have something
  * to say about an unreachable board; all of them together is a leak and a
@@ -383,8 +385,12 @@ export async function catalogSweep(
 
   // GoHire refuses a sweep that opens every board, and its one sitemap lists every job's title: a board whose company lists none that match is not opened.
   let goHireSkip = new Set<string>();
-  // A full sweep only: a 12-second sample opens a few pages and would spend its clock on the download.
-  if (input.exhaustive && sweepRoles.length && everyBoard.some((row) => row.source === "gohire")) {
+  // A full sweep or the CLI's minute: find_jobs' 12-second sample opens a few pages and would spend its clock on the download.
+  if (
+    (input.exhaustive || budget >= CLI_SWEEP_BUDGET_MS) &&
+    sweepRoles.length &&
+    everyBoard.some((row) => row.source === "gohire")
+  ) {
     const sitemap = await (deps.goHireSitemap ?? readGoHireSitemap)();
     if (sitemap) goHireSkip = goHireBoardsToSkip(everyBoard, parseGoHireSitemap(sitemap), sweepRoles);
     if (goHireSkip.size) {
