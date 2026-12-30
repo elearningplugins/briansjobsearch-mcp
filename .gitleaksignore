@@ -54,3 +54,6 @@ b999e3f6940337632020bf41802bd12961333bca:test-runs/2026-08-26/stale-google-8page
 2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:324
 2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:559
 2381a55e1759017ab0cb11e186c5fcd25790a87e:data/contributions/2026-12-24-e2e-test.json:generic-api-key:639
+
+# Made-up GoHire code in the learned-board dedupe test; no such board exists (2026-12-30)
+b33fe878bc3904f4b49ea3ef83f3209219df0883:test/catalog.test.ts:generic-api-key:1446
