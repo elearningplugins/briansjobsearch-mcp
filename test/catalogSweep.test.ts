@@ -889,3 +889,36 @@ test("the pay pass shares the sweep clock, except when exhaustive mode removes i
   );
   assert.doesNotMatch(source, /withDeadline\(budget,\s*\(\)\s*=>\s*attachSalaries\(jobs\)\)/);
 });
+
+test("a sweep cancelled while its first retry is in flight still lists every board awaiting that retry", async () => {
+  const all = boards(100);
+  const refusing = new Set(all.map((b) => b.token));
+  const { expand } = refusingExpander(refusing, 5);
+  const controller = new AbortController();
+  let retrying = false;
+  let read: (() => Array<{ token: string; reason: string }>) | undefined;
+  let seenMidRetry: number | undefined;
+  const hanging = async (args: { boards: Array<{ source: string; token: string }>; roles: string[] }) => {
+    if (!retrying) return expand(args);
+    seenMidRetry = read!().filter((b) => b.reason === "rate_limited").length;
+    controller.abort(new Error("cancelled"));
+    throw controller.signal.reason;
+  };
+  await assert.rejects(
+    catalogSweep({ roles: ["QA Engineer"], exhaustive: true }, all, {
+      expand: hanging,
+      signal: controller.signal,
+      onSkipped: (reader) => {
+        read = reader;
+      },
+      sleep: async () => {
+        retrying = true;
+      },
+      ...noMemory,
+    }),
+  );
+  assert.equal(seenMidRetry, 100, "boards awaiting their retry stay listed while it runs");
+  const after = read!();
+  assert.equal(after.length, 100, "and are all still listed once the sweep is cancelled");
+  assert.ok(after.every((b) => b.reason === "rate_limited"));
+});

@@ -102,6 +102,8 @@ function buildPayload(
     retired: _t,
     retired_at: _ta,
     revision: _v,
+    skipped_boards: _s,
+    skipped_boards_partial: _sp,
     ...rest
   } = view;
   return {

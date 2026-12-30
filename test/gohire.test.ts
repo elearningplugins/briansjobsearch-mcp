@@ -307,3 +307,21 @@ test("a page that fails counts only the boards it tried, not the GoHire boards t
   );
   assert.equal(result.meta.boards_failed, 1);
 });
+
+test("a failed page exports only the boards it tried as failed, never the GoHire boards the sitemap ruled out", async () => {
+  const { catalogSweep } = await import("../src/core/catalogSweep.js");
+  const result = await catalogSweep(
+    { roles: ["QA Manager"], exhaustive: true },
+    [
+      { source: "gohire", token: "the-27th-parallel-fivs9w8z", name: "", industry: "", country: "" },
+      { source: "greenhouse", token: "acme", name: "", industry: "", country: "" },
+    ] as never,
+    {
+      goHireSitemap: async () => SITEMAP,
+      expand: async () => {
+        throw new Error("page broke");
+      },
+    },
+  );
+  assert.deepEqual(result.skipped, [{ source: "greenhouse", token: "acme", reason: "failed_page" }]);
+});

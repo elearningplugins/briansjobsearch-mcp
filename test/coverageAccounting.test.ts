@@ -19,10 +19,13 @@ const rows: CatalogRow[] = ["first", "second"].map((token) => ({
   country: "",
 }));
 
-type Outcome = "answered" | "empty" | "unreadable" | "throttled";
+type Outcome = "answered" | "empty" | "unreadable" | "throttled" | "rejected";
 
 /** Runs a two-board exhaustive sweep whose expand reports each board's outcome as given, attempt by attempt. */
-async function catalogLeg(outcomes: Record<string, Outcome[]>): Promise<LegStatus | undefined> {
+async function catalogLeg(
+  outcomes: Record<string, Outcome[]>,
+  inspect?: (store: InMemorySweepStore, id: string) => void,
+): Promise<LegStatus | undefined> {
   const attempts: Record<string, number> = {};
   const store = new InMemorySweepStore();
   const input = { roles: ["Engineer"], sources: ["greenhouse"], exhaustive: true };
@@ -39,14 +42,20 @@ async function catalogLeg(outcomes: Record<string, Outcome[]>): Promise<LegStatu
           const list = outcomes[board.token]!;
           return { board, outcome: list[Math.min(n, list.length - 1)]! };
         });
+        const rejected = report.filter((r) => r.outcome === "rejected");
         return {
           jobs: [],
           warnings: [],
-          boards: report.map(({ board, outcome }) => ({
-            ...board,
-            reachable: outcome === "answered" || outcome === "empty",
-            postings: outcome === "answered" ? 3 : 0,
-          })),
+          ...(rejected.length
+            ? { rejected: rejected.map((r) => ({ ...r.board, reason: "unconfirmed_host" as const })) }
+            : {}),
+          boards: report
+            .filter((r) => r.outcome !== "rejected")
+            .map(({ board, outcome }) => ({
+              ...board,
+              reachable: outcome === "answered" || outcome === "empty",
+              postings: outcome === "answered" ? 3 : 0,
+            })),
           throttled_boards: report.filter((r) => r.outcome === "throttled").map((r) => r.board),
           throttled: report.some((r) => r.outcome === "throttled")
             ? { greenhouse: report.filter((r) => r.outcome === "throttled").length }
@@ -57,8 +66,10 @@ async function catalogLeg(outcomes: Record<string, Outcome[]>): Promise<LegStatu
   );
   for (let i = 0; i < 100; i++) {
     const found = store.lookup(handle.id);
-    if (found.kind === "found" && found.view.status !== "running")
+    if (found.kind === "found" && found.view.status !== "running") {
+      inspect?.(store, handle.id);
       return found.view.meta.legs.find((l) => l.leg === "catalog");
+    }
     await new Promise((r) => setTimeout(r, 5));
   }
   assert.fail("the sweep did not finish");
@@ -85,6 +96,28 @@ test("a board refused with 429 and then refused outright is still counted as unr
 test("a board that answers with no postings is a read board, and the leg is complete", async () => {
   const leg = await catalogLeg({ first: ["answered"], second: ["empty"] });
   assert.equal(leg?.state, "complete", JSON.stringify(leg));
+});
+
+// Second staff review of #268: a board rejected before reading because its host could not be confirmed is a board nobody read.
+test("a catalog where every board was rejected before reading is a failed leg", async () => {
+  const leg = await catalogLeg({ first: ["rejected"], second: ["rejected"] });
+  assert.equal(leg?.state, "failed", JSON.stringify(leg));
+  assert.match(leg?.detail ?? "", /2 of 2 catalogued boards were not read because their host could not be confirmed/);
+});
+
+test("one board rejected before reading among answering ones caps the leg", async () => {
+  const leg = await catalogLeg({ first: ["answered"], second: ["rejected"] });
+  assert.equal(leg?.state, "capped", JSON.stringify(leg));
+  assert.match(leg?.detail ?? "", /1 of 2 catalogued boards were not read because their host could not be confirmed/);
+});
+
+test("a finished sweep lets go of the reader behind its skipped-board list", async () => {
+  let record: { readSkipped?: unknown; skipped_boards?: unknown } | undefined;
+  await catalogLeg({ first: ["answered"], second: ["unreadable"] }, (store, id) => {
+    record = (store as unknown as { sweeps: Map<string, typeof record> }).sweeps.get(id);
+  });
+  assert.ok(record?.skipped_boards, "the list itself is kept");
+  assert.equal(record?.readSkipped, undefined, "the reader, which holds the whole sweep's working state, is not");
 });
 
 // Staff review finding 15 at the leg: a platform whose matches were cut to the sweep's limit is capped, not complete.

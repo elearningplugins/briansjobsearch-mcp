@@ -6,6 +6,7 @@ import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
 import { log } from "../log.js";
+import { mergeSkipped, type SkippedBoard } from "./skippedBoards.js";
 import { GOHIRE_SITEMAP, goHireBoardsToSkip, parseGoHireSitemap } from "./gohire.js";
 import { httpFetch } from "./http.js";
 import { currentDeadline, withAbortSignal, withDeadline } from "./deadline.js";
@@ -109,7 +110,11 @@ export interface CatalogSweepDeps {
     boards?: Array<{ source: string; token: string; reachable: boolean }>;
     /** Boards that answered but were read only in part. */
     partial?: Array<{ source: string; token: string; reason: string }>;
+    /** Boards dropped before any request was made. */
+    rejected?: Array<{ source: string; token: string; reason: "unconfirmed_host" | "excluded" }>;
   }>;
+  /** Hands over a reader of the boards skipped so far, so a sweep cancelled or failed midway can still list them. */
+  onSkipped?: (read: () => SkippedBoard[]) => void;
   now?: () => number;
   /** Waits out the pause before refused boards are read again. Injected for tests. */
   sleep?: (ms: number) => Promise<void>;
@@ -167,6 +172,8 @@ async function readGoHireSitemap(): Promise<string | null> {
 export interface CatalogSweepResult {
   jobs: Job[];
   warnings: string[];
+  /** Each board with no full read, and why, so a caller can list or retry them rather than only count them. */
+  skipped: SkippedBoard[];
   meta: {
     boards_read: number;
     slice_total: number;
@@ -188,6 +195,8 @@ export interface CatalogSweepResult {
     boards_failed?: number;
     /** Boards whose own read was refused or broken (a 403, a 404, an unparseable page), after any retries; attempted, so counted in boards_read, but unread. */
     boards_unreadable?: number;
+    /** Boards rejected before reading because their host could not be confirmed public; attempted, so counted in boards_read, but unread. */
+    boards_unconfirmed?: number;
     /** Boards that answered, including those with no postings. */
     boards_answered?: number;
     /** Boards that answered but were read only in part, so postings on them are missing. */
@@ -290,6 +299,7 @@ export async function catalogSweep(
         throttled_boards: refusedBoards,
         boards: result.meta.boards,
         partial: result.meta.boards_partial,
+        rejected: result.meta.boards_rejected,
       };
     });
 
@@ -445,16 +455,20 @@ export async function catalogSweep(
   };
 
   let boardsFailed = 0;
+  const failedBoards: Array<{ source: string; token: string }> = [];
   // Per board, settled after retries: a board refused with 429 that later answers moves to answered, one later refused outright to unreadable.
   const answeredBoards = new Set<string>();
   const unreadableBoards = new Set<string>();
   const partialBoards = new Set<string>();
+  const rejectedBoards = new Map<string, SkippedBoard>();
   const settle = (result: {
     boards?: Array<{ source: string; token: string; reachable: boolean }>;
     throttled_boards?: Array<{ source: string; token: string }>;
     partial?: Array<{ source: string; token: string }>;
+    rejected?: Array<{ source: string; token: string; reason: "unconfirmed_host" | "excluded" }>;
   }) => {
     for (const board of result.partial ?? []) partialBoards.add(`${board.source}:${board.token}`);
+    for (const board of result.rejected ?? []) rejectedBoards.set(`${board.source}:${board.token}`, { ...board });
     const stillRefused = new Set((result.throttled_boards ?? []).map((ref) => `${ref.source}:${ref.token}`));
     for (const board of result.boards ?? []) {
       const key = `${board.source}:${board.token}`;
@@ -465,6 +479,24 @@ export async function catalogSweep(
       } else unreadableBoards.add(key);
     }
   };
+  const fromKey = (key: string) => {
+    const at = key.indexOf(":");
+    return { source: key.slice(0, at), token: key.slice(at + 1) };
+  };
+  /** Every board with no full read so far, under its most serious reason. */
+  const skippedSoFar = () =>
+    mergeSkipped([
+      ...[...refused.values()].map((ref) => ({
+        source: ref.source,
+        token: ref.token,
+        reason: "rate_limited" as const,
+      })),
+      ...[...unreadableBoards].map((key) => ({ ...fromKey(key), reason: "unreadable" as const })),
+      ...failedBoards.map((ref) => ({ source: ref.source, token: ref.token, reason: "failed_page" as const })),
+      ...rejectedBoards.values(),
+      ...[...partialBoards].map((key) => ({ ...fromKey(key), reason: "partial" as const })),
+    ]);
+  deps.onSkipped?.(skippedSoFar);
   // The boards still refused travel with each update, so a sweep cancelled mid-retry can say how many it never read.
   // Pages finish out of order, so the safe place to resume is the first page not yet finished.
   const finishedPages = new Set<number>();
@@ -515,6 +547,7 @@ export async function catalogSweep(
         // One bad page is not a reason to abandon the pages behind it.
         emit(`Catalog page ${index + 1} could not be expanded: ${String(error)}`);
         boardsFailed += toRead.length;
+        for (const ref of toRead) failedBoards.push(ref);
       }
       pagesRead++;
       boardsRead += ordered.length;
@@ -566,13 +599,12 @@ export async function catalogSweep(
           progress(`retrying ${done} of ${batch.length} rate-limited boards, round ${round}`);
         retrying(0);
         await wait(retryPauseMs() * round);
-        refused.clear();
+        // Each board stays in refused until its own retry settles, so a sweep cancelled mid-retry still lists it.
         // One page at a time: these are exactly the platforms that refused concurrency.
         for (let at = 0; at < batch.length; at += CATALOG_SWEEP_PAGE) {
           if (deps.signal?.aborted) return;
           // Out of retry time: the boards not yet asked again stay refused and are reported as unread.
           if (now() >= retryEnds) {
-            for (const ref of batch.slice(at)) refused.set(`${ref.source}:${ref.token}`, ref);
             emit(
               `Stopped retrying rate-limited boards after ${Math.round(retryBudgetMs() / 60_000)} minutes, with ${batch.length - at} not read again.`,
             );
@@ -586,10 +618,8 @@ export async function catalogSweep(
             const answered = result.boards?.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`);
             for (const ref of ordered) {
               const key = `${ref.source}:${ref.token}`;
-              if (again.has(key)) {
-                refused.set(key, ref);
-                continue;
-              }
+              if (again.has(key)) continue;
+              refused.delete(key);
               if (!answered || answered.includes(key)) {
                 recovered[ref.source] = (recovered[ref.source] ?? 0) + 1;
               }
@@ -600,7 +630,6 @@ export async function catalogSweep(
             absorb(result, ordered);
           } catch (error) {
             if (deps.signal?.aborted) throw deps.signal.reason;
-            for (const ref of ordered) refused.set(`${ref.source}:${ref.token}`, ref);
             emit(`A retry of ${ordered.length} refused board(s) could not be expanded: ${String(error)}`);
           }
         }
@@ -733,13 +762,17 @@ export async function catalogSweep(
     elapsed_ms: elapsed,
     exhausted,
   });
+  const skipped = skippedSoFar();
+  const unconfirmed = [...rejectedBoards.values()].filter((board) => board.reason === "unconfirmed_host").length;
   return {
     jobs,
     warnings,
+    skipped,
     meta: {
       boards_read: boardsRead,
       ...(boardsFailed ? { boards_failed: boardsFailed } : {}),
       ...(unreadableBoards.size ? { boards_unreadable: unreadableBoards.size } : {}),
+      ...(unconfirmed ? { boards_unconfirmed: unconfirmed } : {}),
       ...(answeredBoards.size ? { boards_answered: answeredBoards.size } : {}),
       ...(partialBoards.size ? { boards_partial: partialBoards.size } : {}),
       ...(!exhausted && stoppedBy ? { stopped_by: stoppedBy } : {}),

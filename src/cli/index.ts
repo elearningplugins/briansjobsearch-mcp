@@ -9,6 +9,7 @@ import { expandBoards, boardFromUrl } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
 import { CLI_SWEEP_BUDGET_MS, catalogSweep } from "../core/catalogSweep.js";
+import { skippedBoardsCsv } from "../core/skippedBoards.js";
 import { readLearned, learnedContribution } from "../core/learnedBoards.js";
 import { contributionReport } from "../core/catalogReport.js";
 import { spawnSync } from "node:child_process";
@@ -94,6 +95,8 @@ Options for \`sweep\`:
   --freshness <hours>    Default 24. Use a wide window to hunt a title.
   --widen                Also match adjacent titles.
   --remote / --no-remote Keep only remote, or only non-remote, postings.
+  --skipped <file.csv>   Write the boards with no full read (unreadable, read
+                         in part, or still rate-limited) and why, as a CSV.
 
 Options for \`verify\`:
   --urls <a,b>           Posting URLs (also read from stdin or as arguments).
@@ -371,6 +374,14 @@ async function main() {
         `${result.jobs.length} match(es)${m.exhausted ? ", every board tried" : ", stopped early"}\n`,
     );
     // Warnings are printed by onWarning as they happen, not replayed here.
+    if (typeof flags.skipped === "string") {
+      writeFileSync(flags.skipped, skippedBoardsCsv(result.skipped));
+      process.stderr.write(`wrote ${flags.skipped} (${result.skipped.length} board(s) with no full read)\n`);
+    } else if (result.skipped.length) {
+      process.stderr.write(
+        `${result.skipped.length} board(s) had no full read; add --skipped <file.csv> to list them with the reason for each.\n`,
+      );
+    }
     return;
   }
 
