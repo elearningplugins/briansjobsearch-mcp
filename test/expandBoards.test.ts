@@ -3733,6 +3733,17 @@ test("a board whose token names a private or malformed host is skipped before an
       ),
       result.warnings.join("\n"),
     );
+    // Returned as data too, so a sweep can list them among the boards it never read.
+    assert.deepEqual(
+      result.meta.boards_rejected?.map((b) => `${b.source}:${b.token}:${b.reason}`),
+      [
+        "zoho:169.254.169.254:unconfirmed_host",
+        "zoho:careers.private.example:unconfirmed_host",
+        "oracle:10.0.0.1:CX_1:unconfirmed_host",
+        "workday:a@127.0.0.1#/site:unconfirmed_host",
+        "oracle:acme.fa.oraclecloud.com.private.example:CX_1:unconfirmed_host",
+      ],
+    );
   } finally {
     setDnsLookupForTests(publicDns);
   }

@@ -299,7 +299,7 @@ test("find_jobs stops web searching at its time limit, keeps what it found and s
         warnings: [],
         meta: { pages: [], unverified_urls: [] } as never,
       }),
-      sweep: async () => ({ jobs: [], warnings: [], meta: {} as never }),
+      sweep: async () => ({ jobs: [], warnings: [], skipped: [], meta: {} as never }),
     },
   );
   assert.ok(asked < 10, `ran ${asked} searches`);

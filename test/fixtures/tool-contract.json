@@ -1399,6 +1399,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "skipped_boards_file": {
+            "type": "string"
           }
         },
         "required": ["path", "jobs", "opened", "note"],
@@ -3764,6 +3767,9 @@
             "type": "boolean"
           },
           "path": {
+            "type": "string"
+          },
+          "skipped_boards_file": {
             "type": "string"
           }
         },

@@ -110,9 +110,17 @@ test("the location filter knows the countries a US or UK search kept, and still 
 test("the sweep summary counts refused boards apart from read ones", () => {
   assert.equal(
     boardsSummary({ boards_read: 8995, slice_total: 8995, throttled: { greenhouse: 8495 } }),
-    "read 500 of 8995 board(s) (8495 more refused or unreadable; see the warnings)",
+    "read 500 of 8995 board(s) (8495 more refused, unreadable or with a host that could not be confirmed; see the warnings)",
   );
   assert.equal(boardsSummary({ boards_read: 1290, slice_total: 1290 }), "read 1290 of 1290 board(s)");
+});
+
+/** Third staff review of #268: a board rejected because its host could not be confirmed public was summed as read. */
+test("the sweep summary counts boards rejected before reading apart from read ones", () => {
+  assert.equal(
+    boardsSummary({ boards_read: 1, slice_total: 1, boards_unconfirmed: 1 }),
+    "read 0 of 1 board(s) (1 more refused, unreadable or with a host that could not be confirmed; see the warnings)",
+  );
 });
 
 test("a sweep reports the first offset every finished page has covered, though pages finish out of order", async () => {

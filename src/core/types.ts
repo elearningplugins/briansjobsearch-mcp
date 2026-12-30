@@ -97,6 +97,8 @@ export interface FindJobsMeta {
     boards_failed?: number;
     /** Boards whose own read was refused or broken, counted in boards_read. */
     boards_unreadable?: number;
+    /** Boards rejected before reading because their host could not be confirmed public, counted in boards_read. */
+    boards_unconfirmed?: number;
     /** Boards that answered but were read only in part. */
     boards_partial?: number;
     /** Why a budgeted sample stopped before the end of its slice. */
