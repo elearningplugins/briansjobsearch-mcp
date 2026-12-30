@@ -784,6 +784,11 @@ test("render_report saves a finished sweep's skipped boards as a CSV beside the 
     assert.equal(csv[0], "platform,token,company,board_url,reason");
     assert.equal(csv.length, 3);
     assert.match(report.note, /2 board\(s\) with no full read/);
+    assert.match(
+      report.note,
+      /Give the user this CSV's path too/,
+      "the agent is told to pass the list on, not only the report",
+    );
   } finally {
     await close();
   }
