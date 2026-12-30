@@ -267,11 +267,15 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
     // A failed page and a board refused on its own are both boards nobody read; neither may pass as coverage.
     const failed = (result.meta.boards_failed ?? 0) + (result.meta.boards_unreadable ?? 0);
+    const unconfirmed = result.meta.boards_unconfirmed ?? 0;
     const gaps = [
       !result.meta.exhausted
         ? `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`
         : undefined,
       failed ? `${failed} of ${result.meta.slice_total} catalogued boards could not be read` : undefined,
+      unconfirmed
+        ? `${unconfirmed} of ${result.meta.slice_total} catalogued boards were not read because their host could not be confirmed public`
+        : undefined,
       throttled
         ? `${throttled} of ${result.meta.slice_total} catalogued boards were still refused with HTTP 429`
         : undefined,
@@ -281,7 +285,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
     ].filter((gap): gap is string => Boolean(gap));
     const detail = gaps.length ? gaps.join("; ") : undefined;
     // Failed when boards were attempted and not one answered: a leg that learned nothing is not a partial read.
-    const noneAnswered = result.meta.boards_read > 0 && failed + throttled >= result.meta.boards_read;
+    const noneAnswered = result.meta.boards_read > 0 && failed + unconfirmed + throttled >= result.meta.boards_read;
     leg("catalog", {
       state: noneAnswered ? "failed" : detail ? "capped" : "complete",
       candidates: result.meta.boards_read,

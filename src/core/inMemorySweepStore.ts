@@ -44,6 +44,7 @@ function keepSkipped(record: SweepRecord): void {
   if (!record.readSkipped) return;
   record.skipped_boards = record.readSkipped();
   record.skipped_boards_partial = true;
+  record.readSkipped = undefined;
 }
 
 const MAX_SWEEPS = 8;
@@ -305,6 +306,8 @@ export class InMemorySweepStore {
       },
     })
       .then((meta) => {
+        // The reader holds the sweep's working state; once the run settles the list it reads is kept or no longer wanted.
+        record.readSkipped = undefined;
         // cancel() already published the final state; workers settling afterwards change nothing.
         if (abort.signal.aborted) {
           record.status = "cancelled";
@@ -330,6 +333,7 @@ export class InMemorySweepStore {
       .catch((error) => {
         if (abort.signal.aborted) {
           record.status = "cancelled";
+          record.readSkipped = undefined;
           return;
         }
         record.status = "failed";

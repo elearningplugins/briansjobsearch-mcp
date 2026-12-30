@@ -177,6 +177,8 @@ export interface CatalogSweepResult {
     boards_failed?: number;
     /** Boards whose own read was refused or broken (a 403, a 404, an unparseable page), after any retries; attempted, so counted in boards_read, but unread. */
     boards_unreadable?: number;
+    /** Boards rejected before reading because their host could not be confirmed public; attempted, so counted in boards_read, but unread. */
+    boards_unconfirmed?: number;
     /** Boards that answered, including those with no postings. */
     boards_answered?: number;
     /** Boards that answered but were read only in part, so postings on them are missing. */
@@ -551,13 +553,12 @@ export async function catalogSweep(
           progress(`retrying ${done} of ${batch.length} rate-limited boards, round ${round}`);
         retrying(0);
         await wait(retryPauseMs() * round);
-        refused.clear();
+        // Each board stays in refused until its own retry settles, so a sweep cancelled mid-retry still lists it.
         // One page at a time: these are exactly the platforms that refused concurrency.
         for (let at = 0; at < batch.length; at += CATALOG_SWEEP_PAGE) {
           if (deps.signal?.aborted) return;
           // Out of retry time: the boards not yet asked again stay refused and are reported as unread.
           if (now() >= retryEnds) {
-            for (const ref of batch.slice(at)) refused.set(`${ref.source}:${ref.token}`, ref);
             emit(
               `Stopped retrying rate-limited boards after ${Math.round(retryBudgetMs() / 60_000)} minutes, with ${batch.length - at} not read again.`,
             );
@@ -571,10 +572,8 @@ export async function catalogSweep(
             const answered = result.boards?.filter((b) => b.reachable).map((b) => `${b.source}:${b.token}`);
             for (const ref of ordered) {
               const key = `${ref.source}:${ref.token}`;
-              if (again.has(key)) {
-                refused.set(key, ref);
-                continue;
-              }
+              if (again.has(key)) continue;
+              refused.delete(key);
               if (!answered || answered.includes(key)) {
                 recovered[ref.source] = (recovered[ref.source] ?? 0) + 1;
               }
@@ -585,7 +584,6 @@ export async function catalogSweep(
             absorb(result, ordered);
           } catch (error) {
             if (deps.signal?.aborted) throw deps.signal.reason;
-            for (const ref of ordered) refused.set(`${ref.source}:${ref.token}`, ref);
             emit(`A retry of ${ordered.length} refused board(s) could not be expanded: ${String(error)}`);
           }
         }
@@ -719,6 +717,7 @@ export async function catalogSweep(
     exhausted,
   });
   const skipped = skippedSoFar();
+  const unconfirmed = [...rejectedBoards.values()].filter((board) => board.reason === "unconfirmed_host").length;
   return {
     jobs,
     warnings,
@@ -727,6 +726,7 @@ export async function catalogSweep(
       boards_read: boardsRead,
       ...(boardsFailed ? { boards_failed: boardsFailed } : {}),
       ...(unreadableBoards.size ? { boards_unreadable: unreadableBoards.size } : {}),
+      ...(unconfirmed ? { boards_unconfirmed: unconfirmed } : {}),
       ...(answeredBoards.size ? { boards_answered: answeredBoards.size } : {}),
       ...(partialBoards.size ? { boards_partial: partialBoards.size } : {}),
       ...(!exhausted && stoppedBy ? { stopped_by: stoppedBy } : {}),

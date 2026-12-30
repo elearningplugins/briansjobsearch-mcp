@@ -119,9 +119,9 @@ function createExclusive(file: string, html: string): void {
   }
 }
 
-/** Writes a CSV of boards a sweep skipped under the report root, in a new timestamped file, and returns its path. */
-export function writeSkippedBoardsCsv(csv: string): string {
-  const root = prepareRoot(reportRoot());
+/** Writes a CSV of boards a sweep skipped in a new timestamped file, in the folder of a report already written there or else the report root, and returns its path. */
+export function writeSkippedBoardsCsv(csv: string, besideReport?: string): string {
+  const root = besideReport ? dirname(besideReport) : prepareRoot(reportRoot());
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   for (let attempt = 0; ; attempt++) {
     const file = join(root, `bjs-skipped-boards-${stamp}-${randomBytes(4).toString("hex")}.csv`);

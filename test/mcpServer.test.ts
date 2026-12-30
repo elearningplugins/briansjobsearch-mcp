@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { z } from "zod";
@@ -783,6 +784,29 @@ test("render_report saves a finished sweep's skipped boards as a CSV beside the 
     assert.equal(csv[0], "platform,token,company,board_url,reason");
     assert.equal(csv.length, 3);
     assert.match(report.note, /2 board\(s\) with no full read/);
+  } finally {
+    await close();
+  }
+});
+
+test("a report written to a nested path gets its skipped-boards CSV in the same folder", async () => {
+  const { client, close } = await connect();
+  try {
+    const handle = startSweep({ roles: ["QA Engineer"], freshness_hours: 24 } as never, async ({ onLeg }) => {
+      onLeg?.("catalog", "ATS catalog", { state: "complete" });
+      return {
+        boards_read: 1,
+        slice_total: 1,
+        skipped_boards: [{ source: "oracle", token: "acme", reason: "unconfirmed_host" as const }],
+      };
+    });
+    await settled(handle.id);
+    const report = await callJson(client, "render_report", {
+      sweep_id: handle.id,
+      path: `nested-${handle.id}/rejected.html`,
+      open: false,
+    });
+    assert.equal(dirname(report.skipped_boards_file!), dirname(report.path));
   } finally {
     await close();
   }

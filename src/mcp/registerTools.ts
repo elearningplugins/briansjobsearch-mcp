@@ -403,7 +403,7 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
 
 /** What a finished sweep left unread, in one or two sentences, or nothing when it ended cleanly. */
 /** Saves an ended sweep's skipped boards as a CSV, saying what the list covers; a sweep with no list says so rather than claiming none were skipped. */
-function saveSkipped(view: SweepView): { file?: string; note?: string } {
+function saveSkipped(view: SweepView, reportPath: string): { file?: string; note?: string } {
   const list = view.skipped_boards;
   const ended = view.status === "cancelled" ? "it was cancelled" : "it stopped";
   if (!list) {
@@ -418,7 +418,7 @@ function saveSkipped(view: SweepView): { file?: string; note?: string } {
     return view.skipped_boards_partial
       ? { note: `No board reached before ${ended} went without a full read.${reach}` }
       : {};
-  const file = writeSkippedBoardsCsv(skippedBoardsCsv(list));
+  const file = writeSkippedBoardsCsv(skippedBoardsCsv(list), reportPath);
   return { file, note: `Saved the ${list.length} board(s) with no full read, and why, to ${file}.${reach}` };
 }
 
@@ -921,7 +921,7 @@ export function registerTools(server: McpServer): void {
 
         const path = writeReport(args.path, args.title, html);
         // Saved beside the report once the sweep has ended, since a full sweep can skip thousands and a poll must not write files.
-        const skipped = found && found.status !== "running" ? saveSkipped(found) : {};
+        const skipped = found && found.status !== "running" ? saveSkipped(found, path) : {};
 
         const opened =
           args.open === false ? { opened: false, reason: "open: false was passed" } : await openInBrowser(path);
