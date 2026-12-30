@@ -419,7 +419,10 @@ function saveSkipped(view: SweepView, reportPath: string): { file?: string; note
       ? { note: `No board reached before ${ended} went without a full read.${reach}` }
       : {};
   const file = writeSkippedBoardsCsv(skippedBoardsCsv(list), reportPath);
-  return { file, note: `Saved the ${list.length} board(s) with no full read, and why, to ${file}.${reach}` };
+  return {
+    file,
+    note: `Saved the ${list.length} board(s) with no full read, and why, to ${file}.${reach} Give the user this CSV's path too.`,
+  };
 }
 
 export function terminalGapNote(view: SweepView): string | undefined {
