@@ -826,14 +826,24 @@ function withLearned(shipped: CatalogRow[]): CatalogRow[] {
   return [...learned, ...shipped];
 }
 
-/** Learned boards not already in rows, one per board key, a GoHire full address kept over its bare code. */
+/** Learned boards not already in rows, one per board key, a GoHire full address kept over its bare code; a row in rows holding only the code takes the address in place. */
 function newLearned(rows: CatalogRow[]): CatalogRow[] {
-  const known = new Set(rows.map((r) => boardKey(r.source, r.token)));
+  const known = new Map<string, number>();
+  rows.forEach((r, at) => {
+    const key = boardKey(r.source, r.token);
+    if (!known.has(key)) known.set(key, at);
+  });
   const picked = new Map<string, CatalogRow>();
   const fullAddress = (row: CatalogRow) => row.source === "gohire" && row.token.includes("-");
   for (const row of learnedFromCatalogRows(readLearned())) {
     const key = boardKey(row.source, row.token);
-    if (known.has(key)) continue;
+    const at = known.get(key);
+    if (at !== undefined) {
+      const held = rows[at]!;
+      // A new object, so the shipped snapshot the rows were copied from keeps its own token.
+      if (!fullAddress(held) && fullAddress(row)) rows[at] = { ...held, token: row.token };
+      continue;
+    }
     const held = picked.get(key);
     if (!held || (!fullAddress(held) && fullAddress(row))) picked.set(key, row);
   }

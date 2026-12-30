@@ -1465,3 +1465,28 @@ test("a learned-only GoHire board seen in both forms reloads as one board under 
     resetLearnedCache();
   }
 });
+
+/** A bare GoHire code learned first and its full address learned later in the same run is upgraded at once, not only after a restart. */
+test("a GoHire full address learned after its bare code replaces the code in the loaded list", () => {
+  const dir = tempDir("bjs-gohire-");
+  const path = join(dir, "learned.jsonl");
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  resetLearnedCache();
+  resetCatalogCache();
+  try {
+    const forms = () =>
+      loadCatalog()
+        .filter((r) => r.source === "gohire" && /aaaabbbb$/i.test(r.token))
+        .map((r) => r.token);
+    recordLearnedBoards([{ source: "gohire", token: "AAAAbbbb", name: "Aa Testco" }], { path });
+    assert.deepEqual(forms(), ["AAAAbbbb"]);
+    recordLearnedBoards([{ source: "gohire", token: "aa-testco-aaaabbbb", name: "Aa Testco" }], { path });
+    assert.deepEqual(forms(), ["aa-testco-aaaabbbb"]);
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
