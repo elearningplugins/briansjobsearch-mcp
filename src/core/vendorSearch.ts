@@ -40,6 +40,12 @@ const SMARTRECRUITERS_PAGE = 100;
 const WORKABLE = "https://jobs.workable.com/api/v1/jobs";
 
 /** Cross-company index platforms vendorSearch can query. */
+/** Workable's "date posted" filter, as the smallest of the ranges its search offers that covers the window, or nothing past a month; relevance order otherwise buried today's postings many pages deep. */
+function workableDayRange(hours: number): string {
+  const range = [1, 7, 30].find((days) => days * 24 >= hours);
+  return range ? `&day_range=${range}` : "";
+}
+
 export const VENDOR_INDEX_PLATFORMS = ["smartrecruiters", "workable"] as const;
 export type VendorIndexPlatform = (typeof VENDOR_INDEX_PLATFORMS)[number];
 
@@ -266,6 +272,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   const asked = (input.roles ?? []).map((r) => r.trim()).filter(Boolean);
   const roles = input.widen_roles === false ? asked : widenRoles(asked, input.role_breadth ?? "broad");
   const freshnessHours = input.freshness_hours ?? 24;
+  const dayRange = workableDayRange(freshnessHours);
   const limit = resultLimit(input.limit, 50);
   const platforms = vendorPlatformsForSources(input.sources);
   const searchSmartRecruiters = platforms.includes("smartrecruiters");
@@ -362,7 +369,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
       // SmartRecruiters has no place filter and matches the word in its location, which works for a city and not for a country.
       const local: Array<[VendorIndexPlatform, string, (payload: Record<string, unknown>) => ParsedPage]> = [
         ["smartrecruiters", `${SMARTRECRUITERS}?keyword=${term}%20${at}&limit=100&offset=0`, parseSmartRecruiters],
-        ["workable", `${WORKABLE}?query=${term}&location=${at}`, parseWorkable],
+        ["workable", `${WORKABLE}?query=${term}${dayRange}&location=${at}`, parseWorkable],
       ];
       for (const [platform, url, parse] of local) {
         if (!platforms.includes(platform) || (country && platform === "smartrecruiters") || outOfTime()) continue;
@@ -440,7 +447,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
       queries++;
       perPlatform.workable!.queries++;
       const payload = await timed(
-        `${WORKABLE}?query=${cursor.term}${cursor.token ? `&pageToken=${encodeURIComponent(cursor.token)}` : ""}`,
+        `${WORKABLE}?query=${cursor.term}${dayRange}${cursor.token ? `&pageToken=${encodeURIComponent(cursor.token)}` : ""}`,
       );
       const parsed = parseWorkable(payload);
       keep(parsed, "workable");

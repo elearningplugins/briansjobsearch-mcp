@@ -8,7 +8,7 @@ import { verifyJobs } from "../core/verifyJobs.js";
 import { expandBoards, boardFromUrl } from "../core/expandBoards.js";
 import { scanSite } from "../core/siteScan.js";
 import { expandCareerPage } from "../core/careerPage.js";
-import { catalogSweep } from "../core/catalogSweep.js";
+import { CLI_SWEEP_BUDGET_MS, catalogSweep } from "../core/catalogSweep.js";
 import { skippedBoardsCsv } from "../core/skippedBoards.js";
 import { readLearned, learnedContribution } from "../core/learnedBoards.js";
 import { contributionReport } from "../core/catalogReport.js";
@@ -82,7 +82,7 @@ Options for \`sweep\`:
   --roles <a,b>          Required. Titles to match, all words of one term.
   --all                  Read every board in the slice, ignoring any budget.
                          The full catalog can take over an hour; results stream
-                         as they are found. Without it, a bounded sample.
+                         as they are found. Without it, a one-minute sample.
                          The sweep sends ATS requests from this machine. If an
                          ATS throttles that activity, other visits from the
                          same network may briefly be slowed or refused. It does
@@ -335,6 +335,7 @@ async function main() {
         industry: typeof flags.industry === "string" ? flags.industry : undefined,
         freshness_hours: numberFlag(flags, "freshness", { min: 1, integer: true }),
         exhaustive: Boolean(flags.all),
+        budget_ms: CLI_SWEEP_BUDGET_MS,
         concurrency: numberFlag(flags, "concurrency", { min: 1, max: 16, integer: true }) ?? 4,
         start_offset: startOffset || undefined,
         limit: numberFlag(flags, "limit", { min: 1, integer: true }) ?? 200,

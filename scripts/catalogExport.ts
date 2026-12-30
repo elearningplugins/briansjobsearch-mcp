@@ -9,6 +9,7 @@ import {
   decodeCatalog,
   encodeCatalog,
   importedBoards,
+  boardKey,
   rowFromDataset,
   countCatalog,
   gateCatalog,
@@ -28,6 +29,7 @@ import {
 import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 import { renderCatalogChange } from "../src/core/catalogReport.js";
+import { readdressGoHire, tidyGoHireRows } from "../src/core/gohire.js";
 import {
   COMMON_CRAWL_COLLINFO,
   advanceCrawl,
@@ -266,6 +268,25 @@ async function main(): Promise<void> {
   const imported = imports.flatMap((i) => i.rows);
   const corrected = correctSlugNames(withContributions, imported, names);
 
+  // GoHire boards listed by code are read through a redirect, two requests each; the address it leads to is stored, a budgeted batch per run, from this runner rather than a user's network.
+  let readdressed = 0;
+  const goHireMinutes = Number(flagValue("--gohire-addresses") ?? 0);
+  if (goHireMinutes > 0) {
+    const codes = corrected.rows.filter((row) => row.source === "gohire").map((row) => row.token);
+    const found = await readdressGoHire(codes, { pauseMs: 500, budgetMs: goHireMinutes * 60_000 });
+    readdressed = found.addresses.size;
+    corrected.rows = corrected.rows.map((row) =>
+      row.source === "gohire" && found.addresses.has(row.token)
+        ? { ...row, token: found.addresses.get(row.token)!, career_url: undefined }
+        : row,
+    );
+    console.error(
+      `gohire    ${found.addresses.size} address(es) learned from ${found.asked} request(s)` +
+        (found.stoppedBy ? `, stopped: ${found.stoppedBy}` : ""),
+    );
+  }
+  corrected.rows = tidyGoHireRows(corrected.rows);
+
   // Matched in any capitals, so a registry that recases a token does not add a board the list already has.
   const { added, excluded } = importedBoards(corrected.rows, imports);
   const origin = new Map(added.map(({ row, from }) => [keyOf(row), from]));
@@ -329,11 +350,13 @@ async function main(): Promise<void> {
   const titlePath = flagValue("--report-title");
   if (reportPath || titlePath) {
     const final = decodeCatalog(encoded).rows;
-    const shippedByKey = new Map(shipped.map((r) => [keyOf(r), r]));
-    const finalKeys = new Set(final.map(keyOf));
+    // Keyed as the list dedupes, so a GoHire board moved from its code to its address is neither added nor removed.
+    const sameBoard = (r: CatalogRow) => boardKey(r.source, r.token);
+    const shippedByKey = new Map(shipped.map((r) => [sameBoard(r), r]));
+    const finalKeys = new Set(final.map(sameBoard));
     const contributedKeys = new Set(contributed.map(keyOf));
     const gatedOut = new Map(gated.rejected.map((r) => [keyOf(r.row), r.reason]));
-    const added = final.filter((r) => !shippedByKey.has(keyOf(r)));
+    const added = final.filter((r) => !shippedByKey.has(sameBoard(r)));
     // List every registry read, including one that added nothing, so the pull request shows it ran.
     const origins = new Map<string, { listed?: number; boards: number }>(
       imports.map((i) => [i.credit, { listed: i.rows.length, boards: 0 }]),
@@ -351,13 +374,14 @@ async function main(): Promise<void> {
       before: shipped,
       added,
       removed: shipped
-        .filter((r) => !finalKeys.has(keyOf(r)))
+        .filter((r) => !finalKeys.has(sameBoard(r)))
         .map((row) => ({ row, reason: gatedOut.get(keyOf(row)) })),
+      readdressed,
       renamed: final.flatMap((row) => {
-        const was = shippedByKey.get(keyOf(row));
+        const was = shippedByKey.get(sameBoard(row));
         return was && was.name !== row.name ? [{ row, from: was.name }] : [];
       }),
-      rejected: gated.rejected.filter((r) => !shippedByKey.has(keyOf(r.row))),
+      rejected: gated.rejected.filter((r) => !shippedByKey.has(sameBoard(r.row))),
       excluded,
       origins: [...origins].map(([label, entry]) => ({ label, ...entry })),
       // Report credit and size only when the file is written.

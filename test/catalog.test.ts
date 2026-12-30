@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { tempDir } from "./helpers/tempDir.js";
 import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { recordLearnedBoards, resetLearnedCache } from "../src/core/learnedBoards.js";
 import fc from "fast-check";
 
@@ -19,6 +20,8 @@ import {
   decodeCatalog,
   encodeCatalog,
   importedBoards,
+  boardKey,
+  catalogName,
   lookupByName,
   loadCatalog,
   normalizeCompanyName,
@@ -300,6 +303,20 @@ test("encoding drops a token that differs only in capitals, filling the kept row
   assert.equal(decoded.rows[0]?.name, "Second Nature");
   assert.equal(decoded.rows[0]?.country, "united states");
   assert.equal(decoded.rows[0]?.career_url, "https://jobs.ashbyhq.com/Second-Nature");
+});
+
+test("a GoHire board's code and its full address are one board", () => {
+  const slug = {
+    ...SECOND_NATURE,
+    source: "gohire" as const,
+    token: "the-27th-parallel-fivs9w8z",
+    name: "The 27th Parallel",
+  };
+  const code = { ...slug, token: "FiVs9w8z", name: "FiVs9w8z" };
+  assert.equal(boardKey("gohire", code.token), boardKey("gohire", slug.token));
+  assert.notEqual(boardKey("greenhouse", "a-b"), boardKey("greenhouse", "b"));
+  const { added } = importedBoards([slug], [{ credit: "registry", rows: [code] }]);
+  assert.deepEqual(added, []);
 });
 
 test("a refresh adds only boards it does not already have in any capitals", () => {
@@ -1143,14 +1160,14 @@ test("a board learned after the catalog was loaded is still in the catalog", () 
   process.env.BJS_LEARNED_BOARDS = path;
   try {
     const before = loadCatalog().length;
-    recordLearnedBoards([{ source: "workday", token: "gsk.wd5/GSKCareers", name: "GSK" }], { path });
+    recordLearnedBoards([{ source: "workday", token: "gsk.wd5/GSKFutureTalent", name: "GSK" }], { path });
     const after = loadCatalog();
     assert.equal(after.length, before + 1, "the catalog grew by the board just learned");
-    assert.ok(after.some((r) => r.token === "gsk.wd5/GSKCareers"));
+    assert.ok(after.some((r) => r.token === "gsk.wd5/GSKFutureTalent"));
     // The dataset already knows a GSK board, so the name now matches two —
     // which is right: they are two boards, and the caller chooses.
     assert.ok(
-      lookupByName("GSK", after).some((r) => r.token === "gsk.wd5/GSKCareers"),
+      lookupByName("GSK", after).some((r) => r.token === "gsk.wd5/GSKFutureTalent"),
       "the board just learned is findable by name",
     );
   } finally {
@@ -1375,4 +1392,105 @@ test("a careers URL only overrides the slug on the same platform", () => {
   );
   assert.equal(crossed!.token, "keptslug", "a different platform is a second board, not a correction");
   assert.equal(crossed!.career_url, "https://jobs.lever.co/elsewhere", "and is kept as the career URL");
+});
+
+/** The shipped list holds access-garage-doors-ltd-3jdiy4yc; a learned file from before it was folded, or a new sighting of the code, must not put 3JDIY4yc back beside it. */
+test("a learned GoHire code whose full address ships is not merged back as a second board", () => {
+  const dir = tempDir("bjs-gohire-");
+  const path = join(dir, "learned.jsonl");
+  resetLearnedCache();
+  resetCatalogCache();
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const shipped = loadCatalog().find((r) => r.source === "gohire" && r.token === "access-garage-doors-ltd-3jdiy4yc");
+    assert.ok(shipped, "the full address ships");
+    const at = new Date().toISOString();
+    // A legacy file, written before the fold, holds the code as its own board.
+    writeFileSync(
+      path,
+      `${JSON.stringify({ source: "gohire", token: "3JDIY4yc", name: "Access Garage Doors", first_seen: at, last_seen: at })}\n`,
+    );
+    resetLearnedCache();
+    resetCatalogCache();
+    const codes = () => loadCatalog().filter((r) => r.source === "gohire" && /3jdiy4yc$/i.test(r.token));
+    assert.deepEqual(
+      codes().map((r) => r.token),
+      ["access-garage-doors-ltd-3jdiy4yc"],
+    );
+    // A new sighting of the code after the list is loaded is not appended either.
+    recordLearnedBoards([{ source: "gohire", token: "3jdiy4yc", name: "Access Garage Doors" }], { path });
+    assert.deepEqual(
+      codes().map((r) => r.token),
+      ["access-garage-doors-ltd-3jdiy4yc"],
+    );
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
+
+/** A GoHire board the list does not ship, learned as its code and then its full address, stays one board after a restart and keeps the address. */
+test("a learned-only GoHire board seen in both forms reloads as one board under its full address", () => {
+  const dir = tempDir("bjs-gohire-");
+  const path = join(dir, "learned.jsonl");
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const at = new Date().toISOString();
+    writeFileSync(
+      path,
+      [
+        { source: "gohire", token: "Zq9xK2wP", name: "Zq Testco", first_seen: at, last_seen: at },
+        { source: "gohire", token: "zq-testco-zq9xk2wp", name: "Zq Testco", first_seen: at, last_seen: at },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n") + "\n",
+    );
+    resetLearnedCache();
+    resetCatalogCache();
+    const forms = () =>
+      loadCatalog()
+        .filter((r) => r.source === "gohire" && /zq9xk2wp$/i.test(r.token))
+        .map((r) => r.token);
+    assert.deepEqual(forms(), ["zq-testco-zq9xk2wp"]);
+    resetLearnedCache();
+    resetCatalogCache();
+    assert.deepEqual(forms(), ["zq-testco-zq9xk2wp"], "and again after the caches reset");
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
+
+/** A bare GoHire code learned first and its full address learned later in the same run is upgraded at once, not only after a restart. */
+test("a GoHire full address learned after its bare code replaces the code in the loaded list", () => {
+  const dir = tempDir("bjs-gohire-");
+  const path = join(dir, "learned.jsonl");
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  resetLearnedCache();
+  resetCatalogCache();
+  try {
+    const forms = () =>
+      loadCatalog()
+        .filter((r) => r.source === "gohire" && /aaaabbbb$/i.test(r.token))
+        .map((r) => r.token);
+    recordLearnedBoards([{ source: "gohire", token: "AAAAbbbb", name: "Aa Testco" }], { path });
+    assert.deepEqual(forms(), ["AAAAbbbb"]);
+    assert.equal(catalogName("gohire", "AAAAbbbb"), "Aa Testco");
+    recordLearnedBoards([{ source: "gohire", token: "aa-testco-aaaabbbb", name: "Aa Testco" }], { path });
+    assert.deepEqual(forms(), ["aa-testco-aaaabbbb"]);
+    // The row was replaced in place, so the list's length did not change; the employer's name is still found by the new address.
+    assert.equal(catalogName("gohire", "aa-testco-aaaabbbb"), "Aa Testco");
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
 });

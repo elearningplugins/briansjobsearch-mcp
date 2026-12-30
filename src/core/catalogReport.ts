@@ -20,6 +20,8 @@ export interface CatalogChange {
   /** Shipped rows this change drops, with the gate's reason when it was the gate. */
   removed?: ReadonlyArray<{ row: CatalogRow; reason?: string }>;
   renamed?: ReadonlyArray<{ row: CatalogRow; from: string }>;
+  /** GoHire boards now stored under the address their code redirected to: the same boards, read in one request instead of two. */
+  readdressed?: number;
   /** Offered boards the structural gate refused. */
   rejected?: ReadonlyArray<{ row: CatalogRow; reason: string }>;
   /** Offered boards dropped because they are excluded for everyone. */
@@ -87,6 +89,7 @@ function changeTitle(change: CatalogChange): string {
     added.length ? `adds ${count(added.length)}` : "",
     removed.length ? `removes ${count(removed.length)}` : "",
     renamed.length ? `renames ${count(renamed.length)}` : "",
+    change.readdressed ? `readdresses ${count(change.readdressed)} GoHire` : "",
   ].filter(Boolean);
   return `Boards: refresh ${parts.length ? parts.join(", ") : "changes nothing"}`;
 }
@@ -160,6 +163,11 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
     lines.push(`- **Names:** ${parts.join("; ")} (question 2).`);
   }
   lines.push(`- **Existing rows:** ${count(removed.length)} removed, ${count(renamed.length)} renamed.`);
+  if (change.readdressed) {
+    lines.push(
+      `- **GoHire addresses:** ${count(change.readdressed)} board(s) now stored under the address their code redirected to, so each is read in one request instead of two. Same boards, so they are not counted as added or removed.`,
+    );
+  }
   const attribution = attributionLine(change.attribution);
   if (attribution) lines.push(`- **Attribution:** ${attribution}`);
   if (change.bytes) {

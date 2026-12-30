@@ -241,14 +241,14 @@ test("limit zero returns all unique jobs across pages and roles", async () => {
   });
   const first = job("unlimited-1", "QA Engineer");
   const { asked, fetch } = fakeFetcher({
-    "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer": {
+    "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer&day_range=1": {
       jobs: [first, job("unlimited-2", "QA Engineer")],
       nextPageToken: "next",
     },
-    "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer&pageToken=next": {
+    "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer&day_range=1&pageToken=next": {
       jobs: [first, job("unlimited-3", "QA Engineer")],
     },
-    "https://jobs.workable.com/api/v1/jobs?query=SDET": { jobs: [job("unlimited-4", "SDET")] },
+    "https://jobs.workable.com/api/v1/jobs?query=SDET&day_range=1": { jobs: [job("unlimited-4", "SDET")] },
   });
   const result = await vendorSearch(
     { roles: ["QA Engineer", "SDET"], widen_roles: false, limit: 0 },
@@ -269,7 +269,7 @@ test("positive and omitted vendor limits retain their existing caps", async (t) 
   ] as const) {
     await t.test(name, async () => {
       const { asked, fetch } = fakeFetcher({
-        "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer": {
+        "https://jobs.workable.com/api/v1/jobs?query=QA%20Engineer&day_range=1": {
           jobs: Array.from({ length: 110 }, (_, i) => ({
             title: "QA Engineer",
             state: "published",
@@ -1017,3 +1017,25 @@ for (const total of [199, 200, 201]) {
     );
   });
 }
+
+/** Workable sorts by relevance, so a sweep paged through months of postings to find today's; its date filter returns only the window asked for. */
+test("Workable is asked only for postings inside the window, in its own day ranges", async () => {
+  for (const [hours, range] of [
+    [24, "&day_range=1"],
+    [72, "&day_range=7"],
+    [24 * 30, "&day_range=30"],
+    [24 * 90, ""],
+  ] as const) {
+    const { asked, fetch } = fakeFetcher({});
+    await vendorSearch(
+      { roles: ["QA Engineer"], sources: ["workable"], widen_roles: false, freshness_hours: hours },
+      { fetch, now: () => NOW, record: () => {} },
+    );
+    const workable = asked.filter((u) => u.startsWith("https://jobs.workable.com/"));
+    assert.ok(workable.length, String(hours));
+    for (const url of workable) {
+      assert.equal(url.includes("day_range"), Boolean(range), `${hours}h: ${url}`);
+      if (range) assert.ok(url.includes(range), `${hours}h: ${url}`);
+    }
+  }
+});

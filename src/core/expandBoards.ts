@@ -2061,17 +2061,10 @@ async function fetchJobscore(token: string): Promise<RawPosting[] | null> {
   });
 }
 
-/**
- * GoHire, served on `jobs.gohire.io/<token>`.
- *
- * The board page links each posting under a readable company slug rather than
- * the token it was reached by, so the links have to be read out rather than
- * constructed. Like JazzHR and isolved, the listing states no date while the
- * posting page carries a schema.org datePosted, so postings come back undated
- * for the enricher to date.
- */
+/** GoHire, on `jobs.gohire.io/<code>` (one redirect) or its full address `<name>-<code>/` (none); links are read out of the page, and postings come back undated for the enricher, as the listing states no date. */
 async function fetchGoHire(token: string): Promise<RawPosting[] | null> {
-  const response = await httpFetch(`https://jobs.gohire.io/${encodeURIComponent(token)}`, {
+  const path = encodeURIComponent(token) + (token.includes("-") ? "/" : "");
+  const response = await httpFetch(`https://jobs.gohire.io/${path}`, {
     headers: { accept: "text/html" },
     timeoutMs: 20_000,
     retries: 1,
@@ -2087,7 +2080,8 @@ async function fetchGoHire(token: string): Promise<RawPosting[] | null> {
     seen.add(id);
     out.push({
       title: slug.replace(/-/g, " ").trim(),
-      company: companyFromToken(token),
+      // A board's address ends in its code ("the-27th-parallel-fivs9w8z"), which is not part of the name.
+      company: companyFromToken(token.includes("-") ? token.slice(0, token.lastIndexOf("-")) : token),
       location: "",
       posted_at: null,
       apply_url: url,
