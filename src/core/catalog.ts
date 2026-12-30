@@ -747,14 +747,8 @@ export function loadCatalog(): CatalogRow[] {
     // discover_bluesky finds a board and the very next catalog_boards in the
     // same session cannot see it.
     if (learnedEnabled() && learnedVersion() !== mergedLearnedAt) {
-      // Keyed as the list dedupes, so a GoHire code learned beside its shipped full address is one board.
-      const known = new Set(cached.rows.map((r) => boardKey(r.source, r.token)));
-      for (const row of learnedFromCatalogRows(readLearned())) {
-        if (known.has(boardKey(row.source, row.token))) continue;
-        known.add(boardKey(row.source, row.token));
-        // In front, like the rest of the learned boards: proven to answer.
-        cached.rows.unshift(row);
-      }
+      // In front, like the rest of the learned boards: proven to answer.
+      cached.rows.unshift(...newLearned(cached.rows));
       mergedLearnedAt = learnedVersion();
     }
     return cached.rows;
@@ -826,11 +820,24 @@ export function catalogMeta(catalog?: CatalogRow[]): CatalogMeta & { rows: numbe
  */
 function withLearned(shipped: CatalogRow[]): CatalogRow[] {
   if (!learnedEnabled()) return shipped;
-  const known = new Set(shipped.map((r) => boardKey(r.source, r.token)));
-  const learned = learnedFromCatalogRows(readLearned()).filter((r) => !known.has(boardKey(r.source, r.token)));
+  const learned = newLearned(shipped);
   if (!learned.length) return shipped;
   log.debug("catalog includes learned boards", { learned: learned.length });
   return [...learned, ...shipped];
+}
+
+/** Learned boards not already in rows, one per board key, a GoHire full address kept over its bare code. */
+function newLearned(rows: CatalogRow[]): CatalogRow[] {
+  const known = new Set(rows.map((r) => boardKey(r.source, r.token)));
+  const picked = new Map<string, CatalogRow>();
+  const fullAddress = (row: CatalogRow) => row.source === "gohire" && row.token.includes("-");
+  for (const row of learnedFromCatalogRows(readLearned())) {
+    const key = boardKey(row.source, row.token);
+    if (known.has(key)) continue;
+    const held = picked.get(key);
+    if (!held || (!fullAddress(held) && fullAddress(row))) picked.set(key, row);
+  }
+  return [...picked.values()];
 }
 
 /**

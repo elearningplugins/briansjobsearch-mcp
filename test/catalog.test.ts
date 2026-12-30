@@ -1430,3 +1430,38 @@ test("a learned GoHire code whose full address ships is not merged back as a sec
     resetLearnedCache();
   }
 });
+
+/** A GoHire board the list does not ship, learned as its code and then its full address, stays one board after a restart and keeps the address. */
+test("a learned-only GoHire board seen in both forms reloads as one board under its full address", () => {
+  const dir = tempDir("bjs-gohire-");
+  const path = join(dir, "learned.jsonl");
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    const at = new Date().toISOString();
+    writeFileSync(
+      path,
+      [
+        { source: "gohire", token: "Zq9xK2wP", name: "Zq Testco", first_seen: at, last_seen: at },
+        { source: "gohire", token: "zq-testco-zq9xk2wp", name: "Zq Testco", first_seen: at, last_seen: at },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n") + "\n",
+    );
+    resetLearnedCache();
+    resetCatalogCache();
+    const forms = () =>
+      loadCatalog()
+        .filter((r) => r.source === "gohire" && /zq9xk2wp$/i.test(r.token))
+        .map((r) => r.token);
+    assert.deepEqual(forms(), ["zq-testco-zq9xk2wp"]);
+    resetLearnedCache();
+    resetCatalogCache();
+    assert.deepEqual(forms(), ["zq-testco-zq9xk2wp"], "and again after the caches reset");
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
