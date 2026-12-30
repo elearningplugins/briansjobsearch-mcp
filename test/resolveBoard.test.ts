@@ -700,3 +700,28 @@ test("listed boards under one name but different industries or countries are kep
   );
   assert.equal(same.ambiguous, undefined);
 });
+
+/** "Ably" is a UK software firm on Greenhouse and a South Korean one on SmartRecruiters; the probed board counts toward the ambiguity like the unprobed one. */
+test("a name whose probed and listed boards disagree on industry or country is flagged too", async () => {
+  const catalog: CatalogRow[] = [
+    { source: "greenhouse", token: "ably", name: "Ably", industry: "computer software", country: "united kingdom" },
+    { source: "smartrecruiters", token: "Ably", name: "Ably", industry: "apparel & fashion", country: "south korea" },
+  ];
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/ably/jobs": json({ jobs: [{ id: 1, company_name: "Ably" }] }),
+  });
+  const resolved = await resolveBoards(["Ably"], ["greenhouse"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source }) => source),
+    ["smartrecruiters", "greenhouse"],
+  );
+  assert.deepEqual(resolved.ambiguous, [
+    {
+      company: "Ably",
+      boards: [
+        { source: "smartrecruiters", token: "Ably", industry: "apparel & fashion", country: "south korea" },
+        { source: "greenhouse", token: "ably", industry: "computer software", country: "united kingdom" },
+      ],
+    },
+  ]);
+});

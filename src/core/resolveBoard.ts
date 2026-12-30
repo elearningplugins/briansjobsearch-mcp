@@ -292,8 +292,9 @@ export async function resolveBoards(
     let found = false;
     // The company dataset's boards on platforms no probe reaches (Workday, UltiPro…) are read as they are; a blind guess beside them found Guidehouse an empty Workable board instead of its Workday one.
     const listed = new Set<string>();
-    const listedRows: CatalogRow[] = [];
-    for (const row of lookupByName(company, catalog)) {
+    const firstBoard = boards.length;
+    const named = lookupByName(company, catalog);
+    for (const row of named) {
       // Only the company dataset's pairing is trusted unprobed; a bare imported row named "Amazon" on Breezy is someone else's (#95).
       if (PROBEABLE.has(row.source) || !(row.industry || row.country)) continue;
       // Under the company's own name only: the lookup folds accents, so "Dürr Group" would otherwise be handed Dörr Group's board unread.
@@ -301,15 +302,7 @@ export async function resolveBoards(
       const key = `${row.source}:${row.token.toLowerCase()}`;
       if (listed.has(key)) continue;
       listed.add(key);
-      listedRows.push(row);
       boards.push({ source: row.source, token: row.token, company, name: row.name || company, resolved_by: "catalog" });
-    }
-    // Kept, since any of them may be the one meant, but named: "AD Solutions" is a German biogas firm and a US office supplier.
-    if (new Set(listedRows.map((row) => `${row.industry}|${row.country}`)).size > 1) {
-      ambiguous.push({
-        company,
-        boards: listedRows.map(({ source, token, industry, country }) => ({ source, token, industry, country })),
-      });
     }
     // One round asks each platform at most once and asks them together, since they are different hosts; rounds stay paced, so no host sees a burst. One at a time, a name nobody uses took close to a minute.
     // A platform that throttled once is not asked again for this name: every later probe there would wait out the throttle and still be refused.
@@ -361,6 +354,15 @@ export async function resolveBoards(
       if (found) break;
     }
     if (!found && !listed.size) unresolved.push(company);
+    // Judged on every board taken for the name, probed or not; kept, since any may be the one meant, but named: "AD Solutions" is a German biogas firm and a US office supplier.
+    const classified = boards.slice(firstBoard).flatMap(({ source, token }) => {
+      const row = named.find(
+        (r) => r.source === source && r.token.toLowerCase() === token.toLowerCase() && (r.industry || r.country),
+      );
+      return row ? [{ source, token, industry: row.industry, country: row.country }] : [];
+    });
+    if (new Set(classified.map((b) => `${b.industry}|${b.country}`)).size > 1)
+      ambiguous.push({ company, boards: classified });
   }
 
   // Only confirmed boards are remembered, under the name the board states, which outranks a name guessed earlier.

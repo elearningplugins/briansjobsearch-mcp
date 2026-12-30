@@ -3618,6 +3618,7 @@ test("a named company whose listed boards may be different employers is read in 
   assert.match(warning, /join:ads-biogas \(environmental services, germany\)/);
   assert.match(warning, /jazzhr:adsolutions \(business supplies and equipment, united states\)/);
   assert.match(warning, /`boards`/);
+  assert.doesNotMatch(warning, /were read/, "said before any board is fetched, so it cannot claim they answered");
 });
 
 test("a named company whose only board belongs to someone else is reported, never expanded", async () => {
