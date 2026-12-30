@@ -71,6 +71,9 @@ export function tokenCandidates(company: string): string[] {
 /** Platforms that answer "does this board exist?" in one request; Zoho's answer is a page with `input#jobs`. */
 export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby" | "bamboohr" | "workable" | "zoho">;
 
+/** Every platform the resolver can ask about a token. */
+const PROBEABLE = new Set<string>(["greenhouse", "lever", "ashby", "bamboohr", "workable", "zoho"]);
+
 const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
   lever: (t) => `https://api.lever.co/v0/postings/${encodeURIComponent(t)}?mode=json`,
@@ -93,7 +96,8 @@ export interface ResolvedBoard extends BoardRef {
   /** The name the board states about itself, or the asked name when the board states none. */
   name: string;
   resolved_by: ResolvedBy;
-  postings: number;
+  /** Postings the probe saw; absent for a board taken from the list on a platform the resolver cannot probe, read in full later anyway. */
+  postings?: number;
 }
 
 /** A board that answered to a name but was not used, because it names someone else or nothing says whose it is. */
@@ -109,6 +113,11 @@ export interface ResolveResult {
   unresolved: string[];
   /** Boards that exist but were not taken as the company's, so the caller can say which and why. */
   rejected: RejectedBoard[];
+  /** Names whose listed boards disagree on industry or country, so they may be different employers; every board is still kept. */
+  ambiguous?: Array<{
+    company: string;
+    boards: Array<{ source: string; token: string; industry: string; country: string }>;
+  }>;
   attempts: number;
 }
 
@@ -135,30 +144,33 @@ export function probeCandidates(
   company: string,
   sources: ProbeableSource[],
   catalog: CatalogRow[] = loadCatalog(),
-): Array<{ source: ProbeableSource; token: string; basis: ProbeBasis }> {
+): Array<{ source: ProbeableSource; token: string; basis: ProbeBasis; listed: boolean }> {
   const probeable = new Set<string>(sources);
-  const out: Array<{ source: ProbeableSource; token: string; basis: ProbeBasis }> = [];
+  const out: Array<{ source: ProbeableSource; token: string; basis: ProbeBasis; listed: boolean }> = [];
   const seen = new Set<string>();
-  const push = (source: ProbeableSource, token: string, basis: ProbeBasis) => {
+  // Whether a list row named it is kept apart from the basis, which says how much confirming it needs: a listed first-word token is still the list's.
+  const push = (source: ProbeableSource, token: string, basis: ProbeBasis, listed = false) => {
     const key = `${source}:${token}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ source, token, basis });
+    out.push({ source, token, basis, listed });
   };
 
   const firstWord = firstWordToken(company);
   // The catalog only reorders: every blind guess is still tried behind it, because the catalog is a partial list.
   for (const row of lookupByName(company, catalog)) {
     if (!probeable.has(row.source)) continue;
+    // The lookup folds accents and symbols, so a row listed under another employer's name ("Cubic³" for "Cubic") vouches for nothing.
+    if (row.name && !sameCompany(company, row.name)) continue;
     const source = row.source as ProbeableSource;
     // Only the company dataset gives a row an industry or country, and it pairs companies with boards independently.
     if (row.industry || row.country) {
-      push(source, row.token, "dataset");
+      push(source, row.token, "dataset", true);
       continue;
     }
     // A contributed row whose token is the name's first word is a promoted guess (#95); "summit:eu" is "summit".
     const base = source === "zoho" ? splitZohoToken(row.token)[0] : row.token;
-    push(source, row.token, base === firstWord ? "first word" : "catalog");
+    push(source, row.token, base === firstWord ? "first word" : "catalog", true);
   }
   for (const { token, whole } of tokenGuesses(company)) {
     for (const source of sources) push(source, token, whole ? "whole name" : "first word");
@@ -267,19 +279,39 @@ export function confirmBoard(company: string, stated: string, basis: ProbeBasis)
 export async function resolveBoards(
   companies: string[],
   sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "workable", "bamboohr", "zoho"],
+  catalog: CatalogRow[] = loadCatalog(),
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];
   const rejected: RejectedBoard[] = [];
+  const ambiguous: NonNullable<ResolveResult["ambiguous"]> = [];
   const sightings: BoardSighting[] = [];
   let attempts = 0;
 
   for (const company of companies.map((c) => c.trim()).filter(Boolean)) {
     let found = false;
+    // The company dataset's boards on platforms no probe reaches (Workday, UltiPro…) are read as they are; a blind guess beside them found Guidehouse an empty Workable board instead of its Workday one.
+    const listed = new Set<string>();
+    const firstBoard = boards.length;
+    const named = lookupByName(company, catalog);
+    for (const row of named) {
+      // Only the company dataset's pairing is trusted unprobed; a bare imported row named "Amazon" on Breezy is someone else's (#95).
+      if (PROBEABLE.has(row.source) || !(row.industry || row.country)) continue;
+      // Under the company's own name only: the lookup folds accents, so "Dürr Group" would otherwise be handed Dörr Group's board unread.
+      if (!sameCompany(company, row.name)) continue;
+      const key = `${row.source}:${row.token.toLowerCase()}`;
+      if (listed.has(key)) continue;
+      listed.add(key);
+      boards.push({ source: row.source, token: row.token, company, name: row.name || company, resolved_by: "catalog" });
+    }
     // One round asks each platform at most once and asks them together, since they are different hosts; rounds stay paced, so no host sees a burst. One at a time, a name nobody uses took close to a minute.
     // A platform that throttled once is not asked again for this name: every later probe there would wait out the throttle and still be refused.
     const throttled = new Set<string>();
-    for (const all of probeRounds(probeCandidates(company, sources))) {
+    // With a listed board in hand, only the list's own rows are probed, never a guess from the name.
+    const candidates = probeCandidates(company, sources, catalog).filter(
+      (candidate) => !listed.size || candidate.listed,
+    );
+    for (const all of probeRounds(candidates)) {
       const round = all.filter(({ source }) => !throttled.has(source));
       if (!round.length) continue;
       if (attempts > 0) await sleep(PROBE_INTERVAL_MS);
@@ -321,7 +353,16 @@ export async function resolveBoards(
       }
       if (found) break;
     }
-    if (!found) unresolved.push(company);
+    if (!found && !listed.size) unresolved.push(company);
+    // Judged on every board taken for the name, probed or not; kept, since any may be the one meant, but named: "AD Solutions" is a German biogas firm and a US office supplier.
+    const classified = boards.slice(firstBoard).flatMap(({ source, token }) => {
+      const row = named.find(
+        (r) => r.source === source && r.token.toLowerCase() === token.toLowerCase() && (r.industry || r.country),
+      );
+      return row ? [{ source, token, industry: row.industry, country: row.country }] : [];
+    });
+    if (new Set(classified.map((b) => `${b.industry}|${b.country}`)).size > 1)
+      ambiguous.push({ company, boards: classified });
   }
 
   // Only confirmed boards are remembered, under the name the board states, which outranks a name guessed earlier.
@@ -332,5 +373,5 @@ export async function resolveBoards(
     { knownOnly: true },
   );
 
-  return { boards, unresolved, rejected, attempts };
+  return { boards, unresolved, rejected, ...(ambiguous.length ? { ambiguous } : {}), attempts };
 }

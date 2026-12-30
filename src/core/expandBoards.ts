@@ -3337,6 +3337,14 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
           "They may use another ATS, or post under a different name.",
       );
     }
+    // Every board is still expanded, since any may be the one meant; said before any is fetched, so it claims nothing about which answered.
+    for (const { company, boards } of resolved.ambiguous ?? []) {
+      const list = boards.map((b) => `${b.source}:${b.token} (${[b.industry, b.country].filter(Boolean).join(", ")})`);
+      warnings.push(
+        `"${company}" matches ${boards.length} listed boards that may be different employers: ${list.join("; ")}. ` +
+          "Every one of them is being expanded; pass the right one in `boards` to read only it.",
+      );
+    }
     // Named rather than hidden: the caller may know that a board which answered to the name is the right one after all.
     const refused = resolved.rejected.filter((r) => unresolved.includes(r.company));
     if (refused.length) {

@@ -117,14 +117,14 @@ const CATALOG: CatalogRow[] = [
 
 test("a catalogued company is probed at its known board first", () => {
   const candidates = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], CATALOG);
-  assert.deepEqual(candidates[0], { source: "ashby", token: "second-nature", basis: "dataset" });
+  assert.deepEqual(candidates[0], { source: "ashby", token: "second-nature", basis: "dataset", listed: true });
 });
 
 test("the catalog only reorders the probes — every guess is still tried after it", () => {
   const blind = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], []);
   const guided = probeCandidates("Second Nature", ["greenhouse", "lever", "ashby"], CATALOG);
   // "second-nature" is also a blind guess and dedupes against the catalog hit; the catalog probe must come first.
-  assert.deepEqual(guided[0], { source: "ashby", token: "second-nature", basis: "dataset" });
+  assert.deepEqual(guided[0], { source: "ashby", token: "second-nature", basis: "dataset", listed: true });
   assert.ok(guided.length >= blind.length);
   for (const guess of blind) {
     assert.ok(
@@ -230,7 +230,8 @@ test("a board's own name decides, and without one only the catalog or the whole 
 
 test("a real portal that names a different company is turned away, and the name reports as unresolved", async () => {
   stubBoards({ "https://amazon.zohorecruit.com/jobs/Careers": zohoPortal("AudioTronix") });
-  const resolved = await resolveBoards(["Amazon"], ["zoho"]);
+  // An empty list, since the shipped one holds Amazon's real Workday board.
+  const resolved = await resolveBoards(["Amazon"], ["zoho"], []);
   assert.deepEqual(resolved.boards, []);
   assert.deepEqual(resolved.unresolved, ["Amazon"]);
   assert.deepEqual(resolved.rejected, [{ source: "zoho", token: "amazon", company: "Amazon", name: "AudioTronix" }]);
@@ -516,4 +517,211 @@ test("names are trimmed, blank ones skipped, and every probe is counted", async 
   assert.deepEqual(resolved.unresolved, []);
   assert.equal(resolved.boards[0]?.company, "Zzfixturetrim");
   assert.equal(resolved.attempts, 1);
+});
+
+/** A user's name lookup for Guidehouse read an empty guessed Workable board while the list held its real Workday board. */
+test("a company the list holds on a platform the resolver cannot probe resolves there, and no guess is tried", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "workday",
+      token: "guidehouse.wd1/external",
+      name: "Guidehouse",
+      industry: "management consulting",
+      country: "united states",
+    },
+  ];
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked.push(urlOf(input));
+    return Response.json({ name: "Guidehouse", jobs: [] });
+  }) as typeof fetch;
+  const resolved = await resolveBoards(["Guidehouse"], ["workable", "greenhouse"], catalog);
+  assert.deepEqual(resolved.unresolved, []);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token, resolved_by }) => [source, token, resolved_by]),
+    [["workday", "guidehouse.wd1/external", "catalog"]],
+  );
+  assert.deepEqual(asked, [], "no blind guess is probed");
+});
+
+test("a catalog row on a probeable platform is still probed beside a Workday row", async () => {
+  const catalog: CatalogRow[] = [
+    { source: "workday", token: "acmeco.wd1/external", name: "Acmeco", industry: "", country: "united states" },
+    { source: "greenhouse", token: "acmeco", name: "Acmeco", industry: "x", country: "united states" },
+  ];
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/acmeco/jobs": json({ jobs: [{ id: 1 }] }),
+    "https://boards-api.greenhouse.io/v1/boards/acmeco": json({ name: "Acmeco" }),
+  });
+  const resolved = await resolveBoards(["Acmeco"], ["greenhouse", "workable"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token }) => [source, token]),
+    [
+      ["workday", "acmeco.wd1/external"],
+      ["greenhouse", "acmeco"],
+    ],
+  );
+});
+
+test("an imported row with no dataset industry or country is not trusted unprobed", async () => {
+  const catalog: CatalogRow[] = [{ source: "breezy", token: "amazon", name: "Amazon", industry: "", country: "" }];
+  stubBoards({});
+  const resolved = await resolveBoards(["Amazon"], ["greenhouse"], catalog);
+  assert.deepEqual(resolved.boards, []);
+  assert.deepEqual(resolved.unresolved, ["Amazon"]);
+});
+
+/** The list folds accents, so "Dörr Group" and "Dürr Group" share a lookup key; neither may be handed the other's board unprobed. */
+test("an unprobed list row is trusted only under the company's own name, not one an accent fold made equal", async () => {
+  const catalog: CatalogRow[] = [
+    { source: "workday", token: "doerr.wd3/careers", name: "Dörr Group", industry: "automotive", country: "germany" },
+    { source: "workday", token: "durr.wd3/careers", name: "Dürr Group", industry: "machinery", country: "germany" },
+    { source: "workday", token: "cubic.wd1/cubic", name: "Cubic", industry: "defense", country: "united states" },
+    { source: "workday", token: "cubic3.wd1/ext", name: "Cubic³", industry: "software", country: "united kingdom" },
+  ];
+  stubBoards({});
+  for (const [company, token] of [
+    ["Dörr Group", "doerr.wd3/careers"],
+    ["Dürr Group", "durr.wd3/careers"],
+    ["Cubic", "cubic.wd1/cubic"],
+  ] as const) {
+    const resolved = await resolveBoards([company], ["greenhouse"], catalog);
+    assert.deepEqual(
+      resolved.boards.filter((b) => b.source === "workday").map((b) => b.token),
+      [token],
+      company,
+    );
+  }
+});
+
+/** A listed Greenhouse board whose token is the name's first word still needs its name confirmed, but is still asked beside a listed Rippling board. */
+test("a listed first-word board is still probed beside another listed board, and kept when its name confirms", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "rippling",
+      token: "fleet-data-centers",
+      name: "Fleet Data Centers",
+      industry: "it",
+      country: "united states",
+    },
+    { source: "greenhouse", token: "fleet", name: "Fleet Data Centers", industry: "", country: "" },
+  ];
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/fleet/jobs": json({ jobs: [{ id: 1 }] }),
+    "https://boards-api.greenhouse.io/v1/boards/fleet": json({ name: "Fleet Data Centers" }),
+  });
+  const resolved = await resolveBoards(["Fleet Data Centers"], ["greenhouse", "lever"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token }) => [source, token]),
+    [
+      ["rippling", "fleet-data-centers"],
+      ["greenhouse", "fleet"],
+    ],
+  );
+});
+
+/** The shipped list pairs "Cubic" with a Workday board and "Cubic³" with Ashby and Workable boards; a lookup for Cubic must not take Cubic³'s Ashby board on the list's say-so. */
+test("a listed probeable board under another employer's name is not trusted for the company asked for", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "workday",
+      token: "cubic.wd1/cubic_usa_careers",
+      name: "Cubic",
+      industry: "information technology and services",
+      country: "united states",
+    },
+    { source: "ashby", token: "cubic3", name: "Cubic³", industry: "computer software", country: "ireland" },
+    { source: "workable", token: "cubic3", name: "Cubic³", industry: "", country: "" },
+  ];
+  stubBoards({
+    "https://api.ashbyhq.com/posting-api/job-board/cubic3": json({ jobs: [{ id: 1 }] }),
+    "https://jobs.ashbyhq.com/cubic3": html('<script>{"organization":{"name":"Cubic³"}}</script>'),
+    "https://apply.workable.com/api/v1/widget/accounts/cubic3?details=true": json({ name: "Cubic³", jobs: [] }),
+  });
+  const resolved = await resolveBoards(["Cubic"], ["ashby", "workable"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token }) => [source, token]),
+    [["workday", "cubic.wd1/cubic_usa_careers"]],
+  );
+  // Cubic³ asked for by its own name still gets its boards.
+  const own = await resolveBoards(["Cubic³"], ["ashby", "workable"], catalog);
+  assert.deepEqual(
+    own.boards.map(({ source }) => source),
+    ["ashby"],
+  );
+});
+
+/** "AD Solutions" names a German environmental firm on JOIN and a US supplies firm on JazzHR; both are kept, and the caller is told they may be two employers. */
+test("listed boards under one name but different industries or countries are kept and flagged as possibly different employers", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "join",
+      token: "ads-biogas",
+      name: "AD Solutions",
+      industry: "environmental services",
+      country: "germany",
+    },
+    {
+      source: "jazzhr",
+      token: "adsolutions",
+      name: "AD Solutions",
+      industry: "business supplies and equipment",
+      country: "united states",
+    },
+  ];
+  stubBoards({});
+  const resolved = await resolveBoards(["AD Solutions"], ["greenhouse"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source }) => source),
+    ["join", "jazzhr"],
+  );
+  assert.deepEqual(resolved.ambiguous, [
+    {
+      company: "AD Solutions",
+      boards: [
+        { source: "join", token: "ads-biogas", industry: "environmental services", country: "germany" },
+        {
+          source: "jazzhr",
+          token: "adsolutions",
+          industry: "business supplies and equipment",
+          country: "united states",
+        },
+      ],
+    },
+  ]);
+  // One employer listed twice the same way is not ambiguous.
+  const same = await resolveBoards(
+    ["Dörr Group"],
+    ["greenhouse"],
+    [
+      { source: "workday", token: "doerr.wd3/a", name: "Dörr Group", industry: "automotive", country: "germany" },
+      { source: "personio", token: "doerr", name: "Dörr Group", industry: "automotive", country: "germany" },
+    ],
+  );
+  assert.equal(same.ambiguous, undefined);
+});
+
+/** "Ably" is a UK software firm on Greenhouse and a South Korean one on SmartRecruiters; the probed board counts toward the ambiguity like the unprobed one. */
+test("a name whose probed and listed boards disagree on industry or country is flagged too", async () => {
+  const catalog: CatalogRow[] = [
+    { source: "greenhouse", token: "ably", name: "Ably", industry: "computer software", country: "united kingdom" },
+    { source: "smartrecruiters", token: "Ably", name: "Ably", industry: "apparel & fashion", country: "south korea" },
+  ];
+  stubBoards({
+    "https://boards-api.greenhouse.io/v1/boards/ably/jobs": json({ jobs: [{ id: 1, company_name: "Ably" }] }),
+  });
+  const resolved = await resolveBoards(["Ably"], ["greenhouse"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source }) => source),
+    ["smartrecruiters", "greenhouse"],
+  );
+  assert.deepEqual(resolved.ambiguous, [
+    {
+      company: "Ably",
+      boards: [
+        { source: "smartrecruiters", token: "Ably", industry: "apparel & fashion", country: "south korea" },
+        { source: "greenhouse", token: "ably", industry: "computer software", country: "united kingdom" },
+      ],
+    },
+  ]);
 });
