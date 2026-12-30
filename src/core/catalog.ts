@@ -783,12 +783,12 @@ export function catalogName(source: string, token: string, catalog: CatalogRow[]
   let index = nameIndexes.get(catalog);
   if (!index || index.size !== catalog.length) {
     const names = new Map<string, string>();
-    for (const row of catalog)
-      if (row.name?.trim()) names.set(`${row.source}:${row.token.toLowerCase()}`, row.name.trim());
+    for (const row of catalog) if (row.name?.trim()) names.set(boardKey(row.source, row.token), row.name.trim());
     index = { size: catalog.length, names };
     nameIndexes.set(catalog, index);
   }
-  return index.names.get(`${source}:${token.toLowerCase()}`);
+  // Keyed like the list dedupes, so a GoHire code upgraded in place to its full address is still found under either.
+  return index.names.get(boardKey(source, token));
 }
 
 /**

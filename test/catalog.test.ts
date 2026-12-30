@@ -21,6 +21,7 @@ import {
   encodeCatalog,
   importedBoards,
   boardKey,
+  catalogName,
   lookupByName,
   loadCatalog,
   normalizeCompanyName,
@@ -1481,8 +1482,11 @@ test("a GoHire full address learned after its bare code replaces the code in the
         .map((r) => r.token);
     recordLearnedBoards([{ source: "gohire", token: "AAAAbbbb", name: "Aa Testco" }], { path });
     assert.deepEqual(forms(), ["AAAAbbbb"]);
+    assert.equal(catalogName("gohire", "AAAAbbbb"), "Aa Testco");
     recordLearnedBoards([{ source: "gohire", token: "aa-testco-aaaabbbb", name: "Aa Testco" }], { path });
     assert.deepEqual(forms(), ["aa-testco-aaaabbbb"]);
+    // The row was replaced in place, so the list's length did not change; the employer's name is still found by the new address.
+    assert.equal(catalogName("gohire", "aa-testco-aaaabbbb"), "Aa Testco");
   } finally {
     if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
     else process.env.BJS_LEARNED_BOARDS = priorLearned;
