@@ -3609,6 +3609,17 @@ test("Workday refill caps detail attempts across boards and still returns other 
   }
 });
 
+test("a named company whose listed boards may be different employers is read in full and flagged", async () => {
+  // The shipped list has "AD Solutions" as a German biogas firm on JOIN and a US office supplier on JazzHR.
+  globalThis.fetch = (async () => new Response("", { status: 404 })) as typeof fetch;
+  const result = await expandBoards({ companies: ["AD Solutions"], roles: ["QA Engineer"], freshness_hours: 24 });
+  const warning = result.warnings.find((w) => w.includes("may be different employers"));
+  assert.ok(warning, result.warnings.join("\n"));
+  assert.match(warning, /join:ads-biogas \(environmental services, germany\)/);
+  assert.match(warning, /jazzhr:adsolutions \(business supplies and equipment, united states\)/);
+  assert.match(warning, /`boards`/);
+});
+
 test("a named company whose only board belongs to someone else is reported, never expanded", async () => {
   // #95: amazon.zohorecruit.com is a real portal, and it is AudioTronix's.
   const portal =

@@ -619,3 +619,84 @@ test("a listed first-word board is still probed beside another listed board, and
     ],
   );
 });
+
+/** The shipped list pairs "Cubic" with a Workday board and "Cubic³" with Ashby and Workable boards; a lookup for Cubic must not take Cubic³'s Ashby board on the list's say-so. */
+test("a listed probeable board under another employer's name is not trusted for the company asked for", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "workday",
+      token: "cubic.wd1/cubic_usa_careers",
+      name: "Cubic",
+      industry: "information technology and services",
+      country: "united states",
+    },
+    { source: "ashby", token: "cubic3", name: "Cubic³", industry: "computer software", country: "ireland" },
+    { source: "workable", token: "cubic3", name: "Cubic³", industry: "", country: "" },
+  ];
+  stubBoards({
+    "https://api.ashbyhq.com/posting-api/job-board/cubic3": json({ jobs: [{ id: 1 }] }),
+    "https://jobs.ashbyhq.com/cubic3": html('<script>{"organization":{"name":"Cubic³"}}</script>'),
+    "https://apply.workable.com/api/v1/widget/accounts/cubic3?details=true": json({ name: "Cubic³", jobs: [] }),
+  });
+  const resolved = await resolveBoards(["Cubic"], ["ashby", "workable"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source, token }) => [source, token]),
+    [["workday", "cubic.wd1/cubic_usa_careers"]],
+  );
+  // Cubic³ asked for by its own name still gets its boards.
+  const own = await resolveBoards(["Cubic³"], ["ashby", "workable"], catalog);
+  assert.deepEqual(
+    own.boards.map(({ source }) => source),
+    ["ashby"],
+  );
+});
+
+/** "AD Solutions" names a German environmental firm on JOIN and a US supplies firm on JazzHR; both are kept, and the caller is told they may be two employers. */
+test("listed boards under one name but different industries or countries are kept and flagged as possibly different employers", async () => {
+  const catalog: CatalogRow[] = [
+    {
+      source: "join",
+      token: "ads-biogas",
+      name: "AD Solutions",
+      industry: "environmental services",
+      country: "germany",
+    },
+    {
+      source: "jazzhr",
+      token: "adsolutions",
+      name: "AD Solutions",
+      industry: "business supplies and equipment",
+      country: "united states",
+    },
+  ];
+  stubBoards({});
+  const resolved = await resolveBoards(["AD Solutions"], ["greenhouse"], catalog);
+  assert.deepEqual(
+    resolved.boards.map(({ source }) => source),
+    ["join", "jazzhr"],
+  );
+  assert.deepEqual(resolved.ambiguous, [
+    {
+      company: "AD Solutions",
+      boards: [
+        { source: "join", token: "ads-biogas", industry: "environmental services", country: "germany" },
+        {
+          source: "jazzhr",
+          token: "adsolutions",
+          industry: "business supplies and equipment",
+          country: "united states",
+        },
+      ],
+    },
+  ]);
+  // One employer listed twice the same way is not ambiguous.
+  const same = await resolveBoards(
+    ["Dörr Group"],
+    ["greenhouse"],
+    [
+      { source: "workday", token: "doerr.wd3/a", name: "Dörr Group", industry: "automotive", country: "germany" },
+      { source: "personio", token: "doerr", name: "Dörr Group", industry: "automotive", country: "germany" },
+    ],
+  );
+  assert.equal(same.ambiguous, undefined);
+});

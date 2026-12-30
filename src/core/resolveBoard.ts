@@ -113,6 +113,11 @@ export interface ResolveResult {
   unresolved: string[];
   /** Boards that exist but were not taken as the company's, so the caller can say which and why. */
   rejected: RejectedBoard[];
+  /** Names whose listed boards disagree on industry or country, so they may be different employers; every board is still kept. */
+  ambiguous?: Array<{
+    company: string;
+    boards: Array<{ source: string; token: string; industry: string; country: string }>;
+  }>;
   attempts: number;
 }
 
@@ -155,6 +160,8 @@ export function probeCandidates(
   // The catalog only reorders: every blind guess is still tried behind it, because the catalog is a partial list.
   for (const row of lookupByName(company, catalog)) {
     if (!probeable.has(row.source)) continue;
+    // The lookup folds accents and symbols, so a row listed under another employer's name ("Cubic³" for "Cubic") vouches for nothing.
+    if (row.name && !sameCompany(company, row.name)) continue;
     const source = row.source as ProbeableSource;
     // Only the company dataset gives a row an industry or country, and it pairs companies with boards independently.
     if (row.industry || row.country) {
@@ -277,6 +284,7 @@ export async function resolveBoards(
   const boards: ResolvedBoard[] = [];
   const unresolved: string[] = [];
   const rejected: RejectedBoard[] = [];
+  const ambiguous: NonNullable<ResolveResult["ambiguous"]> = [];
   const sightings: BoardSighting[] = [];
   let attempts = 0;
 
@@ -284,6 +292,7 @@ export async function resolveBoards(
     let found = false;
     // The company dataset's boards on platforms no probe reaches (Workday, UltiPro…) are read as they are; a blind guess beside them found Guidehouse an empty Workable board instead of its Workday one.
     const listed = new Set<string>();
+    const listedRows: CatalogRow[] = [];
     for (const row of lookupByName(company, catalog)) {
       // Only the company dataset's pairing is trusted unprobed; a bare imported row named "Amazon" on Breezy is someone else's (#95).
       if (PROBEABLE.has(row.source) || !(row.industry || row.country)) continue;
@@ -292,7 +301,15 @@ export async function resolveBoards(
       const key = `${row.source}:${row.token.toLowerCase()}`;
       if (listed.has(key)) continue;
       listed.add(key);
+      listedRows.push(row);
       boards.push({ source: row.source, token: row.token, company, name: row.name || company, resolved_by: "catalog" });
+    }
+    // Kept, since any of them may be the one meant, but named: "AD Solutions" is a German biogas firm and a US office supplier.
+    if (new Set(listedRows.map((row) => `${row.industry}|${row.country}`)).size > 1) {
+      ambiguous.push({
+        company,
+        boards: listedRows.map(({ source, token, industry, country }) => ({ source, token, industry, country })),
+      });
     }
     // One round asks each platform at most once and asks them together, since they are different hosts; rounds stay paced, so no host sees a burst. One at a time, a name nobody uses took close to a minute.
     // A platform that throttled once is not asked again for this name: every later probe there would wait out the throttle and still be refused.
@@ -354,5 +371,5 @@ export async function resolveBoards(
     { knownOnly: true },
   );
 
-  return { boards, unresolved, rejected, attempts };
+  return { boards, unresolved, rejected, ...(ambiguous.length ? { ambiguous } : {}), attempts };
 }
