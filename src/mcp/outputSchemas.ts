@@ -230,6 +230,8 @@ export const renderReportOutputSchema = {
   opened: z.boolean(),
   open_skipped_because: z.string().optional(),
   note: z.string(),
+  /** Where the CSV of a sweep's boards with no full read was saved. */
+  skipped_boards_file: z.string().optional(),
 };
 
 export const discoverWellfoundOutputSchema = {

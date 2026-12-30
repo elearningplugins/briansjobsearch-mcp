@@ -88,7 +88,7 @@ const COMMAND_FLAGS: Record<string, string> = {
   catalog:
     "sources country industry company limit offset industries export-learned out report file-issue yes allow-unfiltered include-unclassified json",
   scan: "sites json",
-  sweep: "roles all sources country industry concurrency offset freshness widen remote no-remote limit",
+  sweep: "roles all sources country industry concurrency offset freshness widen remote no-remote limit skipped",
   page: "urls roles freshness no-follow limit json",
   report: "in out title window query sponsors",
   sources: "",

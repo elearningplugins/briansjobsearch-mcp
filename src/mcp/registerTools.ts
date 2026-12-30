@@ -38,7 +38,8 @@ import {
   unknownSourceTokens,
 } from "../core/routeRegistry.js";
 import { boardRefreshStatus } from "../core/boardRefresh.js";
-import { writeReport } from "../core/reportPath.js";
+import { writeReport, writeSkippedBoardsCsv } from "../core/reportPath.js";
+import { skippedBoardsCsv } from "../core/skippedBoards.js";
 import { renderReport, snapWindow } from "../report/html.js";
 import { openInBrowser } from "../report/open.js";
 import { log } from "../log.js";
@@ -221,15 +222,15 @@ const PLAN_SEARCH_DESCRIPTION = [
 ].join("\n");
 
 const SWEEP_RESULTS_DESCRIPTION = [
-  "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` counts jobs with a better copy found later. `meta.duplicates` counts repeat postings.",
+  "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` and `meta.duplicates` count postings replaced by a better copy and repeats.",
   "",
-  "Report `boards_read` of `slice_total`, then `phase`, as progress. After retries, `meta.throttle_recovered` counts boards that answered and `meta.throttled` counts boards still rate-limited, by platform.",
+  "Report `boards_read` of `slice_total`, then `phase`. By platform, `meta.throttled` counts boards still rate-limited after retries and `meta.throttle_recovered` those that answered.",
   "",
-  "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete means the leg finished its intended search. Capped means partial coverage. Skipped means no search.",
+  "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete is a full search; capped is partial, skipped is none.",
   "",
-  "`meta.filter_contract` lists filters applied by each leg (roles, freshness, sources, catalog filters, the country of location) and those left to web searches (keywords, seniority).",
+  "`meta.filter_contract` lists the filters each leg applied (roles, freshness, country) and those left to web searches (keywords, seniority).",
   "",
-  "Start a sweep with plan_search and full_sweep: true. Results include `search_id` as an alias for `id`. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
+  "Start a sweep with plan_search and full_sweep: true. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
 ].join("\n");
 
 const LIST_SOURCES_DESCRIPTION = [
@@ -401,6 +402,26 @@ function sweepPercent(meta: { boards_read: number; slice_total: number }): numbe
 }
 
 /** What a finished sweep left unread, in one or two sentences, or nothing when it ended cleanly. */
+/** Saves an ended sweep's skipped boards as a CSV, saying what the list covers; a sweep with no list says so rather than claiming none were skipped. */
+function saveSkipped(view: SweepView, reportPath: string): { file?: string; note?: string } {
+  const list = view.skipped_boards;
+  const ended = view.status === "cancelled" ? "it was cancelled" : "it stopped";
+  if (!list) {
+    return view.status === "done"
+      ? {}
+      : { note: `This sweep has no list of skipped boards: ${ended} before its catalog leg kept one.` };
+  }
+  const reach = view.skipped_boards_partial
+    ? ` It covers only the boards reached before ${ended}; boards never reached are not listed.`
+    : "";
+  if (!list.length)
+    return view.skipped_boards_partial
+      ? { note: `No board reached before ${ended} went without a full read.${reach}` }
+      : {};
+  const file = writeSkippedBoardsCsv(skippedBoardsCsv(list), reportPath);
+  return { file, note: `Saved the ${list.length} board(s) with no full read, and why, to ${file}.${reach}` };
+}
+
 export function terminalGapNote(view: SweepView): string | undefined {
   if (view.status === "running") return undefined;
   const notes: string[] = [];
@@ -423,6 +444,11 @@ export function terminalGapNote(view: SweepView): string | undefined {
   if (gaps.length) {
     notes.push(
       `Incomplete coverage: ${gaps.map((leg) => `${leg.label} ${leg.state}${leg.detail ? ` (${leg.detail})` : ""}`).join("; ")}.`,
+    );
+  }
+  if (view.meta.boards_skipped) {
+    notes.push(
+      `${view.meta.boards_skipped} board(s) had no full read; render_report with this sweep_id saves them, and why, as a CSV beside the report.`,
     );
   }
   return notes.length ? notes.join(" ") : undefined;
@@ -894,6 +920,8 @@ export function registerTools(server: McpServer): void {
         });
 
         const path = writeReport(args.path, args.title, html);
+        // Saved beside the report once the sweep has ended, since a full sweep can skip thousands and a poll must not write files.
+        const skipped = found && found.status !== "running" ? saveSkipped(found, path) : {};
 
         const opened =
           args.open === false ? { opened: false, reason: "open: false was passed" } : await openInBrowser(path);
@@ -903,9 +931,12 @@ export function registerTools(server: McpServer): void {
           jobs: jobs.length,
           opened: opened.opened,
           ...(opened.reason ? { open_skipped_because: opened.reason } : {}),
-          note: opened.opened
-            ? "The report is open in the user's browser. Give them the path too, so they can reopen it."
-            : "The report was written but not opened. Give the user the path.",
+          note:
+            (opened.opened
+              ? "The report is open in the user's browser. Give them the path too, so they can reopen it."
+              : "The report was written but not opened. Give the user the path.") +
+            (skipped.note ? ` ${skipped.note}` : ""),
+          ...(skipped.file ? { skipped_boards_file: skipped.file } : {}),
         });
       } catch (error) {
         log.error("render_report failed", String(error));

@@ -1,4 +1,5 @@
 import { log } from "../log.js";
+import type { SkippedBoard } from "./skippedBoards.js";
 import { catalogSweep, type CatalogSweepDeps, type CatalogSweepInput } from "./catalogSweep.js";
 import type { CatalogRow } from "./catalog.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
@@ -34,7 +35,8 @@ export interface SweepRunnerDeps {
 
 /** Shared legs for deep_sweep and the full-sweep kickoff in plan_search / find_jobs. */
 export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDeps = {}): SweepRunner {
-  return async ({ onJob: publish, onRevise, onProgress, onWarning, onLeg, signal }) => {
+  return async ({ onJob: publish, onRevise, onProgress, onWarning, onLeg, signal, onSkipped }) => {
+    let readSkipped: (() => SkippedBoard[]) | undefined;
     if (signal?.aborted) throw signal.reason;
     // The place asked for, or the catalog's country, filters jobs too: picking employers by country still returned their jobs abroad. Only a job surely stated to be in another country is left out; one with no location, or remote anywhere, stays.
     // A location that names no place, such as "Remote", falls back to the country.
@@ -245,6 +247,10 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
         onProgress: trackProgress,
         onWarning,
         signal,
+        onSkipped: (read) => {
+          readSkipped = read;
+          onSkipped?.(read);
+        },
       });
     } catch (error) {
       // Cancellation is the caller ending the run, not the leg failing; it has to keep propagating or a cancelled sweep would report itself done.
@@ -256,16 +262,20 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
           "The jobs already found stand; the boards it had not yet reached went unread.",
       );
       reportAbroad();
-      return reached;
+      return readSkipped ? { ...reached, skipped_boards: readSkipped(), skipped_boards_partial: true } : reached;
     }
     const throttled = Object.values(result.meta.throttled ?? {}).reduce((a, b) => a + b, 0);
     // A failed page and a board refused on its own are both boards nobody read; neither may pass as coverage.
     const failed = (result.meta.boards_failed ?? 0) + (result.meta.boards_unreadable ?? 0);
+    const unconfirmed = result.meta.boards_unconfirmed ?? 0;
     const gaps = [
       !result.meta.exhausted
         ? `read ${result.meta.boards_read} of ${result.meta.slice_total} catalogued boards before its bound`
         : undefined,
       failed ? `${failed} of ${result.meta.slice_total} catalogued boards could not be read` : undefined,
+      unconfirmed
+        ? `${unconfirmed} of ${result.meta.slice_total} catalogued boards were not read because their host could not be confirmed public`
+        : undefined,
       throttled
         ? `${throttled} of ${result.meta.slice_total} catalogued boards were still refused with HTTP 429`
         : undefined,
@@ -275,7 +285,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
     ].filter((gap): gap is string => Boolean(gap));
     const detail = gaps.length ? gaps.join("; ") : undefined;
     // Failed when boards were attempted and not one answered: a leg that learned nothing is not a partial read.
-    const noneAnswered = result.meta.boards_read > 0 && failed + throttled >= result.meta.boards_read;
+    const noneAnswered = result.meta.boards_read > 0 && failed + unconfirmed + throttled >= result.meta.boards_read;
     leg("catalog", {
       state: noneAnswered ? "failed" : detail ? "capped" : "complete",
       candidates: result.meta.boards_read,
@@ -291,6 +301,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
       throttled: result.meta.throttled,
       throttle_recovered: result.meta.throttle_recovered,
       ...(result.meta.boards_partial ? { boards_partial: result.meta.boards_partial } : {}),
+      skipped_boards: result.skipped,
     };
   };
 }
