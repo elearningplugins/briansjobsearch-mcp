@@ -2723,12 +2723,19 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
     } catch {
       return;
     }
-    const res = await boardCache.run(posting.apply_url, () =>
-      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0, publicOnly: true }),
-    );
-    if (!res.ok) return;
-    const opened = parseZohoDateOpened(res.text);
-    if (opened) posting.posted_at = opened;
+    // Each page fails alone: a refusal marks its posting refused, anything else leaves it undated, and only cancellation stops the rest.
+    try {
+      const res = await boardCache.run(posting.apply_url, () =>
+        httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0, publicOnly: true }),
+      );
+      if (res.status === 401 || res.status === 403 || res.status === 429) posting.date_refused = true;
+      if (!res.ok) return;
+      const opened = parseZohoDateOpened(res.text);
+      if (opened) posting.posted_at = opened;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      if (error instanceof RateLimitedError || error instanceof BlockedError) posting.date_refused = true;
+    }
   });
 }
 
@@ -3640,7 +3647,15 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             "the rest are undated. Narrow `roles` to date them all.",
         );
       }
-      await attachZohoDates(needDates);
+      try {
+        await attachZohoDates(needDates);
+      } catch (error) {
+        if (!isAbortError(error)) throw error;
+        // Cut off by the caller's deadline before its dates were known, which is the same gap as a board not read in time.
+        unread.add(`${row.board.source}:${row.board.token}`);
+        row.postings = [];
+        row.reachable = false;
+      }
     },
   );
 

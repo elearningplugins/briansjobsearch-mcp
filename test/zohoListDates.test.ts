@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { urlOf } from "./helpers/urlOf.js";
 import { expandBoards } from "../src/core/expandBoards.js";
 import { resetBoardCache } from "../src/core/boardCache.js";
+import { withDeadline } from "../src/core/deadline.js";
 import { parseZohoDateOpened, zohoDay } from "../src/core/zoho.js";
 
 // Issue #60: Zoho detail pages cost 924 MB in one sweep to date postings whose list rows often already carry Date_Opened.
@@ -17,33 +18,52 @@ const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toI
 
 type Row = { title: string; id: string; opened?: string };
 
-/** Serves one Zoho portal whose list rows carry the given dates, and detail pages stating `detail` per id; records each detail page asked for. */
-function stubPortal(rows: Row[], detail: Record<string, string | number>) {
+/** What a detail page does: state a day, answer with a status, or, as "drop" or "hang", drop the connection or never answer until the caller gives up. */
+type Detail = string | number;
+
+/** Serves Zoho portals by token, each with list rows carrying the given dates and detail pages behaving as `detail` says per id; records each detail page asked for. */
+function stubPortals(portals: Record<string, { rows: Row[]; detail: Record<string, Detail> }>) {
   const details: string[] = [];
-  const list = rows.map((r) => ({
-    Posting_Title: r.title,
-    id: r.id,
-    Publish: true,
-    City: "Austin",
-    Country: "United States",
-    ...(r.opened !== undefined ? { Date_Opened: r.opened } : {}),
-  }));
-  const careers = `<input type="hidden" value="${JSON.stringify(list).replace(/"/g, "&#34;")}" id="jobs">`;
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const careersOf = (rows: Row[]) => {
+    const list = rows.map((r) => ({
+      Posting_Title: r.title,
+      id: r.id,
+      Publish: true,
+      City: "Austin",
+      Country: "United States",
+      ...(r.opened !== undefined ? { Date_Opened: r.opened } : {}),
+    }));
+    return `<input type="hidden" value="${JSON.stringify(list).replace(/"/g, "&#34;")}" id="jobs">`;
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = urlOf(input);
+    // One portal answers for any host; several are told apart by subdomain.
+    const named = Object.keys(portals);
+    const portal = named.length === 1 ? portals[named[0]!]! : portals[new URL(url).hostname.split(".")[0]!]!;
     const id = url.match(/\/jobs\/careers\/(\d+)\//)?.[1];
     if (id) details.push(id);
-    const stated = id ? detail[id] : undefined;
+    const stated = id ? portal.detail[id] : undefined;
+    if (stated === "drop") throw new TypeError("fetch failed");
+    if (stated === "hang")
+      return new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () => reject((init.signal as AbortSignal).reason), { once: true }),
+      );
     const status = typeof stated === "number" ? stated : 200;
     return {
       ok: status === 200,
       status,
       url,
       headers: new Headers({ "content-type": "text/html" }),
-      text: async () => (id ? (typeof stated === "string" ? `Date_Opened\\x22:\\x22${stated}\\x22` : "") : careers),
+      text: async () =>
+        id ? (typeof stated === "string" ? `Date_Opened\\x22:\\x22${stated}\\x22` : "") : careersOf(portal.rows),
     } as unknown as Response;
   }) as typeof fetch;
   return details;
+}
+
+/** One portal under the token the test expands. */
+function stubPortal(rows: Row[], detail: Record<string, Detail>, token = "portal") {
+  return stubPortals({ [token]: { rows, detail } });
 }
 
 test("a calendar day is accepted, and an impossible or malformed one is not", () => {
@@ -181,4 +201,77 @@ test("past the cap, the warning counts only the rows still needing a detail page
     result.warnings.some((w) => /dated the first 40 of 50 undated matching Zoho postings/.test(w)),
     result.warnings.join("; "),
   );
+});
+
+/** 40 matches the list dates and one it does not, whose detail page then fails as `failure` says. */
+function fortyAndOne(failure: Detail): { rows: Row[]; detail: Record<string, Detail> } {
+  const rows: Row[] = [];
+  for (let n = 0; n < 40; n++) rows.push({ title: `QA Engineer ${n}`, id: String(5000 + n), opened: day(1) });
+  rows.push({ title: "QA Analyst", id: "5999" });
+  return { rows, detail: { "5999": failure } };
+}
+
+for (const [label, failure] of [
+  ["answers 429", 429],
+  ["fails with 503", 503],
+  ["drops the connection", "drop"],
+] as const) {
+  test(`a detail page that ${label} leaves its posting undated and costs no other row`, async () => {
+    const healthy: Row[] = [{ title: "QA Lead", id: "6001", opened: day(2) }];
+    stubPortals({ failing: fortyAndOne(failure), healthy: { rows: healthy, detail: {} } });
+    const result = await expandBoards({
+      boards: [
+        { source: "zoho", token: "failing" },
+        { source: "zoho", token: "healthy" },
+      ],
+      roles: ["QA"],
+      freshness_hours: 24 * 7,
+      defer_salary: true,
+      limit: 100,
+    });
+    const dated = result.jobs.filter((j) => j.posted_at).map((j) => j.title);
+    assert.equal(dated.length, 41, `every dated row on both boards survives: ${result.warnings.join("; ")}`);
+    assert.ok(dated.includes("QA Lead"), "the healthy board's row is kept");
+    const analyst = result.jobs.find((j) => j.title === "QA Analyst");
+    assert.equal(
+      analyst?.posted_at ?? null,
+      null,
+      "the posting whose date could not be read is never presented as dated",
+    );
+    assert.ok(
+      result.meta.boards.every((b) => b.reachable),
+      "neither board is reported unreadable",
+    );
+  });
+}
+
+test("a refused Zoho detail page is reported as a refusal, not as a posting with no date", async () => {
+  stubPortal(fortyAndOne(429).rows, fortyAndOne(429).detail);
+  const result = await expandBoards({
+    boards: [{ source: "zoho", token: "refusedone" }],
+    roles: ["QA"],
+    freshness_hours: 24 * 7,
+    defer_salary: true,
+    limit: 100,
+  });
+  assert.ok(
+    result.warnings.some((w) => /refused/i.test(w)),
+    `the refusal is said: ${result.warnings.join("; ")}`,
+  );
+});
+
+test("a caller's deadline during a Zoho detail read still ends the expansion", async () => {
+  stubPortal(fortyAndOne("hang").rows, fortyAndOne("hang").detail);
+  const started = Date.now();
+  const result = await withDeadline(300, () =>
+    expandBoards({
+      boards: [{ source: "zoho", token: "cutoff" }],
+      roles: ["QA"],
+      freshness_hours: 24 * 7,
+      defer_salary: true,
+      limit: 100,
+    }),
+  );
+  assert.ok(Date.now() - started < 5_000, "it returns once the deadline passes");
+  assert.ok(!result.jobs.some((j) => j.title === "QA Analyst"), "the unread posting is not presented as dated");
 });
