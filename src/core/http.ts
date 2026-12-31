@@ -278,6 +278,24 @@ const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
  * sampled. The difference is that the other twenty-five platforms keep moving.
  */
 const hostWaitCapMs = () => millis("BJS_HOST_MAX_WAIT_MS", 10_000);
+/** The longest wait a server's Retry-After can impose, so one header cannot silence a host for a day. */
+const retryAfterMaxMs = () => millis("BJS_HOST_RETRY_AFTER_MAX_MS", 600_000);
+
+/** A Retry-After header as a delay in milliseconds, in either form RFC 9110 allows (delay-seconds or an HTTP-date, which once past means now), capped; null when absent or malformed. */
+export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  let ms: number;
+  if (/^\d+$/.test(raw)) ms = Number(raw) * 1_000;
+  else {
+    // An HTTP-date names a weekday and a month; a bare number with junk after it does not, and Date.parse would read "12abc" as a year.
+    if (!/[a-z]{3}/i.test(raw)) return null;
+    const at = Date.parse(raw);
+    if (Number.isNaN(at)) return null;
+    ms = Math.max(0, at - now);
+  }
+  return Math.min(ms, retryAfterMaxMs());
+}
 const hostCooloff = new Map<string, { until: number; strikes: number; at: number }>();
 
 /**
@@ -479,8 +497,8 @@ function throttleScope(host: string): string {
   return host;
 }
 
-/** Each consecutive 429 doubles the wait; the first success clears it. */
-export function noteHostThrottled(url: string, now = Date.now()): void {
+/** Each consecutive 429 doubles the wait, a server's Retry-After lengthens it, and no refusal shortens a deadline already set; the first success clears it. */
+export function noteHostThrottled(url: string, now = Date.now(), retryAfterMs: number | null = null): void {
   const host = hostOf(url);
   // Multiplicative decrease. A refusal is the only direct evidence we ever get
   // about what a host will tolerate, so it is worth reacting to sharply.
@@ -495,12 +513,14 @@ export function noteHostThrottled(url: string, now = Date.now()): void {
   const stale = previous ? now - previous.until > cooloffMaxMs() : false;
   const strikes = stale ? 1 : (previous?.strikes ?? 0) + 1;
   const base = cooloffBaseMs();
-  if (base <= 0) {
-    hostCooloff.set(host, { until: 0, strikes, at: now });
-    return;
-  }
-  const wait = Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
-  hostCooloff.set(host, { until: now + wait, strikes, at: now });
+  const local = base <= 0 ? 0 : Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
+  // The later of the local backoff, the server's own deadline, and a deadline an earlier answer already set: two refusals in flight together must not leave the shorter one standing.
+  const until = Math.max(
+    local ? now + local : 0,
+    retryAfterMs !== null ? now + retryAfterMs : 0,
+    stale ? 0 : (previous?.until ?? 0),
+  );
+  hostCooloff.set(host, { until, strikes, at: now });
 }
 
 /**
@@ -698,31 +718,29 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
   };
 
   try {
-    const state = hostCooloff.get(host);
-    // A host that has refused us gets its requests spaced as well as delayed.
-    // Without spacing, every slot waits on the same `until` and then fires at
-    // once — the thundering herd that earns the next 429 and doubles the wait
-    // again, which is exactly how a single refusal escalates into a minute.
-    const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
-    const behind = spacing ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing : 0;
-    const readyAt = Math.max(Date.now(), state?.until ?? 0, behind);
-    const wait = readyAt - Date.now();
-    // Waiting a minute for one board, while holding a slot, is never the best
-    // use of a worker that has 126,000 other boards to read.
+    const begun = Date.now();
+    // Waiting a minute for one board, while holding a slot, is never the best use of a worker that has 126,000 other boards to read; every sleep counts against the same cap.
     const cap = hostWaitCapMs();
-    if (wait > cap) throw new RateLimitedError(url);
-
-    if (wait > 0) {
+    let readyAt = begun;
+    for (;;) {
+      const state = hostCooloff.get(host);
+      // A host that has refused us gets its requests spaced as well as delayed, so the slots do not all fire at `until` in a herd that earns the next 429.
+      const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
+      const behind = spacing ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing : 0;
+      readyAt = Math.max(Date.now(), state?.until ?? 0, behind);
+      if (readyAt - begun > cap) throw new RateLimitedError(url);
+      const wait = readyAt - Date.now();
+      if (wait <= 0) break;
       gate.pending.push(readyAt);
       try {
         await sleep(wait, signal);
       } finally {
-        // Removed whether the wait finished or was cancelled. A cancelled one
-        // leaves nothing behind: `lastStart` only moves for a request that
-        // actually started, so an aborted sweep cannot pace an unrelated one.
+        // Removed whether the wait finished or was cancelled; `lastStart` only moves for a request that actually started, so an aborted sweep cannot pace an unrelated one.
         const at = gate.pending.indexOf(readyAt);
         if (at >= 0) gate.pending.splice(at, 1);
       }
+      // A refusal that landed while this one slept can have moved the deadline; only an unmoved one lets it go.
+      if ((hostCooloff.get(host)?.until ?? 0) <= Date.now()) break;
     }
     gate.lastStart = Math.max(gate.lastStart, readyAt);
   } catch (error) {
@@ -877,11 +895,15 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             hops++;
             continue;
           }
-          if (response.status === 429) noteHostThrottled(nextUrl);
+          if (response.status === 429)
+            noteHostThrottled(nextUrl, Date.now(), parseRetryAfter(response.headers?.get("retry-after")));
           else if (response.ok) noteHostOk(nextUrl, started);
           if (response.status === 429 || response.status >= 500) {
             // Never read, so cancelled now rather than holding its socket through the backoff.
             await response.body?.cancel().catch(() => undefined);
+            // A refusal whose cool-off outlasts what a caller will wait is deferred now, not after a retry sleep the host gate would refuse anyway.
+            const until = response.status === 429 ? (hostCooloff.get(hostOf(nextUrl))?.until ?? 0) : 0;
+            if (response.status === 429 && until - Date.now() > hostWaitCapMs()) throw new RateLimitedError(nextUrl);
             if (attempt < retries) break;
             if (response.status === 429) throw new RateLimitedError(nextUrl);
             // Retries are spent and the server is still failing. Returning the
