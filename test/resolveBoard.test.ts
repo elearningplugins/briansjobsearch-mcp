@@ -382,31 +382,31 @@ test("a regional Zoho row is weighed by its subdomain, so a first-word token sta
 });
 
 test("a regional Zoho row is probed at its own data centre, and a stranger's portal there is turned away", async () => {
-  recordLearnedBoards([{ source: "zoho", token: "zzfixturesum:eu", name: "Zzfixturesum One" }]);
-  stubBoards({ "https://zzfixturesum.zohorecruit.eu/jobs/Careers": zohoPortal("Zzfixturesum Energy") });
-  const resolved = await resolveBoards(["Zzfixturesum One"], ["zoho"]);
-  assert.deepEqual(resolved.unresolved, ["Zzfixturesum One"]);
+  recordLearnedBoards([{ source: "zoho", token: "zzregionsum:eu", name: "Zzregionsum One" }]);
+  stubBoards({ "https://zzregionsum.zohorecruit.eu/jobs/Careers": zohoPortal("Zzregionsum Energy") });
+  const resolved = await resolveBoards(["Zzregionsum One"], ["zoho"]);
+  assert.deepEqual(resolved.unresolved, ["Zzregionsum One"]);
   assert.deepEqual(resolved.rejected, [
-    { source: "zoho", token: "zzfixturesum:eu", company: "Zzfixturesum One", name: "Zzfixturesum Energy" },
+    { source: "zoho", token: "zzregionsum:eu", company: "Zzregionsum One", name: "Zzregionsum Energy" },
   ]);
 });
 
 test("regional Zoho rows resolve at .in and .com.au when the portal names the company", async () => {
   recordLearnedBoards([
-    { source: "zoho", token: "zzfixtureindia:in", name: "Zzfixtureindia" },
-    { source: "zoho", token: "zzfixtureau:com.au", name: "Zzfixtureau Group" },
+    { source: "zoho", token: "zzregionindia:in", name: "Zzregionindia" },
+    { source: "zoho", token: "zzregionau:com.au", name: "Zzregionau Group" },
   ]);
   stubBoards({
-    "https://zzfixtureindia.zohorecruit.in/jobs/Careers": zohoPortal("Zzfixtureindia"),
-    "https://zzfixtureau.zohorecruit.com.au/jobs/Careers": zohoPortal("Zzfixtureau Group Pty Ltd"),
+    "https://zzregionindia.zohorecruit.in/jobs/Careers": zohoPortal("Zzregionindia"),
+    "https://zzregionau.zohorecruit.com.au/jobs/Careers": zohoPortal("Zzregionau Group Pty Ltd"),
   });
-  const resolved = await resolveBoards(["Zzfixtureindia", "Zzfixtureau Group"], ["zoho"]);
+  const resolved = await resolveBoards(["Zzregionindia", "Zzregionau Group"], ["zoho"]);
   assert.deepEqual(resolved.unresolved, []);
   assert.deepEqual(
     resolved.boards.map((b) => [b.token, b.name]),
     [
-      ["zzfixtureindia:in", "Zzfixtureindia"],
-      ["zzfixtureau:com.au", "Zzfixtureau Group Pty Ltd"],
+      ["zzregionindia:in", "Zzregionindia"],
+      ["zzregionau:com.au", "Zzregionau Group Pty Ltd"],
     ],
   );
 });

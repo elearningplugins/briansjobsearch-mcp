@@ -1046,7 +1046,8 @@
                     "jobdiva",
                     "zoho",
                     "apple",
-                    "dayforce"
+                    "dayforce",
+                    "gem"
                   ],
                   "type": "string"
                 },
@@ -3418,7 +3419,8 @@
                     "jobdiva",
                     "zoho",
                     "apple",
-                    "dayforce"
+                    "dayforce",
+                    "gem"
                   ],
                   "type": "string"
                 },

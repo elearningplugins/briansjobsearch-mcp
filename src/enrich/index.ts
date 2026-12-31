@@ -4,6 +4,7 @@ import { isDayOnly } from "../core/isoDate.js";
 import { classifyWorkplace, remoteForWorkplace } from "../core/location.js";
 import { sourceForUrl } from "../core/sources.js";
 import type { RawHit } from "../core/types.js";
+import type { RawPosting } from "../core/expandBoards.js";
 import { enrichAdp } from "./adp.js";
 import { enrichAshby } from "./ashby.js";
 import { enrichDayforce } from "./dayforce.js";
@@ -29,6 +30,10 @@ export async function enrich(hit: RawHit): Promise<EnrichedFields> {
   const slug = sourceForUrl(hit.url);
   try {
     // A link shaped like a Teamtailor posting may sit on the employer's own domain, where only the feed says how the job is worked.
+    if (slug === "gem") {
+      const fromGem = await enrichFromGem(hit);
+      if (fromGem) return merge(hit, fromGem);
+    }
     if (FEED_SLUGS.has(slug) || (slug === "web" && TEAMTAILOR_LINK.test(hit.url))) {
       const fromFeed = await enrichFromFeed(hit);
       if (fromFeed) return merge(hit, fromFeed);
@@ -83,6 +88,21 @@ async function enrichFromFeed(hit: RawHit): Promise<EnrichedFields | null> {
   const posting = await postingFromBoard(hit.url).catch(() => null);
   if (!posting) return null;
   const page = posting.posted_at && posting.salary ? null : await enrichPage(hit).catch(() => null);
+  return postingFields(hit, posting, page);
+}
+
+/** A Gem posting from its job board API, which dates it and says whether it is open; its page answers 200 with the board even for a closed posting. */
+async function enrichFromGem(hit: RawHit): Promise<EnrichedFields | null> {
+  const { gemPostingFromBoard } = await import("../core/expandBoards.js");
+  const posting = await gemPostingFromBoard(hit.url);
+  if (posting === "gone") {
+    return { ...fallback(hit), closed: "gone", closedDetail: "Gem's job board API no longer has this posting" };
+  }
+  return posting ? postingFields(hit, posting, null) : null;
+}
+
+/** A board's own record of a posting as enriched fields, with the page asked only for what the record leaves out. */
+function postingFields(hit: RawHit, posting: RawPosting, page: EnrichedFields | null): EnrichedFields {
   const dayOnly = Boolean(posting.dayResolutionOnly) || isDayOnly(posting.posted_at);
   const workplace = posting.workplace ?? classifyWorkplace(null, `${posting.location} ${posting.title}`);
   return {
