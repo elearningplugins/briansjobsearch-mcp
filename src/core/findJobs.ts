@@ -7,7 +7,7 @@ import { currentDeadline, withDeadline } from "./deadline.js";
 import { RateLimitedError, BlockedError, TransientError, mapLimit } from "./http.js";
 import { pacerFor } from "./pacer.js";
 import { searchFit } from "./searchFit.js";
-import { filterLive } from "./liveness.js";
+import { filterLive, notPostingWarning } from "./liveness.js";
 import { jobId, normalizeRoles } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
@@ -587,6 +587,7 @@ async function runPipeline(
   let considered = 0;
   // Each live job carries its verdict as soon as its batch is checked, so the stopping rule, the shortfall and the answer all group the same rows.
   const blockedLive = new Set<string>();
+  const notPostings: Array<{ url: string; page: string }> = [];
   const unchecked = new Set<string>();
   /** Links a platform's own API returned in this run, which is evidence of the job that a page drawn by script cannot give. */
   const listed = new Set([...boardJobs, ...vendorJobs, ...catalogJobs].map((job) => job.apply_url));
@@ -640,12 +641,14 @@ async function runPipeline(
               dead: [] as Array<{ job: Job; reason: string }>,
               blocked: 0,
               blockedUrls: [] as string[],
+              notPostings: [] as Array<{ url: string; page: string }>,
             };
         // Restored in rank order, because the leg's postings skipped the check rather than failing it.
         liveness.live.push(
           ...batch.filter((job) => wellfoundVerified.has(job.apply_url) || outcome.live.includes(job)),
         );
         liveness.dead.push(...outcome.dead);
+        notPostings.push(...(outcome.notPostings ?? []));
         liveness.blocked += outcome.blocked;
         liveness.blockedUrls.push(
           ...outcome.blockedUrls,
@@ -704,6 +707,8 @@ async function runPipeline(
     .filter((url) => blockedLive.has(url));
   const unverifiedLive = unverifiedUrls.length;
   if (unverifiedLive) warnings.push(unverifiedWarning(unverifiedUrls));
+  const shells = notPostings.filter(({ url }) => unverifiedUrls.includes(url));
+  if (shells.length) warnings.push(notPostingWarning(shells));
   // Only an exhausted candidate list may be called empty; with candidates left unchecked, the warning above already says the search is incomplete.
   if (!jobs.length && !stoppedShort) {
     warnings.push(
