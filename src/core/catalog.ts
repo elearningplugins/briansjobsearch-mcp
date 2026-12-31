@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
 import { countryName } from "./location.js";
 import { isExcludedBoard } from "./sources.js";
+import { FIXTURE_BOARDS } from "./fixtureBoards.js";
 // eslint-disable-next-line import-x/no-cycle -- see the matching note in learnedBoards.ts
 import {
   readLearned,
@@ -386,6 +387,15 @@ export function boardKey(source: string, token: string): string {
   return `${source}:${source === "gohire" ? folded.slice(folded.lastIndexOf("-") + 1) : folded}`;
 }
 
+const FIXTURE_KEYS = new Set(
+  [...FIXTURE_BOARDS].map((k) => boardKey(k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1))),
+);
+
+/** Whether this board is a known test fixture rather than an employer, by the list's own identity: capitals and surrounding spaces do not make a different board. */
+export function isFixtureBoard(source: string, token: string): boolean {
+  return FIXTURE_KEYS.has(boardKey(source, token));
+}
+
 /** The rows registry imports add to a list, each once in any capitals and credited to the first import that offered it, with excluded boards set aside. */
 export function importedBoards(
   existing: CatalogRow[],
@@ -692,6 +702,10 @@ export function gateCatalog(
   const rejected: Array<{ row: CatalogRow; reason: string }> = [];
 
   for (const row of rows) {
+    if (isFixtureBoard(row.source, row.token)) {
+      rejected.push({ row, reason: "a test fixture or a vendor's demo board, not an employer's board" });
+      continue;
+    }
     const url = careerUrl(row);
     const ref = resolve(url);
     if (ref && ref.source === row.source && ref.token === row.token) {
@@ -838,6 +852,8 @@ function newLearned(rows: CatalogRow[]): CatalogRow[] {
   const picked = new Map<string, CatalogRow>();
   const fullAddress = (row: CatalogRow) => row.source === "gohire" && row.token.includes("-");
   for (const row of learnedFromCatalogRows(readLearned())) {
+    // Installs that ran tests against their real learned-boards file still hold these (#138).
+    if (isFixtureBoard(row.source, row.token)) continue;
     const key = boardKey(row.source, row.token);
     const at = known.get(key);
     if (at !== undefined) {
