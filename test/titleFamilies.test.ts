@@ -158,11 +158,12 @@ test("a QA sweep returns the head of QA engineering and the QA lead, not the sof
 /** Serves one Greenhouse board holding the given titles, all published an hour ago; returns nothing to spread. */
 function stub(titles: string[]): Record<string, never> {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = urlOf(input);
-    if (url.includes("boards-api.greenhouse.io") && /\/jobs\/\d/.test(url)) {
+    const url = new URL(urlOf(input));
+    const greenhouse = url.hostname === "boards-api.greenhouse.io";
+    if (greenhouse && /\/jobs\/\d/.test(url.pathname)) {
       return new Response(JSON.stringify({ content: "" }), { status: 200 });
     }
-    if (url.includes("boards-api.greenhouse.io")) {
+    if (greenhouse) {
       return new Response(
         JSON.stringify({
           jobs: titles.map((title, i) => ({
