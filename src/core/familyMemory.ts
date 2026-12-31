@@ -59,6 +59,20 @@ interface FamilyRecord {
 const indexes = new Map<string, Map<string, FamilyRecord>>();
 /** Lines each file held when loaded plus those appended since, so a file of refreshed duplicates is compacted. */
 const lineCounts = new Map<string, number>();
+/** When each record's date last reached the file, per file; the in-memory date moves on every match, so it cannot say when a write is due. */
+const persistedAt = new Map<string, Map<string, number>>();
+
+function persisted(path: string): Map<string, number> {
+  let map = persistedAt.get(path);
+  if (!map) persistedAt.set(path, (map = new Map<string, number>()));
+  return map;
+}
+
+/** Records the dates these records now have on disk. */
+function notePersisted(path: string, records: Iterable<FamilyRecord>): void {
+  const map = persisted(path);
+  for (const record of records) map.set(key(record), Date.parse(record.last_matched));
+}
 
 function memoryPath(): string {
   const configured = process.env.BJS_FAMILY_MEMORY;
@@ -87,6 +101,7 @@ function load(path: string): Map<string, FamilyRecord> {
   const index = parseRecords(text);
   indexes.set(path, index);
   lineCounts.set(path, text.split("\n").filter((line) => line.trim()).length);
+  notePersisted(path, index.values());
   return index;
 }
 
@@ -157,8 +172,8 @@ export function recordFamilyMatches(
       // A newer match a parallel run already recorded is kept.
       if (known && Date.parse(known.last_matched) >= now) continue;
       index.set(k, record);
-      // Known and recently written: worth refreshing in memory, not worth a disk write; known long enough ago to age out, written again.
-      const age = known ? now - Date.parse(known.last_matched) : Infinity;
+      // Written recently: worth refreshing in memory, not worth a disk write; written long enough ago to age out, written again.
+      const age = now - (persisted(path).get(k) ?? -Infinity);
       if (!known || !(age < REFRESH_AFTER_DAYS * DAY_MS)) added.push(record);
     }
     if (!added.length) return;
@@ -166,6 +181,7 @@ export function recordFamilyMatches(
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // Appended first, so a compaction below starts from a file that already holds this process's additions.
     appendUnderLock(path, added.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    notePersisted(path, added);
     const lines = (lineCounts.get(path) ?? 0) + added.length;
     lineCounts.set(path, lines);
     const perFamily =
@@ -185,6 +201,8 @@ export function recordFamilyMatches(
         index.clear();
         for (const record of kept) index.set(key(record), record);
         lineCounts.set(path, kept.length);
+        persisted(path).clear();
+        notePersisted(path, kept);
         return kept.map((r) => JSON.stringify(r)).join("\n") + "\n";
       });
     }
@@ -244,4 +262,5 @@ export function orderByKnown(boards: BoardRef[], known: Set<string>): BoardRef[]
 export function resetFamilyMemory(): void {
   indexes.clear();
   lineCounts.clear();
+  persistedAt.clear();
 }

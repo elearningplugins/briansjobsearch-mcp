@@ -158,6 +158,22 @@ test("a board that keeps matching is kept, though it was first matched long ago"
   assert.deepEqual([...boardsForFamily("qa", { path, now })], ["ashby:steady"]);
 });
 
+test("a board matched every ten days survives a restart, though each match came soon after the last", () => {
+  const path = fresh();
+  const now = Date.now();
+  // Each match is under the refresh age after the one before, but more than that after the last one written.
+  for (let day = 100; day >= 0; day -= 10)
+    recordFamilyMatches([{ source: "ashby", token: "regular" }], "qa", { path, now: now - day * DAY });
+  resetFamilyMemory();
+  assert.deepEqual([...boardsForFamily("qa", { path, now })], ["ashby:regular"]);
+  const written = readFileSync(path, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => Date.parse(String(rec(JSON.parse(line)).last_matched)));
+  assert.ok(now - Math.max(...written) < 30 * DAY, "the file holds a match from the last month");
+  assert.ok(written.length <= 5, `a write about once a month, not one per match: ${written.length}`);
+});
+
 test("records past the window are dropped from the file when it is next rewritten", () => {
   const path = fresh();
   const now = Date.now();
