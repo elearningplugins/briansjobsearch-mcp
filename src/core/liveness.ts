@@ -5,6 +5,7 @@ import {
   looksClosed,
   parseJobPostingJsonLd,
   plainWords,
+  shellTitle,
   showsTitle,
   shownMarkup,
   shownText,
@@ -28,6 +29,8 @@ export interface LivenessVerdict {
   rateLimited?: boolean;
   /** Where the URL actually landed, after redirects. */
   finalUrl?: string;
+  /** The site page's own title, such as "Contact Us - Steampunk", when the link led to one instead of a posting. */
+  notPosting?: string;
 }
 
 /** Redirected to a board root or a search page: the posting itself is gone. */
@@ -155,6 +158,20 @@ export async function checkLiveness(url: string, title?: string, listed = false)
     if (looksClosed(shownText(body))) {
       return { live: false, reason: "page says the posting is closed" };
     }
+    // A site page such as "Contact Us" can share words with the title a broken parse gave the job, so it never confirms one.
+    const shell =
+      isUltiproPosting(finalUrl) || listed || parseJobPostingJsonLd(html, [url, finalUrl], title)
+        ? null
+        : shellTitle(html, title);
+    if (shell) {
+      return {
+        live: true,
+        blocked: true,
+        reason: `unverified (the page is "${shell}", not a posting)`,
+        finalUrl,
+        notPosting: shell,
+      };
+    }
     if (!isUltiproPosting(finalUrl) && !showsPosting(html, [url, finalUrl], title, listed)) {
       return { live: true, blocked: true, reason: "unverified (the page does not show this job)", finalUrl };
     }
@@ -188,6 +205,8 @@ export interface LivenessResult {
   blockedUrls: string[];
   /** How many of the refusals were a 429, because collapsing those into an untyped block lost the one fact that says the host throttled us. */
   rateLimited: number;
+  /** Links that led to a site page such as "Contact Us" instead of a posting, with that page's title. */
+  notPostings?: Array<{ url: string; page: string }>;
 }
 
 /** Checks a batch with bounded concurrency. `listed` holds the links a platform's own API returned in this run; a high-confidence date comes only from one. */
@@ -201,6 +220,7 @@ export async function filterLive(jobs: Job[], concurrency = 6, listed?: Set<stri
   let blocked = 0;
   let rateLimited = 0;
   const blockedUrls: string[] = [];
+  const notPostings: Array<{ url: string; page: string }> = [];
 
   jobs.forEach((job, index) => {
     const verdict = verdicts[index];
@@ -209,9 +229,16 @@ export async function filterLive(jobs: Job[], concurrency = 6, listed?: Set<stri
       if (verdict.rateLimited) rateLimited++;
       blockedUrls.push(job.apply_url);
     }
+    if (verdict.notPosting) notPostings.push({ url: job.apply_url, page: verdict.notPosting });
     if (verdict.live) live.push(job);
     else dead.push({ job, reason: verdict.reason ?? "unknown" });
   });
 
-  return { live, dead, blocked, blockedUrls, rateLimited };
+  return { live, dead, blocked, blockedUrls, rateLimited, notPostings };
+}
+
+/** Says which returned links led to a site page instead of a posting, so a reader is told why they are unconfirmed and that their titles come from the search. */
+export function notPostingWarning(found: Array<{ url: string; page: string }>): string {
+  const list = found.map(({ url, page }) => `${url} ("${page}")`).join(", ");
+  return `${found.length} returned link(s) led to a site page rather than a posting, so they are unconfirmed: ${list}. Their titles come from the search, not the page; do not present them as confirmed openings.`;
 }
