@@ -32,6 +32,7 @@ import {
 } from "../src/core/catalog.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
+import { FIXTURE_BOARDS } from "../src/core/fixtureBoards.js";
 
 /**
  * The two employers the Aug 25 QA run missed (#5), plus the trap that makes
@@ -1063,6 +1064,29 @@ test("the gate reports what it dropped, grouped so a maintainer can act", () => 
   assert.equal(bySource.get("oracle"), 1);
 });
 
+test("a board that leaked in from a test run is rejected, with the reason", () => {
+  const fixture: CatalogRow = {
+    source: "ashby",
+    token: "deadline-victim-1789402361369",
+    name: "",
+    industry: "",
+    country: "",
+  };
+  const real: CatalogRow = { source: "ashby", token: "brightwave", name: "", industry: "", country: "" };
+  const { kept, rejected } = gateCatalog([fixture, real], boardFromUrl);
+  assert.deepEqual(kept, [real]);
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0]!.reason, /test fixture/);
+});
+
+test("the shipped list carries no board that leaked in from a test run", () => {
+  const leaked = shippedCatalog().filter((row) => FIXTURE_BOARDS.has(`${row.source}:${row.token}`));
+  assert.deepEqual(
+    leaked.map((row) => `${row.source}:${row.token}`),
+    [],
+  );
+});
+
 test("a row carrying its own career_url is judged by that URL", () => {
   // A white-label host cannot be derived from a token, and is not a defect.
   const row: CatalogRow = {
@@ -1077,8 +1101,8 @@ test("a row carrying its own career_url is judged by that URL", () => {
 
 test("the gate passes every source it knows, given a well-formed token", () => {
   const rows: CatalogRow[] = [
-    { source: "greenhouse", token: "acme", name: "", industry: "", country: "" },
-    { source: "lever", token: "acme", name: "", industry: "", country: "" },
+    { source: "greenhouse", token: "brightwave", name: "", industry: "", country: "" },
+    { source: "lever", token: "brightwave", name: "", industry: "", country: "" },
     { source: "workday", token: "acme.wd1/careers", name: "", industry: "", country: "" },
     { source: "zoho", token: "acme:in", name: "", industry: "", country: "" },
     { source: "ultipro", token: "ACME1000/6bd3d301-045d-403b-a42f-c23b64fa8249", name: "", industry: "", country: "" },
@@ -1147,6 +1171,32 @@ test("a filter that excludes nothing says nothing about exclusions", () => {
 // ---------------------------------------------------------------------------
 // A board learned mid-session is part of the catalog from that moment
 // ---------------------------------------------------------------------------
+
+test("a test fixture already in a learned-boards file is not merged into the catalog", () => {
+  // Installs that ran tests against their real learned-boards file (#138) still hold these rows; reading them would spend a request per sweep on a board that is not there.
+  const path = join(tempDir("bjs-fixture-"), "learned.jsonl");
+  resetLearnedCache();
+  resetCatalogCache();
+  const priorLearned = process.env.BJS_LEARNED_BOARDS;
+  process.env.BJS_LEARNED_BOARDS = path;
+  try {
+    recordLearnedBoards(
+      [
+        { source: "ashby", token: "deadline-victim-1789402361369", name: "Deadline Victim" },
+        { source: "workday", token: "gsk.wd5/GSKFutureTalent", name: "GSK" },
+      ],
+      { path },
+    );
+    const tokens = new Set(loadCatalog().map((r) => r.token));
+    assert.equal(tokens.has("deadline-victim-1789402361369"), false, "the fixture is left out");
+    assert.equal(tokens.has("gsk.wd5/GSKFutureTalent"), true, "a real learned board is still merged");
+  } finally {
+    if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
+    else process.env.BJS_LEARNED_BOARDS = priorLearned;
+    resetCatalogCache();
+    resetLearnedCache();
+  }
+});
 
 test("a board learned after the catalog was loaded is still in the catalog", () => {
   // The flow this breaks otherwise: discover_bluesky finds boards, and then

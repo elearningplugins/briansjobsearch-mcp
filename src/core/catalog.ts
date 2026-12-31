@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
 import { countryName } from "./location.js";
 import { isExcludedBoard } from "./sources.js";
+import { isFixtureBoard } from "./fixtureBoards.js";
 // eslint-disable-next-line import-x/no-cycle -- see the matching note in learnedBoards.ts
 import {
   readLearned,
@@ -690,6 +691,10 @@ export function gateCatalog(
   const rejected: Array<{ row: CatalogRow; reason: string }> = [];
 
   for (const row of rows) {
+    if (isFixtureBoard(row.source, row.token)) {
+      rejected.push({ row, reason: "a test fixture or a vendor's demo board, not an employer's board" });
+      continue;
+    }
     const url = careerUrl(row);
     const ref = resolve(url);
     if (ref && ref.source === row.source && ref.token === row.token) {
@@ -836,6 +841,8 @@ function newLearned(rows: CatalogRow[]): CatalogRow[] {
   const picked = new Map<string, CatalogRow>();
   const fullAddress = (row: CatalogRow) => row.source === "gohire" && row.token.includes("-");
   for (const row of learnedFromCatalogRows(readLearned())) {
+    // Installs that ran tests against their real learned-boards file still hold these (#138).
+    if (isFixtureBoard(row.source, row.token)) continue;
     const key = boardKey(row.source, row.token);
     const at = known.get(key);
     if (at !== undefined) {
