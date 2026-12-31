@@ -159,6 +159,17 @@ crawl open. Once every board is settled, the crawl is credited and later runs
 skip it. If the index cannot be read, the refresh carries on without it and
 retries the next week.
 
+It also works through open-jobs' final board list
+(`--open-jobs`, with `--open-jobs-budget <minutes>`, default 10). The project
+shut down in October 2026, leaving `slugs.json` (CC0); the export reads it at
+its last commit, checks the boards the list lacks the same way as a crawl's,
+and credits it once every board is settled. A platform that answers 429 is
+left alone for the rest of that run, so its other boards wait for the next run
+instead of each counting toward being set aside. Progress starts from
+`data/open-jobs/open-jobs-2026-09-08.json`, which holds the boards a local
+check found not answering (those it found live are already in the list), and
+that file is removed once the list is finished.
+
 The same run learns the full address of GoHire boards stored by code: never
 asked codes first, then failed codes once their retry date passes (a week
 after a temporary failure, four weeks after a 404, doubling to 8 and 24

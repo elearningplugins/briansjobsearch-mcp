@@ -455,7 +455,7 @@ employers and board tokens. Postings are fetched separately.
 <!-- prettier-ignore-start -->
 <!-- catalog-summary:start -->
 
-**200,587 board rows across 27 catalog platforms**, shipped in a 3.77 MB gzipped snapshot. Catalog platforms are distinct from discovery sources and the expandable platforms listed below.
+**201,195 board rows across 27 catalog platforms**, shipped in a 3.78 MB gzipped snapshot. Catalog platforms are distinct from discovery sources and the expandable platforms listed below.
 
 <!-- catalog-summary:end -->
 <!-- prettier-ignore-end -->

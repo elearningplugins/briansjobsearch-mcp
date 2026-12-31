@@ -6,7 +6,7 @@ import { boardKey, normalizeToken } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
 import { BOARD_SOURCES, boardFromUrl, companyFromToken, expandBoards } from "./expandBoards.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
-import { BlockedError, httpFetch, TransientError, withResponseLog } from "./http.js";
+import { BlockedError, httpFetch, RateLimitedError, TransientError, withResponseLog } from "./http.js";
 import { isExcludedBoard } from "./sources.js";
 import { list, rec, text } from "./json.js";
 import { sleep } from "./pacer.js";
@@ -368,6 +368,8 @@ export async function liveBoards(
         const key = `${ref.source}:${ref.token}`.toLowerCase();
         if (error instanceof UnsupportedBoardError) unsupported.push(key);
         else deferred.push(key);
+        // A throttled platform is left alone for the rest of the run: its other boards stay untried for a later one, rather than each failing at once and counting toward being given up.
+        if (error instanceof RateLimitedError) queues.delete(ref.source);
         log.debug("common crawl liveness check failed", { board: `${ref.source}:${ref.token}`, error: String(error) });
       } finally {
         busy.delete(ref.source);

@@ -86,6 +86,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## elliottdehn/open-jobs
+
+Source: <https://github.com/elliottdehn/open-jobs>, `slugs.json` at commit
+`a6bb3ab9a96d87d02e4369cb97f55a8399e2d965`
+
+Used for ATS board entries in `data/catalog/boards-v1.json.gz`: only the
+platform and board slug of each live entry, each checked to answer before it is
+added. The repository is dedicated to the public domain under CC0 1.0 Universal
+(<https://creativecommons.org/publicdomain/zero/1.0/>), so no notice is
+required; it is credited here and, once every board on the list is settled, in
+the catalog's `source_dataset` field.
+
 ## Common Crawl
 
 Source: <https://commoncrawl.org>, URL index at

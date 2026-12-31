@@ -2,7 +2,7 @@
 /** Rebuilds boards-v1.json.gz offline from the shipped file (or a BJS_PARQUET export) plus the board registries. */
 import { spawnSync } from "node:child_process";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -47,6 +47,7 @@ import {
   pruneCrawlState,
   MAX_DEFERRALS,
 } from "../src/core/commonCrawl.js";
+import { OPEN_JOBS_CREDIT, OPEN_JOBS_RUN, OPEN_JOBS_SLUGS, openJobsBoards } from "../src/core/openJobs.js";
 
 const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet";
 
@@ -280,6 +281,43 @@ async function main(): Promise<void> {
       progressLines.push(
         `Common Crawl could not be read, so it is left for the next run: ${String(error).slice(0, 200)}.`,
       );
+    }
+  }
+
+  // open-jobs' final board list (CC0): its boards the list lacks are checked a budgeted batch per run, from this runner, and the list is credited once every one is settled.
+  if (process.argv.includes("--open-jobs")) {
+    const legacyDir = resolve("data", "open-jobs");
+    const progressDir = stateDir ? join(stateDir, "open-jobs") : legacyDir;
+    if (recorded.includes(OPEN_JOBS_CREDIT)) {
+      rmSync(join(progressDir, `${OPEN_JOBS_RUN}.json`), { force: true });
+      console.error(`  ${OPEN_JOBS_CREDIT}: already read, skipped`);
+    } else {
+      try {
+        const found = openJobsBoards(JSON.parse(await readText(flagValue("--open-jobs") ?? OPEN_JOBS_SLUGS)));
+        const known = new Set([...rows, ...imports.flatMap((i) => i.rows)].map((r) => keyOf(r).toLowerCase()));
+        const checked = await advanceCrawl({
+          crawl: OPEN_JOBS_RUN,
+          found,
+          known,
+          progressDir,
+          legacyDir: stateDir ? legacyDir : undefined,
+          budgetMs: Number(flagValue("--open-jobs-budget") ?? 10) * 60_000,
+        });
+        const line =
+          `${found.size} board(s), ${checked.candidates} left to check, ${checked.rows.length} live, ${checked.dead} not answering, ` +
+          `${checked.deferred} to retry (throttled, refused or failing), ${checked.gaveUp} set aside after ${MAX_DEFERRALS} unanswered runs, ` +
+          `${checked.unsupported} the reader cannot parse, ${checked.unchecked} left for a later run${checked.finished ? "; finished" : ""}`;
+        console.error(`  open-jobs: ${line}`);
+        progressLines.push(`open-jobs: ${line}.`);
+        imports.push({ credit: OPEN_JOBS_CREDIT, rows: checked.rows });
+        if (checked.finished) crawlCredits.push(OPEN_JOBS_CREDIT);
+      } catch (error) {
+        if (strictImports) throw error;
+        console.error(`  open-jobs could not be read, so it is left for the next run: ${String(error)}`);
+        progressLines.push(
+          `open-jobs could not be read, so it is left for the next run: ${String(error).slice(0, 200)}.`,
+        );
+      }
     }
   }
 
