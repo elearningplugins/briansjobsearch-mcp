@@ -1,12 +1,13 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { log } from "../log.js";
-import { normalizeToken } from "./catalog.js";
+import { boardKey, normalizeToken } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
-import { boardFromUrl, companyFromToken, expandBoards } from "./expandBoards.js";
+import { BOARD_SOURCES, boardFromUrl, companyFromToken, expandBoards } from "./expandBoards.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
-import { httpFetch } from "./http.js";
+import { BlockedError, httpFetch, TransientError, withResponseLog } from "./http.js";
+import { isExcludedBoard } from "./sources.js";
 import { list, rec, text } from "./json.js";
 import { sleep } from "./pacer.js";
 
@@ -72,6 +73,14 @@ export function latestCrawl(collinfo: unknown): string | null {
     .map((c) => text(rec(c).id))
     .filter((id) => /^CC-MAIN-\d{4}-\d{2}$/.test(id));
   return ids.sort().at(-1) ?? null;
+}
+
+/** Every crawl id in a collinfo.json payload, oldest first. */
+export function crawlIds(collinfo: unknown): string[] {
+  return list(collinfo)
+    .map((c) => text(rec(c).id))
+    .filter((id) => /^CC-MAIN-\d{4}-\d{2}$/.test(id))
+    .sort();
 }
 
 /** The blocks of a sorted cluster.idx that can hold a prefix, including the one before its first key, which may begin mid-block. */
@@ -145,6 +154,14 @@ interface Liveness {
   name?: string;
 }
 
+/** A board on a platform whose reader cannot parse what it sent: not dead, and not worth asking again until the reader changes. */
+class UnsupportedBoardError extends Error {
+  constructor(ref: BoardRef) {
+    super(`${ref.source}:${ref.token} answered in a format the reader cannot parse`);
+    this.name = "UnsupportedBoardError";
+  }
+}
+
 async function getJson(url: string, init: { method?: string; body?: string } = {}): Promise<unknown> {
   const response = await httpFetch(url, {
     ...init,
@@ -152,6 +169,11 @@ async function getJson(url: string, init: { method?: string; body?: string } = {
     retries: 1,
     headers: { accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) },
   });
+  // A refusal says this runner was turned away, not that the board is gone, so it is retried rather than recorded as not answering.
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new BlockedError(url, response.status);
+  }
   if (!response.ok) {
     // Tens of thousands of these are 404s, and an unread body holds its socket and buffer until collected.
     await response.body?.cancel().catch(() => undefined);
@@ -160,7 +182,8 @@ async function getJson(url: string, init: { method?: string; body?: string } = {
   try {
     return (await response.json()) as unknown;
   } catch {
-    return null;
+    // A 200 that is not JSON is a maintenance page or a broken read, which says nothing about whether the board exists.
+    throw new TransientError(url, response.status);
   }
 }
 
@@ -225,18 +248,33 @@ const PROBES: Partial<Record<BoardSource, (token: string) => Promise<Liveness>>>
 
 /** Every other platform goes through its own reader, asked for a week so date-paginated readers stop early. */
 async function readerLiveness(ref: BoardRef): Promise<Liveness> {
-  const result = await expandBoards({
-    boards: [ref],
-    freshness_hours: 24 * 7,
-    limit: 10,
-    include_undated: true,
-    defer_salary: true,
-    widen_roles: false,
-  });
+  let unsettled: string | undefined;
+  const { result, statuses } = await withResponseLog(() =>
+    expandBoards({
+      onUnsettled: (_board, why) => {
+        unsettled = why;
+      },
+      boards: [ref],
+      freshness_hours: 24 * 7,
+      limit: 10,
+      include_undated: true,
+      defer_salary: true,
+      widen_roles: false,
+    }),
+  );
   const names = new Set(result.jobs.map((j) => j.company.trim()).filter(Boolean));
   // Only a name every returned posting agrees on is the board's own; on a multi-brand board the first may name a subsidiary.
   const only = names.size === 1 ? [...names][0]! : "";
-  return { live: Boolean(result.meta.boards[0]?.reachable), name: only || undefined };
+  const live = Boolean(result.meta.boards[0]?.reachable);
+  // A board the reader could not parse is a gap in the reader; one it did not get to look at says nothing yet. Neither is a board that is not there.
+  if (!live && unsettled === "unparseable") throw new UnsupportedBoardError(ref);
+  if (!live && unsettled) throw new Error(`${ref.source}:${ref.token} was not read (${unsettled})`);
+  // Many readers turn any non-200 into "no board", so what the host actually answered decides: a refusal or a failure is asked again, and only a clean answer counts as not there.
+  if (!live && statuses.some((s) => s === 401 || s === 403 || s === 429))
+    throw new BlockedError(`${ref.source}:${ref.token}`, 403);
+  if (!live && statuses.some((s) => s === 0 || s >= 500))
+    throw new Error(`${ref.source}:${ref.token} was not read (failed)`);
+  return { live, name: only || undefined };
 }
 
 /** Whether a board answers, and the name it states about itself when it states one. */
@@ -252,8 +290,12 @@ interface LiveBoardsResult {
   checked: number;
   /** Keys (source:token, lower-cased) of the boards checked and found not answering. */
   dead: string[];
-  /** Boards the budget ran out before, which a later run should check again. */
+  /** Boards not settled this run, which a later run should check again: never reached, or asked and not answered. */
   unchecked: number;
+  /** Keys of boards that were asked but not answered (throttled, refused, a failing server or network), to try again later. */
+  deferred: string[];
+  /** Keys of boards whose reader could not parse them. */
+  unsupported: string[];
 }
 
 /** Checks boards round-robin across platforms, one request in flight and at least gapMs between starts per platform, so no ATS sees a burst. */
@@ -281,6 +323,8 @@ export async function liveBoards(
   const lastStart = new Map<string, number>();
   const rows: CatalogRow[] = [];
   const dead: string[] = [];
+  const deferred: string[] = [];
+  const unsupported: string[] = [];
   let checked = 0;
   let started = 0;
 
@@ -321,6 +365,9 @@ export async function liveBoards(
         } else dead.push(`${ref.source}:${ref.token}`.toLowerCase());
       } catch (error) {
         // An unanswered board is not a dead one; it is left for a later run rather than counted either way.
+        const key = `${ref.source}:${ref.token}`.toLowerCase();
+        if (error instanceof UnsupportedBoardError) unsupported.push(key);
+        else deferred.push(key);
         log.debug("common crawl liveness check failed", { board: `${ref.source}:${ref.token}`, error: String(error) });
       } finally {
         busy.delete(ref.source);
@@ -328,99 +375,279 @@ export async function liveBoards(
     }
   };
   await Promise.all(Array.from({ length: opts.workers ?? 6 }, worker));
-  return { rows, checked, dead, unchecked: boards.length - checked };
+  return {
+    rows,
+    checked,
+    dead,
+    unchecked: boards.length - checked,
+    deferred,
+    unsupported,
+  };
 }
 
-/** How far a crawl too large for one run has got: the boards already checked and found not answering, so the next run starts past them. */
+/** A board found live in an unfinished or uncredited crawl, kept so a later run adds it again without asking. */
+interface LiveRow {
+  source: BoardSource;
+  token: string;
+  name: string;
+}
+
+/** How far a crawl has got across runs: what was ruled out, what to try again, what was found, and whether every board is settled. */
 interface CrawlProgress {
   crawl: string;
   not_answering: string[];
+  unsupported?: string[];
+  /** Boards asked but not answered, with how many runs that has happened in. */
+  deferred?: Record<string, number>;
+  /** Boards that went unanswered in MAX_DEFERRALS runs, set aside so one blocked host cannot hold a crawl open forever. */
+  gave_up?: string[];
+  live?: LiveRow[];
+  finished?: boolean;
 }
 
-function readProgress(path: string, crawl: string): Set<string> {
+/** Runs a board may go unanswered in before the crawl stops waiting for it. */
+export const MAX_DEFERRALS = 3;
+
+function readProgress(path: string, crawl: string): CrawlProgress {
+  const empty: CrawlProgress = { crawl, not_answering: [] };
   try {
-    const progress = rec(JSON.parse(readFileSync(path, "utf8")));
-    return text(progress.crawl) === crawl ? new Set(list(progress.not_answering).map(text).filter(Boolean)) : new Set();
+    const raw = rec(JSON.parse(readFileSync(path, "utf8")));
+    if (text(raw.crawl) !== crawl) return empty;
+    const keys = (value: unknown) => list(value).map(text).filter(Boolean);
+    const deferred: Record<string, number> = {};
+    for (const [key, count] of Object.entries(rec(raw.deferred))) if (Number(count) > 0) deferred[key] = Number(count);
+    return {
+      crawl,
+      not_answering: keys(raw.not_answering),
+      unsupported: keys(raw.unsupported),
+      deferred,
+      gave_up: keys(raw.gave_up),
+      live: list(raw.live)
+        .map(rec)
+        .filter((row) => text(row.source) && text(row.token))
+        .map((row) => ({ source: text(row.source) as BoardSource, token: text(row.token), name: text(row.name) })),
+      finished: raw.finished === true,
+    };
   } catch {
     // No file is the normal case: the crawl is new, or it finished last time.
-    return new Set();
+    return empty;
   }
 }
 
-/** The crawl to read: an unfinished checkpoint first, oldest first, so a newer crawl never strands one; otherwise the one asked for, or the newest. */
+/** Saved progress for a crawl, from the state directory, else seeded from the checkpoint an older refresh kept in the repository. */
+function loadProgress(crawl: string, progressDir: string, legacyDir?: string): CrawlProgress {
+  const path = join(progressDir, `${crawl}.json`);
+  if (existsSync(path) || !legacyDir) return readProgress(path, crawl);
+  return readProgress(join(legacyDir, `${crawl}.json`), crawl);
+}
+
+/** Crawls with a progress file in a directory. */
+function crawlsWithProgress(dir: string | undefined): string[] {
+  if (!dir) return [];
+  try {
+    return readdirSync(dir)
+      .map((file) => /^(CC-MAIN-\d{4}-\d{2})\.json$/.exec(file)?.[1])
+      .filter((crawl): crawl is string => Boolean(crawl));
+  } catch {
+    // No directory means no crawl has ever been left unfinished.
+    return [];
+  }
+}
+
+/** How many of the newest crawls a run looks back over for one not yet credited, about a year at Common Crawl's pace. */
+const CRAWL_LOOKBACK = 12;
+
+/**
+ * The crawl to read. A crawl named outright is read as asked. Otherwise an unfinished one comes first, oldest first, so a newer crawl never strands it; then the oldest crawl not yet credited, among the newest CRAWL_LOOKBACK and no older than `since` (default: the oldest crawl already credited), so a release published between runs is not skipped. With nothing credited yet, the newest. Null when every crawl in range is credited.
+ */
 export async function crawlToRead(opts: {
   asked: string;
   progressDir: string;
+  /** Where an older refresh kept progress in the repository, read as well until that crawl is finished. */
+  legacyDir?: string;
   /** The catalog's source_dataset, which credits every finished crawl. */
   recorded: string;
-  newest: () => Promise<string | null>;
+  /** Every crawl id the index lists. */
+  crawls: () => Promise<string[]>;
+  since?: string;
+  lookback?: number;
 }): Promise<string | null> {
   if (opts.asked !== "latest") return opts.asked;
-  let files: string[] = [];
-  try {
-    files = readdirSync(opts.progressDir);
-  } catch {
-    // No directory means no crawl has ever been left unfinished.
-  }
-  const unfinished = files
-    .map((file) => /^(CC-MAIN-\d{4}-\d{2})\.json$/.exec(file)?.[1])
-    .filter((crawl): crawl is string => Boolean(crawl) && !opts.recorded.includes(commonCrawlCredit(crawl!)))
+  const credited = (crawl: string) => opts.recorded.includes(commonCrawlCredit(crawl));
+  const unfinished = [...new Set([...crawlsWithProgress(opts.progressDir), ...crawlsWithProgress(opts.legacyDir)])]
+    .filter((crawl) => !credited(crawl))
     .sort();
-  return unfinished[0] ?? opts.newest();
+  if (unfinished[0]) return unfinished[0];
+  const all = [...new Set(await opts.crawls())].sort();
+  const floor = opts.since ?? opts.recorded.match(/CC-MAIN-\d{4}-\d{2}/g)?.sort()[0];
+  if (!floor) return all.at(-1) ?? null;
+  return all.slice(-(opts.lookback ?? CRAWL_LOOKBACK)).find((crawl) => crawl >= floor && !credited(crawl)) ?? null;
+}
+
+/** Deletes saved progress and cached boards for crawls the list now credits, which a merged refresh has finished. */
+export function pruneCrawlState(progressDir: string, recorded: string): string[] {
+  const removed: string[] = [];
+  if (!existsSync(progressDir)) return removed;
+  for (const file of readdirSync(progressDir)) {
+    const crawl = /^(CC-MAIN-\d{4}-\d{2})\.(?:boards\.)?json$/.exec(file)?.[1];
+    if (!crawl || !recorded.includes(commonCrawlCredit(crawl))) continue;
+    rmSync(join(progressDir, file), { force: true });
+    removed.push(file);
+  }
+  return removed;
 }
 
 interface AdvanceCrawlResult {
-  /** Live boards to add. */
+  /** Live boards to add: found by this run, or by an earlier one whose refresh has not merged. */
   rows: CatalogRow[];
-  /** Boards the crawl names that the catalog lacks and no earlier run found not answering. */
+  /** Boards the crawl names that the catalog lacks and no earlier run settled. */
   candidates: number;
   /** Boards found not answering by this run. */
   dead: number;
   unchecked: number;
-  /** Every board the crawl names has now been checked, so the crawl can be credited and its progress file is gone. */
+  /** Boards asked this run but not answered, to try again later. */
+  deferred: number;
+  /** Boards set aside this run after going unanswered in MAX_DEFERRALS runs. */
+  gaveUp: number;
+  /** Boards whose reader could not parse them, this run. */
+  unsupported: number;
+  /** Every board the crawl names is settled, so the crawl can be credited. */
   finished: boolean;
 }
 
-/** Checks a crawl's uncatalogued boards, resuming after those earlier runs found not answering, and keeps that record until the crawl is finished. */
+/** Checks a crawl's uncatalogued boards, resuming after those earlier runs settled, and saves that record in `progressDir` until the list credits the crawl. */
 export async function advanceCrawl(opts: {
   crawl: string;
   found: Map<string, BoardRef>;
   /** Keys (source:token, lower-cased) already in the catalog or another import. */
   known: ReadonlySet<string>;
   progressDir: string;
+  legacyDir?: string;
   budgetMs: number;
   maxChecks?: number;
   gapMs?: number;
   check?: (ref: BoardRef) => Promise<Liveness>;
 }): Promise<AdvanceCrawlResult> {
-  const path = join(opts.progressDir, `${opts.crawl}.json`);
-  const notAnswering = readProgress(path, opts.crawl);
-  const candidates = [...opts.found.entries()]
-    .filter(([key]) => !opts.known.has(key) && !notAnswering.has(key))
-    .map(([, ref]) => ref);
+  const progress = loadProgress(opts.crawl, opts.progressDir, opts.legacyDir);
+  // Keyed as the list dedupes, so a GoHire code and its full address are one board.
+  const key = (ref: { source: string; token: string }) => boardKey(ref.source, ref.token);
+  const known = new Set([...opts.known].map((k) => boardKey(k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1))));
+  const settled = new Set(
+    [...progress.not_answering, ...(progress.unsupported ?? []), ...(progress.gave_up ?? [])].map((k) =>
+      boardKey(k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)),
+    ),
+  );
+  const earlier = (progress.live ?? []).filter((row) => !known.has(key(row)));
+  for (const row of earlier) settled.add(key(row));
+  const seen = new Set<string>();
+  const candidates = [...opts.found.values()].filter((ref) => {
+    const k = key(ref);
+    if (known.has(k) || settled.has(k) || seen.has(k) || isExcludedBoard(ref.source, ref.token)) return false;
+    seen.add(k);
+    return true;
+  });
   const result = await liveBoards(candidates, {
     budgetMs: opts.budgetMs,
     maxChecks: opts.maxChecks,
     gapMs: opts.gapMs,
     check: opts.check,
   });
-  const finished = result.unchecked === 0;
-  if (finished) {
-    rmSync(path, { force: true });
-  } else {
-    for (const key of result.dead) notAnswering.add(key);
-    const progress: CrawlProgress = { crawl: opts.crawl, not_answering: [...notAnswering].sort() };
-    mkdirSync(opts.progressDir, { recursive: true });
-    // One key per line, so a refresh pull request's diff shows exactly which boards were ruled out.
-    writeFileSync(path, JSON.stringify(progress, null, 2) + "\n");
+  const deferred = { ...(progress.deferred ?? {}) };
+  const gaveUp: string[] = [];
+  for (const k of result.deferred) {
+    deferred[k] = (deferred[k] ?? 0) + 1;
+    if (deferred[k]! >= MAX_DEFERRALS) {
+      gaveUp.push(k);
+      delete deferred[k];
+    }
   }
-  return {
-    rows: result.rows,
-    candidates: candidates.length,
-    dead: result.dead.length,
-    unchecked: result.unchecked,
+  const answered = new Set([...result.dead, ...result.unsupported, ...result.rows.map((r) => key(r))]);
+  for (const k of Object.keys(deferred)) if (answered.has(k)) delete deferred[k];
+  const untried = result.unchecked - result.deferred.length - result.unsupported.length;
+  const finished = untried === 0 && result.deferred.length === gaveUp.length;
+  const live: LiveRow[] = [
+    ...earlier,
+    ...result.rows.map((row) => ({ source: row.source, token: row.token, name: row.name })),
+  ];
+  const next: CrawlProgress = {
+    crawl: opts.crawl,
+    not_answering: [...new Set([...progress.not_answering, ...result.dead])].sort(),
+    unsupported: [...new Set([...(progress.unsupported ?? []), ...result.unsupported])].sort(),
+    deferred,
+    gave_up: [...new Set([...(progress.gave_up ?? []), ...gaveUp])].sort(),
+    live,
     finished,
   };
+  mkdirSync(opts.progressDir, { recursive: true });
+  // One key per line, so the saved state is readable when a run needs explaining.
+  writeFileSync(join(opts.progressDir, `${opts.crawl}.json`), JSON.stringify(next, null, 2) + "\n");
+  // The repository's old checkpoint is no longer needed once the crawl is settled.
+  if (finished && opts.legacyDir && opts.legacyDir !== opts.progressDir) {
+    rmSync(join(opts.legacyDir, `${opts.crawl}.json`), { force: true });
+  }
+  return {
+    rows: live.map((row) => ({ ...row, industry: "", country: "" })),
+    candidates: candidates.length,
+    dead: result.dead.length,
+    unchecked: untried,
+    deferred: result.deferred.length - gaveUp.length,
+    gaveUp: gaveUp.length,
+    unsupported: result.unsupported.length,
+    finished,
+  };
+}
+
+/** Bump when the prefixes or the URL-to-board rules change, so a cached list is rebuilt from the index. */
+const CRAWL_EXTRACTOR_VERSION = 1;
+
+const KNOWN_SOURCES = new Set<string>(BOARD_SOURCES);
+
+/** Whether a cached board list is an array of [source, token] pairs naming platforms this build reads. */
+function validPairs(value: unknown): value is Array<[string, string]> {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (pair) =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        typeof pair[0] === "string" &&
+        typeof pair[1] === "string" &&
+        KNOWN_SOURCES.has(pair[0]) &&
+        pair[1].trim() !== "",
+    )
+  );
+}
+
+/** A crawl's boards from the cache an earlier run saved, else read from the index and cached; exclusions are rechecked and boards deduped as the list dedupes either way. */
+export async function cachedCrawlBoards(
+  crawl: string,
+  dir: string,
+  read: () => Promise<Map<string, BoardRef>>,
+): Promise<{ boards: Map<string, BoardRef>; fromCache: boolean }> {
+  const path = join(dir, `${crawl}.boards.json`);
+  let pairs: Array<[string, string]> | null = null;
+  try {
+    const raw = rec(JSON.parse(readFileSync(path, "utf8")));
+    // Trusted whole or not at all: one malformed pair means the file is damaged, and a shortened list would credit a crawl whose boards were never checked.
+    if (text(raw.crawl) === crawl && raw.extractor === CRAWL_EXTRACTOR_VERSION && validPairs(raw.boards))
+      pairs = raw.boards;
+  } catch {
+    // No cache, or an unreadable one: the index is read again.
+  }
+  const fromCache = pairs !== null;
+  if (!pairs) {
+    const found = await read();
+    pairs = [...found.values()].map((ref) => [ref.source, ref.token]);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path, JSON.stringify({ crawl, extractor: CRAWL_EXTRACTOR_VERSION, boards: pairs }) + "\n");
+  }
+  const boards = new Map<string, BoardRef>();
+  for (const [source, token] of pairs) {
+    if (isExcludedBoard(source, token)) continue;
+    const key = boardKey(source, token);
+    if (!boards.has(key)) boards.set(key, { source: source as BoardSource, token });
+  }
+  return { boards, fromCache };
 }
 
 /** Reads one crawl's URL index for every ATS prefix: cluster.idx once, then only the byte ranges that can hold those hosts. */

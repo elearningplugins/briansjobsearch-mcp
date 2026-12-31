@@ -17,6 +17,7 @@ import {
   fallbackBoardName,
   latestCrawl,
   liveBoards,
+  pruneCrawlState,
 } from "../src/core/commonCrawl.js";
 import { catalogUnchanged } from "../src/core/catalog.js";
 import type { EncodedCatalog } from "../src/core/catalog.js";
@@ -242,11 +243,11 @@ test("a crawl too big for one run resumes past the boards earlier runs found not
   assert.equal(all.length, 20);
   assert.deepEqual(live, ["b19"]);
   assert.ok(finished, "the crawl finishes and can be credited");
-  assert.equal(
-    existsSync(join(progressDir, "CC-MAIN-2026-43.json")),
-    false,
-    "a finished crawl leaves no progress file",
-  );
+  // A finished crawl keeps its record, marked finished, until the list credits it, so a run before the refresh merges can add its boards again without asking.
+  const saved = JSON.parse(readFileSync(join(progressDir, "CC-MAIN-2026-43.json"), "utf8")) as { finished: boolean };
+  assert.equal(saved.finished, true);
+  assert.deepEqual(pruneCrawlState(progressDir, commonCrawlCredit("CC-MAIN-2026-43")), ["CC-MAIN-2026-43.json"]);
+  assert.equal(existsSync(join(progressDir, "CC-MAIN-2026-43.json")), false);
 });
 
 test("progress kept for one crawl is never read as another's", async () => {
@@ -285,15 +286,15 @@ test("an unfinished crawl is resumed before a newer one collinfo lists, so its c
   const checkpoint = join(progressDir, "CC-MAIN-2026-43.json");
   writeFileSync(checkpoint, JSON.stringify({ crawl: "CC-MAIN-2026-43", not_answering: ["lever:gone"] }));
   let askedCollinfo = 0;
-  const newest = async () => {
+  const crawls = async () => {
     askedCollinfo++;
-    return "CC-MAIN-2026-47";
+    return ["CC-MAIN-2026-43", "CC-MAIN-2026-47"];
   };
-  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded: "", newest }), "CC-MAIN-2026-43");
+  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded: "", crawls }), "CC-MAIN-2026-43");
   assert.equal(askedCollinfo, 0, "a waiting checkpoint does not depend on the collinfo host at all");
   // Once finished, the crawl is credited and its checkpoint deleted, and the newer crawl is next.
   rmSync(checkpoint);
-  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded: "", newest }), "CC-MAIN-2026-47");
+  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded: "", crawls }), "CC-MAIN-2026-47");
 });
 
 test("a checkpoint for a crawl already credited does not hold back newer crawls, and a named crawl is read as asked", async () => {
@@ -301,11 +302,11 @@ test("a checkpoint for a crawl already credited does not hold back newer crawls,
   writeFileSync(join(progressDir, "CC-MAIN-2026-39.json"), "{}");
   writeFileSync(join(progressDir, "notes.json"), "{}");
   const recorded = `Invicto69 dataset; ${commonCrawlCredit("CC-MAIN-2026-39")}`;
-  const newest = async () => "CC-MAIN-2026-47";
-  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded, newest }), "CC-MAIN-2026-47");
-  assert.equal(await crawlToRead({ asked: "CC-MAIN-2024-51", progressDir, recorded, newest }), "CC-MAIN-2024-51");
+  const crawls = async () => ["CC-MAIN-2026-39", "CC-MAIN-2026-47"];
+  assert.equal(await crawlToRead({ asked: "latest", progressDir, recorded, crawls }), "CC-MAIN-2026-47");
+  assert.equal(await crawlToRead({ asked: "CC-MAIN-2024-51", progressDir, recorded, crawls }), "CC-MAIN-2024-51");
   assert.equal(
-    await crawlToRead({ asked: "latest", progressDir: join(progressDir, "missing"), recorded, newest }),
+    await crawlToRead({ asked: "latest", progressDir: join(progressDir, "missing"), recorded, crawls }),
     "CC-MAIN-2026-47",
   );
 });

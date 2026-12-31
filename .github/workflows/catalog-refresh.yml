@@ -8,6 +8,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # Reads the previous run's saved progress artifact.
+  actions: read
 
 concurrency:
   group: catalog-refresh
@@ -27,6 +29,27 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # GoHire codes tried, how far each Common Crawl release has got and a crawl's board list carry over between runs as an artifact, so two runs before a refresh merges never redo each other's work.
+      - name: Restore refresh progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/refresh-state"
+          # Only this workflow's own runs on the default branch, started by its schedule or by hand in this repository, newest first; any other run could have uploaded an artifact of the same name.
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/catalog-refresh.yml/runs?branch=$DEFAULT_BRANCH&status=completed&per_page=20" --jq ".workflow_runs[] | select((.event == \"schedule\" or .event == \"workflow_dispatch\") and .head_repository.full_name == \"$GITHUB_REPOSITORY\" and .head_branch == \"$DEFAULT_BRANCH\") | .id")
+          run_id=""
+          for id in $runs; do
+            if [ -n "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=refresh-state" --jq '.artifacts[] | select(.expired | not) | .id')" ]; then
+              run_id=$id
+              break
+            fi
+          done
+          if [ -z "$run_id" ]; then
+            echo "No saved refresh progress; starting fresh."
+            exit 0
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name refresh-state --dir "$RUNNER_TEMP/refresh-state"
       # Same template as `bjs catalog --file-issue` (src/core/catalogReport.ts); a crawl already credited in source_dataset is skipped.
       - name: Import maintained board registries
         run: >-
@@ -38,8 +61,18 @@ jobs:
           --common-crawl latest
           --common-crawl-budget 25
           --gohire-addresses 10
+          --state-dir "$RUNNER_TEMP/refresh-state"
           --report "$RUNNER_TEMP/boards-report.md"
           --report-title "$RUNNER_TEMP/boards-report-title.txt"
+      # Saved even when a later step fails, so the requests this run spent are not spent again.
+      - name: Save refresh progress
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: refresh-state
+          path: ${{ runner.temp }}/refresh-state
+          retention-days: 90
+          if-no-files-found: ignore
       # README.md states the shipped board count, and CI fails the PR when it disagrees with the file.
       - name: Regenerate the README's board summary
         run: node dist/scripts/platformTable.js

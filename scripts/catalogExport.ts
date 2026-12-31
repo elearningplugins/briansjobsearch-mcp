@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   decodeCatalog,
   encodeCatalog,
@@ -29,14 +29,23 @@ import {
 import type { BoardContribution } from "../src/core/learnedBoards.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
 import { renderCatalogChange } from "../src/core/catalogReport.js";
-import { readdressGoHire, tidyGoHireRows } from "../src/core/gohire.js";
+import {
+  goHireProgressFrom,
+  learnedGoHireAddresses,
+  pruneGoHireProgress,
+  readdressGoHire,
+  tidyGoHireRows,
+} from "../src/core/gohire.js";
 import {
   COMMON_CRAWL_COLLINFO,
   advanceCrawl,
+  cachedCrawlBoards,
   commonCrawlBoards,
   commonCrawlCredit,
+  crawlIds,
   crawlToRead,
-  latestCrawl,
+  pruneCrawlState,
+  MAX_DEFERRALS,
 } from "../src/core/commonCrawl.js";
 
 const DATASET = "Invicto69/Jobs-Dataset-bucket data/companies/companies.parquet";
@@ -216,42 +225,61 @@ async function main(): Promise<void> {
     }
   }
 
-  // Common Crawl's URL index: an unfinished crawl resumes past the boards data/common-crawl/<crawl>.json rules out, and is credited once every board is checked.
+  // Progress between refresh runs (GoHire codes tried, how far each crawl has got, a crawl's board list) lives in --state-dir, which the workflow keeps as an artifact; without it, crawl progress stays in data/common-crawl as before.
+  const stateDir = flagValue("--state-dir") ? resolve(flagValue("--state-dir")!) : undefined;
+  const legacyCrawlDir = resolve("data", "common-crawl");
+  const recorded = currentEncoded?.source_dataset ?? "";
+  const progressLines: string[] = [];
+
+  // Common Crawl's URL index: an unfinished crawl resumes past the boards earlier runs settled, then the oldest crawl not yet credited, and is credited once every board is settled.
   const crawlCredits: string[] = [];
   if (process.argv.includes("--common-crawl")) {
     try {
-      const progressDir = resolve("data", "common-crawl");
+      const progressDir = stateDir ? join(stateDir, "common-crawl") : legacyCrawlDir;
+      pruneCrawlState(progressDir, recorded);
       const crawl = await crawlToRead({
         asked: flagValue("--common-crawl") ?? "latest",
         progressDir,
-        recorded: currentEncoded?.source_dataset ?? "",
-        newest: async () => latestCrawl(await fetch(COMMON_CRAWL_COLLINFO).then((r) => r.json() as unknown)),
+        legacyDir: stateDir ? legacyCrawlDir : undefined,
+        recorded,
+        since: flagValue("--common-crawl-since"),
+        crawls: async () => crawlIds(await fetch(COMMON_CRAWL_COLLINFO).then((r) => r.json() as unknown)),
       });
-      if (!crawl) throw new Error("collinfo.json named no crawl");
-      const credited = commonCrawlCredit(crawl);
-      if ((currentEncoded?.source_dataset ?? "").includes(credited)) {
-        console.error(`  ${credited}: already read, skipped`);
+      if (!crawl) {
+        console.error("  Common Crawl: every crawl in range is already read");
+        progressLines.push("Common Crawl: every crawl in range is already credited.");
+      } else if (recorded.includes(commonCrawlCredit(crawl))) {
+        console.error(`  ${commonCrawlCredit(crawl)}: already read, skipped`);
       } else {
-        const found = await commonCrawlBoards(crawl);
-        // Case-insensitive, so a crawled "Acme" is not checked or added beside a known "acme".
+        const credited = commonCrawlCredit(crawl);
+        const { boards: found, fromCache } = stateDir
+          ? await cachedCrawlBoards(crawl, progressDir, () => commonCrawlBoards(crawl))
+          : { boards: await commonCrawlBoards(crawl), fromCache: false };
         const known = new Set([...rows, ...imports.flatMap((i) => i.rows)].map((r) => keyOf(r).toLowerCase()));
         const checked = await advanceCrawl({
           crawl,
           found,
           known,
           progressDir,
+          legacyDir: stateDir ? legacyCrawlDir : undefined,
           budgetMs: Number(flagValue("--common-crawl-budget") ?? 25) * 60_000,
         });
-        console.error(
-          `  ${credited}: ${found.size} board(s), ${checked.candidates} left to check, ` +
-            `${checked.rows.length} live, ${checked.dead} not answering, ${checked.unchecked} left for a later run`,
-        );
+        const line =
+          `${crawl}: ${found.size} board(s)${fromCache ? " from the saved list" : ""}, ${checked.candidates} left to check, ` +
+          `${checked.rows.length} live, ${checked.dead} not answering, ${checked.deferred} to retry (throttled, refused or failing), ` +
+          `${checked.gaveUp} set aside after ${MAX_DEFERRALS} unanswered runs, ${checked.unsupported} the reader cannot parse, ` +
+          `${checked.unchecked} left for a later run${checked.finished ? "; finished" : ""}`;
+        console.error(`  ${line}`);
+        progressLines.push(`Common Crawl ${line}.`);
         imports.push({ credit: credited, rows: checked.rows });
         if (checked.finished) crawlCredits.push(credited);
       }
     } catch (error) {
       // The index host is often overloaded; an uncredited crawl is simply read again next week, so this never fails the refresh.
       console.error(`  Common Crawl could not be read, so it is left for the next run: ${String(error)}`);
+      progressLines.push(
+        `Common Crawl could not be read, so it is left for the next run: ${String(error).slice(0, 200)}.`,
+      );
     }
   }
 
@@ -273,17 +301,36 @@ async function main(): Promise<void> {
   const goHireMinutes = Number(flagValue("--gohire-addresses") ?? 0);
   if (goHireMinutes > 0) {
     const codes = corrected.rows.filter((row) => row.source === "gohire").map((row) => row.token);
-    const found = await readdressGoHire(codes, { pauseMs: 500, budgetMs: goHireMinutes * 60_000 });
-    readdressed = found.addresses.size;
+    const progressPath = stateDir ? join(stateDir, "gohire.json") : undefined;
+    const progress = goHireProgressFrom(
+      progressPath && existsSync(progressPath) ? JSON.parse(readFileSync(progressPath, "utf8")) : null,
+    );
+    pruneGoHireProgress(progress, codes);
+    const found = await readdressGoHire(codes, { pauseMs: 500, budgetMs: goHireMinutes * 60_000, progress });
+    // Every address learned so far, including in a run whose refresh has not merged, so it is not asked for again.
+    const addresses = learnedGoHireAddresses(codes, progress);
+    readdressed = addresses.size;
     corrected.rows = corrected.rows.map((row) =>
-      row.source === "gohire" && found.addresses.has(row.token)
-        ? { ...row, token: found.addresses.get(row.token)!, career_url: undefined }
+      row.source === "gohire" && addresses.has(row.token)
+        ? { ...row, token: addresses.get(row.token)!, career_url: undefined }
         : row,
     );
-    console.error(
-      `gohire    ${found.addresses.size} address(es) learned from ${found.asked} request(s)` +
-        (found.stoppedBy ? `, stopped: ${found.stoppedBy}` : ""),
-    );
+    if (progressPath) {
+      mkdirSync(dirname(progressPath), { recursive: true });
+      writeFileSync(progressPath, JSON.stringify(progress, null, 1) + "\n");
+    }
+    const line =
+      `${found.addresses.size} address(es) learned and ${addresses.size - found.addresses.size} applied from earlier runs; ` +
+      `${found.asked} request(s): ${found.unique} first checks, ${found.retried} retries; ` +
+      `${found.outcomes.not_found} not found, ${found.outcomes.no_address} with no address, ${found.outcomes.transient} failed and kept for a retry; ` +
+      `${found.backlog.unresolved} code(s) still unresolved, ${found.backlog.due} of them due now` +
+      (found.stoppedBy === "budget"
+        ? "; stopped at the time budget"
+        : found.stoppedBy
+          ? "; stopped when GoHire refused (429)"
+          : "");
+    console.error(`gohire    ${line}`);
+    progressLines.push(`GoHire: ${line}.`);
   }
   corrected.rows = tidyGoHireRows(corrected.rows);
 
@@ -377,6 +424,7 @@ async function main(): Promise<void> {
         .filter((r) => !finalKeys.has(sameBoard(r)))
         .map((row) => ({ row, reason: gatedOut.get(keyOf(row)) })),
       readdressed,
+      progress: progressLines,
       renamed: final.flatMap((row) => {
         const was = shippedByKey.get(sameBoard(row));
         return was && was.name !== row.name ? [{ row, from: was.name }] : [];
