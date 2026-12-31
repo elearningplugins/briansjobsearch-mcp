@@ -153,7 +153,8 @@ export const SOURCES: SourceDef[] = [
   },
   { slug: "keka", label: "Keka", domains: ["keka.com"], siteClause: "site:keka.com" },
   { slug: "homerun", label: "Homerun", domains: ["homerun.co"], siteClause: "site:homerun.co" },
-  { slug: "gem", label: "Gem", domains: ["gem.com"], siteClause: "site:gem.com" },
+  // Expandable through its public job board API, which dates every posting.
+  { slug: "gem", label: "Gem", domains: ["gem.com"], siteClause: "site:jobs.gem.com", structured: true },
   // dover.io 301s to dover.com and holds no postings; applications live at
   // app.dover.com/apply/{uuid}, which robots.txt leaves crawlable.
   { slug: "dover", label: "Dover", domains: ["app.dover.com", "dover.io"], siteClause: "site:app.dover.com/apply/" },

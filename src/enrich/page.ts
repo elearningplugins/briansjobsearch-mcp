@@ -145,12 +145,59 @@ function pageHeadings(html: string): string[] {
   return [...tagged(html, "h1"), ...pageTitles(html)].map(plainWords).filter(Boolean);
 }
 
-/** Whether a title names a page rather than a job: "Careers at Acme", or "Apply | Dayforce Jobs". */
+/** Whether a title names a page rather than a job: "Careers at Acme", "Apply | Dayforce Jobs" or "Contact Us - Steampunk". */
 export function isPageTitle(title: string): boolean {
   const first = plainWords(title.split("|")[0]!);
-  return /^(?:careers?|jobs?|apply(?: now)?|job details|(?:current |job )?openings?|open positions|recruitment)(?: (?:at|with) .*)?$/.test(
-    first,
+  return (
+    /^(?:careers?|jobs?|apply(?: now)?|job details|(?:current |job )?openings?|open positions|recruitment)(?: (?:at|with) .*)?$/.test(
+      first,
+    ) || leadsWithSitePage(title)
   );
+}
+
+const SITE_PAGE =
+  /^(?:contact(?: us)?|about(?: us)?|home(?: ?page)?|welcome|sign (?:in|up)|log ?(?:in|out)|login|register|privacy(?: policy| notice| statement)?|terms(?: of (?:use|service))?|cookie (?:policy|settings|preferences)|site ?map|faqs?|help|search(?: jobs| results)?|job search|(?:page )?not found|404|error|oops|access denied|forbidden|unauthori[sz]ed|(?:under )?maintenance|(?:join (?:our|the) )?talent (?:community|network)|job alerts?|careers?|jobs?|(?:all |current |open )?(?:positions|openings|vacancies))$/;
+
+/** Whether a title's leading part, before any " - " or " | ", names a site page such as "Contact Us" or "Sign In" and not a job. */
+function leadsWithSitePage(title: string): boolean {
+  return SITE_PAGE.test(plainWords(title.split(/\s[|–—·-]\s|\|/)[0]!));
+}
+
+const LISTING_PAGE = /^(?:careers?|jobs?|(?:all |current |open )?(?:positions|openings|vacancies))$/;
+
+/** The page's own content: inside its main element when it has one, without navigation, footers, sidebars or links, which name other pages' jobs as readily as this one's. */
+function mainContent(html: string): string {
+  const shown = shownMarkup(html).replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, " ");
+  const inMain = /<main\b[^>]*>([\s\S]*?)<\/main\s*>/i.exec(shown)?.[1] ?? shown;
+  let content = inMain;
+  // Repeated so a nav inside a footer, or a footer inside an aside, is removed whole.
+  for (let pass = 0; pass < 3; pass++)
+    content = content.replace(/<(nav|footer|aside|a)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1\s*>/gi, " ");
+  return content;
+}
+
+/** The page's own title when the page is a site page such as "Contact Us - Steampunk" rather than a posting, so its title is never taken for a job; null otherwise. Callers check job markup first. */
+export function shellTitle(html: string, wanted?: string): string | null {
+  const asked = wanted && !isPageTitle(wanted) ? plainWords(wanted) : "";
+  const titled = pageTitles(html)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  // Only a listing title such as "Careers | Acme" lets the job's name in plain text confirm it; under "Contact Us" a page must head its content with the job.
+  const strong = titled.some(
+    (t) => leadsWithSitePage(t) && !LISTING_PAGE.test(plainWords(t.split(/\s[|–—·-]\s|\|/)[0]!)),
+  );
+  if (asked) {
+    const content = mainContent(html);
+    const headed = tagged(content, "h1|h2|h3").some((h) => hasWords(plainWords(h), asked));
+    // A page that shows the job asked for in its own content is that job's page, whatever its title says.
+    if (headed || (!strong && hasWords(plainWords(stripTags(content)), asked))) return null;
+  }
+  const main = tagged(mainContent(html), "h1")
+    .map((h) => h.trim())
+    .filter(Boolean);
+  // A heading of its own under a generic "Careers | Acme" title is a posting's page.
+  if (!strong && main.some((h) => !leadsWithSitePage(h))) return null;
+  return [...titled, ...main].find((t) => leadsWithSitePage(t)) ?? null;
 }
 
 const GATE =
@@ -364,8 +411,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const html = fullHtml.slice(0, 400_000);
   const urls = [hit.url, response.url].filter(Boolean);
   const ld = parseJobPostingJsonLd(html, urls, hit.title);
-  // A sign-in or challenge screen, or another posting's page, says nothing about the job, so its own title and name must not become the job's.
-  if (!ld && (isGatePage(html, hit.title) || movedElsewhere(urls))) return fallback(hit);
+  // A sign-in or challenge screen, a site page such as "Contact Us", or another posting's page says nothing about the job, so its own title and name must not become the job's.
+  if (!ld && (isGatePage(html, hit.title) || shellTitle(html, hit.title) || movedElsewhere(urls))) return fallback(hit);
   // Notices come from what a visitor sees, the same text that confirms a posting, so a script's unused message cannot close a live one.
   const marker = closedMarker(shownText(html).slice(0, 8000));
   if (marker) {
@@ -504,6 +551,8 @@ export function companyFromAtsUrl(url: string): string | null {
     return segments[0] ? prettify(segments[0]) : null;
   }
   if (onDomain(host, "applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
+  // A Gem page's title is the job alone, so the board's path is the only name it carries.
+  if (host === "jobs.gem.com") return segments[0] ? prettify(segments[0]) : null;
   if (onDomain(host, "isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
   if (host.endsWith(".zohorecruit.com")) {
     const sub = host.slice(0, -".zohorecruit.com".length);
