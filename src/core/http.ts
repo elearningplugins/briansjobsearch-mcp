@@ -718,31 +718,29 @@ async function acquireHost(url: string, signal?: AbortSignal): Promise<() => voi
   };
 
   try {
-    const state = hostCooloff.get(host);
-    // A host that has refused us gets its requests spaced as well as delayed.
-    // Without spacing, every slot waits on the same `until` and then fires at
-    // once — the thundering herd that earns the next 429 and doubles the wait
-    // again, which is exactly how a single refusal escalates into a minute.
-    const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
-    const behind = spacing ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing : 0;
-    const readyAt = Math.max(Date.now(), state?.until ?? 0, behind);
-    const wait = readyAt - Date.now();
-    // Waiting a minute for one board, while holding a slot, is never the best
-    // use of a worker that has 126,000 other boards to read.
+    const begun = Date.now();
+    // Waiting a minute for one board, while holding a slot, is never the best use of a worker that has 126,000 other boards to read; every sleep counts against the same cap.
     const cap = hostWaitCapMs();
-    if (wait > cap) throw new RateLimitedError(url);
-
-    if (wait > 0) {
+    let readyAt = begun;
+    for (;;) {
+      const state = hostCooloff.get(host);
+      // A host that has refused us gets its requests spaced as well as delayed, so the slots do not all fire at `until` in a herd that earns the next 429.
+      const spacing = state && state.strikes > 0 ? cooloffBaseMs() : 0;
+      const behind = spacing ? Math.max(gate.lastStart, ...(gate.pending.length ? gate.pending : [0])) + spacing : 0;
+      readyAt = Math.max(Date.now(), state?.until ?? 0, behind);
+      if (readyAt - begun > cap) throw new RateLimitedError(url);
+      const wait = readyAt - Date.now();
+      if (wait <= 0) break;
       gate.pending.push(readyAt);
       try {
         await sleep(wait, signal);
       } finally {
-        // Removed whether the wait finished or was cancelled. A cancelled one
-        // leaves nothing behind: `lastStart` only moves for a request that
-        // actually started, so an aborted sweep cannot pace an unrelated one.
+        // Removed whether the wait finished or was cancelled; `lastStart` only moves for a request that actually started, so an aborted sweep cannot pace an unrelated one.
         const at = gate.pending.indexOf(readyAt);
         if (at >= 0) gate.pending.splice(at, 1);
       }
+      // A refusal that landed while this one slept can have moved the deadline; only an unmoved one lets it go.
+      if ((hostCooloff.get(host)?.until ?? 0) <= Date.now()) break;
     }
     gate.lastStart = Math.max(gate.lastStart, readyAt);
   } catch (error) {

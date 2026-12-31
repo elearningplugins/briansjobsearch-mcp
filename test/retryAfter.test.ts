@@ -1,4 +1,5 @@
 import test from "node:test";
+import { urlOf } from "./helpers/urlOf.js";
 import assert from "node:assert/strict";
 import {
   hostCooloffState,
@@ -110,4 +111,63 @@ test("a malformed Retry-After falls back to the local backoff", async (t) => {
   const state = hostCooloffState("vague.example");
   assert.ok(state, "the refusal is still noted");
   assert.ok(state!.until - before <= 1_000, "with the local backoff, not some long default");
+});
+
+for (const [label, hosts] of [
+  ["one host", ["https://race.example/a", "https://race.example/b", "https://race.example/c"]],
+  ["one platform scope", ["https://ra.recruitee.com/a", "https://rb.recruitee.com/b", "https://rc.recruitee.com/c"]],
+] as const) {
+  test(`a request asleep on a short cool-off rechecks it when a longer Retry-After lands meanwhile (${label})`, async (t) => {
+    // Two requests in flight; the first answers 429 with no header, a third request starts waiting, then the second answers 429 with Retry-After: 1.
+    withEnv(t, { BJS_HOST_COOLOFF_MS: "30", BJS_HOST_MAX_WAIT_MS: "500" });
+    const answers = new Map<string, (r: Response) => void>();
+    const asked: string[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      asked.push(url);
+      if (url === hosts[2]) return Promise.resolve(new Response("ok", { status: 200 }));
+      return new Promise<Response>((resolve) => answers.set(url, resolve));
+    }) as typeof fetch;
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const a = httpFetch(hosts[0], { retries: 0 }).catch((e: Error) => e);
+    const b = httpFetch(hosts[1], { retries: 0 }).catch((e: Error) => e);
+    await tick();
+    answers.get(hosts[0])!(new Response("no", { status: 429 }));
+    await a;
+    const c = httpFetch(hosts[2], { retries: 0 }).catch((e: Error) => e);
+    await tick();
+    answers.get(hosts[1])!(new Response("no", { status: 429, headers: { "retry-after": "1" } }));
+    await b;
+    const outcome = await c;
+    assert.ok(!asked.includes(hosts[2]), "the waiting request never reached the host inside the server's second");
+    assert.equal((outcome as Error).name, "RateLimitedError", "and was deferred, since a second is past its patience");
+    const state = hostCooloffState(new URL(hosts[2]).hostname);
+    assert.ok(state && state.until - Date.now() > 700, "the server's deadline still stands");
+  });
+}
+
+test("a request whose wait is extended within its patience waits out the new deadline before asking", async (t) => {
+  withEnv(t, { BJS_HOST_COOLOFF_MS: "30", BJS_HOST_MAX_WAIT_MS: "3000" });
+  const answers = new Map<string, (r: Response) => void>();
+  const sentAt = new Map<string, number>();
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    const url = urlOf(input);
+    sentAt.set(url, Date.now());
+    if (url.endsWith("/c")) return Promise.resolve(new Response("ok", { status: 200 }));
+    return new Promise<Response>((resolve) => answers.set(url, resolve));
+  }) as typeof fetch;
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const a = httpFetch("https://wait.example/a", { retries: 0 }).catch((e: Error) => e);
+  const b = httpFetch("https://wait.example/b", { retries: 0 }).catch((e: Error) => e);
+  await tick();
+  answers.get("https://wait.example/a")!(new Response("no", { status: 429 }));
+  await a;
+  const c = httpFetch("https://wait.example/c", { retries: 0 });
+  await tick();
+  const toldAt = Date.now();
+  answers.get("https://wait.example/b")!(new Response("no", { status: 429, headers: { "retry-after": "1" } }));
+  await b;
+  const response = await c;
+  assert.equal(response.status, 200);
+  assert.ok(sentAt.get("https://wait.example/c")! - toldAt >= 950, "sent only after the second the server asked for");
 });
