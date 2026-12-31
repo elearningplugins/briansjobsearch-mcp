@@ -163,21 +163,41 @@ function leadsWithSitePage(title: string): boolean {
   return SITE_PAGE.test(plainWords(title.split(/\s[|–—·-]\s|\|/)[0]!));
 }
 
+const LISTING_PAGE = /^(?:careers?|jobs?|(?:all |current |open )?(?:positions|openings|vacancies))$/;
+
+/** The page's own content: inside its main element when it has one, without navigation, footers, sidebars or links, which name other pages' jobs as readily as this one's. */
+function mainContent(html: string): string {
+  const shown = shownMarkup(html).replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/gi, " ");
+  const inMain = /<main\b[^>]*>([\s\S]*?)<\/main\s*>/i.exec(shown)?.[1] ?? shown;
+  let content = inMain;
+  // Repeated so a nav inside a footer, or a footer inside an aside, is removed whole.
+  for (let pass = 0; pass < 3; pass++)
+    content = content.replace(/<(nav|footer|aside|a)\b[^>]*>(?:(?!<\1\b)[\s\S])*?<\/\1\s*>/gi, " ");
+  return content;
+}
+
 /** The page's own title when the page is a site page such as "Contact Us - Steampunk" rather than a posting, so its title is never taken for a job; null otherwise. Callers check job markup first. */
 export function shellTitle(html: string, wanted?: string): string | null {
   const asked = wanted && !isPageTitle(wanted) ? plainWords(wanted) : "";
-  // A page that shows the job asked for is that job's page, whatever its title says.
-  if (
-    asked &&
-    (tagged(html, "h1|h2|h3").some((h) => hasWords(plainWords(h), asked)) || hasWords(visibleText(html), asked))
-  )
-    return null;
-  const main = tagged(html, "h1")
+  const titled = pageTitles(html)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  // Only a listing title such as "Careers | Acme" lets the job's name in plain text confirm it; under "Contact Us" a page must head its content with the job.
+  const strong = titled.some(
+    (t) => leadsWithSitePage(t) && !LISTING_PAGE.test(plainWords(t.split(/\s[|–—·-]\s|\|/)[0]!)),
+  );
+  if (asked) {
+    const content = mainContent(html);
+    const headed = tagged(content, "h1|h2|h3").some((h) => hasWords(plainWords(h), asked));
+    // A page that shows the job asked for in its own content is that job's page, whatever its title says.
+    if (headed || (!strong && hasWords(plainWords(stripTags(content)), asked))) return null;
+  }
+  const main = tagged(mainContent(html), "h1")
     .map((h) => h.trim())
     .filter(Boolean);
   // A heading of its own under a generic "Careers | Acme" title is a posting's page.
-  if (main.some((h) => !leadsWithSitePage(h))) return null;
-  return [...pageTitles(html), ...main].map((t) => t.trim()).find((t) => t && leadsWithSitePage(t)) ?? null;
+  if (!strong && main.some((h) => !leadsWithSitePage(h))) return null;
+  return [...titled, ...main].find((t) => leadsWithSitePage(t)) ?? null;
 }
 
 const GATE =

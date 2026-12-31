@@ -117,3 +117,41 @@ test("verify_jobs still confirms a posting whose page names the job under a gene
   assert.equal(result.jobs[0]?.link_status, "confirmed");
   assert.equal(result.jobs[0]?.title, "QA Engineer");
 });
+
+const CHROME: Array<[string, string]> = [
+  ["a footer link", `<p>Reach our team.</p><footer><a href="/jobs/1">QA Engineer</a></footer>`],
+  ["a nav link", `<nav><ul><li><a href="/jobs/1">QA Engineer</a></li></ul></nav><p>Reach our team.</p>`],
+  ["a related-jobs sidebar", `<p>Reach our team.</p><aside><h3>Related jobs</h3><h3>QA Engineer</h3></aside>`],
+  ["a link in the body", `<p>Reach our team, or see <a href="/jobs/1">QA Engineer</a>.</p>`],
+  ["a passing mention in the body", `<p>Questions about the QA Engineer opening? Reach our team.</p>`],
+];
+
+for (const [where, body] of CHROME) {
+  test(`a Contact Us page naming the job only in ${where} is still a site page`, () => {
+    assert.equal(
+      shellTitle(page("Contact Us - Steampunk", "Contact Us", body), "QA Engineer"),
+      "Contact Us - Steampunk",
+    );
+  });
+}
+
+test("a generic careers page naming the job only in its footer is still a site page", () => {
+  const html = page("Careers | Acme", "", `<p>Join us.</p><footer><a href="/jobs/1">Senior QA Engineer</a></footer>`);
+  assert.equal(shellTitle(html, "Senior QA Engineer"), "Careers | Acme");
+});
+
+test("a site-page title over main content whose heading is the job is that job's page", () => {
+  const html = page(
+    "Contact Us - Acme",
+    "",
+    `<nav><a href="/">Home</a></nav><main><h2>QA Engineer</h2><p>Responsibilities</p></main><footer>© Acme</footer>`,
+  );
+  assert.equal(shellTitle(html, "QA Engineer"), null);
+});
+
+test("liveness never confirms a Contact Us page whose footer links the job", async () => {
+  servePage(page("Contact Us - Steampunk", "Contact Us", `<footer><a href="/jobs/1">QA Engineer</a></footer>`));
+  const verdict = await checkLiveness(ICIMS, "QA Engineer");
+  assert.equal(verdict.blocked, true);
+  assert.equal(verdict.notPosting, "Contact Us - Steampunk");
+});
