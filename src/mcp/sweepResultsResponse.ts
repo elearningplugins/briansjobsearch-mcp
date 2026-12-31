@@ -186,11 +186,15 @@ export function sweepSummaryStructured(summary: SweepSummary, held: { since?: nu
   const poll = pollAfterSeconds(summary);
   const waiting =
     `${summary.new_jobs} new job(s)` + (held.since_revision === undefined ? "" : ` and ${summary.changes} change(s)`);
-  const read = `call sweep_results without summary_only, since: ${since}${held.since_revision === undefined ? "" : ` and since_revision: ${held.since_revision}`}`;
+  const read = `call sweep_results without summary_only, sweep_id: ${summary.id}, since: ${since}${held.since_revision === undefined ? "" : ` and since_revision: ${held.since_revision}`}`;
+  // A change to a job the client holds is as much a reason to read now as a new job; only a quiet sweep is polled again.
+  const pending = summary.new_jobs > 0 || (held.since_revision !== undefined && summary.changes > 0);
   const next_step =
-    summary.status === "running"
-      ? `Still running (${summary.meta.boards_read} of ${summary.meta.slice_total} boards). ${waiting} waiting; ${read} to read them, or poll with summary_only again in ${poll}s.`
-      : `Ended: ${summary.status}, ${summary.meta.found} match(es). ${waiting} waiting; ${read} for them and the final notes before render_report.`;
+    summary.status !== "running"
+      ? `Ended: ${summary.status}, ${summary.meta.found} match(es). ${waiting} waiting; ${read} for them and the final notes before render_report.`
+      : pending
+        ? `Still running (${summary.meta.boards_read} of ${summary.meta.slice_total} boards). ${waiting} waiting; ${read} to read them now.`
+        : `Still running (${summary.meta.boards_read} of ${summary.meta.slice_total} boards). Nothing new; poll with summary_only again in ${poll}s, sweep_id: ${summary.id}, since: ${since}${held.since_revision === undefined ? "" : ` and since_revision: ${held.since_revision}`}.`;
   const payload = {
     id: summary.id,
     search_id: summary.id,

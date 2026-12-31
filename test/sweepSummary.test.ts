@@ -290,3 +290,36 @@ test("sweep_results with summary_only answers through the tool within its declar
     await Promise.all([client.close(), server.close()]);
   }
 });
+
+test("with no id, the summary and the detailed read pick the same sweep when two started in the same millisecond", async (t) => {
+  t.mock.method(Date, "now", () => 1_800_000_000_000);
+  const store = new InMemorySweepStore();
+  const first = manualSweep(store);
+  const second = manualSweep(store, "Other role");
+  await tick();
+  second.api().onJob(job(1));
+  const summarized = (store.summary(undefined) as { summary: { id: string } }).summary.id;
+  assert.equal(summarized, store.list()[0]!.id, "the one the detailed read shows");
+  assert.equal(summarized, second.id, "the later of the two");
+  first.finish();
+  second.finish();
+});
+
+test("a summary's guidance names the sweep, and sends the client to read pending changes, not only new jobs", () => {
+  const meta = { found: 3, boards_read: 4, slice_total: 10, elapsed_ms: 1_000 };
+  const base = { id: "sweep-abc", status: "running", revision: 7, warnings: 0, meta } as never;
+  const changesOnly = sweepSummaryStructured({ ...(base as object), new_jobs: 0, changes: 2 } as never, {
+    since: 3,
+    since_revision: 5,
+  });
+  const text = (JSON.parse(changesOnly.content[0]!.text) as { next_step: string }).next_step;
+  assert.match(text, /sweep_id: sweep-abc/);
+  assert.match(text, /2 change\(s\)/);
+  assert.match(text, /call sweep_results/);
+  assert.doesNotMatch(text, /poll with summary_only again/, "changes waiting means read them now, not poll again");
+  const quiet = sweepSummaryStructured({ ...(base as object), new_jobs: 0, changes: 0 } as never, {
+    since: 3,
+    since_revision: 7,
+  });
+  assert.match((JSON.parse(quiet.content[0]!.text) as { next_step: string }).next_step, /summary_only again/);
+});

@@ -34,6 +34,8 @@ interface SweepRecord {
   /** Warnings raised past the cap, counted rather than kept. */
   warnings_dropped: number;
   started_at: number;
+  /** Start order within this store, which breaks a tie between sweeps started in the same millisecond. */
+  seq: number;
   finished_at?: number;
   boards_read: number;
   slice_total: number;
@@ -67,10 +69,17 @@ function countRunningSweeps(sweeps: Map<string, SweepRecord>): number {
   return n;
 }
 
+/** Newest first, by start time and then start order, so every path that means "the most recent sweep" picks the same one. */
+function newestFirst(a: SweepRecord, b: SweepRecord): number {
+  return b.started_at - a.started_at || b.seq - a.seq;
+}
+
+let nextSeq = 0;
+
 function runningSweepIds(sweeps: Map<string, SweepRecord>): string[] {
   return [...sweeps.values()]
     .filter((r) => r.status === "running")
-    .sort((a, b) => b.started_at - a.started_at)
+    .sort(newestFirst)
     .map((r) => r.id);
 }
 
@@ -281,6 +290,7 @@ export class InMemorySweepStore {
       warnings: [],
       warnings_dropped: 0,
       started_at: Date.now(),
+      seq: nextSeq++,
       boards_read: 0,
       slice_total: 0,
       abort,
@@ -290,7 +300,7 @@ export class InMemorySweepStore {
     while (this.sweeps.size > MAX_SWEEPS) {
       const finished = [...this.sweeps.values()]
         .filter((r) => r.status !== "running")
-        .sort((a, b) => a.started_at - b.started_at);
+        .sort((a, b) => newestFirst(b, a));
       const oldest = finished[0];
       if (!oldest) break;
       this.sweeps.delete(oldest.id);
@@ -386,14 +396,14 @@ export class InMemorySweepStore {
     let record: SweepRecord | undefined;
     if (id) record = this.sweeps.get(id);
     // The most recent by start, found directly rather than by building every sweep's view.
-    else for (const r of this.sweeps.values()) if (!record || r.started_at >= record.started_at) record = r;
+    else for (const r of this.sweeps.values()) if (!record || newestFirst(r, record) < 0) record = r;
     if (!record) return id && this.expiredIds.has(id) ? { kind: "expired" } : { kind: "missing" };
     return { kind: "found", summary: toSummary(record, opts) };
   }
 
   list(): SweepView[] {
     purgeExpired(this.sweeps, this.expiredIds);
-    return [...this.sweeps.values()].sort((a, b) => b.started_at - a.started_at).map((r) => toView(r));
+    return [...this.sweeps.values()].sort(newestFirst).map((r) => toView(r));
   }
 
   cancel(id: string): "cancelled" | "not_running" | "missing" {
