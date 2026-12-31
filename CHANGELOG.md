@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.5
+
+### Patch Changes
+
+- [#283](https://github.com/elearningplugins/briansjobsearch-mcp/pull/283) [`6f157b2`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/6f157b2704511674f151f5537c285033349da92e) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Sweeps no longer read a board first just because it carried the role more than a quarter ago. A board that keeps matching stays at the front, and older records are dropped from the memory file when it is next rewritten.
+
+- [#277](https://github.com/elearningplugins/briansjobsearch-mcp/pull/277) [`c7b10ba`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/c7b10ba2ca3aa48d9127a88fcf134816d1f7d9bd) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Gem is now a fully readable platform. `expand_boards` reads whole Gem boards through Gem's public job board API, and a company name can now be matched to a Gem board. `verify_jobs` takes a Gem posting's publish time, place and remote, hybrid or on-site status from that API and the employer's name from the board page, instead of using the job title as the company. A Gem posting the API no longer has is rejected as closed, even though its page still loads.
+
+- [#287](https://github.com/elearningplugins/briansjobsearch-mcp/pull/287) [`fe52278`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/fe52278c2a5452a5516d227236a1cb56b179be07) Thanks [@elearningplugins](https://github.com/elearningplugins)! - A 429's `Retry-After` header, in seconds or as a date, now sets how long a host is left alone (up to 10 minutes, `BJS_HOST_RETRY_AFTER_MAX_MS`), and a later refusal never shortens a pause already set. When the pause is longer than a request will wait, the board is deferred to the sweep's retry rounds straight away instead of retrying early, and those rounds take refused boards platform by platform in turn.
+
+- [#289](https://github.com/elearningplugins/briansjobsearch-mcp/pull/289) [`22fcb0d`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/22fcb0d5c30278901d22eeb9c16b5b703698af54) Thanks [@elearningplugins](https://github.com/elearningplugins)! - The board list gains 608 boards from open-jobs' final board list (CC0), 438 of them on UKG, each checked to answer. The weekly refresh checks the rest of that list, about 1,600 boards, mostly Workable, a batch per run. A platform that answers 429 during a refresh is now left alone for the rest of that run instead of having each remaining board fail at once.
+
+- [#284](https://github.com/elearningplugins/briansjobsearch-mcp/pull/284) [`15b9d86`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/15b9d860ff876b9c56da83a8bef225ed98c13d4f) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Six placeholder boards (Greenhouse's Democorp demo board and five test tokens on SmartRecruiters and JOIN) are gone from the shipped board list, and test boards left in a local learned-boards file by earlier test runs are no longer read on sweeps.
+
+- [#276](https://github.com/elearningplugins/briansjobsearch-mcp/pull/276) [`194b341`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/194b341155da675f8a13e8e8fb0acc0b978e6ca7) Thanks [@elearningplugins](https://github.com/elearningplugins)! - A link that leads to a site page such as "Contact Us", "Sign In", "Careers" or "Page not found" is no longer returned as a confirmed job. `verify_jobs` and `find_jobs` keep the search's title, mark the link unconfirmed, and say which page it led to.
+
+- [#285](https://github.com/elearningplugins/briansjobsearch-mcp/pull/285) [`78e481c`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/78e481c523fb20fbdad47a163bf2bfdcf10c505a) Thanks [@elearningplugins](https://github.com/elearningplugins)! - `sweep_results` takes `summary_only: true` for a progress check that returns counts and a suggested next poll instead of jobs, warnings and the filter contract, and leaves the caller's cursor and revision unchanged. Polling instructions now use it between detailed reads.
+
+- [#286](https://github.com/elearningplugins/briansjobsearch-mcp/pull/286) [`94c8f10`](https://github.com/elearningplugins/briansjobsearch-mcp/commit/94c8f10cc489672a8f2870020cb0765154d034cf) Thanks [@elearningplugins](https://github.com/elearningplugins)! - Zoho postings are dated from the Careers list's own `Date_Opened` when the portal lists one, so their large detail pages are opened only for postings the list leaves undated, and the 40-page cap is spent only on those. An impossible day such as February 30 is rejected on both the list and the detail page, which then answers instead.
+
 ## 0.5.4
 
 ### Patch Changes
