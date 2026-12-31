@@ -241,6 +241,21 @@ function retryPauseMs(): number {
   return Number.isFinite(raw) && raw >= 0 ? raw : 60_000;
 }
 
+/** Boards taken one platform at a time in turn, each platform's own order kept, so a retry page is not all one host that is still cooling off. */
+function interleaveBySource(boards: BoardRef[]): BoardRef[] {
+  const queues = new Map<string, BoardRef[]>();
+  for (const board of boards) {
+    const queue = queues.get(board.source);
+    if (queue) queue.push(board);
+    else queues.set(board.source, [board]);
+  }
+  const out: BoardRef[] = [];
+  for (let at = 0; out.length < boards.length; at++) {
+    for (const queue of queues.values()) if (at < queue.length) out.push(queue[at]!);
+  }
+  return out;
+}
+
 /** How many jobs the final pay pass checks between progress updates. */
 const PAY_PROGRESS_SLICE = 250;
 
@@ -594,7 +609,7 @@ export async function catalogSweep(
     await withAbortSignal(deps.signal, async () => {
       for (let round = 1; round <= SWEEP_RETRY_ROUNDS && refused.size && now() < retryEnds; round++) {
         retryRounds = round;
-        const batch = [...refused.values()];
+        const batch = interleaveBySource([...refused.values()]);
         const retrying = (done: number) =>
           progress(`retrying ${done} of ${batch.length} rate-limited boards, round ${round}`);
         retrying(0);

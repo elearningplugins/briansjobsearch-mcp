@@ -278,6 +278,24 @@ const cooloffMaxMs = () => millis("BJS_HOST_COOLOFF_MAX_MS", 60_000);
  * sampled. The difference is that the other twenty-five platforms keep moving.
  */
 const hostWaitCapMs = () => millis("BJS_HOST_MAX_WAIT_MS", 10_000);
+/** The longest wait a server's Retry-After can impose, so one header cannot silence a host for a day. */
+const retryAfterMaxMs = () => millis("BJS_HOST_RETRY_AFTER_MAX_MS", 600_000);
+
+/** A Retry-After header as a delay in milliseconds, in either form RFC 9110 allows (delay-seconds or an HTTP-date, which once past means now), capped; null when absent or malformed. */
+export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  let ms: number;
+  if (/^\d+$/.test(raw)) ms = Number(raw) * 1_000;
+  else {
+    // An HTTP-date names a weekday and a month; a bare number with junk after it does not, and Date.parse would read "12abc" as a year.
+    if (!/[a-z]{3}/i.test(raw)) return null;
+    const at = Date.parse(raw);
+    if (Number.isNaN(at)) return null;
+    ms = Math.max(0, at - now);
+  }
+  return Math.min(ms, retryAfterMaxMs());
+}
 const hostCooloff = new Map<string, { until: number; strikes: number; at: number }>();
 
 /**
@@ -479,8 +497,8 @@ function throttleScope(host: string): string {
   return host;
 }
 
-/** Each consecutive 429 doubles the wait; the first success clears it. */
-export function noteHostThrottled(url: string, now = Date.now()): void {
+/** Each consecutive 429 doubles the wait, a server's Retry-After lengthens it, and no refusal shortens a deadline already set; the first success clears it. */
+export function noteHostThrottled(url: string, now = Date.now(), retryAfterMs: number | null = null): void {
   const host = hostOf(url);
   // Multiplicative decrease. A refusal is the only direct evidence we ever get
   // about what a host will tolerate, so it is worth reacting to sharply.
@@ -495,12 +513,14 @@ export function noteHostThrottled(url: string, now = Date.now()): void {
   const stale = previous ? now - previous.until > cooloffMaxMs() : false;
   const strikes = stale ? 1 : (previous?.strikes ?? 0) + 1;
   const base = cooloffBaseMs();
-  if (base <= 0) {
-    hostCooloff.set(host, { until: 0, strikes, at: now });
-    return;
-  }
-  const wait = Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
-  hostCooloff.set(host, { until: now + wait, strikes, at: now });
+  const local = base <= 0 ? 0 : Math.min(base * 2 ** (strikes - 1), cooloffMaxMs());
+  // The later of the local backoff, the server's own deadline, and a deadline an earlier answer already set: two refusals in flight together must not leave the shorter one standing.
+  const until = Math.max(
+    local ? now + local : 0,
+    retryAfterMs !== null ? now + retryAfterMs : 0,
+    stale ? 0 : (previous?.until ?? 0),
+  );
+  hostCooloff.set(host, { until, strikes, at: now });
 }
 
 /**
@@ -862,11 +882,15 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             hops++;
             continue;
           }
-          if (response.status === 429) noteHostThrottled(nextUrl);
+          if (response.status === 429)
+            noteHostThrottled(nextUrl, Date.now(), parseRetryAfter(response.headers?.get("retry-after")));
           else if (response.ok) noteHostOk(nextUrl, started);
           if (response.status === 429 || response.status >= 500) {
             // Never read, so cancelled now rather than holding its socket through the backoff.
             await response.body?.cancel().catch(() => undefined);
+            // A refusal whose cool-off outlasts what a caller will wait is deferred now, not after a retry sleep the host gate would refuse anyway.
+            const until = response.status === 429 ? (hostCooloff.get(hostOf(nextUrl))?.until ?? 0) : 0;
+            if (response.status === 429 && until - Date.now() > hostWaitCapMs()) throw new RateLimitedError(nextUrl);
             if (attempt < retries) break;
             if (response.status === 429) throw new RateLimitedError(nextUrl);
             // Retries are spent and the server is still failing. Returning the

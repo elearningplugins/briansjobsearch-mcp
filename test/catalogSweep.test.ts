@@ -656,6 +656,34 @@ test("boards refused with 429 are read again after a pause, and their postings a
   assert.equal(/were refused with HTTP 429 during this sweep/.test(result.warnings.join(" ")), false);
 });
 
+test("a retry round interleaves refused boards across platforms, so one cooling host does not fill a page", async () => {
+  // Refused boards were retried in the order they were refused, fifty at a time, so a page was all one platform and its host gate serialised it.
+  const catalog = [
+    ...boards(60, "workable").map((r) => ({ ...r, token: `wk-${r.token}` })),
+    ...boards(60, "workday").map((r) => ({ ...r, token: `wd-${r.token}` })),
+  ];
+  const refusing = new Set(catalog.map((r) => r.token));
+  const { expand, calls } = refusingExpander(refusing, 1);
+  await catalogSweep({ roles: ["QA Engineer"], exhaustive: true }, catalog, {
+    expand,
+    sleep: async () => {},
+    ...noMemory,
+  });
+  // The first pass reads all 120 boards; every page after that is a retry.
+  const retryPages: string[][] = [];
+  let read = 0;
+  for (const page of calls) {
+    if (read >= catalog.length) retryPages.push(page);
+    read += page.length;
+  }
+  assert.ok(retryPages.length, "the refused boards were retried");
+  const head = retryPages[0]!.slice(0, 6).map((t) => t.slice(0, 2));
+  assert.deepEqual(head, ["wk", "wd", "wk", "wd", "wk", "wd"], "taken in turn, platform by platform");
+  const retried = retryPages.flat();
+  assert.equal(new Set(retried).size, retried.length, "no board is asked twice in a round");
+  assert.equal(retried.length, catalog.length, "and every refused board is asked again");
+});
+
 test("boards still refused after every retry are reported as refused, with what the retries recovered", async () => {
   const refusing = new Set(["board-1", "board-2", "board-3"]);
   // board-1 and board-2 recover on the second retry; board-3 never does within the rounds allowed.

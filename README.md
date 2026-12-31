@@ -905,6 +905,7 @@ ending in `_MS` are in milliseconds.
 | `BJS_HOST_COOLOFF_MS`          | `1500`                | Initial pause after HTTP 429.                                                      |
 | `BJS_HOST_COOLOFF_MAX_MS`      | `60000`               | Maximum per-host pause.                                                            |
 | `BJS_HOST_MAX_WAIT_MS`         | `10000`               | Maximum wait for a host's pause to end.                                            |
+| `BJS_HOST_RETRY_AFTER_MAX_MS`  | `600000`              | Longest pause a server's `Retry-After` can set.                                    |
 | `BJS_SEARCH_BUDGET_MS`         | `20000`               | How long `find_jobs` spends on web searches.                                       |
 | `BJS_SWEEP_RETRY_PAUSE_MS`     | `60000`               | Base pause before retrying throttled boards in a full sweep.                       |
 | `BJS_EXPAND_BUDGET_MS`         | `50000`               | How long an `expand_boards` call reads before returning what it has.               |
