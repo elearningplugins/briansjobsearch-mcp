@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { log } from "../log.js";
 import { countryName } from "./location.js";
 import { isExcludedBoard } from "./sources.js";
-import { isFixtureBoard } from "./fixtureBoards.js";
+import { FIXTURE_BOARDS } from "./fixtureBoards.js";
 // eslint-disable-next-line import-x/no-cycle -- see the matching note in learnedBoards.ts
 import {
   readLearned,
@@ -383,6 +383,15 @@ export function boardKey(source: string, token: string): string {
   const folded = token.trim().toLowerCase();
   // GoHire's code ("fivs9w8z") and its full address ("the-27th-parallel-fivs9w8z") reach one board; the code is the address's last part.
   return `${source}:${source === "gohire" ? folded.slice(folded.lastIndexOf("-") + 1) : folded}`;
+}
+
+const FIXTURE_KEYS = new Set(
+  [...FIXTURE_BOARDS].map((k) => boardKey(k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1))),
+);
+
+/** Whether this board is a known test fixture rather than an employer, by the list's own identity: capitals and surrounding spaces do not make a different board. */
+export function isFixtureBoard(source: string, token: string): boolean {
+  return FIXTURE_KEYS.has(boardKey(source, token));
 }
 
 /** The rows registry imports add to a list, each once in any capitals and credited to the first import that offered it, with excluded boards set aside. */

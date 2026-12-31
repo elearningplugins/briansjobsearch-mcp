@@ -103,8 +103,3 @@ export const FIXTURE_BOARDS: ReadonlySet<string> = new Set([
   "zoho:zzfixtureindia:in",
   "zoho:zzfixturesum:eu",
 ]);
-
-/** Whether this board is a known test fixture rather than an employer. */
-export function isFixtureBoard(source: string, token: string): boolean {
-  return FIXTURE_BOARDS.has(`${source}:${token}`);
-}

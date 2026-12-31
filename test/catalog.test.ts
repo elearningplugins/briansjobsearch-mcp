@@ -29,10 +29,10 @@ import {
   shippedCatalog,
   rowFromDataset,
   catalogSlice,
+  isFixtureBoard,
 } from "../src/core/catalog.js";
 import type { CatalogRow } from "../src/core/catalog.js";
 import { boardFromUrl } from "../src/core/expandBoards.js";
-import { FIXTURE_BOARDS } from "../src/core/fixtureBoards.js";
 
 /**
  * The two employers the Aug 25 QA run missed (#5), plus the trap that makes
@@ -1079,8 +1079,26 @@ test("a board that leaked in from a test run is rejected, with the reason", () =
   assert.match(rejected[0]!.reason, /test fixture/);
 });
 
-test("the shipped list carries no board that leaked in from a test run", () => {
-  const leaked = shippedCatalog().filter((row) => FIXTURE_BOARDS.has(`${row.source}:${row.token}`));
+test("a fixture board is recognised in any capitals or with stray spaces, and the same token on another platform is not", () => {
+  assert.equal(isFixtureBoard("ashby", "ACME"), true);
+  assert.equal(isFixtureBoard("ashby", " acme "), true);
+  assert.equal(isFixtureBoard("zoho", "ZZFixtureIndia:IN"), true);
+  assert.equal(isFixtureBoard("greenhouse", "acme"), false, "greenhouse:acme is a real board");
+  assert.equal(isFixtureBoard("ashby", "acme-labs"), false);
+  const rows: CatalogRow[] = ["Acme", " acme", "ACME "].map((token) => ({
+    source: "ashby",
+    token,
+    name: "",
+    industry: "",
+    country: "",
+  }));
+  const { kept, rejected } = gateCatalog(rows, boardFromUrl);
+  assert.deepEqual(kept, []);
+  assert.equal(rejected.length, 3);
+});
+
+test("the shipped list carries no board that leaked in from a test run, in any capitals", () => {
+  const leaked = shippedCatalog().filter((row) => isFixtureBoard(row.source, row.token));
   assert.deepEqual(
     leaked.map((row) => `${row.source}:${row.token}`),
     [],
@@ -1183,12 +1201,14 @@ test("a test fixture already in a learned-boards file is not merged into the cat
     recordLearnedBoards(
       [
         { source: "ashby", token: "deadline-victim-1789402361369", name: "Deadline Victim" },
+        { source: "ashby", token: "Deadline-Victim-1789404716037", name: "Deadline Victim" },
         { source: "workday", token: "gsk.wd5/GSKFutureTalent", name: "GSK" },
       ],
       { path },
     );
     const tokens = new Set(loadCatalog().map((r) => r.token));
     assert.equal(tokens.has("deadline-victim-1789402361369"), false, "the fixture is left out");
+    assert.equal(tokens.has("Deadline-Victim-1789404716037"), false, "in any capitals");
     assert.equal(tokens.has("gsk.wd5/GSKFutureTalent"), true, "a real learned board is still merged");
   } finally {
     if (priorLearned === undefined) delete process.env.BJS_LEARNED_BOARDS;
