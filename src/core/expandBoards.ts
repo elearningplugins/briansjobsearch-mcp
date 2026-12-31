@@ -307,6 +307,8 @@ export interface ExpandBoardsInput {
   onGap?: (warning: string) => void;
   /** Let a sweep collect refused boards and report any remaining gaps after retries. */
   onThrottled?: (board: BoardRef) => void;
+  /** Hears of each board this call did not get to look at (throttled, a failing server or network, out of time) or could not parse, so a caller can tell those from a board that is not there. */
+  onUnsettled?: (board: BoardRef, why: "throttled" | "failed" | "unread" | "unparseable") => void;
   /**
    * How stale a board's postings may be before it is fetched again.
    *
@@ -3573,6 +3575,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // of time — and it must not be reported as one either.
       if (isAbortError(error)) {
         unread.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "unread");
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // Same reasoning as the deadline case, and the same danger: a throttled
@@ -3582,6 +3585,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (error instanceof RateLimitedError) {
         throttled.add(baseKey);
         input.onThrottled?.(board);
+        input.onUnsettled?.(board, "throttled");
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // A server that failed says nothing about whether the board exists. Both
@@ -3594,6 +3598,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // get to look.
       if (error instanceof TransientError) {
         failed.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "failed");
         log.debug("board fetch failed transiently", { ...board, error: String(error) });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
@@ -3602,9 +3607,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         error instanceof RangeError || (error instanceof TypeError && !error.cause && !/fetch/i.test(error.message));
       if (error instanceof UnparseableBoardError || readerBroke) {
         unparseable.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "unparseable");
         log.warn("board answered in an unreadable format", { ...board });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
+      // A refusal is a fact about this caller, not the board, so a caller keeping a record across runs hears of it as one.
+      if (error instanceof BlockedError) input.onUnsettled?.(board, "failed");
       log.debug("board fetch failed", { ...board, error: String(error) });
       rememberUnreachable(baseKey);
       return { board, postings: [] as RawPosting[], reachable: false };
