@@ -145,12 +145,39 @@ function pageHeadings(html: string): string[] {
   return [...tagged(html, "h1"), ...pageTitles(html)].map(plainWords).filter(Boolean);
 }
 
-/** Whether a title names a page rather than a job: "Careers at Acme", or "Apply | Dayforce Jobs". */
+/** Whether a title names a page rather than a job: "Careers at Acme", "Apply | Dayforce Jobs" or "Contact Us - Steampunk". */
 export function isPageTitle(title: string): boolean {
   const first = plainWords(title.split("|")[0]!);
-  return /^(?:careers?|jobs?|apply(?: now)?|job details|(?:current |job )?openings?|open positions|recruitment)(?: (?:at|with) .*)?$/.test(
-    first,
+  return (
+    /^(?:careers?|jobs?|apply(?: now)?|job details|(?:current |job )?openings?|open positions|recruitment)(?: (?:at|with) .*)?$/.test(
+      first,
+    ) || leadsWithSitePage(title)
   );
+}
+
+const SITE_PAGE =
+  /^(?:contact(?: us)?|about(?: us)?|home(?: ?page)?|welcome|sign (?:in|up)|log ?(?:in|out)|login|register|privacy(?: policy| notice| statement)?|terms(?: of (?:use|service))?|cookie (?:policy|settings|preferences)|site ?map|faqs?|help|search(?: jobs| results)?|job search|(?:page )?not found|404|error|oops|access denied|forbidden|unauthori[sz]ed|(?:under )?maintenance|(?:join (?:our|the) )?talent (?:community|network)|job alerts?|careers?|jobs?|(?:all |current |open )?(?:positions|openings|vacancies))$/;
+
+/** Whether a title's leading part, before any " - " or " | ", names a site page such as "Contact Us" or "Sign In" and not a job. */
+function leadsWithSitePage(title: string): boolean {
+  return SITE_PAGE.test(plainWords(title.split(/\s[|–—·-]\s|\|/)[0]!));
+}
+
+/** The page's own title when the page is a site page such as "Contact Us - Steampunk" rather than a posting, so its title is never taken for a job; null otherwise. Callers check job markup first. */
+export function shellTitle(html: string, wanted?: string): string | null {
+  const asked = wanted && !isPageTitle(wanted) ? plainWords(wanted) : "";
+  // A page that shows the job asked for is that job's page, whatever its title says.
+  if (
+    asked &&
+    (tagged(html, "h1|h2|h3").some((h) => hasWords(plainWords(h), asked)) || hasWords(visibleText(html), asked))
+  )
+    return null;
+  const main = tagged(html, "h1")
+    .map((h) => h.trim())
+    .filter(Boolean);
+  // A heading of its own under a generic "Careers | Acme" title is a posting's page.
+  if (main.some((h) => !leadsWithSitePage(h))) return null;
+  return [...pageTitles(html), ...main].map((t) => t.trim()).find((t) => t && leadsWithSitePage(t)) ?? null;
 }
 
 const GATE =
@@ -364,8 +391,8 @@ export async function enrichPage(hit: RawHit): Promise<EnrichedFields | null> {
   const html = fullHtml.slice(0, 400_000);
   const urls = [hit.url, response.url].filter(Boolean);
   const ld = parseJobPostingJsonLd(html, urls, hit.title);
-  // A sign-in or challenge screen, or another posting's page, says nothing about the job, so its own title and name must not become the job's.
-  if (!ld && (isGatePage(html, hit.title) || movedElsewhere(urls))) return fallback(hit);
+  // A sign-in or challenge screen, a site page such as "Contact Us", or another posting's page says nothing about the job, so its own title and name must not become the job's.
+  if (!ld && (isGatePage(html, hit.title) || shellTitle(html, hit.title) || movedElsewhere(urls))) return fallback(hit);
   // Notices come from what a visitor sees, the same text that confirms a posting, so a script's unused message cannot close a live one.
   const marker = closedMarker(shownText(html).slice(0, 8000));
   if (marker) {

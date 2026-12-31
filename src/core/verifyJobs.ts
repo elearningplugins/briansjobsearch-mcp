@@ -6,7 +6,7 @@ import { currentDeadline } from "./deadline.js";
 import { filterFreshness } from "./freshness.js";
 import { isDayOnly } from "./isoDate.js";
 import { mapLimit, withRequestCount, RateLimitedError, BlockedError, TransientError } from "./http.js";
-import { filterLive } from "./liveness.js";
+import { filterLive, notPostingWarning } from "./liveness.js";
 import { jobId } from "./normalize.js";
 import { assertPublicHttpUrl, UnsafeUrlError } from "./safeUrl.js";
 import { sourceForUrl } from "./sources.js";
@@ -203,6 +203,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
   let blockedRateLimited = 0;
   let requests = 0;
   let blockedLive = new Set<string>();
+  let notPostings: Array<{ url: string; page: string }> = [];
   let livenessRateLimited = 0;
   // Postings whose platform record was read just now, which the liveness check takes as shown even when the page draws itself with script.
   const listedByPlatform = new Set<string>();
@@ -335,6 +336,7 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
     const outcome = checked.result;
     requests += checked.requests;
     blockedLive = new Set(outcome.blockedUrls);
+    notPostings = outcome.notPostings ?? [];
     livenessRateLimited = outcome.rateLimited;
     for (const dead of outcome.dead) {
       rejected.push({ url: dead.job.apply_url, reason: `not live: ${dead.reason}` });
@@ -369,6 +371,9 @@ export async function verifyJobs(input: VerifyJobsInput): Promise<VerifyJobsResu
         `${unverifiedUrls.join(", ")}. They are not confirmed dead, but their links are unconfirmed; retry later if you need certainty.`,
     );
   }
+  const returned = new Set(jobs.flatMap((job) => [job.apply_url, ...(job.alternate_urls ?? [])]));
+  const shells = notPostings.filter(({ url }) => returned.has(url));
+  if (shells.length) warnings.push(notPostingWarning(shells));
   // Counted on what is returned, since dead links and the limit can remove undated postings after the date check.
   const undatedReturned = input.drop_undated ? 0 : jobs.filter((job) => !job.posted_at).length;
   if (undatedReturned) {
