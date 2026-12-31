@@ -159,7 +159,7 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
   const sweepFilterContract = buildSweepFilterContract(normalized, sweepInputFromFindJobs(normalized));
   const sweepLine =
     `A full catalog sweep is already running server-side (sweep_id "${handle.id}"). ` +
-    "Poll sweep_results every few seconds and show jobs as they arrive — the cross-company indexes answer in seconds, the catalog takes longer.";
+    "Poll sweep_results with summary_only: true at its poll_after_seconds, and read jobs without it whenever the summary shows new ones; show them as they arrive — the cross-company indexes answer in seconds, the catalog takes longer.";
 
   // The sweep reads the catalog itself, so a manual catalog step alongside it is redundant work, and was a narrower slice than the sweep it sat beside.
   const { catalog: _manualCatalog, ...withoutCatalog } = plan;
