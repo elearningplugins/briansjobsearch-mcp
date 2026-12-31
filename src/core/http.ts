@@ -753,6 +753,20 @@ export async function withRequestCount<T>(fn: () => Promise<T>): Promise<{ resul
   return { result, requests: tally.n };
 }
 
+/** What the requests in a scope were answered with: each response's status, 429 for a refusal by the host gate, 0 for a request that failed at the network. */
+const responseLog = new AsyncLocalStorage<number[]>();
+
+/** Runs `fn` and lists how its requests were answered, so a caller can tell a board that is not there from one it was not allowed to read. */
+export async function withResponseLog<T>(fn: () => Promise<T>): Promise<{ result: T; statuses: number[] }> {
+  const statuses: number[] = [];
+  const result = await responseLog.run(statuses, fn);
+  return { result, statuses };
+}
+
+function noteAnswer(status: number): void {
+  responseLog.getStore()?.push(status);
+}
+
 function noteRequest(): void {
   for (let tally = requestTally.getStore(); tally; tally = tally.parent) tally.n++;
 }
@@ -849,6 +863,7 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
             ...(publicOnly ? { dispatcher: publicOnlyDispatcher } : {}),
           } as RequestInit);
           log.debug("fetch", { url: nextUrl, status: response.status, ms: Date.now() - started });
+          noteAnswer(response.status);
           if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get("location");
             if (!location) return handOff(response);
@@ -887,6 +902,10 @@ export async function httpFetch(url: string, options: FetchOptions = {}): Promis
       }
       throw new Error(`too many redirects: ${url}`);
     } catch (error) {
+      // A refusal by the host gate never reached the host, and a network failure never got an answer; both are recorded so a scope can tell them from a 404.
+      if (error instanceof RateLimitedError) noteAnswer(429);
+      else if (!(error instanceof TransientError) && !(error instanceof RedirectRefusedError) && !isAbortError(error))
+        noteAnswer(0);
       if (error instanceof RateLimitedError || error instanceof TransientError) throw error;
       if (error instanceof RedirectRefusedError) throw error;
       if (shutdownSignal.aborted) throw shutdownSignal.reason;

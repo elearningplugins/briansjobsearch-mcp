@@ -58,6 +58,7 @@ import {
 } from "./zoho.js";
 import { assertBoardHost } from "./safeUrl.js";
 import { oracleEmployer } from "./oracle.js";
+import { gemBoard, gemBoardName, gemPost, gemPosting, parseGemUrl } from "./gem.js";
 import type { Job, Workplace } from "./types.js";
 
 // Re-exported so the readers that already import these from here keep working.
@@ -192,6 +193,7 @@ export const BOARD_SOURCES = [
   "zoho",
   "apple",
   "dayforce",
+  "gem",
 ] as const;
 
 export type BoardSource = (typeof BOARD_SOURCES)[number];
@@ -308,6 +310,8 @@ export interface ExpandBoardsInput {
   onGap?: (warning: string) => void;
   /** Let a sweep collect refused boards and report any remaining gaps after retries. */
   onThrottled?: (board: BoardRef) => void;
+  /** Hears of each board this call did not get to look at (throttled, a failing server or network, out of time) or could not parse, so a caller can tell those from a board that is not there. */
+  onUnsettled?: (board: BoardRef, why: "throttled" | "failed" | "unread" | "unparseable") => void;
   /**
    * How stale a board's postings may be before it is fetched again.
    *
@@ -424,6 +428,8 @@ function boardRefFromUrl(url: string): BoardRef | null {
     }
     return null;
   }
+  // jobs.gem.com/<board>/<posting id>; the board's vanity path is the token its API takes.
+  if (host === "jobs.gem.com") return token ? { source: "gem", token } : null;
   if (onDomain(host, "lever.co")) {
     if (!token) return null;
     return /(^|\.)eu\.lever\.co$/.test(host) ? { source: "lever", token, region: "eu" } : { source: "lever", token };
@@ -958,6 +964,24 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
 }
 
 export { plainText };
+
+/** Gem's public job board API, Greenhouse-shaped and keyless; it names no employer, so the board page's title does. */
+async function fetchGem(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+  const posts = await gemBoard(token);
+  if (posts === "unparseable") throw new UnparseableBoardError("gem", token);
+  if (!posts) return null;
+  const company = (posts.length ? await gemBoardName(token) : "") || companyFromToken(token);
+  return posts.map((post) => gemPosting(post, company, wantText));
+}
+
+/** One Gem posting from its API, for verify_jobs to read what expand_boards reads; "gone" when the API no longer has it, null when it cannot say. */
+export async function gemPostingFromBoard(url: string): Promise<RawPosting | "gone" | null> {
+  const ref = parseGemUrl(url);
+  if (!ref) return null;
+  const post = await gemPost(ref.board, ref.id);
+  if (post === null || post === "gone") return post;
+  return gemPosting(post, (await gemBoardName(ref.board)) || companyFromToken(ref.board));
+}
 
 /**
  * Does a posting mention any of these terms, in its title or its description?
@@ -2800,6 +2824,7 @@ const FETCHERS: Record<
   jobdiva: fetchJobDiva,
   zoho: fetchZoho,
   dayforce: fetchDayforce,
+  gem: fetchGem,
   // One employer rather than a platform, and the only way to see six thousand
   // openings that publish no markup of any kind.
   apple: (_token, roles) => fetchApple(undefined, roles),
@@ -3577,6 +3602,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // of time — and it must not be reported as one either.
       if (isAbortError(error)) {
         unread.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "unread");
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // Same reasoning as the deadline case, and the same danger: a throttled
@@ -3586,6 +3612,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (error instanceof RateLimitedError) {
         throttled.add(baseKey);
         input.onThrottled?.(board);
+        input.onUnsettled?.(board, "throttled");
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // A server that failed says nothing about whether the board exists. Both
@@ -3598,6 +3625,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // get to look.
       if (error instanceof TransientError) {
         failed.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "failed");
         log.debug("board fetch failed transiently", { ...board, error: String(error) });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
@@ -3606,9 +3634,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         error instanceof RangeError || (error instanceof TypeError && !error.cause && !/fetch/i.test(error.message));
       if (error instanceof UnparseableBoardError || readerBroke) {
         unparseable.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "unparseable");
         log.warn("board answered in an unreadable format", { ...board });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
+      // A refusal is a fact about this caller, not the board, so a caller keeping a record across runs hears of it as one.
+      if (error instanceof BlockedError) input.onUnsettled?.(board, "failed");
       log.debug("board fetch failed", { ...board, error: String(error) });
       rememberUnreachable(baseKey);
       return { board, postings: [] as RawPosting[], reachable: false };

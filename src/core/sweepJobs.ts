@@ -120,6 +120,25 @@ export interface SweepLookupOptions {
 
 export type SweepLookup = { kind: "found"; view: SweepView } | { kind: "missing" } | { kind: "expired" };
 
+/** A progress check: the sweep's state and counts, with no job, warning or skipped board materialised. */
+export interface SweepSummary {
+  id: string;
+  status: SweepStatus;
+  error?: string;
+  /** Live jobs at or after the client's cursor, waiting for a detailed poll. */
+  new_jobs: number;
+  /** Changes to jobs below the cursor since the client's revision, waiting for a detailed poll; 0 when it sent no revision. */
+  changes: number;
+  /** The stream's revision now; observed only, never a checkpoint the client has received. */
+  revision: number;
+  /** Warnings raised so far, kept or not. */
+  warnings: number;
+  /** The view's meta without the filter contract, which a detailed poll carries. */
+  meta: Omit<SweepView["meta"], "filter_contract">;
+}
+
+export type SweepSummaryLookup = { kind: "found"; summary: SweepSummary } | { kind: "missing" } | { kind: "expired" };
+
 /** @deprecated Import from inMemorySweepStore — re-exported for tests. */
 export { MAX_RUNNING_SWEEPS } from "./inMemorySweepStore.js";
 
@@ -138,6 +157,11 @@ export function lookupSweep(id: string, opts: SweepLookupOptions = {}): SweepLoo
 export function getSweep(id: string, opts: SweepLookupOptions = {}): SweepView | null {
   const found = lookupSweep(id, opts);
   return found.kind === "found" ? found.view : null;
+}
+
+/** The named sweep's summary, or the most recent sweep's when no id is given. */
+export function summarizeSweep(id: string | undefined, opts: SweepLookupOptions = {}): SweepSummaryLookup {
+  return getSweepStore().summary(id, opts);
 }
 
 export function listSweeps(): SweepView[] {

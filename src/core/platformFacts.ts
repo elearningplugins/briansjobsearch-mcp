@@ -376,6 +376,19 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     notes:
       "The reader keeps only the calendar day from `DatePosted`. Anonymous feed access depends on the tenant. Pay fields can lack currency.",
   },
+  gem: {
+    label: "Gem",
+    how: "public board API",
+    endpoint: "api.gem.com/job_board/v0/<token>/job_posts/",
+    keyless: true,
+    perPosting: false,
+    date: "first_published_at",
+    precision: "time",
+    pay: null,
+    remote: "location_type",
+    notes:
+      "The API names no employer, so the reader takes it from the board page's title. A closed posting's page still answers 200, so `verify_jobs` asks the API, which answers 404.",
+  },
   apple: {
     label: "Apple",
     how: "paged careers API",
