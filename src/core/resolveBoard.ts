@@ -17,6 +17,7 @@ import { recordLearnedBoards, type BoardSighting } from "./learnedBoards.js";
 import type { CatalogRow } from "./catalog.js";
 import { relatedCompany, sameCompany } from "./boardIdentity.js";
 import { decodeEntities } from "./entities.js";
+import { GEM_API, gemBoardName } from "./gem.js";
 
 /** Finds a named company's board by probing the tokens it would have, since no platform publishes a board index. */
 
@@ -69,10 +70,13 @@ export function tokenCandidates(company: string): string[] {
 }
 
 /** Platforms that answer "does this board exist?" in one request; Zoho's answer is a page with `input#jobs`. */
-export type ProbeableSource = Extract<BoardSource, "greenhouse" | "lever" | "ashby" | "bamboohr" | "workable" | "zoho">;
+export type ProbeableSource = Extract<
+  BoardSource,
+  "greenhouse" | "lever" | "ashby" | "bamboohr" | "workable" | "zoho" | "gem"
+>;
 
 /** Every platform the resolver can ask about a token. */
-const PROBEABLE = new Set<string>(["greenhouse", "lever", "ashby", "bamboohr", "workable", "zoho"]);
+const PROBEABLE = new Set<string>(["greenhouse", "lever", "ashby", "bamboohr", "workable", "zoho", "gem"]);
 
 const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string> = {
   greenhouse: (t) => `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(t)}/jobs`,
@@ -82,6 +86,7 @@ const PROBES: Record<Exclude<ProbeableSource, "zoho">, (token: string) => string
   workable: (t) => `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(t)}?details=true`,
   // An unknown BambooHR subdomain fails in DNS rather than returning 404, and BambooHR has no board index at all.
   bamboohr: (t) => `https://${encodeURIComponent(t)}.bamboohr.com/careers/list`,
+  gem: (t) => `${GEM_API}/${encodeURIComponent(t)}/job_posts/`,
 };
 
 /** Why a board was probed: the company dataset or a contributed row lists it, or its token spells the name. */
@@ -258,6 +263,8 @@ async function boardStatedName(
       }
       case "zoho":
         return zohoStatedName(text(answer));
+      case "gem":
+        return await gemBoardName(token);
     }
   } catch (error) {
     log.debug("board name lookup failed", { source, token, error: String(error) });
@@ -278,7 +285,7 @@ export function confirmBoard(company: string, stated: string, basis: ProbeBasis)
 /** Resolves company names to boards, reporting names that resolve nowhere rather than dropping them. */
 export async function resolveBoards(
   companies: string[],
-  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "workable", "bamboohr", "zoho"],
+  sources: ProbeableSource[] = ["greenhouse", "lever", "ashby", "workable", "bamboohr", "zoho", "gem"],
   catalog: CatalogRow[] = loadCatalog(),
 ): Promise<ResolveResult> {
   const boards: ResolvedBoard[] = [];

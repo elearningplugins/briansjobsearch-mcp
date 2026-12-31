@@ -57,6 +57,7 @@ import {
 } from "./zoho.js";
 import { assertBoardHost } from "./safeUrl.js";
 import { oracleEmployer } from "./oracle.js";
+import { gemBoard, gemBoardName, gemPost, gemPosting, parseGemUrl } from "./gem.js";
 import type { Job, Workplace } from "./types.js";
 
 // Re-exported so the readers that already import these from here keep working.
@@ -191,6 +192,7 @@ export const BOARD_SOURCES = [
   "zoho",
   "apple",
   "dayforce",
+  "gem",
 ] as const;
 
 export type BoardSource = (typeof BOARD_SOURCES)[number];
@@ -423,6 +425,8 @@ function boardRefFromUrl(url: string): BoardRef | null {
     }
     return null;
   }
+  // jobs.gem.com/<board>/<posting id>; the board's vanity path is the token its API takes.
+  if (host === "jobs.gem.com") return token ? { source: "gem", token } : null;
   if (onDomain(host, "lever.co")) {
     if (!token) return null;
     return /(^|\.)eu\.lever\.co$/.test(host) ? { source: "lever", token, region: "eu" } : { source: "lever", token };
@@ -957,6 +961,24 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
 }
 
 export { plainText };
+
+/** Gem's public job board API, Greenhouse-shaped and keyless; it names no employer, so the board page's title does. */
+async function fetchGem(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+  const posts = await gemBoard(token);
+  if (posts === "unparseable") throw new UnparseableBoardError("gem", token);
+  if (!posts) return null;
+  const company = (posts.length ? await gemBoardName(token) : "") || companyFromToken(token);
+  return posts.map((post) => gemPosting(post, company, wantText));
+}
+
+/** One Gem posting from its API, for verify_jobs to read what expand_boards reads; "gone" when the API no longer has it, null when it cannot say. */
+export async function gemPostingFromBoard(url: string): Promise<RawPosting | "gone" | null> {
+  const ref = parseGemUrl(url);
+  if (!ref) return null;
+  const post = await gemPost(ref.board, ref.id);
+  if (post === null || post === "gone") return post;
+  return gemPosting(post, (await gemBoardName(ref.board)) || companyFromToken(ref.board));
+}
 
 /**
  * Does a posting mention any of these terms, in its title or its description?
@@ -2796,6 +2818,7 @@ const FETCHERS: Record<
   jobdiva: fetchJobDiva,
   zoho: fetchZoho,
   dayforce: fetchDayforce,
+  gem: fetchGem,
   // One employer rather than a platform, and the only way to see six thousand
   // openings that publish no markup of any kind.
   apple: (_token, roles) => fetchApple(undefined, roles),

@@ -551,6 +551,8 @@ export function companyFromAtsUrl(url: string): string | null {
     return segments[0] ? prettify(segments[0]) : null;
   }
   if (onDomain(host, "applytojob.com")) return prettify(host.replace(/\.applytojob\.com$/, ""));
+  // A Gem page's title is the job alone, so the board's path is the only name it carries.
+  if (host === "jobs.gem.com") return segments[0] ? prettify(segments[0]) : null;
   if (onDomain(host, "isolvedhire.com")) return prettify(host.replace(/\.isolvedhire\.com$/, ""));
   if (host.endsWith(".zohorecruit.com")) {
     const sub = host.slice(0, -".zohorecruit.com".length);
