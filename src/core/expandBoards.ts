@@ -965,6 +965,7 @@ export { plainText };
 /** Gem's public job board API, Greenhouse-shaped and keyless; it names no employer, so the board page's title does. */
 async function fetchGem(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
   const posts = await gemBoard(token);
+  if (posts === "unparseable") throw new UnparseableBoardError("gem", token);
   if (!posts) return null;
   const company = (posts.length ? await gemBoardName(token) : "") || companyFromToken(token);
   return posts.map((post) => gemPosting(post, company, wantText));

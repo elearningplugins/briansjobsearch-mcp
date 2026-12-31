@@ -2,7 +2,7 @@ import { httpFetch, httpTextPrefix } from "./http.js";
 import { decodeEntities, plainText } from "./entities.js";
 import { extractSalary } from "../enrich/salary.js";
 import { classifyWorkplace, remoteForWorkplace } from "./location.js";
-import { list, rec, text, type JsonRecord } from "./json.js";
+import { rec, text, type JsonRecord } from "./json.js";
 import { log } from "../log.js";
 import type { Workplace } from "./types.js";
 
@@ -49,14 +49,22 @@ export function gemPosting(post: JsonRecord, company: string, wantText = false) 
   };
 }
 
-/** Every open posting on a Gem board; null when the board does not answer. */
-export async function gemBoard(board: string): Promise<JsonRecord[] | null> {
+/** Every open posting on a Gem board; null when the board does not answer, "unparseable" when it answers with anything but a list of postings. */
+export async function gemBoard(board: string): Promise<JsonRecord[] | null | "unparseable"> {
   const response = await httpFetch(`${GEM_API}/${encodeURIComponent(board)}/job_posts/`, {
     timeoutMs: 20_000,
     retries: 1,
   });
   if (!response.ok) return null;
-  return list(await response.json()).filter((post): post is JsonRecord => Boolean(post) && typeof post === "object");
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return "unparseable";
+  }
+  // An error object or a maintenance page is not an empty board, which Gem states as [].
+  if (!Array.isArray(body)) return "unparseable";
+  return body.filter((post): post is JsonRecord => Boolean(post) && typeof post === "object");
 }
 
 /** One Gem posting from the API; "gone" when the API answers 404, which it does for a closed posting whose page still answers 200 with the board. */
@@ -71,18 +79,28 @@ export async function gemPost(board: string, id: string): Promise<JsonRecord | "
   return text(post.title) ? post : null;
 }
 
-const boardNames = new Map<string, Promise<string>>();
+/** How long a board's name is reused before its page is read again, since an employer can rename its board. */
+const BOARD_NAME_TTL_MS = 24 * 3_600_000;
+
+const boardNames = new Map<string, { at: number; name: Promise<string> }>();
 
 /** The employer's name from its board page's title, "Spotnana Careers"; "" when the page does not say. The API names no employer, and a posting page's title is the job's. */
 export function gemBoardName(board: string): Promise<string> {
   const key = board.toLowerCase();
-  let name = boardNames.get(key);
-  if (!name) {
-    name = readBoardName(board);
-    if (boardNames.size > 2_000) boardNames.clear();
-    boardNames.set(key, name);
+  const now = Date.now();
+  const kept = boardNames.get(key);
+  if (kept && now - kept.at < BOARD_NAME_TTL_MS) return kept.name;
+  if (boardNames.size >= 2_000) {
+    for (const [k, v] of boardNames) if (now - v.at >= BOARD_NAME_TTL_MS) boardNames.delete(k);
+    if (boardNames.size >= 2_000) boardNames.delete(boardNames.keys().next().value!);
   }
-  return name;
+  // Shared while in flight, kept only once it names someone: a failed or empty read is asked again next time.
+  const entry = { at: now, name: readBoardName(board) };
+  boardNames.set(key, entry);
+  void entry.name.then((name) => {
+    if (!name && boardNames.get(key) === entry) boardNames.delete(key);
+  });
+  return entry.name;
 }
 
 async function readBoardName(board: string): Promise<string> {

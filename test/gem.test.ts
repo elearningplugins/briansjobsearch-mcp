@@ -2,6 +2,8 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { boardFromUrl, expandBoards } from "../src/core/expandBoards.js";
+import { resetBoardCache } from "../src/core/boardCache.js";
+import { gemBoardName } from "../src/core/gem.js";
 import { verifyJobs } from "../src/core/verifyJobs.js";
 import { resolveBoards } from "../src/core/resolveBoard.js";
 import { atsToSource, careerUrl } from "../src/core/catalog.js";
@@ -63,7 +65,7 @@ const POSTING_PAGE = (title: string) =>
   `<html><head><title>${title}</title><meta property="og:title" content="${title}"></head><body><div id="root"></div></body></html>`;
 
 interface GemStub {
-  listing?: unknown[];
+  listing?: unknown;
   boardPage?: string | null;
   posts?: Record<string, unknown>;
   pages?: Record<string, { status: number; body: string }>;
@@ -88,11 +90,18 @@ function stubGem(stub: GemStub): string[] {
     if (api) {
       const [, board, id] = api;
       if (board === "unknown") return reply(404, { message: `Job board with vanity URL path ${board} not found` });
-      if (!id) return reply(200, stub.listing ?? LISTING);
+      if (!id) {
+        if (stub.listing === "not json")
+          return {
+            ...reply(200, "<html>maintenance</html>"),
+            json: async (): Promise<unknown> => JSON.parse("<html>") as unknown,
+          } as Response;
+        return reply(200, "listing" in stub ? stub.listing : LISTING);
+      }
       const found =
         stub.posts && id in stub.posts
           ? stub.posts[id]
-          : (stub.listing ?? LISTING).find((p) => (p as { id: string }).id === id);
+          : ((stub.listing ?? LISTING) as unknown[]).find((p) => (p as { id: string }).id === id);
       return found ? reply(200, found) : reply(404, { message: `Job post with ID ${id} not found` });
     }
     if (/^https:\/\/jobs\.gem\.com\/[^/]+\/?$/.test(url)) {
@@ -219,4 +228,50 @@ test("a company name finds its Gem board and takes the employer's name from the 
     resolved.boards.map(({ source, token, name }) => ({ source, token, name })),
     [{ source: "gem", token: "spotnana", name: "Spotnana" }],
   );
+});
+
+for (const [label, listing] of [
+  ["an error object", { error: "Internal error" }],
+  ["null", null],
+  ["a body that is not JSON", "not json"],
+] as const) {
+  test(`a Gem listing answered with ${label} is a board this version could not parse, not an empty one`, async () => {
+    stubGem({ listing });
+    const token = `unparsed-${label.replace(/\W+/g, "-")}`;
+    const result = await expandBoards({ boards: [{ source: "gem", token }], freshness_hours: 24 * 7 });
+    assert.deepEqual(result.jobs, []);
+    assert.ok(
+      result.warnings.some((w) => /could not parse/.test(w) && w.includes(token)),
+      result.warnings.join("\n"),
+    );
+  });
+}
+
+test("a Gem board's name that could not be read is asked again next time, not remembered as missing", async () => {
+  const token = `flaky-name-${Date.now()}`;
+  stubGem({ boardPage: null });
+  assert.equal(await gemBoardName(token), "");
+  stubGem({});
+  assert.equal(await gemBoardName(token), "Spotnana");
+});
+
+test("simultaneous lookups of one Gem board's name share a single request", async () => {
+  const token = `shared-name-${Date.now()}`;
+  const asked = stubGem({});
+  const names = await Promise.all([gemBoardName(token), gemBoardName(token), gemBoardName(token.toUpperCase())]);
+  assert.deepEqual(names, ["Spotnana", "Spotnana", "Spotnana"]);
+  assert.equal(asked.filter((url) => url.toLowerCase().endsWith(`/${token}`)).length, 1);
+});
+
+test("a remembered Gem board name is read again once it is a day old", async (t) => {
+  const token = `aged-name-${Date.now()}`;
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  stubGem({});
+  assert.equal(await gemBoardName(token), "Spotnana");
+  stubGem({ boardPage: "<html><head><title>Renamed Co Careers</title></head></html>" });
+  assert.equal(await gemBoardName(token), "Spotnana", "a fresh name is reused");
+  now += 25 * 3_600_000;
+  assert.equal(await gemBoardName(token), "Renamed Co", "a day-old one is read again");
+  resetBoardCache();
 });
