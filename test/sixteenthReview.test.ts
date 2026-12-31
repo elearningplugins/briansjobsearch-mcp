@@ -155,16 +155,17 @@ test("the catalog's country filter takes a code or an abbreviation", () => {
   }
 });
 
-test("a role's field form matches its interns and leads, not its managers", () => {
+test("a role's field form matches its interns, leads and managers, not another field's", () => {
   const roles = widenRoles(["Software Engineer"]);
   for (const title of [
     "Software Engineering Intern",
     "Software Engineering Team Lead",
     "Software Engineering Internship (Summer 2027)",
+    "Software Engineering Manager",
   ]) {
     assert.equal(titleMatches(title, roles), true, title);
   }
-  for (const title of ["Software Engineering Manager", "Engineering Manager", "Data Engineering Intern"]) {
+  for (const title of ["Data Engineering Intern", "Sales Engineering Manager", "Quality Engineering Manager"]) {
     assert.equal(titleMatches(title, roles), false, title);
   }
 });

@@ -211,7 +211,6 @@ const DIFFERENT_JOB: Array<[string, string]> = [
   ["Product Designer", "Product Manager"],
   ["QA", "Quantitative Analyst"],
   ["HR Manager", "Hotel Receptionist"],
-  ["Software Engineer", "Software Engineering Manager"],
   ["CSM", "Customer Service Representative"],
   ["Data Scientist", "Data Analyst"],
   ["Marketing Manager", "Market Manager"],
@@ -224,7 +223,6 @@ const DIFFERENT_JOB: Array<[string, string]> = [
   ["Data Scientist", "Database Scientist"],
   ["Sales Engineer", "Business Developer, Sales"],
   ["Mechanical Engineer", "Mechanical Developer"],
-  ["Data Scientist", "Data Science Manager"],
   ["Insurance Agent", "Agentic AI Engineer"],
   // Two real words one letter apart are two jobs, never a typo of each other.
   ["Sensor Engineer", "Senior Engineer"],

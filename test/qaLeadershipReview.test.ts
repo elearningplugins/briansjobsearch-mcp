@@ -134,9 +134,9 @@ test("a later page aborted by something other than the run's time limit is not b
   assert.match(read?.stoppedBy ?? "", /could not be read/);
 });
 
-test("a product manager search keeps to product manager titles, and a product leader search to product leadership", () => {
+test("a product manager search adds product leadership, and a product leader search keeps to it", () => {
   const manager = widenRoles(["Product Manager"], "broad");
-  assert.equal(manager.includes("Director of Product"), false);
+  assert.equal(manager.includes("Director of Product"), true);
   assert.equal(manager.includes("Technical Product Manager"), true);
   const director = widenRoles(["Director of Product"], "broad");
   assert.equal(director.includes("Head of Product"), true);

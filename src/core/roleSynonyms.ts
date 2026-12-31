@@ -52,7 +52,7 @@ interface SynonymGroup {
    * So breadth becomes the caller's choice rather than a property of the table.
    */
   broad?: string[];
-  /** Titles a leadership role widens to in place of `titles`, since a director of QA is not looking for QA engineer postings. */
+  /** Leadership titles every role in the group widens to; a role that leads people gets these alone, since a director of QA is not looking for QA engineer postings. */
   leaders?: string[];
   /** Leadership titles that reach outside software, emitted only at broad breadth. */
   broadLeaders?: string[];
@@ -72,12 +72,27 @@ const GROUPS: SynonymGroup[] = [
       "Software Engineer in Test",
       "Software Development Engineer in Test",
       "SDET",
+      // The same job under another head noun: a title holds every word of some role, so "QA Engineer" alone never reaches "QA Tester" or "Test Analyst".
+      "QA Lead",
+      "QA Architect",
+      "QA Tester",
+      "QA Specialist",
+      "SQA Engineer",
+      "SQA Developer",
+      "QE Engineer",
+      "Software Tester",
+      "Automation Tester",
+      "Game Tester",
+      "Test Analyst",
+      "Quality Assurance Analyst",
+      "Quality Assurance Specialist",
+      "Quality Assurance Lead",
     ],
     // Each of these is two common words, so each reaches well outside software:
     // "Test Engineer" into mechanical and hardware validation, "Quality
     // Engineer" into manufacturing QA, "Automation Engineer" into industrial
     // automation, "Release Engineer" into build and infrastructure.
-    broad: ["Quality Engineer", "Test Engineer", "Automation Engineer", "Release Engineer"],
+    broad: ["Quality Engineer", "Test Engineer", "Automation Engineer", "Release Engineer", "Test Lead"],
     leaders: [
       "QA Manager",
       "Quality Assurance Manager",
@@ -138,6 +153,19 @@ const GROUPS: SynonymGroup[] = [
       "business developer",
       "land developer",
       "real estate developer",
+      // A tester's titles hold "software engineer" and "developer" but are the quality group's, so widening a QA search twice never reaches every software title.
+      "in test",
+      "qa developer",
+      "test developer",
+    ],
+    leaders: [
+      "Software Engineering Manager",
+      "Software Development Manager",
+      "Director of Software Engineering",
+      "Head of Software Engineering",
+      "Director of Engineering",
+      "Head of Engineering",
+      "VP of Engineering",
     ],
   },
   {
@@ -149,6 +177,15 @@ const GROUPS: SynonymGroup[] = [
       "Platform Engineer",
       "Cloud Engineer",
       "Systems Engineer",
+    ],
+    leaders: [
+      "DevOps Manager",
+      "SRE Manager",
+      "Head of DevOps",
+      "Head of SRE",
+      "Head of Infrastructure",
+      "Director of Infrastructure",
+      "Director of Platform Engineering",
     ],
   },
   {
@@ -178,6 +215,15 @@ const GROUPS: SynonymGroup[] = [
       "AI Engineer",
       "Research Engineer",
     ],
+    leaders: [
+      "Head of Data",
+      "Director of Data",
+      "Data Science Manager",
+      "Head of Data Science",
+      "Director of Data Science",
+      "Head of Machine Learning",
+      "Head of AI",
+    ],
   },
   {
     // Apart from the group above, which answered an analyst search with machine learning and research engineers and never with a BI title.
@@ -195,6 +241,14 @@ const GROUPS: SynonymGroup[] = [
     triggers: ["designer", "ux", "ui", "product design"],
     excludes: ["instructional designer", "curriculum designer", "learning experience designer"],
     titles: ["Product Designer", "UX Designer", "UI Designer", "UX Researcher", "Design Lead", "Interaction Designer"],
+    leaders: [
+      "Design Manager",
+      "Head of Design",
+      "Director of Design",
+      "Head of Product Design",
+      "Director of Product Design",
+      "VP of Design",
+    ],
   },
   {
     triggers: ["support", "customer success", "solutions", "sales engineer"],
@@ -684,7 +738,6 @@ export type RoleBreadth = "near" | "broad";
 /** Words that make a role a leadership one; "lead" is left out, because a QA Lead is as often a senior engineer, and "manager" counts only where a group says so. */
 const LEADS_PEOPLE = /\b(?:director|head|vp|vice president|chief)\b/i;
 const MANAGER = /\bmanager\b/i;
-const LEAD = /\b(?:lead|leader)\b/i;
 
 /** Words that change only a job's level; director, head, VP and lead name a different job and stay. */
 const LEVEL_ONLY = new Set(SENIORITY.filter((word) => !["director", "head", "vp", "lead"].includes(word)));
@@ -733,12 +786,9 @@ export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): 
       );
     });
     if (!firing.length) continue;
-    // A group with leadership titles gives them to a role that leads people, and its other titles to every other role; a lead gets both.
+    // Every role gets its group's leadership titles, since senior candidates search with the title they hold; only a role that leads people is kept from the other titles. A caller who wants no leadership postings excludes those words.
     const leads = (role: string) => LEADS_PEOPLE.test(role) || (group.managerLeads === true && MANAGER.test(role));
-    // A lead is read both ways only where a manager leads people, as a QA Lead is as often a senior engineer as a manager.
-    const leaders = group.leaders
-      ? firing.filter((role) => leads(role) || (group.managerLeads === true && LEAD.test(role)))
-      : [];
+    const leaders = group.leaders ? firing : [];
     const contributors = group.leaders ? firing.filter((role) => !leads(role)) : firing;
     const titles = [
       ...(contributors.length ? group.titles : []),

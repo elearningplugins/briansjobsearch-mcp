@@ -2987,21 +2987,29 @@ function managesSomethingElse(title: string, role: string): boolean {
     ].map(singularWord);
   const [words, asked] = [split(title), split(role)];
   if (!asked.some((word) => MANAGES.test(word))) return false;
+  // A role word asks for its title forms too, so "director of engineer", a loose spelling, still asks for engineering.
+  const askedFor = (word: string) => asked.includes(word) || asked.some((a) => STEMS[a]?.includes(word));
   // Both sides are singular here, so "operation" is looked up as the "operations" the list holds.
   const isFunction = (word: string) => OTHER_FUNCTIONS.has(word) || OTHER_FUNCTIONS.has(`${word}s`);
-  const other = (word?: string) => word !== undefined && isFunction(word) && !asked.includes(word);
+  const other = (word?: string) => word !== undefined && isFunction(word) && !askedFor(word);
   const follows = (at: number) => asked.every((word, i) => [word, `${word}s`].includes(words[at + i] ?? ""));
   // The role written out settles it, unless it runs on into another function, as "Director of Product Marketing" does.
   if (words.some((_, at) => follows(at) && !(asked.includes("of") && other(words[at + asked.length])))) return false;
   return words.some((word, at) =>
     MANAGES.test(word)
       ? other(words[at - 1]) && words[at - 2] !== "and"
-      : asked.includes(word) &&
+      : askedFor(word) &&
         word !== "of" &&
         // "Director, Sales Engineering" heads sales engineering, not engineering; other functions are shared, so "Director of Business Operations" is still a director of operations.
         (other(words[at + 1]) || (word === "engineering" && other(words[at - 1]))),
   );
 }
+
+/** Title words that name a role word's field or work, so "QA Engineer" finds "Head of QA Engineering" and "Test Engineer" finds "AI Testing Engineer". */
+const STEMS: Record<string, string[]> = Object.assign(Object.create(null) as Record<string, string[]>, {
+  engineer: ["engineering"],
+  test: ["testing"],
+});
 
 /** Loose title match: every word of some role term appears in the title. */
 /**
@@ -3128,6 +3136,7 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const hasWord = (word: string) => {
     return (
       literally(word) ||
+      (STEMS[word]?.some((stem) => titleWordSet.has(stem)) ?? false) ||
       joinedTitleWords.has(word) ||
       shortFormsOf(word).some((short) => titleWordSet.has(short)) ||
       titleWords.some((titleWord) => typoOf(word, titleWord))
