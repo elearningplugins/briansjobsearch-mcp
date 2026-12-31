@@ -1,5 +1,5 @@
 import type { Job } from "../core/types.js";
-import type { SweepView } from "../core/sweepJobs.js";
+import type { SweepSummary, SweepView } from "../core/sweepJobs.js";
 import { errorResult, jsonByteSize, structuredResult } from "./toolResult.js";
 
 export interface SweepResultsStructuredOptions {
@@ -170,4 +170,48 @@ export function sweepResultsStructured(view: SweepView, opts: SweepResultsStruct
       : `The job at cursor ${first} alone exceeds ${limit} bytes, so this page cannot be returned. ` +
           `Raise BJS_MAX_TOOL_RESULT_BYTES to read it, or poll with since: ${first + 1} to skip that one job knowingly.`,
   );
+}
+
+/** Seconds a client should wait before its next poll: soon while work is arriving or the sweep is young, backing off toward 30 while it is quiet; none once it has ended. */
+function pollAfterSeconds(summary: SweepSummary): number | undefined {
+  if (summary.status !== "running") return undefined;
+  if (summary.new_jobs || summary.changes) return 5;
+  const elapsed = summary.meta.elapsed_ms;
+  return elapsed < 120_000 ? 5 : elapsed < 900_000 ? 15 : 30;
+}
+
+/** A progress-only sweep_results reply, valid against the same output schema: no jobs, the client's own cursor and revision handed back unchanged, so storing them costs nothing. */
+export function sweepSummaryStructured(summary: SweepSummary, held: { since?: number; since_revision?: number }) {
+  const since = Math.max(0, held.since ?? 0);
+  const poll = pollAfterSeconds(summary);
+  const waiting =
+    `${summary.new_jobs} new job(s)` + (held.since_revision === undefined ? "" : ` and ${summary.changes} change(s)`);
+  const read = `call sweep_results without summary_only, since: ${since}${held.since_revision === undefined ? "" : ` and since_revision: ${held.since_revision}`}`;
+  const next_step =
+    summary.status === "running"
+      ? `Still running (${summary.meta.boards_read} of ${summary.meta.slice_total} boards). ${waiting} waiting; ${read} to read them, or poll with summary_only again in ${poll}s.`
+      : `Ended: ${summary.status}, ${summary.meta.found} match(es). ${waiting} waiting; ${read} for them and the final notes before render_report.`;
+  const payload = {
+    id: summary.id,
+    search_id: summary.id,
+    status: summary.status,
+    ...(summary.error ? { error: summary.error } : {}),
+    jobs: [],
+    warnings: [],
+    next_cursor: since,
+    ...(held.since_revision !== undefined ? { revision: held.since_revision } : {}),
+    summary: {
+      new_jobs: summary.new_jobs,
+      changes: summary.changes,
+      revision: summary.revision,
+      warnings: summary.warnings,
+      ...(poll !== undefined ? { poll_after_seconds: poll } : {}),
+    },
+    meta: summary.meta,
+    next_step,
+  };
+  const result = structuredResult(payload);
+  // Compact text, since the whole point of a summary is a small reply.
+  if ("structuredContent" in result) result.content[0]!.text = JSON.stringify(result.structuredContent);
+  return result;
 }

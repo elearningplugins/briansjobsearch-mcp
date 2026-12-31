@@ -5,7 +5,16 @@ import { isTerminal, LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SkippedBoard } from "./skippedBoards.js";
 import { allDefaultSources } from "./sources.js";
-import type { SweepHandle, SweepLookup, SweepLookupOptions, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
+import type {
+  SweepHandle,
+  SweepLookup,
+  SweepLookupOptions,
+  SweepRunner,
+  SweepStatus,
+  SweepSummary,
+  SweepSummaryLookup,
+  SweepView,
+} from "./sweepJobs.js";
 
 /** Default 24h; sweeps expire from memory after this unless still running. */
 export const SWEEP_TTL_MS = Number(process.env.BJS_SWEEP_TTL_MS ?? 24 * 60 * 60 * 1000);
@@ -106,6 +115,46 @@ function purgeExpired(sweeps: Map<string, SweepRecord>, expired?: Set<string>, n
   }
 }
 
+/** The meta a view and a summary share, everything but the filter contract. */
+function metaOf(record: SweepRecord): SweepSummary["meta"] {
+  const { found, undated } = record.stream.counts();
+  return {
+    roles: record.input.roles,
+    ...(record.input.freshness_hours ? { freshness_hours: record.input.freshness_hours } : {}),
+    boards_read: record.boards_read,
+    slice_total: record.slice_total,
+    ...(record.status === "running" && record.phase ? { phase: record.phase } : {}),
+    found,
+    undated,
+    legs: record.legs.list(),
+    // Cross-leg duplicates, resolved rather than published.
+    superseded: record.stream.superseded,
+    duplicates: record.stream.duplicates,
+    merged: record.stream.merged,
+    revised: record.stream.revisedCount,
+    elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
+    exhaustive: Boolean(record.input.exhaustive),
+    throttled: record.throttled,
+    throttle_recovered: record.throttle_recovered,
+    ...(record.boards_partial ? { boards_partial: record.boards_partial } : {}),
+    ...(record.skipped_boards?.length ? { boards_skipped: record.skipped_boards.length } : {}),
+  };
+}
+
+function toSummary(record: SweepRecord, opts: SweepLookupOptions = {}): SweepSummary {
+  const since = Math.max(0, opts.since ?? 0);
+  return {
+    id: record.id,
+    status: record.status,
+    ...(record.error ? { error: record.error } : {}),
+    new_jobs: record.stream.countSince(since),
+    changes: opts.since_revision === undefined ? 0 : record.stream.countChangesSince(since, opts.since_revision),
+    revision: record.stream.revision,
+    warnings: record.warnings.length + record.warnings_dropped,
+    meta: metaOf(record),
+  };
+}
+
 function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
   const since = Math.max(0, opts.since ?? 0);
   const entries = record.stream.entriesSince(since);
@@ -132,28 +181,7 @@ function toView(record: SweepRecord, opts: SweepLookupOptions = {}): SweepView {
     next_cursor: record.stream.length,
     ...(record.skipped_boards ? { skipped_boards: record.skipped_boards } : {}),
     ...(record.skipped_boards_partial ? { skipped_boards_partial: true } : {}),
-    meta: {
-      roles: record.input.roles,
-      ...(record.input.freshness_hours ? { freshness_hours: record.input.freshness_hours } : {}),
-      boards_read: record.boards_read,
-      slice_total: record.slice_total,
-      ...(record.status === "running" && record.phase ? { phase: record.phase } : {}),
-      found: record.stream.jobs.length,
-      undated: record.stream.jobs.filter((job) => !job.posted_at).length,
-      // Cross-leg duplicates, resolved rather than published.
-      legs: record.legs.list(),
-      superseded: record.stream.superseded,
-      duplicates: record.stream.duplicates,
-      merged: record.stream.merged,
-      revised: record.stream.revisedCount,
-      elapsed_ms: (record.finished_at ?? Date.now()) - record.started_at,
-      exhaustive: Boolean(record.input.exhaustive),
-      throttled: record.throttled,
-      throttle_recovered: record.throttle_recovered,
-      ...(record.boards_partial ? { boards_partial: record.boards_partial } : {}),
-      ...(record.skipped_boards?.length ? { boards_skipped: record.skipped_boards.length } : {}),
-      filter_contract: record.input.filter_contract,
-    },
+    meta: { ...metaOf(record), filter_contract: record.input.filter_contract },
   };
 }
 
@@ -351,6 +379,16 @@ export class InMemorySweepStore {
     const record = this.sweeps.get(id);
     if (!record) return this.expiredIds.has(id) ? { kind: "expired" } : { kind: "missing" };
     return { kind: "found", view: toView(record, opts) };
+  }
+
+  summary(id: string | undefined, opts: SweepLookupOptions = {}): SweepSummaryLookup {
+    purgeExpired(this.sweeps, this.expiredIds);
+    let record: SweepRecord | undefined;
+    if (id) record = this.sweeps.get(id);
+    // The most recent by start, found directly rather than by building every sweep's view.
+    else for (const r of this.sweeps.values()) if (!record || r.started_at >= record.started_at) record = r;
+    if (!record) return id && this.expiredIds.has(id) ? { kind: "expired" } : { kind: "missing" };
+    return { kind: "found", summary: toSummary(record, opts) };
   }
 
   list(): SweepView[] {

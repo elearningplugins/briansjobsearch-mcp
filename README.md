@@ -413,6 +413,15 @@ the rest in one closing line, before any job is cut. When the
 status and metadata alone exceed the limit, the error says so and does not suggest skipping a
 job.
 
+To check progress without downloading jobs, pass `summary_only: true` with the same `since`
+and `since_revision`. The reply has empty `jobs` and `warnings`, and hands your own cursor and
+revision back unchanged, so storing them loses nothing. `summary` counts the `new_jobs` and
+`changes` waiting, the stream's current `revision`, and the `warnings` raised, and
+`poll_after_seconds` suggests when to look again: 5 seconds while jobs are arriving or the sweep
+is young, backing off to 30 while it is quiet. `meta` is the same as a detailed reply's, without
+`filter_contract`. Read without `summary_only` when the summary shows something waiting, and
+once more after the sweep ends.
+
 - While `status` is `"running"`, results are partial. Report `meta.boards_read` out of
   `meta.slice_total` for the catalog. Once every board has been tried, `meta.phase` says what
   is still running: retries of rate-limited boards, then the pay pass, which together can take

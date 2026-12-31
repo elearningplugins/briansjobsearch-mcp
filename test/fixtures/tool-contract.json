@@ -2088,6 +2088,9 @@
             "minimum": 0,
             "type": "integer"
           },
+          "summary_only": {
+            "type": "boolean"
+          },
           "sweep_id": {
             "type": "string"
           }
@@ -4846,6 +4849,9 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "summary_only": {
+            "type": "boolean"
           },
           "sweep_id": {
             "type": "string"

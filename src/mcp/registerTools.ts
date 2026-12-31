@@ -23,7 +23,7 @@ import { combineCareerJobs, expandCareerPage } from "../core/careerPage.js";
 import { resultLimit } from "../core/resultLimit.js";
 import { discoverBlueskyBoards } from "../core/bluesky.js";
 import { discoverHackerNewsBoards } from "../core/hackerNews.js";
-import { cancelSweep, listSweeps, lookupSweep, startSweep, type SweepView } from "../core/sweepJobs.js";
+import { cancelSweep, listSweeps, lookupSweep, startSweep, summarizeSweep, type SweepView } from "../core/sweepJobs.js";
 import type { Job } from "../core/types.js";
 import { vendorSearch } from "../core/vendorSearch.js";
 import { discoverWellfound } from "../core/wellfound.js";
@@ -46,7 +46,7 @@ import { log } from "../log.js";
 import { TOOL_ANNOTATIONS } from "./annotations.js";
 import { guarded } from "./guard.js";
 import { errorResult, maxToolResultBytes, structuredResult } from "./toolResult.js";
-import { sweepResultsStructured } from "./sweepResultsResponse.js";
+import { sweepResultsStructured, sweepSummaryStructured } from "./sweepResultsResponse.js";
 import { reconcileWithSweep } from "../core/sweepReconcile.js";
 import {
   catalogBoardsOutputSchema,
@@ -222,15 +222,15 @@ const PLAN_SEARCH_DESCRIPTION = [
 ].join("\n");
 
 const SWEEP_RESULTS_DESCRIPTION = [
-  "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` and `meta.duplicates` count postings replaced by a better copy and repeats.",
+  "Read a running or finished sweep. Pass the previous `next_cursor` as `since` to see new jobs once. `meta.superseded` and `meta.duplicates` count replaced copies and repeats.",
   "",
   "Report `boards_read` of `slice_total`, then `phase`. By platform, `meta.throttled` counts boards still rate-limited after retries and `meta.throttle_recovered` those that answered.",
   "",
   "`meta.legs` tracks each leg as pending, running, complete, capped, failed or skipped. Only complete is a full search; capped is partial, skipped is none.",
   "",
-  "`meta.filter_contract` lists the filters each leg applied (roles, freshness, country) and those left to web searches (keywords, seniority).",
+  "`meta.filter_contract` lists filters each leg applied (roles, freshness, country) and left to web searches (keywords, seniority).",
   "",
-  "Start a sweep with plan_search and full_sweep: true. Sweeps expire from memory after 24 hours (BJS_SWEEP_TTL_MS).",
+  "Start a sweep with plan_search and full_sweep: true. Sweeps expire after 24 hours (BJS_SWEEP_TTL_MS).",
 ].join("\n");
 
 const LIST_SOURCES_DESCRIPTION = [
@@ -312,7 +312,7 @@ const VENDOR_SEARCH_DESCRIPTION = [
 const DEEP_SWEEP_DESCRIPTION = [
   'Start a sweep of the whole catalog and watch it as it runs. For when the question is "find this job wherever it is" rather than "what went up today".',
   "",
-  "The full shipped catalog takes over an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Call sweep_results with that id every few seconds and print what is new: results arrive throughout, not in a lump at the end.",
+  "The full shipped catalog takes over an hour, which no tool call can hold open — so this starts the sweep and returns immediately with an id. Poll sweep_results with that id and summary_only: true, and read jobs without it when the summary shows new ones: results arrive throughout, not in a lump at the end.",
   "",
   FULL_SWEEP_NETWORK_WARNING,
   "",
@@ -602,7 +602,7 @@ export const SERVER_INSTRUCTIONS = [
   "",
   "  plan_search -> run the searches yourself -> expand_boards -> verify_jobs -> render_report",
   "",
-  "**A full catalog sweep is the user's call.** When they ask for a full sweep, or for every job or as many as possible, call plan_search with full_sweep: true straight away and tell them how long it will take. Otherwise start with the plan, its searches and its `catalog` step, which take minutes, and when that is not enough, offer a full sweep and start it if they agree. Poll sweep_results every few seconds — the cross-company indexes answer in seconds, the catalog can take over an hour — and call cancel_sweep when the user has what they need.",
+  "**A full catalog sweep is the user's call.** When they ask for a full sweep, or for every job or as many as possible, call plan_search with full_sweep: true straight away and tell them how long it will take. Otherwise start with the plan, its searches and its `catalog` step, which take minutes, and when that is not enough, offer a full sweep and start it if they agree. Poll sweep_results with summary_only: true at its poll_after_seconds, and read jobs without it when it shows new ones — the cross-company indexes answer in seconds, the catalog can take over an hour — and call cancel_sweep when the user has what they need.",
   "",
   FULL_SWEEP_NETWORK_WARNING,
   "",
@@ -1450,7 +1450,7 @@ export function registerTools(server: McpServer): void {
             sweep_id: handle.id,
             status: handle.status,
             next_step:
-              `Call sweep_results with sweep_id "${handle.id}" every few seconds and show the user each job as it arrives, along with how far the sweep has read. ` +
+              `Poll sweep_results with sweep_id "${handle.id}" and summary_only: true, reading jobs without it when the summary shows new ones, and show the user each job as it arrives, along with how far the sweep has read. ` +
               "It reads the two cross-company indexes first, so the first results should appear within seconds; the catalog takes far longer.",
           };
         },
@@ -1498,9 +1498,27 @@ export function registerTools(server: McpServer): void {
           .describe(
             "Your last `revision`. Returns `revised` jobs (replace at `revised_cursors`) and `retired` slots (drop).",
           ),
+        summary_only: z
+          .boolean()
+          .optional()
+          .describe("Counts and progress only, no jobs; returns your since and since_revision unchanged."),
       }),
     },
-    async ({ sweep_id, since, since_revision }) => {
+    async ({ sweep_id, since, since_revision, summary_only }) => {
+      if (summary_only) {
+        const found = summarizeSweep(sweep_id, { since, since_revision });
+        if (found.kind === "expired") {
+          return errorResult(`Sweep "${sweep_id}" has expired. Start a new one with plan_search and full_sweep: true.`);
+        }
+        if (found.kind === "missing") {
+          return errorResult(
+            sweep_id
+              ? `No sweep with id "${sweep_id}" in this session. Start one with plan_search and full_sweep: true.`
+              : "No sweep has been started in this session. Start one with plan_search and full_sweep: true.",
+          );
+        }
+        return sweepSummaryStructured(found.summary, { since, since_revision });
+      }
       if (sweep_id) {
         const lookup = lookupSweep(sweep_id, { since, since_revision });
         if (lookup.kind === "expired") {

@@ -2,7 +2,15 @@ import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { Job } from "./types.js";
 import type { SweepFilterContract } from "./sweepFilterContract.js";
 import { InMemorySweepStore } from "./inMemorySweepStore.js";
-import type { SweepHandle, SweepLookup, SweepLookupOptions, SweepRunner, SweepStatus, SweepView } from "./sweepJobs.js";
+import type {
+  SweepHandle,
+  SweepLookup,
+  SweepLookupOptions,
+  SweepRunner,
+  SweepStatus,
+  SweepSummaryLookup,
+  SweepView,
+} from "./sweepJobs.js";
 
 /**
  * Persistence boundary for long-running catalog sweeps.
@@ -14,6 +22,8 @@ export interface SweepStore {
   findEquivalentRunning(input: CatalogSweepInput): SweepHandle | null;
   start(input: CatalogSweepInput, run: SweepRunner): SweepHandle;
   lookup(id: string, opts?: SweepLookupOptions): SweepLookup;
+  /** A progress check on the named sweep, or the most recent one, that builds no job list. */
+  summary(id: string | undefined, opts?: SweepLookupOptions): SweepSummaryLookup;
   list(): SweepView[];
   /** Stops one running sweep; what it found so far stays readable. */
   cancel(id: string): "cancelled" | "not_running" | "missing";
