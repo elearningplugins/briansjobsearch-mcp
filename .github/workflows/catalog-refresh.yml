@@ -18,8 +18,8 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    # Common Crawl publishes about monthly, and the run that reads a new crawl spends up to 25 minutes checking its boards answer; learning GoHire addresses adds up to 10.
-    timeout-minutes: 50
+    # Common Crawl publishes about monthly, and the run that reads a new crawl spends up to 25 minutes checking its boards answer; learning GoHire addresses and checking open-jobs' boards add up to 10 each.
+    timeout-minutes: 60
     env:
       JOBSEEK: https://raw.githubusercontent.com/colophon-group/jobseek/main/apps/crawler/data
     steps:
@@ -61,6 +61,8 @@ jobs:
           --common-crawl latest
           --common-crawl-budget 25
           --gohire-addresses 10
+          --open-jobs
+          --open-jobs-budget 10
           --state-dir "$RUNNER_TEMP/refresh-state"
           --report "$RUNNER_TEMP/boards-report.md"
           --report-title "$RUNNER_TEMP/boards-report-title.txt"

@@ -238,13 +238,15 @@ test("an unfinished crawl in the repository's old checkpoint folder is resumed f
 test("throttling, refusals and failing servers are retried later, never recorded as not answering, and a board that never answers stops holding the crawl open", async () => {
   const progressDir = tempDir("bjs-state-");
   const found = new Map<string, BoardRef>([
-    ["lever:throttled", { source: "lever", token: "throttled" }],
+    // On a platform of its own, since a 429 leaves the rest of its platform for a later run.
+    ["ashby:throttled", { source: "ashby", token: "throttled" }],
     ["lever:refused", { source: "lever", token: "refused" }],
     ["lever:failing", { source: "lever", token: "failing" }],
     ["lever:gone", { source: "lever", token: "gone" }],
   ]);
   const check = async (ref: BoardRef) => {
-    if (ref.token === "throttled") throw new RateLimitedError("https://api.lever.co/v0/postings/throttled");
+    if (ref.token === "throttled")
+      throw new RateLimitedError("https://api.ashbyhq.com/posting-api/job-board/throttled");
     if (ref.token === "refused") throw new BlockedError("https://api.lever.co/v0/postings/refused", 403);
     if (ref.token === "failing") throw new TransientError("https://api.lever.co/v0/postings/failing", 503);
     return { live: false };
@@ -272,7 +274,7 @@ test("throttling, refusals and failing servers are retried later, never recorded
   assert.equal(runs[0]!.finished, false);
   assert.equal(runs.at(-1)!.gaveUp, 3);
   assert.equal(runs.at(-1)!.finished, true);
-  assert.deepEqual(saved.gave_up, ["lever:failing", "lever:refused", "lever:throttled"]);
+  assert.deepEqual(saved.gave_up, ["ashby:throttled", "lever:failing", "lever:refused"]);
 });
 
 test("a probe answered 403 is a refusal to retry, not a board that does not exist", async () => {
