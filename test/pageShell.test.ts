@@ -2,7 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { isPageTitle, shellTitle } from "../src/enrich/page.js";
-import { checkLiveness } from "../src/core/liveness.js";
+import { checkLiveness, notPostingWarning } from "../src/core/liveness.js";
 import { verifyJobs } from "../src/core/verifyJobs.js";
 import { urlOf } from "./helpers/urlOf.js";
 
@@ -102,7 +102,7 @@ test("verify_jobs returns a Contact Us page as unconfirmed, keeps the search's t
   assert.equal(job!.title, "QA Engineer");
   assert.notEqual(job!.company, "Contact Us");
   assert.ok(
-    result.warnings.some((w) => w.includes("Contact Us - Steampunk") && w.includes(ICIMS)),
+    result.warnings.includes(notPostingWarning([{ url: ICIMS, page: "Contact Us - Steampunk" }])),
     result.warnings.join("\n"),
   );
 });
