@@ -24,6 +24,7 @@ import { BlockedError, RateLimitedError, TransientError } from "../src/core/http
 import { renderCatalogChange } from "../src/core/catalogReport.js";
 import type { BoardRef } from "../src/core/expandBoards.js";
 import { urlOf } from "./helpers/urlOf.js";
+import { stubEmbraceZoho } from "./helpers/zohoEmbraceStub.js";
 
 // Issue #278: each refresh restarted GoHire at the first bare code and Common Crawl at the newest crawl, so a run re-asked what the last one asked and a release published between runs was skipped.
 
@@ -373,4 +374,93 @@ test("the refresh report states each resumable step's progress", () => {
     report.body,
     /\*\*Progress:\*\* GoHire: 12 address\(es\) learned; 40 request\(s\): 30 first checks, 10 retries/,
   );
+});
+
+/** Every request answers with this status and body, or fails at the network when status is 0. */
+function answerAll(status: number, body = "") {
+  globalThis.fetch = (async () => {
+    if (status === 0) throw new TypeError("fetch failed");
+    return new Response(body, { status, headers: { "content-type": "text/html" } });
+  }) as typeof fetch;
+}
+
+for (const source of ["zoho", "teamtailor", "personio"] as const) {
+  test(`a ${source} board whose reader is answered 403 is retried, not recorded as not answering`, async () => {
+    answerAll(403);
+    await assert.rejects(boardLiveness({ source, token: `refused${source}` }));
+  });
+}
+
+test("a reader whose requests fail at the network is retried, not recorded as not answering", async () => {
+  answerAll(0);
+  await assert.rejects(boardLiveness({ source: "teamtailor", token: "unreachablenet" }));
+});
+
+test("a probe answered with a maintenance page instead of JSON is retried, not recorded as not answering", async () => {
+  answerAll(200, "<html><body>We'll be right back</body></html>");
+  await assert.rejects(boardLiveness({ source: "ashby", token: "maintenance" }));
+});
+
+test("a 404 from a reader or a probe is still a board that is not there", async () => {
+  answerAll(404);
+  assert.deepEqual(await boardLiveness({ source: "teamtailor", token: "gonetailor" }), {
+    live: false,
+    name: undefined,
+  });
+  assert.deepEqual(await boardLiveness({ source: "ashby", token: "goneashby" }), { live: false, name: undefined });
+});
+
+test("a board refused on one run and answering on the next is added then, and the crawl is credited only then", async () => {
+  const progressDir = tempDir("bjs-crawl-");
+  const found = new Map<string, BoardRef>([
+    ["zoho:embracesoftwareinc", { source: "zoho", token: "embracesoftwareinc" }],
+  ]);
+  const run = () =>
+    advanceCrawl({ crawl: "CC-MAIN-2026-43", found, known: new Set(), progressDir, budgetMs: 30_000, gapMs: 0 });
+  answerAll(403);
+  const refused = await run();
+  assert.equal(refused.dead, 0, "a refusal is not a board that is gone");
+  assert.equal(refused.finished, false, "and the crawl is not credited while it is outstanding");
+  stubEmbraceZoho();
+  const answered = await run();
+  assert.equal(answered.rows.length, 1, "the next run reads it");
+  assert.equal(answered.finished, true);
+});
+
+test("a cached board list missing its boards, or holding a malformed one, is rebuilt; an empty list is a real answer", async () => {
+  const dir = tempDir("bjs-state-");
+  const path = join(dir, "CC-MAIN-2026-43.boards.json");
+  let reads = 0;
+  const read = async () => {
+    reads++;
+    return new Map<string, BoardRef>([["lever:acme", { source: "lever", token: "acme" }]]);
+  };
+  await cachedCrawlBoards("CC-MAIN-2026-43", dir, read);
+  const { extractor } = JSON.parse(readFileSync(path, "utf8")) as { extractor: number };
+  const write = (boards?: unknown) =>
+    writeFileSync(
+      path,
+      JSON.stringify({ crawl: "CC-MAIN-2026-43", extractor, ...(boards === undefined ? {} : { boards }) }),
+    );
+  for (const broken of [
+    undefined,
+    "lever:acme",
+    [["lever"]],
+    [
+      ["lever", "acme"],
+      ["nowhere", "acme"],
+    ],
+    [["lever", ""]],
+    [{ source: "lever", token: "acme" }],
+  ]) {
+    write(broken);
+    const again = await cachedCrawlBoards("CC-MAIN-2026-43", dir, read);
+    assert.equal(again.fromCache, false, `rebuilt from ${JSON.stringify(broken)}`);
+    assert.equal(again.boards.size, 1);
+  }
+  write([]);
+  const empty = await cachedCrawlBoards("CC-MAIN-2026-43", dir, read);
+  assert.equal(empty.fromCache, true, "an empty list is a crawl that named no boards");
+  assert.equal(empty.boards.size, 0);
+  assert.equal(reads, 7);
 });

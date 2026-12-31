@@ -4,9 +4,9 @@ import { gunzipSync } from "node:zlib";
 import { log } from "../log.js";
 import { boardKey, normalizeToken } from "./catalog.js";
 import type { CatalogRow } from "./catalog.js";
-import { boardFromUrl, companyFromToken, expandBoards } from "./expandBoards.js";
+import { BOARD_SOURCES, boardFromUrl, companyFromToken, expandBoards } from "./expandBoards.js";
 import type { BoardRef, BoardSource } from "./expandBoards.js";
-import { BlockedError, httpFetch } from "./http.js";
+import { BlockedError, httpFetch, TransientError, withResponseLog } from "./http.js";
 import { isExcludedBoard } from "./sources.js";
 import { list, rec, text } from "./json.js";
 import { sleep } from "./pacer.js";
@@ -182,7 +182,8 @@ async function getJson(url: string, init: { method?: string; body?: string } = {
   try {
     return (await response.json()) as unknown;
   } catch {
-    return null;
+    // A 200 that is not JSON is a maintenance page or a broken read, which says nothing about whether the board exists.
+    throw new TransientError(url, response.status);
   }
 }
 
@@ -248,17 +249,19 @@ const PROBES: Partial<Record<BoardSource, (token: string) => Promise<Liveness>>>
 /** Every other platform goes through its own reader, asked for a week so date-paginated readers stop early. */
 async function readerLiveness(ref: BoardRef): Promise<Liveness> {
   let unsettled: string | undefined;
-  const result = await expandBoards({
-    onUnsettled: (_board, why) => {
-      unsettled = why;
-    },
-    boards: [ref],
-    freshness_hours: 24 * 7,
-    limit: 10,
-    include_undated: true,
-    defer_salary: true,
-    widen_roles: false,
-  });
+  const { result, statuses } = await withResponseLog(() =>
+    expandBoards({
+      onUnsettled: (_board, why) => {
+        unsettled = why;
+      },
+      boards: [ref],
+      freshness_hours: 24 * 7,
+      limit: 10,
+      include_undated: true,
+      defer_salary: true,
+      widen_roles: false,
+    }),
+  );
   const names = new Set(result.jobs.map((j) => j.company.trim()).filter(Boolean));
   // Only a name every returned posting agrees on is the board's own; on a multi-brand board the first may name a subsidiary.
   const only = names.size === 1 ? [...names][0]! : "";
@@ -266,6 +269,11 @@ async function readerLiveness(ref: BoardRef): Promise<Liveness> {
   // A board the reader could not parse is a gap in the reader; one it did not get to look at says nothing yet. Neither is a board that is not there.
   if (!live && unsettled === "unparseable") throw new UnsupportedBoardError(ref);
   if (!live && unsettled) throw new Error(`${ref.source}:${ref.token} was not read (${unsettled})`);
+  // Many readers turn any non-200 into "no board", so what the host actually answered decides: a refusal or a failure is asked again, and only a clean answer counts as not there.
+  if (!live && statuses.some((s) => s === 401 || s === 403 || s === 429))
+    throw new BlockedError(`${ref.source}:${ref.token}`, 403);
+  if (!live && statuses.some((s) => s === 0 || s >= 500))
+    throw new Error(`${ref.source}:${ref.token} was not read (failed)`);
   return { live, name: only || undefined };
 }
 
@@ -592,6 +600,24 @@ export async function advanceCrawl(opts: {
 /** Bump when the prefixes or the URL-to-board rules change, so a cached list is rebuilt from the index. */
 const CRAWL_EXTRACTOR_VERSION = 1;
 
+const KNOWN_SOURCES = new Set<string>(BOARD_SOURCES);
+
+/** Whether a cached board list is an array of [source, token] pairs naming platforms this build reads. */
+function validPairs(value: unknown): value is Array<[string, string]> {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (pair) =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        typeof pair[0] === "string" &&
+        typeof pair[1] === "string" &&
+        KNOWN_SOURCES.has(pair[0]) &&
+        pair[1].trim() !== "",
+    )
+  );
+}
+
 /** A crawl's boards from the cache an earlier run saved, else read from the index and cached; exclusions are rechecked and boards deduped as the list dedupes either way. */
 export async function cachedCrawlBoards(
   crawl: string,
@@ -602,11 +628,9 @@ export async function cachedCrawlBoards(
   let pairs: Array<[string, string]> | null = null;
   try {
     const raw = rec(JSON.parse(readFileSync(path, "utf8")));
-    if (text(raw.crawl) === crawl && raw.extractor === CRAWL_EXTRACTOR_VERSION) {
-      pairs = list(raw.boards)
-        .map((pair) => list(pair).map(text))
-        .filter((pair): pair is [string, string] => pair.length === 2 && Boolean(pair[0] && pair[1]));
-    }
+    // Trusted whole or not at all: one malformed pair means the file is damaged, and a shortened list would credit a crawl whose boards were never checked.
+    if (text(raw.crawl) === crawl && raw.extractor === CRAWL_EXTRACTOR_VERSION && validPairs(raw.boards))
+      pairs = raw.boards;
   } catch {
     // No cache, or an unreadable one: the index is read again.
   }
