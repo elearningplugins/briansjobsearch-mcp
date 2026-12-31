@@ -153,6 +153,7 @@ const ATS_TO_SOURCE: Record<string, BoardSource> = {
   jobdiva: "jobdiva",
   zoho: "zoho",
   dayforce: "dayforce",
+  gem: "gem",
 };
 
 /** Maps a dataset ATS label to a board source, or null when we cannot expand it. */
@@ -190,6 +191,7 @@ const CAREER_URL: Record<BoardSource, (token: string) => string> = {
   teamtailor: (t) => `https://${t}.teamtailor.com/jobs`,
   recruitee: (t) => `https://${t}.recruitee.com/`,
   workable: (t) => `https://apply.workable.com/${t}/`,
+  gem: (t) => `https://jobs.gem.com/${t}`,
   jobdiva: (t) => `https://${t.split(":")[0]}.jobdiva.com/`,
   // One board, and its token is decorative.
   apple: () => "https://jobs.apple.com/en-us/search",
