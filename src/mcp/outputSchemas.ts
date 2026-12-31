@@ -428,6 +428,7 @@ export const sweepResultsOutputSchema = {
   revised_cursors: z.array(z.number()).optional(),
   retired: z.array(z.number()).optional(),
   meta: open(sweepViewMetaShape),
+  // A summary_only poll adds `summary` (new_jobs, changes, revision, warnings, poll_after_seconds); the open schema passes it without a declaration, which kept the listing inside its budget.
   next_step: z.string(),
 };
 

@@ -22,6 +22,8 @@ export interface CatalogChange {
   renamed?: ReadonlyArray<{ row: CatalogRow; from: string }>;
   /** GoHire boards now stored under the address their code redirected to: the same boards, read in one request instead of two. */
   readdressed?: number;
+  /** What the refresh's resumable steps did this run: checks, retries, backlog, budget stops and source failures. */
+  progress?: readonly string[];
   /** Offered boards the structural gate refused. */
   rejected?: ReadonlyArray<{ row: CatalogRow; reason: string }>;
   /** Offered boards dropped because they are excluded for everyone. */
@@ -168,6 +170,7 @@ function changeBody(change: CatalogChange, listed: number, withJson: boolean): s
       `- **GoHire addresses:** ${count(change.readdressed)} board(s) now stored under the address their code redirected to, so each is read in one request instead of two. Same boards, so they are not counted as added or removed.`,
     );
   }
+  for (const line of change.progress ?? []) lines.push(`- **Progress:** ${line}`);
   const attribution = attributionLine(change.attribution);
   if (attribution) lines.push(`- **Attribution:** ${attribution}`);
   if (change.bytes) {

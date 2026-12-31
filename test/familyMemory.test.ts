@@ -8,6 +8,7 @@ import { rec } from "../src/core/json.js";
 
 import {
   FAMILY_MEMORY_MAX,
+  FAMILY_MEMORY_MAX_AGE_DAYS,
   boardsForFamily,
   orderByFamily,
   recordFamilyMatches,
@@ -15,8 +16,10 @@ import {
 } from "../src/core/familyMemory.js";
 import type { BoardRef } from "../src/core/expandBoards.js";
 
-const T1 = Date.parse("2026-08-01T00:00:00Z");
-const T2 = Date.parse("2026-08-26T00:00:00Z");
+const DAY = 86_400_000;
+// Relative to today, because a record older than FAMILY_MEMORY_MAX_AGE_DAYS no longer orders anything.
+const T1 = Date.now() - 30 * DAY;
+const T2 = Date.now() - 5 * DAY;
 
 function fresh() {
   const path = join(tempDir("bjs-family-"), "matched.jsonl");
@@ -126,6 +129,68 @@ test("the memory is bounded, dropping what matched longest ago", () => {
   assert.ok(known.size <= FAMILY_MEMORY_MAX);
   assert.equal(known.has("ashby:t0"), false, "the stalest goes first");
   assert.equal(known.has(`ashby:t${FAMILY_MEMORY_MAX + 19}`), true);
+});
+
+test("a board not matched within a quarter is no longer read first", () => {
+  const path = fresh();
+  const now = Date.now();
+  recordFamilyMatches([{ source: "ashby", token: "old" }], "qa", {
+    path,
+    now: now - (FAMILY_MEMORY_MAX_AGE_DAYS + 1) * DAY,
+  });
+  recordFamilyMatches([{ source: "ashby", token: "recent" }], "qa", { path, now: now - 10 * DAY });
+  assert.deepEqual([...boardsForFamily("qa", { path, now })], ["ashby:recent"]);
+  const slice: BoardRef[] = ["a", "old", "recent"].map((token) => ({ source: "ashby", token }));
+  assert.deepEqual(
+    orderByFamily(slice, "qa", { path, now }).map((b) => b.token),
+    ["recent", "a", "old"],
+  );
+});
+
+test("a board that keeps matching is kept, though it was first matched long ago", () => {
+  const path = fresh();
+  const now = Date.now();
+  recordFamilyMatches([{ source: "ashby", token: "steady" }], "qa", { path, now: now - 200 * DAY });
+  recordFamilyMatches([{ source: "ashby", token: "steady" }], "qa", { path, now: now - 120 * DAY });
+  recordFamilyMatches([{ source: "ashby", token: "steady" }], "qa", { path, now: now - 40 * DAY });
+  // A new process reads only what reached the file.
+  resetFamilyMemory();
+  assert.deepEqual([...boardsForFamily("qa", { path, now })], ["ashby:steady"]);
+});
+
+test("a board matched every ten days survives a restart, though each match came soon after the last", () => {
+  const path = fresh();
+  const now = Date.now();
+  // Each match is under the refresh age after the one before, but more than that after the last one written.
+  for (let day = 100; day >= 0; day -= 10)
+    recordFamilyMatches([{ source: "ashby", token: "regular" }], "qa", { path, now: now - day * DAY });
+  resetFamilyMemory();
+  assert.deepEqual([...boardsForFamily("qa", { path, now })], ["ashby:regular"]);
+  const written = readFileSync(path, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => Date.parse(String(rec(JSON.parse(line)).last_matched)));
+  assert.ok(now - Math.max(...written) < 30 * DAY, "the file holds a match from the last month");
+  assert.ok(written.length <= 5, `a write about once a month, not one per match: ${written.length}`);
+});
+
+test("records past the window are dropped from the file when it is next rewritten", () => {
+  const path = fresh();
+  const now = Date.now();
+  const old = new Date(now - (FAMILY_MEMORY_MAX_AGE_DAYS + 30) * DAY).toISOString();
+  writeFileSync(
+    path,
+    [
+      JSON.stringify({ source: "ashby", token: "gone", family: "qa", last_matched: old }),
+      JSON.stringify({ source: "ashby", token: "undated", family: "qa", last_matched: "" }),
+    ].join("\n") + "\n",
+  );
+  recordFamilyMatches([{ source: "ashby", token: "new" }], "qa", { path, now });
+  const tokens = readFileSync(path, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => rec(JSON.parse(line)).token);
+  assert.deepEqual(tokens, ["new"]);
 });
 
 test("an unwritable path costs a caller nothing", () => {

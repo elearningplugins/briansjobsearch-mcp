@@ -35,6 +35,20 @@ import type { BoardRef } from "./expandBoards.js";
 /** Boards kept per family. Beyond this the stalest is dropped. */
 export const FAMILY_MEMORY_MAX = 5_000;
 
+/** A board not matched within this many days (a quarter) no longer orders a sweep, and is dropped when the file is next rewritten. */
+export const FAMILY_MEMORY_MAX_AGE_DAYS = 91;
+
+/** A known board's date is written again once it is this old, so a board that keeps matching never ages out. */
+const REFRESH_AFTER_DAYS = 30;
+
+const DAY_MS = 86_400_000;
+
+/** Whether a record matched within the window; an unreadable date is treated as stale. */
+function current(record: FamilyRecord, now: number): boolean {
+  const at = Date.parse(record.last_matched);
+  return Number.isFinite(at) && now - at <= FAMILY_MEMORY_MAX_AGE_DAYS * DAY_MS;
+}
+
 interface FamilyRecord {
   source: string;
   token: string;
@@ -43,6 +57,22 @@ interface FamilyRecord {
 }
 
 const indexes = new Map<string, Map<string, FamilyRecord>>();
+/** Lines each file held when loaded plus those appended since, so a file of refreshed duplicates is compacted. */
+const lineCounts = new Map<string, number>();
+/** When each record's date last reached the file, per file; the in-memory date moves on every match, so it cannot say when a write is due. */
+const persistedAt = new Map<string, Map<string, number>>();
+
+function persisted(path: string): Map<string, number> {
+  let map = persistedAt.get(path);
+  if (!map) persistedAt.set(path, (map = new Map<string, number>()));
+  return map;
+}
+
+/** Records the dates these records now have on disk. */
+function notePersisted(path: string, records: Iterable<FamilyRecord>): void {
+  const map = persisted(path);
+  for (const record of records) map.set(key(record), Date.parse(record.last_matched));
+}
 
 function memoryPath(): string {
   const configured = process.env.BJS_FAMILY_MEMORY;
@@ -70,6 +100,8 @@ function load(path: string): Map<string, FamilyRecord> {
   }
   const index = parseRecords(text);
   indexes.set(path, index);
+  lineCounts.set(path, text.split("\n").filter((line) => line.trim()).length);
+  notePersisted(path, index.values());
   return index;
 }
 
@@ -96,9 +128,10 @@ function parseRecords(text: string): Map<string, FamilyRecord> {
   return index;
 }
 
-function prune(index: Map<string, FamilyRecord>): FamilyRecord[] {
+function prune(index: Map<string, FamilyRecord>, now: number): FamilyRecord[] {
   const byFamily = new Map<string, FamilyRecord[]>();
   for (const record of index.values()) {
+    if (!current(record, now)) continue;
     const list = byFamily.get(record.family) ?? [];
     list.push(record);
     byFamily.set(record.family, list);
@@ -125,7 +158,8 @@ export function recordFamilyMatches(
   if (!family || !boards.length) return;
   if (!opts.path && !enabled()) return;
   const path = opts.path ?? memoryPath();
-  const stamp = new Date(opts.now ?? Date.now()).toISOString();
+  const now = opts.now ?? Date.now();
+  const stamp = new Date(now).toISOString();
 
   try {
     const index = load(path);
@@ -135,18 +169,26 @@ export function recordFamilyMatches(
       const record: FamilyRecord = { source: board.source, token: board.token, family, last_matched: stamp };
       const k = key(record);
       const known = index.get(k);
+      // A newer match a parallel run already recorded is kept.
+      if (known && Date.parse(known.last_matched) >= now) continue;
       index.set(k, record);
-      // Already known: worth refreshing in memory, not worth a disk write.
-      if (!known) added.push(record);
+      // Written recently: worth refreshing in memory, not worth a disk write; written long enough ago to age out, written again.
+      const age = now - (persisted(path).get(k) ?? -Infinity);
+      if (!known || !(age < REFRESH_AFTER_DAYS * DAY_MS)) added.push(record);
     }
     if (!added.length) return;
 
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // Appended first, so a compaction below starts from a file that already holds this process's additions.
     appendUnderLock(path, added.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    notePersisted(path, added);
+    const lines = (lineCounts.get(path) ?? 0) + added.length;
+    lineCounts.set(path, lines);
     const perFamily =
       index.size > FAMILY_MEMORY_MAX ? [...index.values()].filter((r) => r.family === family).length : index.size;
-    if (perFamily > FAMILY_MEMORY_MAX) {
+    // Rewritten when a family is over its cap, when records have aged out, or when refreshed dates have doubled the file.
+    const aged = [...index.values()].some((r) => !current(r, now));
+    if (perFamily > FAMILY_MEMORY_MAX || aged || lines > 2 * index.size + 100) {
       // Rebuilt from the file as it is now, so matches another session appended since this one loaded it are kept.
       compactUnderLock(path, (onDisk) => {
         const merged = parseRecords(onDisk);
@@ -155,9 +197,12 @@ export function recordFamilyMatches(
           if (!disk || Date.parse(record.last_matched || "0") > Date.parse(disk.last_matched || "0"))
             merged.set(k, record);
         }
-        const kept = prune(merged);
+        const kept = prune(merged, now);
         index.clear();
         for (const record of kept) index.set(key(record), record);
+        lineCounts.set(path, kept.length);
+        persisted(path).clear();
+        notePersisted(path, kept);
         return kept.map((r) => JSON.stringify(r)).join("\n") + "\n";
       });
     }
@@ -169,13 +214,15 @@ export function recordFamilyMatches(
 }
 
 /** The boards known to have carried this family, as `source:token` keys. */
-export function boardsForFamily(family: string | null, opts: { path?: string } = {}): Set<string> {
+export function boardsForFamily(family: string | null, opts: { path?: string; now?: number } = {}): Set<string> {
   if (!family) return new Set();
   if (!opts.path && !enabled()) return new Set();
   const index = load(opts.path ?? memoryPath());
+  const now = opts.now ?? Date.now();
   const out = new Set<string>();
   for (const record of index.values()) {
-    if (record.family === family) out.add(`${record.source}:${record.token}`);
+    // Only boards matched within the window, so stale entries cannot dilute the boards read first.
+    if (record.family === family && current(record, now)) out.add(`${record.source}:${record.token}`);
   }
   return out;
 }
@@ -187,7 +234,11 @@ export function boardsForFamily(family: string | null, opts: { path?: string } =
  * this has never seen carry a QA role is exactly where an unseen QA role would
  * be. All this buys is finding some of them sooner.
  */
-export function orderByFamily(boards: BoardRef[], family: string | null, opts: { path?: string } = {}): BoardRef[] {
+export function orderByFamily(
+  boards: BoardRef[],
+  family: string | null,
+  opts: { path?: string; now?: number } = {},
+): BoardRef[] {
   return orderByKnown(boards, boardsForFamily(family, opts));
 }
 
@@ -210,4 +261,6 @@ export function orderByKnown(boards: BoardRef[], known: Set<string>): BoardRef[]
 /** Test seam. */
 export function resetFamilyMemory(): void {
   indexes.clear();
+  lineCounts.clear();
+  persistedAt.clear();
 }

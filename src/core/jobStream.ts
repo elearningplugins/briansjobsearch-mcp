@@ -116,6 +116,33 @@ export class JobStream {
     };
   }
 
+  /** How many jobs entriesSince would return, counted without building them. */
+  countSince(cursor: number): number {
+    let count = 0;
+    for (let at = Math.max(0, cursor); at < this.slots.length; at++) if (this.slots[at]) count++;
+    return count;
+  }
+
+  /** How many changes revisionsSince would return, counted without building them. */
+  countChangesSince(cursor: number, sinceRevision: number): number {
+    let count = 0;
+    for (const [index, at] of this.changedAt) if (index < cursor && at > sinceRevision && this.slots[index]) count++;
+    for (const [index, at] of this.retiredAt) if (index < cursor && at > sinceRevision) count++;
+    return count;
+  }
+
+  /** Live jobs, and how many of them carry no posting date, without copying the list. */
+  counts(): { found: number; undated: number } {
+    let found = 0;
+    let undated = 0;
+    for (const job of this.slots) {
+      if (!job) continue;
+      found++;
+      if (!job.posted_at) undated++;
+    }
+    return { found, undated };
+  }
+
   /** Slots changed since they were first published, retired ones included. */
   get revisedCount(): number {
     return this.changedAt.size + this.retiredAt.size;

@@ -52,11 +52,13 @@ import {
   ZOHO_OWN_DOMAIN,
   ZOHO_REGIONS,
   zohoHost,
+  zohoDay,
   zohoPublishedJobs,
   zohoTitleSlug,
 } from "./zoho.js";
 import { assertBoardHost } from "./safeUrl.js";
 import { oracleEmployer } from "./oracle.js";
+import { gemBoard, gemBoardName, gemPost, gemPosting, parseGemUrl } from "./gem.js";
 import type { Job, Workplace } from "./types.js";
 
 // Re-exported so the readers that already import these from here keep working.
@@ -191,6 +193,7 @@ export const BOARD_SOURCES = [
   "zoho",
   "apple",
   "dayforce",
+  "gem",
 ] as const;
 
 export type BoardSource = (typeof BOARD_SOURCES)[number];
@@ -307,6 +310,8 @@ export interface ExpandBoardsInput {
   onGap?: (warning: string) => void;
   /** Let a sweep collect refused boards and report any remaining gaps after retries. */
   onThrottled?: (board: BoardRef) => void;
+  /** Hears of each board this call did not get to look at (throttled, a failing server or network, out of time) or could not parse, so a caller can tell those from a board that is not there. */
+  onUnsettled?: (board: BoardRef, why: "throttled" | "failed" | "unread" | "unparseable") => void;
   /**
    * How stale a board's postings may be before it is fetched again.
    *
@@ -423,6 +428,8 @@ function boardRefFromUrl(url: string): BoardRef | null {
     }
     return null;
   }
+  // jobs.gem.com/<board>/<posting id>; the board's vanity path is the token its API takes.
+  if (host === "jobs.gem.com") return token ? { source: "gem", token } : null;
   if (onDomain(host, "lever.co")) {
     if (!token) return null;
     return /(^|\.)eu\.lever\.co$/.test(host) ? { source: "lever", token, region: "eu" } : { source: "lever", token };
@@ -957,6 +964,24 @@ async function fetchGreenhouse(token: string, _roles?: string[], wantText = fals
 }
 
 export { plainText };
+
+/** Gem's public job board API, Greenhouse-shaped and keyless; it names no employer, so the board page's title does. */
+async function fetchGem(token: string, _roles?: string[], wantText = false): Promise<RawPosting[] | null> {
+  const posts = await gemBoard(token);
+  if (posts === "unparseable") throw new UnparseableBoardError("gem", token);
+  if (!posts) return null;
+  const company = (posts.length ? await gemBoardName(token) : "") || companyFromToken(token);
+  return posts.map((post) => gemPosting(post, company, wantText));
+}
+
+/** One Gem posting from its API, for verify_jobs to read what expand_boards reads; "gone" when the API no longer has it, null when it cannot say. */
+export async function gemPostingFromBoard(url: string): Promise<RawPosting | "gone" | null> {
+  const ref = parseGemUrl(url);
+  if (!ref) return null;
+  const post = await gemPost(ref.board, ref.id);
+  if (post === null || post === "gone") return post;
+  return gemPosting(post, (await gemBoardName(ref.board)) || companyFromToken(ref.board));
+}
 
 /**
  * Does a posting mention any of these terms, in its title or its description?
@@ -2686,12 +2711,7 @@ async function fetchJobDiva(token: string): Promise<RawPosting[] | null> {
   return out;
 }
 
-/**
- * Zoho Recruit. The public Careers portal embeds every open role in one HTML
- * page (`input#jobs`), but `Date_Opened` lives only on the detail page — and
- * those pages are large. So the board fetch returns the undated list; dates
- * are attached later, only for role matches (see `attachZohoDates`).
- */
+/** Zoho Recruit: the public Careers portal embeds every open role in one page (`input#jobs`); a row's own `Date_Opened` dates it when the portal lists one, and `attachZohoDates` opens the large detail pages only for role matches still undated. */
 async function fetchZoho(token: string): Promise<RawPosting[] | null> {
   const url = `https://${zohoHost(token)}/jobs/Careers`;
   const page = await boardCache.run(url, () => httpText(url, { timeoutMs: 20_000, retries: 1, publicOnly: true }));
@@ -2707,7 +2727,8 @@ async function fetchZoho(token: string): Promise<RawPosting[] | null> {
       title,
       company,
       location: [job.City, job.Country].filter(Boolean).join(", "),
-      posted_at: null,
+      // Many portals list it; a missing, malformed or impossible day leaves the detail page to answer.
+      posted_at: zohoDay(job.Date_Opened),
       apply_url: `https://${zohoHost(token)}/jobs/careers/${id}/${zohoTitleSlug(title)}`,
       snippet: "",
       remote: Boolean(job.Remote_Job),
@@ -2726,12 +2747,19 @@ async function attachZohoDates(postings: RawPosting[]): Promise<void> {
     } catch {
       return;
     }
-    const res = await boardCache.run(posting.apply_url, () =>
-      httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0, publicOnly: true }),
-    );
-    if (!res.ok) return;
-    const opened = parseZohoDateOpened(res.text);
-    if (opened) posting.posted_at = opened;
+    // Each page fails alone: a refusal marks its posting refused, anything else leaves it undated, and only cancellation stops the rest.
+    try {
+      const res = await boardCache.run(posting.apply_url, () =>
+        httpText(posting.apply_url, { timeoutMs: 20_000, retries: 0, publicOnly: true }),
+      );
+      if (res.status === 401 || res.status === 403 || res.status === 429) posting.date_refused = true;
+      if (!res.ok) return;
+      const opened = parseZohoDateOpened(res.text);
+      if (opened) posting.posted_at = opened;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      if (error instanceof RateLimitedError || error instanceof BlockedError) posting.date_refused = true;
+    }
   });
 }
 
@@ -2796,6 +2824,7 @@ const FETCHERS: Record<
   jobdiva: fetchJobDiva,
   zoho: fetchZoho,
   dayforce: fetchDayforce,
+  gem: fetchGem,
   // One employer rather than a platform, and the only way to see six thousand
   // openings that publish no markup of any kind.
   apple: (_token, roles) => fetchApple(undefined, roles),
@@ -3573,6 +3602,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // of time — and it must not be reported as one either.
       if (isAbortError(error)) {
         unread.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "unread");
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // Same reasoning as the deadline case, and the same danger: a throttled
@@ -3582,6 +3612,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       if (error instanceof RateLimitedError) {
         throttled.add(baseKey);
         input.onThrottled?.(board);
+        input.onUnsettled?.(board, "throttled");
         return { board, postings: [] as RawPosting[], reachable: false };
       }
       // A server that failed says nothing about whether the board exists. Both
@@ -3594,6 +3625,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       // get to look.
       if (error instanceof TransientError) {
         failed.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "failed");
         log.debug("board fetch failed transiently", { ...board, error: String(error) });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
@@ -3602,9 +3634,12 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         error instanceof RangeError || (error instanceof TypeError && !error.cause && !/fetch/i.test(error.message));
       if (error instanceof UnparseableBoardError || readerBroke) {
         unparseable.add(`${board.source}:${board.token}`);
+        input.onUnsettled?.(board, "unparseable");
         log.warn("board answered in an unreadable format", { ...board });
         return { board, postings: [] as RawPosting[], reachable: false };
       }
+      // A refusal is a fact about this caller, not the board, so a caller keeping a record across runs hears of it as one.
+      if (error instanceof BlockedError) input.onUnsettled?.(board, "failed");
       log.debug("board fetch failed", { ...board, error: String(error) });
       rememberUnreachable(baseKey);
       return { board, postings: [] as RawPosting[], reachable: false };
@@ -3633,16 +3668,25 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     4,
     async (row) => {
       const titled = roles.length ? row.postings.filter((p) => titleMatches(p.title, roles)) : row.postings;
-      const needDates = roles.length > 0 || !input.include_undated ? titled.slice(0, MAX_ZOHO_DATE_LOOKUPS) : [];
-      // Past the cap a posting stays undated, which usually means dropped. Say
-      // so: a quietly shortened board looks identical to a board with less on it.
-      if (titled.length > needDates.length && needDates.length > 0) {
+      // Rows the list already dated need no detail page, so the cap is spent only on the rest.
+      const undated = titled.filter((p) => !p.posted_at);
+      const needDates = roles.length > 0 || !input.include_undated ? undated.slice(0, MAX_ZOHO_DATE_LOOKUPS) : [];
+      // Past the cap a posting stays undated, which usually means dropped; said aloud, since a quietly shortened board looks like a board with less on it.
+      if (undated.length > needDates.length && needDates.length > 0) {
         warnings.push(
-          `${row.board.token}: dated the first ${needDates.length} of ${titled.length} matching Zoho postings; ` +
+          `${row.board.token}: dated the first ${needDates.length} of ${undated.length} undated matching Zoho postings; ` +
             "the rest are undated. Narrow `roles` to date them all.",
         );
       }
-      await attachZohoDates(needDates);
+      try {
+        await attachZohoDates(needDates);
+      } catch (error) {
+        if (!isAbortError(error)) throw error;
+        // Cut off by the caller's deadline before its dates were known, which is the same gap as a board not read in time.
+        unread.add(`${row.board.source}:${row.board.token}`);
+        row.postings = [];
+        row.reachable = false;
+      }
     },
   );
 

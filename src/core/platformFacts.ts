@@ -352,16 +352,16 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
   },
   zoho: {
     label: "Zoho Recruit",
-    how: "Careers HTML list, then a detail page per dated job",
+    how: "Careers HTML list, then a detail page per job the list leaves undated",
     endpoint: "<token>.zohorecruit.com/jobs/Careers (+ /jobs/careers/<id>/…)",
     keyless: true,
     perPosting: true,
-    date: "Date_Opened (detail)",
+    date: "Date_Opened (list, else detail)",
     precision: "day",
     pay: null,
     remote: "Remote_Job",
     notes:
-      "The Careers page embeds roles in `input#jobs`. The reader looks up `Date_Opened` on detail pages for matching roles.",
+      "The Careers page embeds roles in `input#jobs`. A row's own `Date_Opened` dates it; the reader opens detail pages only for matching roles the list leaves undated.",
   },
   dayforce: {
     label: "Dayforce",
@@ -375,6 +375,19 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
     remote: "IsVirtualLocation",
     notes:
       "The reader keeps only the calendar day from `DatePosted`. Anonymous feed access depends on the tenant. Pay fields can lack currency.",
+  },
+  gem: {
+    label: "Gem",
+    how: "public board API",
+    endpoint: "api.gem.com/job_board/v0/<token>/job_posts/",
+    keyless: true,
+    perPosting: false,
+    date: "first_published_at",
+    precision: "time",
+    pay: null,
+    remote: "location_type",
+    notes:
+      "The API names no employer, so the reader takes it from the board page's title. A closed posting's page still answers 200, so `verify_jobs` asks the API, which answers 404.",
   },
   apple: {
     label: "Apple",

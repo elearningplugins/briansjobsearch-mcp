@@ -144,13 +144,37 @@ The weekly `refresh catalog` workflow also reads Common Crawl's URL index
 (`npm run catalog:export -- --common-crawl latest`). It reads the static
 `cluster.idx` and byte ranges of the index shards for each ATS host, never
 the overloaded query server, and adds only boards that answer one list
-request. A crawl too large for one run records the boards it found not
-answering in `data/common-crawl/<crawl>.json`, so the next run resumes past
-them, before it turns to any newer crawl. Once every board it named has been
-checked, the crawl is credited in `source_dataset`, its progress file is
-deleted, and later runs skip it. If the index cannot be read, the
-refresh carries on without it and retries the next week. Promote a backfill
-with `--credit "Common Crawl <crawl id> URL index"` for each crawl it read.
+request.
+
+With `latest`, a run picks its crawl in this order: an unfinished crawl,
+oldest first; then the oldest crawl not yet credited in `source_dataset`,
+among the newest 12 the index lists and no older than the oldest crawl
+already credited, so a release published between two runs is not skipped.
+`--common-crawl-since <crawl id>` sets an earlier starting point, and naming a
+crawl (`--common-crawl CC-MAIN-2026-43`) reads exactly that one. Each board is
+settled as live, not answering, or unreadable by its reader. A board that was
+throttled, refused, or hit a failing server or network is retried in a later
+run; after 3 runs without an answer it is set aside so it cannot hold the
+crawl open. Once every board is settled, the crawl is credited and later runs
+skip it. If the index cannot be read, the refresh carries on without it and
+retries the next week.
+
+The same run learns the full address of GoHire boards stored by code: never
+asked codes first, then failed codes once their retry date passes (a week
+after a temporary failure, four weeks after a 404, doubling to 8 and 24
+weeks). It stops at the first 429 and at its time budget.
+
+All of that progress (which GoHire codes were asked, how far each crawl has
+got, and a crawl's board list) is kept outside the repository with
+`--state-dir`. The workflow restores it from the last run's `refresh-state`
+artifact and saves it again at the end, so two runs before a refresh pull
+request merges never redo each other's requests. Artifacts last 90 days;
+older progress simply starts over. Without `--state-dir`, crawl progress is
+kept in `data/common-crawl/<crawl>.json` as before, and an existing file there
+is still read until its crawl is finished. The pull request's write-up lists
+each step's checks, retries, backlog, budget stops and failures. Promote a
+backfill with `--credit "Common Crawl <crawl id> URL index"` for each crawl it
+read.
 
 A board's name is the one it states about itself. `npm run boards:audit -- --out <file> --review <file>`
 reads every shipped Zoho board's own name. `--out` gets a rename for each
