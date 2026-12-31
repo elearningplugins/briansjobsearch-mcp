@@ -352,16 +352,16 @@ export const PLATFORM_FACTS: Record<BoardSource, PlatformFact> = {
   },
   zoho: {
     label: "Zoho Recruit",
-    how: "Careers HTML list, then a detail page per dated job",
+    how: "Careers HTML list, then a detail page per job the list leaves undated",
     endpoint: "<token>.zohorecruit.com/jobs/Careers (+ /jobs/careers/<id>/…)",
     keyless: true,
     perPosting: true,
-    date: "Date_Opened (detail)",
+    date: "Date_Opened (list, else detail)",
     precision: "day",
     pay: null,
     remote: "Remote_Job",
     notes:
-      "The Careers page embeds roles in `input#jobs`. The reader looks up `Date_Opened` on detail pages for matching roles.",
+      "The Careers page embeds roles in `input#jobs`. A row's own `Date_Opened` dates it; the reader opens detail pages only for matching roles the list leaves undated.",
   },
   dayforce: {
     label: "Dayforce",

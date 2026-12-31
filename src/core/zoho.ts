@@ -148,16 +148,22 @@ export function parseZohoField(html: string, field: string): string {
     .trim();
 }
 
-/**
- * `Date_Opened` from a Zoho detail page. The page embeds it inside a JS string
- * that uses `\x22` escapes, so a plain JSON parse of the whole page fails.
- */
+/** A Zoho `Date_Opened` as midnight UTC of that day, or null unless it is a YYYY-MM-DD day some calendar holds; shared by list rows and detail pages so both reject a February 30. */
+export function zohoDay(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const iso = `${match[1]}-${match[2]}-${match[3]}T00:00:00.000Z`;
+  const date = new Date(iso);
+  // Date rolls an impossible day into the next month, so the day must read back unchanged.
+  return !Number.isNaN(date.getTime()) && date.toISOString() === iso ? iso : null;
+}
+
+/** `Date_Opened` from a Zoho detail page, which embeds it in a JS string with `\x22` escapes, so a JSON parse of the page fails; the hyphens may or may not be escaped. */
 export function parseZohoDateOpened(html: string): string | null {
-  // The hyphens may or may not carry their own backslash depending on how the
-  // page was serialized, so both forms have to parse.
   const escaped = html.match(/Date_Opened\\x22:\\x22(\d{4})\\?-(\d{2})\\?-(\d{2})\\x22/);
-  if (escaped) return `${escaped[1]}-${escaped[2]}-${escaped[3]}T00:00:00.000Z`;
+  if (escaped) return zohoDay(`${escaped[1]}-${escaped[2]}-${escaped[3]}`);
   const plain = html.match(/"Date_Opened"\s*:\s*"(\d{4}-\d{2}-\d{2})"/);
-  if (plain) return `${plain[1]}T00:00:00.000Z`;
+  if (plain) return zohoDay(plain[1]);
   return null;
 }
