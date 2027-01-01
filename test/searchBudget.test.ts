@@ -107,7 +107,7 @@ const PLATFORMS: Platform[] = [
       const listing = listings.find((l) => url.pathname.includes(`/${l.id}`));
       if (!listing) return null;
       details.push(listing.id);
-      return new Response(`Date_Opened\\x22:\\x22${(listing.fresh ? TODAY : OLD).replace(/-/g, "\\-")}\\x22,`);
+      return new Response(`Date_Opened\\x22:\\x22${(listing.fresh ? TODAY : OLD).split("-").join("\\-")}\\x22,`);
     },
   },
 ];
