@@ -844,6 +844,12 @@ function matchOnly(roles: string[], asked: string[]): Set<string> {
   const listed = new Set(roles.map((role) => role.toLowerCase()));
   const spelled = spellingsOfRoles(asked);
   const out = new Set<string>();
+  // Titles some family of the asked roles queries as its own, so "Engineering Manager" beside "Software Engineer" keeps "Director of Engineering".
+  const needed = new Set<string>();
+  for (const group of GROUPS) {
+    if (firingRoles(group, asked, spelled).length)
+      for (const title of [...group.titles, ...(group.broad ?? [])]) needed.add(title.toLowerCase());
+  }
   for (const group of GROUPS) {
     const variants = [...(group.variants ?? []), ...(group.broadVariants ?? [])];
     for (const title of variants) out.add(title.toLowerCase());
@@ -854,6 +860,7 @@ function matchOnly(roles: string[], asked: string[]): Set<string> {
     if (firingRoles(group, asked, spelled).some(senior)) continue;
     for (const title of [...(group.leaders ?? []), ...(group.broadLeaders ?? [])]) out.add(title.toLowerCase());
   }
+  for (const title of needed) out.delete(title);
   return out;
 }
 

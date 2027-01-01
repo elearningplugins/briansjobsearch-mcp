@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { resetBoardCache } from "../src/core/boardCache.js";
 import { catalogSweep } from "../src/core/catalogSweep.js";
-import { titleMatches } from "../src/core/expandBoards.js";
+import { expandBoards, titleMatches } from "../src/core/expandBoards.js";
 import { searchRolesForFullSweep } from "../src/core/fullSweepRoles.js";
 import { runPlanSearch } from "../src/core/planSearchRun.js";
 import { RateLimitedError } from "../src/core/http.js";
@@ -375,4 +375,40 @@ test("a field word before a spaced hyphen counts as it does before a comma", () 
       assert.ok(titleMatches(title, widened), `${path} → ${title}`);
   }
   assert.equal(titleMatches("QA Engineering Recruiter - Payments", widenRoles(["QA Engineer"])), false);
+});
+
+// Third review of #290: capped detail reads and mixed-family queries.
+
+test("a capped BambooHR board dates the exact QA Engineer posting before widened matches", async () => {
+  const listing = [
+    ...Array.from({ length: 40 }, (_, i) => ({ id: String(i + 1), jobOpeningName: `QA Tester ${i + 1}` })),
+    { id: "99", jobOpeningName: "QA Engineer (Remote)" },
+  ];
+  const details: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(urlOf(input));
+    if (url.pathname.endsWith("/list")) return Response.json({ result: listing });
+    const id = url.pathname.split("/").at(-2)!;
+    details.push(id);
+    return Response.json({ result: { jobOpening: { datePosted: new Date().toISOString().slice(0, 10) } } });
+  }) as typeof fetch;
+  const result = await expandBoards({
+    urls: ["https://acme.bamboohr.com/careers"],
+    roles: ["QA Engineer"],
+    freshness_hours: 48,
+  });
+  assert.ok(details.includes("99"), `read ${details.length} details without the exact posting`);
+  assert.ok(result.jobs.some((job) => job.title === "QA Engineer (Remote)"));
+});
+
+test("a mixed search keeps the queries each family it names asks for", () => {
+  const roles = ["Software Engineer", "Engineering Manager"];
+  const queried = queryRoles(searchRolesForFullSweep(roles), roles);
+  for (const title of [
+    "Director of Engineering",
+    "Head of Engineering",
+    "VP of Engineering",
+    "Software Engineering Manager",
+  ])
+    assert.ok(queried.includes(title), title);
 });

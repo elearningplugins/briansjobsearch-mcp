@@ -29,7 +29,7 @@ import { currentDeadline, withDeadline } from "./deadline.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { type JsonRecord, isRecord, list, rec, records, text } from "./json.js";
 import { classifyWorkplace, countryFromAlpha2, locationJudge, parseLocation, remoteForWorkplace } from "./location.js";
-import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
+import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { resolveBoards } from "./resolveBoard.js";
 import { nameIsToken } from "./boardIdentity.js";
 import { fetchApple } from "./apple.js";
@@ -1542,10 +1542,22 @@ export function joinPay(job: JsonRecord): string | null {
 function wantedListings<T>(listed: T[], nameOf: (item: T) => string, roles?: string[], keywords?: string[]): T[] {
   const terms = (keywords ?? []).map((k) => k.toLowerCase());
   if (!roles?.length && !terms.length) return listed;
-  return listed.filter((item) => {
+  const wanted = listed.filter((item) => {
     const name = nameOf(item);
     return (roles?.length ? titleMatches(name, roles) : false) || terms.some((k) => name.toLowerCase().includes(k));
   });
+  return coreFirst(wanted, nameOf, roles, terms);
+}
+
+/** Listings matching a queried title or a keyword first, in their order, then those only a widened title matched, so a detail cap is never spent on variants ahead of the exact role. */
+function coreFirst<T>(items: T[], nameOf: (item: T) => string, roles?: string[], terms: string[] = []): T[] {
+  if (!roles?.length) return items;
+  const core = queryRoles(roles);
+  const isCore = (item: T) => {
+    const name = nameOf(item);
+    return titleMatches(name, core) || terms.some((k) => name.toLowerCase().includes(k));
+  };
+  return [...items.filter(isCore), ...items.filter((item) => !isCore(item))];
 }
 
 async function fetchJoin(
@@ -3719,7 +3731,13 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
     perBoard.filter((row) => row.board.source === "zoho" && row.postings.length),
     4,
     async (row) => {
-      const titled = roles.length ? row.postings.filter((p) => titleMatches(p.title, roles)) : row.postings;
+      const titled = roles.length
+        ? coreFirst(
+            row.postings.filter((p) => titleMatches(p.title, roles)),
+            (p) => p.title,
+            roles,
+          )
+        : row.postings;
       // Rows the list already dated need no detail page, so the cap is spent only on the rest.
       const undated = titled.filter((p) => !p.posted_at);
       const needDates = roles.length > 0 || !input.include_undated ? undated.slice(0, MAX_ZOHO_DATE_LOOKUPS) : [];
@@ -3750,9 +3768,9 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       const unsettled = row.postings.filter(
         (p) => p.apply_url && !p.posted_at && p.republished_at && Date.parse(p.republished_at) >= cutoff,
       );
-      const wanted = wantedListings(unsettled, (p) => p.title, roles, keywords).sort((a, b) =>
-        b.republished_at!.localeCompare(a.republished_at!),
-      );
+      // Newest first within each tier, as the tiers are kept in the order given.
+      const newest = [...unsettled].sort((a, b) => b.republished_at!.localeCompare(a.republished_at!));
+      const wanted = wantedListings(newest, (p) => p.title, roles, keywords);
       const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
       try {
         const looked = await datesFromDetailPages(toDate, (p) => p.apply_url, ldPostedDate);
