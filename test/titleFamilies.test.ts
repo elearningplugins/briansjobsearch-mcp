@@ -10,6 +10,7 @@ import { RateLimitedError } from "../src/core/http.js";
 import { queryRoles, widenRoles } from "../src/core/roleSynonyms.js";
 import { vendorSearch } from "../src/core/vendorSearch.js";
 import { discoverWellfound } from "../src/core/wellfound.js";
+import { InMemorySweepStore } from "../src/core/inMemorySweepStore.js";
 import { setDnsLookupForTests } from "../src/core/safeUrl.js";
 import { urlOf } from "./helpers/urlOf.js";
 
@@ -312,4 +313,66 @@ test("a QA plan's web searches and suggestions name the core titles, not the mat
     assert.equal(searched.includes(title), false, title);
   }
   assert.ok(plan.suggested_adjacent_roles.includes("SDET"));
+});
+
+// Second review of #290: ways the widened list could return fewer jobs than main did.
+
+test("a leadership search keeps querying its family's leadership titles, as main did", () => {
+  for (const roles of [["QA Lead"], ["QA Engineer", "QA Manager"], ["Head of QA"]]) {
+    const queried = queryRoles(searchRolesForFullSweep(roles), roles);
+    for (const title of ["QA Manager", "Head of QA", "Director of QA", "Head of Quality Engineering"])
+      assert.ok(queried.includes(title), `${roles.join("/")} → ${title}`);
+  }
+  assert.ok(
+    queryRoles(widenRoles(["Software Engineering Lead"]), ["Software Engineering Lead"]).includes(
+      "Head of Engineering",
+    ),
+  );
+});
+
+test("Wellfound hands on postings for the core titles before the ones only a widened title matched", async () => {
+  const loose = Array.from({ length: 12 }, (_, i) => `/jobs/${i + 1}-qa-operations-coordinator-${i}`);
+  const html = [...loose, "/jobs/99-qa-engineer"].map((path) => `<a href="${path}">x</a>`).join("");
+  const discovery = await discoverWellfound({
+    roles: ["QA Engineer"],
+    max_pages: 1,
+    fetchPage: async () => new Response(html, { status: 200 }),
+  });
+  assert.ok(
+    discovery.urls.slice(0, 12).some((url) => url.endsWith("/jobs/99-qa-engineer")),
+    discovery.urls.join("\n"),
+  );
+});
+
+test("sweeps that query different titles are not merged, even when they match the same ones", () => {
+  const store = new InMemorySweepStore({ startBurst: 5 });
+  const never = () => new Promise<never>(() => {});
+  const first = store.start(
+    { roles: searchRolesForFullSweep(["QA Engineer"]), asked_roles: ["QA Engineer"] } as never,
+    never as never,
+  );
+  const second = store.start(
+    { roles: searchRolesForFullSweep(["QA Tester"]), asked_roles: ["QA Tester"] } as never,
+    never as never,
+  );
+  assert.notEqual(first.id, second.id);
+});
+
+test("an engineering manager search finds the team lead of the same team", () => {
+  for (const [path, widened] of bothPaths(["Software Engineering Manager"])) {
+    for (const title of ["Software Engineering Team Lead (Fincore)", "Team Lead, Software Engineering"])
+      assert.ok(titleMatches(title, widened), `${path} → ${title}`);
+  }
+});
+
+test("a field word before a spaced hyphen counts as it does before a comma", () => {
+  for (const [path, widened] of bothPaths(["QA Engineer", "Test Engineer"])) {
+    for (const title of [
+      "Head of QA Engineering - Payments",
+      "AI Testing Engineer - Amazon Bedrock",
+      "Head of QA Engineering – Payments",
+    ])
+      assert.ok(titleMatches(title, widened), `${path} → ${title}`);
+  }
+  assert.equal(titleMatches("QA Engineering Recruiter - Payments", widenRoles(["QA Engineer"])), false);
 });

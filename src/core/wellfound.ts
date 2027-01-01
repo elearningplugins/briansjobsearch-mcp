@@ -123,7 +123,8 @@ export async function discoverWellfound(input: {
   const urls = browseUrls(browsed, input.location).slice(0, capped);
   let stopped: WellfoundDiscovery["stopped"] = urls.length < planned ? "page_cap" : null;
   const started = Date.now();
-  const found = new Map<string, string>();
+  // Whether each posting matched a queried title, so those reach the verify cap before postings only a widened title let through; "QA Lead" slugs to "qa", which passes every QA posting.
+  const found = new Map<string, boolean>();
   const pages: WellfoundDiscovery["pages"] = [];
 
   for (const [index, page] of urls.entries()) {
@@ -157,7 +158,7 @@ export async function discoverWellfound(input: {
       for (const posting of postings) {
         if (!slugMatchesRole(posting.slug, widened)) continue;
         if (!found.has(posting.url)) {
-          found.set(posting.url, posting.slug);
+          found.set(posting.url, slugMatchesRole(posting.slug, browsed));
           kept++;
         }
       }
@@ -178,7 +179,10 @@ export async function discoverWellfound(input: {
 
   if (!stopped && pages.length < urls.length) stopped = "budget";
   return {
-    urls: [...found.keys()].slice(0, resultLimit(input.limit, 100)),
+    urls: [...found.keys()]
+      .filter((url) => found.get(url))
+      .concat([...found.keys()].filter((url) => !found.get(url)))
+      .slice(0, resultLimit(input.limit, 100)),
     pages,
     planned,
     stopped,

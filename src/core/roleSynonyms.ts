@@ -167,6 +167,7 @@ const GROUPS: SynonymGroup[] = [
     ],
     leaders: [
       "Software Engineering Manager",
+      "Software Engineering Team Lead",
       "Software Development Manager",
       "Director of Software Engineering",
       "Head of Software Engineering",
@@ -763,43 +764,39 @@ function titleKey(title: string): string {
     .join(" ");
 }
 
+/** The roles that fire a group: its triggers, or any title it owns. */
+function firingRoles(group: SynonymGroup, written: string[], spelled: string[][]): string[] {
+  // A group fires on its own titles, broad ones included, so a title the table recommends widens back to its group when searched.
+  const owned = new Set(
+    [...group.titles, ...(group.variants ?? []), ...(group.broad ?? []), ...(group.broadVariants ?? [])].map(baseTitle),
+  );
+  const ownedLeaders = new Set([...(group.leaders ?? []), ...(group.broadLeaders ?? [])].map(titleKey));
+  // Excludes veto only the role holding the phrase, so "Quality Engineering Manager" asked beside "Engineering Manager" still widens the second.
+  return written.filter((role, i) => {
+    const bases = spelled[i]!;
+    if (group.excludes?.some((phrase) => bases.some((base) => base.includes(phrase)))) return false;
+    return (
+      ownedLeaders.has(titleKey(role)) ||
+      bases.some((base) => owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger)))
+    );
+  });
+}
+
+/** Each role with every spelling the matcher reads it as, so "SDE", "ML Engineer" and "software devloper" reach the groups their spelled-out forms do. */
+function spellingsOfRoles(written: string[]): string[][] {
+  return written.map((role) => [...new Set([baseTitle(role), ...roleSpellings(role).map(baseTitle)])].filter(Boolean));
+}
+
 export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {
   const written = roles.filter((role) => baseTitle(role));
   if (!written.length) return [];
-  // Each role is recognised under every spelling the matcher reads it as, so "SDE", "ML Engineer" and "software devloper" reach the groups their spelled-out forms do.
-  const spelled = written.map((role) =>
-    [...new Set([baseTitle(role), ...roleSpellings(role).map(baseTitle)])].filter(Boolean),
-  );
+  const spelled = spellingsOfRoles(written);
 
   const asked = new Set(written.map(titleKey));
   const out = new Set<string>();
 
   for (const group of GROUPS) {
-    // A group fires on its own titles as well as its triggers. Without this the
-    // tables are asymmetric: `plan_search` would recommend "Backend Engineer",
-    // and searching that recommendation back widened to nothing, because
-    // "backend engineer" was a title of the software group but not a trigger
-    // for it. Twenty of the ninety-two titles these groups can emit were
-    // orphaned that way. Membership is matched exactly, so this adds the
-    // round trip without broadening what a trigger already covers.
-    // Broad titles count as owned even when they will not be *emitted* at this
-    // breadth: asking for "Release Engineer" must still reach its own group, or
-    // a title the table can emit widens to nothing when asked back.
-    const owned = new Set(
-      [...group.titles, ...(group.variants ?? []), ...(group.broad ?? []), ...(group.broadVariants ?? [])].map(
-        baseTitle,
-      ),
-    );
-    const ownedLeaders = new Set([...(group.leaders ?? []), ...(group.broadLeaders ?? [])].map(titleKey));
-    // Excludes veto only the role holding the phrase, so "Quality Engineering Manager" asked beside "Engineering Manager" still widens the second.
-    const firing = written.filter((role, i) => {
-      const bases = spelled[i]!;
-      if (group.excludes?.some((phrase) => bases.some((base) => base.includes(phrase)))) return false;
-      return (
-        ownedLeaders.has(titleKey(role)) ||
-        bases.some((base) => owned.has(base) || group.triggers.some((trigger) => matchesTrigger(base, trigger)))
-      );
-    });
+    const firing = firingRoles(group, written, spelled);
     if (!firing.length) continue;
     // Every role gets its group's leadership titles, since senior candidates search with the title they hold; only a role that leads people is kept from the other titles. A caller who wants no leadership postings excludes those words.
     const leads = (role: string) => LEADS_PEOPLE.test(role) || (group.managerLeads === true && MANAGER.test(role));
@@ -839,15 +836,22 @@ export function roleFamily(role: string): string | null {
   return null;
 }
 
-/** Titles the table emits for matching only: every group's variants, and its leadership titles when an individual-contributor title of the same group is also in the list. */
-function matchOnly(roles: string[]): Set<string> {
+/** Words that made a role a leadership one before every role got its group's leaders: they keep the leadership titles in that role's queries. */
+const LEAD = /\b(?:lead|leader)\b/i;
+
+/** Titles the table emits for matching only: every group's variants, and its leadership titles when an individual-contributor title of the same group is in the list and no leadership role was asked for. */
+function matchOnly(roles: string[], asked: string[]): Set<string> {
   const listed = new Set(roles.map((role) => role.toLowerCase()));
+  const spelled = spellingsOfRoles(asked);
   const out = new Set<string>();
   for (const group of GROUPS) {
     const variants = [...(group.variants ?? []), ...(group.broadVariants ?? [])];
     for (const title of variants) out.add(title.toLowerCase());
     const contributors = [...group.titles, ...variants, ...(group.broad ?? [])];
     if (!contributors.some((title) => listed.has(title.toLowerCase()))) continue;
+    const senior = (role: string) =>
+      LEADS_PEOPLE.test(role) || (group.managerLeads === true && (MANAGER.test(role) || LEAD.test(role)));
+    if (firingRoles(group, asked, spelled).some(senior)) continue;
     for (const title of [...(group.leaders ?? []), ...(group.broadLeaders ?? [])]) out.add(title.toLowerCase());
   }
   return out;
@@ -855,9 +859,10 @@ function matchOnly(roles: string[]): Set<string> {
 
 /** The titles worth a request of their own, in order: a widened list less its match-only titles, keeping every title the caller wrote. */
 export function queryRoles(roles: string[], asked: string[] = []): string[] {
-  const written = new Set(asked.map((role) => role.trim().toLowerCase()));
-  const skip = matchOnly(roles);
-  return roles.filter((role) => written.has(role.toLowerCase()) || !skip.has(role.toLowerCase()));
+  const written = asked.map((role) => role.trim()).filter((role) => baseTitle(role));
+  const kept = new Set(written.map((role) => role.toLowerCase()));
+  const skip = matchOnly(roles, written);
+  return roles.filter((role) => kept.has(role.toLowerCase()) || !skip.has(role.toLowerCase()));
 }
 
 export function widenRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {

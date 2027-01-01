@@ -3156,7 +3156,7 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const haystack = normalizeTitle(title.replace(PLACE_STATE_SUFFIX, "$1"), true);
   const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
   const titleWordSet = new Set(titleWords);
-  // Worked out only when a role word has a field form to look for, since most titles never need it.
+  // Worked out only when a role word has a field form to look for, and from the title as written too, since normalizing turns the " - " before a team name into a space.
   let fieldWords: Set<string> | undefined;
   // Two title words written together, so a search for "datascientist" finds "Data Scientist", as AugLy's split and merge perturbations show people type.
   const joinedTitleWords = new Set(
@@ -3174,7 +3174,11 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const hasWord = (word: string) => {
     return (
       literally(word) ||
-      (STEMS[word]?.some((stem) => titleWordSet.has(stem) && (fieldWords ??= fieldWordsOf(haystack)).has(stem)) ??
+      (STEMS[word]?.some(
+        (stem) =>
+          titleWordSet.has(stem) &&
+          (fieldWords ??= new Set([...fieldWordsOf(haystack), ...fieldWordsOf(title.toLowerCase())])).has(stem),
+      ) ??
         false) ||
       joinedTitleWords.has(word) ||
       shortFormsOf(word).some((short) => titleWordSet.has(short)) ||
