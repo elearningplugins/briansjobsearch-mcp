@@ -168,6 +168,8 @@ const GROUPS: SynonymGroup[] = [
     leaders: [
       "Software Engineering Manager",
       "Software Engineering Team Lead",
+      "Software Team Lead",
+      "Software Team Leader",
       "Software Development Manager",
       "Director of Software Engineering",
       "Head of Software Engineering",

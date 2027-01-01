@@ -1549,15 +1549,22 @@ function wantedListings<T>(listed: T[], nameOf: (item: T) => string, roles?: str
   return coreFirst(wanted, nameOf, roles, terms);
 }
 
-/** Listings matching a queried title or a keyword first, in their order, then those only a widened title matched, so a detail cap is never spent on variants ahead of the exact role. */
+/** Listings ranked for a detail cap: queried titles and keywords before titles only widening added, then by the earliest role each matches, so the caller's own roles, which a widened list starts with, come first. */
 function coreFirst<T>(items: T[], nameOf: (item: T) => string, roles?: string[], terms: string[] = []): T[] {
   if (!roles?.length) return items;
-  const core = queryRoles(roles);
-  const isCore = (item: T) => {
+  const core = new Set(queryRoles(roles));
+  const rank = (item: T) => {
     const name = nameOf(item);
-    return titleMatches(name, core) || terms.some((k) => name.toLowerCase().includes(k));
+    if (terms.some((k) => name.toLowerCase().includes(k))) return 0;
+    const matching = roles.map((role, at) => (titleMatches(name, [role]) ? at : -1)).filter((at) => at >= 0);
+    const queried = matching.find((at) => core.has(roles[at]!));
+    if (queried !== undefined) return queried;
+    return matching.length ? roles.length + matching[0]! : 2 * roles.length;
   };
-  return [...items.filter(isCore), ...items.filter((item) => !isCore(item))];
+  return items
+    .map((item, index) => ({ item, index, rank: rank(item) }))
+    .sort((x, y) => x.rank - y.rank || x.index - y.index)
+    .map(({ item }) => item);
 }
 
 async function fetchJoin(
@@ -2982,11 +2989,15 @@ export function companyFromToken(token: string): string {
 
 /** Functions with managers of their own, so "Product Marketing Manager" and "Engineering Manager, Product" are not product managers. */
 const OTHER_FUNCTIONS = new Set(
-  "marketing engineering sales account accounts design finance support recruiting legal hr program project business pricing operations partnerships revenue quality qa test safety".split(
+  "marketing engineering sales account accounts design finance support recruiting legal hr people talent program project business pricing operations partnerships revenue quality qa test safety".split(
     " ",
   ),
 );
 const MANAGES = /^(?:manager|director|lead|head|vp|chief)s?$/;
+/** Functions never a job family's own field, so a title heading one of them heads nothing else. */
+const HEADS_APART = new Set(
+  "people talent hr recruiting marketing sale sales finance legal support partnership partnerships revenue".split(" "),
+);
 
 /** Engineering and design disciplines outside software, so "Director of Engineering" does not reach "Director of Mechanical Engineering" nor "Design Manager" an "Instructional Design Manager". */
 const DISCIPLINES = new Set(
@@ -2996,7 +3007,7 @@ const DISCIPLINES = new Set(
 );
 
 /** Whether a title holding all of a management role's words names the manager of a different function. */
-function managesSomethingElse(title: string, role: string): boolean {
+function managesSomethingElse(title: string, role: string, written: string = title): boolean {
   const split = (value: string): string[] =>
     [
       ...(value
@@ -3024,6 +3035,22 @@ function managesSomethingElse(title: string, role: string): boolean {
   ) {
     return false;
   }
+  // Read from the title as written, whose separators survive: "Head of People - AI Platform" heads people, while "Director of Business Operations" still directs the operations that follow in the same part.
+  const headsOther = written
+    .split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)
+    .map(split)
+    .some((part) =>
+      part.some(
+        (word, at) =>
+          MANAGES.test(word) &&
+          part[at + 1] === "of" &&
+          HEADS_APART.has(part[at + 2] ?? "") &&
+          !askedFor(part[at + 2] ?? "") &&
+          !askedFor(part[at + 3] ?? "") &&
+          part[at + 3] !== "and",
+      ),
+    );
+  if (headsOther) return true;
   return words.some((word, at) =>
     MANAGES.test(word)
       ? other(words[at - 1]) && words[at - 2] !== "and"
@@ -3033,6 +3060,9 @@ function managesSomethingElse(title: string, role: string): boolean {
         (other(words[at + 1]) || ((word === "engineering" || word === "design") && other(words[at - 1]))),
   );
 }
+
+/** Words that make a title a recruiting job. */
+const RECRUITS = ["recruiter", "recruiters", "sourcer", "recruiting"];
 
 /** Title words that name a role word's field or work, so "QA Engineer" finds "Head of QA Engineering" and "Test Engineer" finds "AI Testing Engineer". */
 const STEMS: Record<string, string[]> = Object.assign(Object.create(null) as Record<string, string[]>, {
@@ -3050,7 +3080,7 @@ const FIELD_TAIL = new Set(
 /** The field words in a title that name its own job: nothing after them in their part of the title, or only words of FIELD_TAIL. */
 function fieldWordsOf(haystack: string): Set<string> {
   const out = new Set<string>();
-  for (const part of haystack.split(/\s+[-\u2013\u2014|]\s+|[,(/:;]/)) {
+  for (const part of haystack.split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)) {
     const words = part.split(/[^a-z0-9+#]+/).filter(Boolean);
     words.forEach((word, at) => {
       if (words.slice(at + 1).every((next) => FIELD_TAIL.has(next))) out.add(word);
@@ -3168,6 +3198,9 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const haystack = normalizeTitle(title.replace(PLACE_STATE_SUFFIX, "$1"), true);
   const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
   const titleWordSet = new Set(titleWords);
+  // A recruiter for a role is not that role, wherever the title puts the word, unless the search is for recruiters.
+  if (RECRUITS.some((word) => titleWordSet.has(word)) && !roles.some((role) => /recruit|sourc|talent/i.test(role)))
+    return false;
   // Worked out only when a role word has a field form to look for, and from the title as written too, since normalizing turns the " - " before a team name into a space.
   let fieldWords: Set<string> | undefined;
   // Two title words written together, so a search for "datascientist" finds "Data Scientist", as AugLy's split and merge perturbations show people type.
@@ -3227,7 +3260,7 @@ export function titleMatches(title: string, roles: string[]): boolean {
       .map(singularWord);
     // A role of filler words alone keeps them, so it still matches only itself rather than every title; a country typed after the title is a place, not a title word.
     const words = withoutTrailingPlaces(meaningful.length ? meaningful : written);
-    if (hasAll(words, false)) return !managesSomethingElse(haystack, written.map(singularWord).join(" "));
+    if (hasAll(words, false)) return !managesSomethingElse(haystack, written.map(singularWord).join(" "), title);
     return fieldForm && hasAll(words, true);
   });
 }

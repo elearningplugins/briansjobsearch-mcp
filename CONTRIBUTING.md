@@ -221,6 +221,18 @@ network guard as `npm test`, so any built test file can be pointed at:
 STRYKER_MUTATE=src/core/json.ts STRYKER_TESTS="dist/test/json.test.js" npx stryker run
 ```
 
+`test/searchRecall.test.ts` checks that every representative search still
+matches each posting in `test/fixtures/recall/baseline.json`, a snapshot of
+4,000 public posting titles. When a change is meant to drop matches, rebuild
+and rewrite the baseline, then review every loss it prints before committing:
+
+```bash
+npm run build && node scripts/update-recall-baseline.mjs
+```
+
+`scripts/snapshot-recall-titles.mjs` retakes the title snapshot from public
+boards; it is a network script and never runs in CI.
+
 CI also prunes development dependencies after the unit suite and smoke-tests
 the already-built MCP server. This checks the production dependency boundary;
 it does not remove Stryker or other test tooling from development installs.

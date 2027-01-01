@@ -72,13 +72,21 @@ export function postingsInPage(html: string): Array<{ url: string; slug: string 
   return [...seen].map(([id, slug]) => ({ url: `${BASE}/jobs/${id}-${slug}`, slug }));
 }
 
+/** Slug words that name a role word's field, so "test-engineer" reaches "ai-testing-engineer"; the verify step still judges the title. */
+const SLUG_FIELD: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, {
+  engineer: "engineering",
+  test: "testing",
+});
+
 /** Whether a posting slug plausibly matches one of the roles asked for. */
 export function slugMatchesRole(slug: string, roles: string[]): boolean {
   if (!roles.length) return true;
   const words = slug.split("-");
   return roles.some((role) => {
     const wanted = roleSlug(role).split("-").filter(Boolean);
-    return wanted.length > 0 && wanted.every((word) => words.includes(word));
+    return (
+      wanted.length > 0 && wanted.every((word) => words.includes(word) || words.includes(SLUG_FIELD[word] ?? word))
+    );
   });
 }
 
