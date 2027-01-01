@@ -96,6 +96,8 @@ export interface CatalogSweepInput {
   widen_roles?: boolean;
   /** Passed through to expand_boards: "near" or "broad". See RoleBreadth. */
   role_breadth?: RoleBreadth;
+  /** The titles the caller wrote before the sweep widened them, which the index and browse legs always query. */
+  asked_roles?: string[];
   /** What the sweep honors vs plan_search fields left to web searches. */
   filter_contract?: SweepFilterContract;
 }

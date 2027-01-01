@@ -1,6 +1,6 @@
 import { httpFetch, RateLimitedError } from "./http.js";
 import { resultLimit } from "./resultLimit.js";
-import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
+import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 
@@ -101,6 +101,8 @@ export async function discoverWellfound(input: {
   /** False matches the roles as given; otherwise they widen at this breadth, as for every other source. */
   widen_roles?: boolean;
   role_breadth?: RoleBreadth;
+  /** The titles the caller wrote, when `roles` arrives already widened; each gets its browse page. */
+  asked_roles?: string[];
   /** Browse pages to read, below the hard MAX_PAGES cap. */
   max_pages?: number;
   /** Stop starting new pages once this much time has passed. */
@@ -115,8 +117,10 @@ export async function discoverWellfound(input: {
   const widened = input.widen_roles === false ? roles : widenRoles(roles, input.role_breadth ?? "broad");
   const capped = Math.max(1, Math.min(input.max_pages ?? MAX_PAGES, MAX_PAGES));
   // browseUrls applies MAX_PAGES itself, so the honest count of what the roles asked for is taken before either cap; truncating quietly is how bounded coverage came to be reported as complete.
-  const planned = plannedBrowseUrls(widened, input.location).length;
-  const urls = browseUrls(widened, input.location).slice(0, capped);
+  // Browse pages only for the titles worth a request, so variants and leadership titles do not take the core titles' pages under the cap; postings on them are still kept by the whole list.
+  const browsed = queryRoles(widened, input.asked_roles ?? roles);
+  const planned = plannedBrowseUrls(browsed, input.location).length;
+  const urls = browseUrls(browsed, input.location).slice(0, capped);
   let stopped: WellfoundDiscovery["stopped"] = urls.length < planned ? "page_cap" : null;
   const started = Date.now();
   const found = new Map<string, string>();

@@ -2976,6 +2976,13 @@ const OTHER_FUNCTIONS = new Set(
 );
 const MANAGES = /^(?:manager|director|lead|head|vp|chief)s?$/;
 
+/** Engineering and design disciplines outside software, so "Director of Engineering" does not reach "Director of Mechanical Engineering" nor "Design Manager" an "Instructional Design Manager". */
+const DISCIPLINES = new Set(
+  "mechanical civil manufacturing electrical chemical structural industrial environmental biomedical aerospace instructional".split(
+    " ",
+  ),
+);
+
 /** Whether a title holding all of a management role's words names the manager of a different function. */
 function managesSomethingElse(title: string, role: string): boolean {
   const split = (value: string): string[] =>
@@ -2990,18 +2997,28 @@ function managesSomethingElse(title: string, role: string): boolean {
   // A role word asks for its title forms too, so "director of engineer", a loose spelling, still asks for engineering.
   const askedFor = (word: string) => asked.includes(word) || asked.some((a) => STEMS[a]?.includes(word));
   // Both sides are singular here, so "operation" is looked up as the "operations" the list holds.
-  const isFunction = (word: string) => OTHER_FUNCTIONS.has(word) || OTHER_FUNCTIONS.has(`${word}s`);
+  const isFunction = (word: string) =>
+    OTHER_FUNCTIONS.has(word) || OTHER_FUNCTIONS.has(`${word}s`) || DISCIPLINES.has(word);
   const other = (word?: string) => word !== undefined && isFunction(word) && !askedFor(word);
   const follows = (at: number) => asked.every((word, i) => [word, `${word}s`].includes(words[at + i] ?? ""));
   // The role written out settles it, unless it runs on into another function, as "Director of Product Marketing" does.
-  if (words.some((_, at) => follows(at) && !(asked.includes("of") && other(words[at + asked.length])))) return false;
+  if (
+    words.some(
+      (_, at) =>
+        follows(at) &&
+        !(asked.includes("of") && other(words[at + asked.length])) &&
+        !DISCIPLINES.has(words[at - 1] ?? ""),
+    )
+  ) {
+    return false;
+  }
   return words.some((word, at) =>
     MANAGES.test(word)
       ? other(words[at - 1]) && words[at - 2] !== "and"
       : askedFor(word) &&
         word !== "of" &&
         // "Director, Sales Engineering" heads sales engineering, not engineering; other functions are shared, so "Director of Business Operations" is still a director of operations.
-        (other(words[at + 1]) || (word === "engineering" && other(words[at - 1]))),
+        (other(words[at + 1]) || ((word === "engineering" || word === "design") && other(words[at - 1]))),
   );
 }
 
@@ -3010,6 +3027,25 @@ const STEMS: Record<string, string[]> = Object.assign(Object.create(null) as Rec
   engineer: ["engineering"],
   test: ["testing"],
 });
+
+/** Words that may follow a field word in a title still about that field's own job: its leaders, its engineers and its levels, but not "Recruiter" or "Program Manager". */
+const FIELD_TAIL = new Set(
+  "manager managers lead leader director head vp intern internship engineer analyst architect specialist team supervisor senior sr staff principal i ii iii iv v".split(
+    " ",
+  ),
+);
+
+/** The field words in a title that name its own job: nothing after them in their part of the title, or only words of FIELD_TAIL. */
+function fieldWordsOf(haystack: string): Set<string> {
+  const out = new Set<string>();
+  for (const part of haystack.split(/\s+[-\u2013\u2014|]\s+|[,(/:;]/)) {
+    const words = part.split(/[^a-z0-9+#]+/).filter(Boolean);
+    words.forEach((word, at) => {
+      if (words.slice(at + 1).every((next) => FIELD_TAIL.has(next))) out.add(word);
+    });
+  }
+  return out;
+}
 
 /** Loose title match: every word of some role term appears in the title. */
 /**
@@ -3120,6 +3156,8 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const haystack = normalizeTitle(title.replace(PLACE_STATE_SUFFIX, "$1"), true);
   const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
   const titleWordSet = new Set(titleWords);
+  // Worked out only when a role word has a field form to look for, since most titles never need it.
+  let fieldWords: Set<string> | undefined;
   // Two title words written together, so a search for "datascientist" finds "Data Scientist", as AugLy's split and merge perturbations show people type.
   const joinedTitleWords = new Set(
     titleWords
@@ -3136,7 +3174,8 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const hasWord = (word: string) => {
     return (
       literally(word) ||
-      (STEMS[word]?.some((stem) => titleWordSet.has(stem)) ?? false) ||
+      (STEMS[word]?.some((stem) => titleWordSet.has(stem) && (fieldWords ??= fieldWordsOf(haystack)).has(stem)) ??
+        false) ||
       joinedTitleWords.has(word) ||
       shortFormsOf(word).some((short) => titleWordSet.has(short)) ||
       titleWords.some((titleWord) => typoOf(word, titleWord))

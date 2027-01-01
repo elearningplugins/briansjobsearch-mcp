@@ -52,6 +52,10 @@ interface SynonymGroup {
    * So breadth becomes the caller's choice rather than a property of the table.
    */
   broad?: string[];
+  /** Other names for the group's jobs, matched against titles but never queried on their own, since each would spend a search on postings the titles above already reach. */
+  variants?: string[];
+  /** Variants that reach outside software, emitted only at broad breadth. */
+  broadVariants?: string[];
   /** Leadership titles every role in the group widens to; a role that leads people gets these alone, since a director of QA is not looking for QA engineer postings. */
   leaders?: string[];
   /** Leadership titles that reach outside software, emitted only at broad breadth. */
@@ -72,7 +76,9 @@ const GROUPS: SynonymGroup[] = [
       "Software Engineer in Test",
       "Software Development Engineer in Test",
       "SDET",
-      // The same job under another head noun: a title holds every word of some role, so "QA Engineer" alone never reaches "QA Tester" or "Test Analyst".
+    ],
+    // The same job under another head noun: a title holds every word of some role, so "QA Engineer" alone never reaches "QA Tester" or "Test Analyst".
+    variants: [
       "QA Lead",
       "QA Architect",
       "QA Tester",
@@ -92,7 +98,8 @@ const GROUPS: SynonymGroup[] = [
     // "Test Engineer" into mechanical and hardware validation, "Quality
     // Engineer" into manufacturing QA, "Automation Engineer" into industrial
     // automation, "Release Engineer" into build and infrastructure.
-    broad: ["Quality Engineer", "Test Engineer", "Automation Engineer", "Release Engineer", "Test Lead"],
+    broad: ["Quality Engineer", "Test Engineer", "Automation Engineer", "Release Engineer"],
+    broadVariants: ["Test Lead"],
     leaders: [
       "QA Manager",
       "Quality Assurance Manager",
@@ -167,6 +174,7 @@ const GROUPS: SynonymGroup[] = [
       "Head of Engineering",
       "VP of Engineering",
     ],
+    managerLeads: true,
   },
   {
     triggers: ["devops", "sre", "reliability", "infrastructure", "platform"],
@@ -187,6 +195,7 @@ const GROUPS: SynonymGroup[] = [
       "Director of Infrastructure",
       "Director of Platform Engineering",
     ],
+    managerLeads: true,
   },
   {
     // "ai engineer" is one of the most-searched titles on the site and matched
@@ -224,6 +233,7 @@ const GROUPS: SynonymGroup[] = [
       "Head of Machine Learning",
       "Head of AI",
     ],
+    managerLeads: true,
   },
   {
     // Apart from the group above, which answered an analyst search with machine learning and research engineers and never with a BI title.
@@ -249,6 +259,7 @@ const GROUPS: SynonymGroup[] = [
       "Director of Product Design",
       "VP of Design",
     ],
+    managerLeads: true,
   },
   {
     triggers: ["support", "customer success", "solutions", "sales engineer"],
@@ -774,7 +785,11 @@ export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): 
     // Broad titles count as owned even when they will not be *emitted* at this
     // breadth: asking for "Release Engineer" must still reach its own group, or
     // a title the table can emit widens to nothing when asked back.
-    const owned = new Set([...group.titles, ...(group.broad ?? [])].map(baseTitle));
+    const owned = new Set(
+      [...group.titles, ...(group.variants ?? []), ...(group.broad ?? []), ...(group.broadVariants ?? [])].map(
+        baseTitle,
+      ),
+    );
     const ownedLeaders = new Set([...(group.leaders ?? []), ...(group.broadLeaders ?? [])].map(titleKey));
     // Excludes veto only the role holding the phrase, so "Quality Engineering Manager" asked beside "Engineering Manager" still widens the second.
     const firing = written.filter((role, i) => {
@@ -791,8 +806,8 @@ export function adjacentRoles(roles: string[], breadth: RoleBreadth = "broad"): 
     const leaders = group.leaders ? firing : [];
     const contributors = group.leaders ? firing.filter((role) => !leads(role)) : firing;
     const titles = [
-      ...(contributors.length ? group.titles : []),
-      ...(contributors.length && breadth === "broad" ? (group.broad ?? []) : []),
+      ...(contributors.length ? [...group.titles, ...(group.variants ?? [])] : []),
+      ...(contributors.length && breadth === "broad" ? [...(group.broad ?? []), ...(group.broadVariants ?? [])] : []),
       ...(leaders.length ? (group.leaders ?? []) : []),
       ...(leaders.length && breadth === "broad" ? (group.broadLeaders ?? []) : []),
     ];
@@ -822,6 +837,27 @@ export function roleFamily(role: string): string | null {
     if (group.triggers.some((trigger) => matchesTrigger(base, trigger))) return group.triggers[0]!;
   }
   return null;
+}
+
+/** Titles the table emits for matching only: every group's variants, and its leadership titles when an individual-contributor title of the same group is also in the list. */
+function matchOnly(roles: string[]): Set<string> {
+  const listed = new Set(roles.map((role) => role.toLowerCase()));
+  const out = new Set<string>();
+  for (const group of GROUPS) {
+    const variants = [...(group.variants ?? []), ...(group.broadVariants ?? [])];
+    for (const title of variants) out.add(title.toLowerCase());
+    const contributors = [...group.titles, ...variants, ...(group.broad ?? [])];
+    if (!contributors.some((title) => listed.has(title.toLowerCase()))) continue;
+    for (const title of [...(group.leaders ?? []), ...(group.broadLeaders ?? [])]) out.add(title.toLowerCase());
+  }
+  return out;
+}
+
+/** The titles worth a request of their own, in order: a widened list less its match-only titles, keeping every title the caller wrote. */
+export function queryRoles(roles: string[], asked: string[] = []): string[] {
+  const written = new Set(asked.map((role) => role.trim().toLowerCase()));
+  const skip = matchOnly(roles);
+  return roles.filter((role) => written.has(role.toLowerCase()) || !skip.has(role.toLowerCase()));
 }
 
 export function widenRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {

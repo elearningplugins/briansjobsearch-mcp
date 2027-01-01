@@ -1,6 +1,6 @@
 import { buildSearchPlan, CATALOG_GUIDANCE, stopGuidance, type SearchPlan } from "./searchPlan.js";
 import { searchRolesForFullSweep } from "./fullSweepRoles.js";
-import { adjacentRoles } from "./roleSynonyms.js";
+import { adjacentRoles, queryRoles } from "./roleSynonyms.js";
 import { normalizeRoles } from "./normalize.js";
 import { rolePlaceNotes } from "./expandBoards.js";
 import { resolveSources } from "./queries.js";
@@ -77,11 +77,13 @@ export function runPlanSearch(input: FindJobsInput, deps: PlanSearchRunDeps = {}
     });
   }
   const fullSweep = planSearchFullSweep(normalized);
-  const searchRoles = fullSweep ? searchRolesForFullSweep(roles, normalized.role_breadth) : roles;
+  // Web searches and suggestions name only titles worth a search of their own; the sweep still matches variants and leadership titles on every board it reads.
+  const searchRoles = fullSweep ? queryRoles(searchRolesForFullSweep(roles, normalized.role_breadth), roles) : roles;
   // Suggestions come from the caller's own roles at their breadth, once, so they name exactly what the sweep widens to; widening the already widened list again reached past a near boundary.
+  const adjacent = adjacentRoles(roles, normalized.role_breadth ?? "broad");
   const plan = {
     ...buildSearchPlan({ ...normalized, roles: searchRoles }),
-    suggested_adjacent_roles: adjacentRoles(roles, normalized.role_breadth ?? "broad"),
+    suggested_adjacent_roles: queryRoles([...roles, ...adjacent], roles).filter((title) => adjacent.includes(title)),
   };
 
   if (!roles.length) {

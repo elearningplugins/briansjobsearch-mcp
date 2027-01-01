@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { resetBoardCache } from "../src/core/boardCache.js";
 import { boardFromUrl, expandBoards } from "../src/core/expandBoards.js";
 import { runPlanSearch } from "../src/core/planSearchRun.js";
-import { adjacentRoles } from "../src/core/roleSynonyms.js";
+import { adjacentRoles, queryRoles } from "../src/core/roleSynonyms.js";
 import { setDnsLookupForTests } from "../src/core/safeUrl.js";
 import { verifyJobs } from "../src/core/verifyJobs.js";
 import { urlOf } from "./helpers/urlOf.js";
@@ -177,5 +177,10 @@ test("a near QA plan suggests exactly the near titles the sweep widens to", () =
     { catalog: [], startFullSweep: () => ({ id: "s", status: "running" }) },
   );
   assert.ok(!plan.suggested_adjacent_roles.includes("Test Engineer"), JSON.stringify(plan.suggested_adjacent_roles));
-  assert.deepEqual(plan.suggested_adjacent_roles, adjacentRoles(["QA"], "near"));
+  // Match-only titles (variants and leadership) are left to the sweep's matching, not suggested as searches.
+  const adjacent = adjacentRoles(["QA"], "near");
+  assert.deepEqual(
+    plan.suggested_adjacent_roles,
+    queryRoles(["QA", ...adjacent], ["QA"]).filter((title) => adjacent.includes(title)),
+  );
 });

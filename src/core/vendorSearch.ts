@@ -4,7 +4,7 @@ import { cleanTitle, jobId } from "./normalize.js";
 import { rec, records, text } from "./json.js";
 import { classifyWorkplace, searchPlaces } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
-import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
+import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
 import { dedupe, dedupeExact } from "./dedupe.js";
 import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
@@ -208,6 +208,8 @@ export interface VendorSearchInput {
   sources?: string[];
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
+  /** The titles the caller wrote, when `roles` arrives already widened; each is queried even where the table would only match it. */
+  asked_roles?: string[];
   /** How far widening reaches. Default broad. */
   role_breadth?: RoleBreadth;
   /** Give up after this many milliseconds and return what has been found. */
@@ -387,7 +389,9 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   }
 
   // Breadth first: every title's first page on both platforms before any title's second, so the budget or the request cap cuts the deepest pages and not whole titles.
-  const cursors = roles.map((role) => ({
+  // Queried titles are the widened list less its match-only titles, so variants and leadership titles never crowd the core titles out of the request cap; every posting found is still matched against the whole list.
+  const searchTerms = queryRoles(roles, input.asked_roles ?? asked);
+  const cursors = searchTerms.map((role) => ({
     role,
     term: encodeURIComponent(role),
     smartrecruiters: searchSmartRecruiters,
@@ -517,8 +521,8 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   if (budgetStopped) {
     globalExhausted = false;
     warnings.push(
-      `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${roles.length - searchedRoles} of ` +
-        `${roles.length} title(s) unsearched. Search for the missing titles on their own to cover them. This is a ` +
+      `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${searchTerms.length - searchedRoles} of ` +
+        `${searchTerms.length} title(s) unsearched. Search for the missing titles on their own to cover them. This is a ` +
         "sample of the platform indexes, not a search of them.",
     );
   }

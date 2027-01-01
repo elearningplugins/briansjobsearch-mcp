@@ -12,7 +12,7 @@ import { jobId, normalizeRoles } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards, titleMatches } from "./expandBoards.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { queryRoles, widenRoles } from "./roleSynonyms.js";
 import { catalogSweep } from "./catalogSweep.js";
 import { searchRolesForFullSweep } from "./planSearchRun.js";
 import { startFullSweep } from "./sweepRunner.js";
@@ -176,7 +176,10 @@ async function runPipeline(
   // The indexes and the catalog keep the newest matches and know nothing of place or level, so a search naming either reads deeper before ranking.
   const legLimit = Math.max(limit * 2, input.location?.trim() || input.seniority ? 200 : 50);
 
-  const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles, input.role_breadth) : roles;
+  // Web queries name only titles worth a search of their own, as the plan's do.
+  const searchRoles = fullSweepRequested
+    ? queryRoles(searchRolesForFullSweep(roles, input.role_breadth), roles)
+    : roles;
 
   // --- cross-company indexes ------------------------------------------------
 

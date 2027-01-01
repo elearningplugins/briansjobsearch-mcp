@@ -124,6 +124,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
             remote: input.remote,
             widen_roles: input.widen_roles ?? false,
             role_breadth: input.role_breadth,
+            asked_roles: input.asked_roles,
             limit: 200,
             // A full sweep keeps no clock, so every widened title gets its first page on both platforms and more besides.
             max_queries: 160,
@@ -184,6 +185,7 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
           // The same title rule as the other legs: the roles as given unless the caller asked to widen, then at the breadth asked for.
           widen_roles: input.widen_roles ?? false,
           role_breadth: input.role_breadth,
+          asked_roles: input.asked_roles,
         }),
       );
       for (const job of wellfound.jobs) onJob(job);
@@ -311,6 +313,7 @@ export function sweepInputFromFindJobs(input: FindJobsInput): CatalogSweepInput 
   const sources = normalizeSources(input.sources);
   const sweep: CatalogSweepInput = {
     roles,
+    asked_roles: normalizeRoles(input.roles),
     // The whole default list is the same request as naming none, and reads the same routes.
     sources: allDefaultSources(sources) ? undefined : sources,
     location: input.location?.trim() || undefined,

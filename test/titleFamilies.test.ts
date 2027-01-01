@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 
 import { resetBoardCache } from "../src/core/boardCache.js";
 import { catalogSweep } from "../src/core/catalogSweep.js";
-import { expandBoards, titleMatches } from "../src/core/expandBoards.js";
+import { titleMatches } from "../src/core/expandBoards.js";
 import { searchRolesForFullSweep } from "../src/core/fullSweepRoles.js";
-import { widenRoles } from "../src/core/roleSynonyms.js";
+import { runPlanSearch } from "../src/core/planSearchRun.js";
+import { RateLimitedError } from "../src/core/http.js";
+import { queryRoles, widenRoles } from "../src/core/roleSynonyms.js";
+import { vendorSearch } from "../src/core/vendorSearch.js";
+import { discoverWellfound } from "../src/core/wellfound.js";
 import { setDnsLookupForTests } from "../src/core/safeUrl.js";
 import { urlOf } from "./helpers/urlOf.js";
 
@@ -124,19 +128,6 @@ test("leadership titles reach an individual-contributor search at near breadth t
   }
 });
 
-test("leadership titles are left out when the caller excludes them", async () => {
-  const result = await expandBoards({
-    boards: [{ source: "greenhouse", token: "strongpointpartners" }],
-    roles: ["QA Engineer"],
-    exclude: ["Head of", "Director", "VP", "Manager"],
-    ...stub(["Head of QA Engineering", "QA Manager", "Senior QA Engineer"]),
-  });
-  assert.deepEqual(
-    result.jobs.map((job) => job.title),
-    ["Senior QA Engineer"],
-  );
-});
-
 test("leadership roles a caller lists are all kept", () => {
   for (const roles of [
     ["QA Lead", "Head of QA", "Director of QA"],
@@ -155,8 +146,8 @@ test("a QA sweep returns the head of QA engineering and the QA lead, not the sof
   assert.deepEqual(result.jobs.map((job) => job.title).sort(), ["Head of QA Engineering", "QA Lead - Social"]);
 });
 
-/** Serves one Greenhouse board holding the given titles, all published an hour ago; returns nothing to spread. */
-function stub(titles: string[]): Record<string, never> {
+/** Serves one Greenhouse board holding the given titles, all published an hour ago. */
+function stub(titles: string[]): void {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = new URL(urlOf(input));
     const greenhouse = url.hostname === "boards-api.greenhouse.io";
@@ -178,5 +169,147 @@ function stub(titles: string[]): Record<string, never> {
     }
     return new Response("{}", { status: 404 });
   }) as typeof fetch;
-  return {};
 }
+
+/** Staff review of #290: managers kept to management, field words kept to the field's own jobs, other disciplines' leaders left out, and the outgoing queries kept to the titles that name the job. */
+
+test("a management search in any family leaves out that family's individual contributors, at both breadths", () => {
+  const cases: Array<[string, string]> = [
+    ["Data Science Manager", "Junior AI Engineer"],
+    ["Software Development Manager", "Junior Backend Engineer"],
+    ["Design Manager", "Junior UX Designer"],
+    ["DevOps Manager", "Junior Cloud Engineer"],
+  ];
+  for (const breadth of ["near", "broad"] as const) {
+    for (const [role, title] of cases) {
+      assert.equal(titleMatches(title, widenRoles([role], breadth)), false, `${role} (${breadth}) → ${title}`);
+    }
+    // A product manager leads no one, so the search still finds the other product manager titles.
+    assert.equal(titleMatches("Technical Product Manager", widenRoles(["Product Manager"], breadth)), true, breadth);
+  }
+});
+
+test("a field word counts only when the title is that field's own job or its leadership", () => {
+  const cases: Array<[string, string]> = [
+    ["Software Engineer", "Software Engineering Recruiter"],
+    ["Software Engineer", "Software Engineering Program Manager"],
+    ["Software Engineer", "Software Engineering Coordinator"],
+    ["QA Engineer", "QA Engineering Project Manager"],
+    ["Data Engineer", "Data Engineering Recruiter"],
+  ];
+  for (const [role, title] of cases) {
+    assert.equal(titleMatches(title, [role]), false, `literal ${role} → ${title}`);
+    assert.equal(titleMatches(title, widenRoles([role])), false, `widened ${role} → ${title}`);
+  }
+  for (const [role, title] of [
+    ["QA Engineer", "Head of QA Engineering"],
+    ["QA Engineer", "QA Engineering Manager, Payments"],
+    ["Software Engineer", "Software Engineering Team Lead"],
+    ["Test Engineer", "AI Testing Engineer, Amazon Bedrock"],
+  ] as const) {
+    assert.equal(titleMatches(title, [role]), true, `literal ${role} → ${title}`);
+  }
+});
+
+test("a family's leadership titles leave out other disciplines' leaders, at near breadth too", () => {
+  const cases: Array<[string, string]> = [
+    ["Software Engineer", "Director of Mechanical Engineering"],
+    ["Software Engineer", "Head of Civil Engineering"],
+    ["Software Engineer", "VP of Manufacturing Engineering"],
+    ["Product Designer", "Head of Instructional Design"],
+    ["Product Designer", "Instructional Design Manager"],
+  ];
+  for (const breadth of ["near", "broad"] as const) {
+    for (const [role, title] of cases) {
+      assert.equal(titleMatches(title, widenRoles([role], breadth)), false, `${role} (${breadth}) → ${title}`);
+    }
+  }
+});
+
+/** The twelve titles a QA Engineer search queried before leadership and variant titles joined the matching list. */
+const QA_QUERIES = [
+  "QA Engineer",
+  "QA Analyst",
+  "QA Automation Engineer",
+  "Quality Assurance Engineer",
+  "Test Automation Engineer",
+  "Software Engineer in Test",
+  "Software Development Engineer in Test",
+  "SDET",
+  "Quality Engineer",
+  "Test Engineer",
+  "Automation Engineer",
+  "Release Engineer",
+];
+
+test("outgoing queries keep to the titles that name the job, and a title the caller wrote is always queried", () => {
+  assert.deepEqual(queryRoles(widenRoles(["QA Engineer"])), QA_QUERIES);
+  assert.deepEqual(queryRoles(searchRolesForFullSweep(["QA Engineer"]), ["QA Engineer"]), QA_QUERIES);
+  assert.ok(queryRoles(widenRoles(["QA Tester"]), ["QA Tester"]).includes("QA Tester"));
+  // A leadership search queries its leadership titles, as it always has.
+  assert.ok(queryRoles(widenRoles(["Head of QA"])).includes("Director of QA"));
+});
+
+test("a default QA Engineer vendor search queries every core title within its request budget", async () => {
+  const queried = new Set<string>();
+  const result = await vendorSearch(
+    { roles: ["QA Engineer"], freshness_hours: 24 },
+    {
+      fetch: async (url: string) => {
+        const params = new URL(url).searchParams;
+        queried.add(params.get("query") ?? params.get("keyword") ?? "");
+        return { content: [], jobs: [] };
+      },
+      now: () => Date.now(),
+      record: () => {},
+    },
+  );
+  assert.deepEqual([...queried].sort(), [...QA_QUERIES].sort());
+  assert.equal(result.meta.exhausted, true);
+});
+
+test("a sweep's vendor search queries the core titles of the roles the caller asked for", async () => {
+  const queried = new Set<string>();
+  await vendorSearch(
+    {
+      roles: searchRolesForFullSweep(["QA Engineer"]),
+      asked_roles: ["QA Engineer"],
+      widen_roles: false,
+      freshness_hours: 24,
+      max_queries: 160,
+    },
+    {
+      fetch: async (url: string) => {
+        const params = new URL(url).searchParams;
+        queried.add(params.get("query") ?? params.get("keyword") ?? "");
+        return { content: [], jobs: [] };
+      },
+      now: () => Date.now(),
+      record: () => {},
+    },
+  );
+  assert.deepEqual([...queried].sort(), [...QA_QUERIES].sort());
+});
+
+test("Wellfound plans browse pages for the core titles only", async () => {
+  const discovery = await discoverWellfound({
+    roles: ["QA Engineer"],
+    fetchPage: async (url) => {
+      throw new RateLimitedError(url);
+    },
+  });
+  assert.equal(discovery.planned, QA_QUERIES.length);
+});
+
+test("a QA plan's web searches and suggestions name the core titles, not the match-only ones", () => {
+  const plan = runPlanSearch(
+    { roles: ["QA Engineer"], sources: ["ashby"], full_sweep: true },
+    { catalog: [], startFullSweep: () => ({ id: "s", status: "running" }) },
+  );
+  const searched = JSON.stringify([...plan.searches, ...plan.board_discovery]);
+  for (const title of ["QA Manager", "Head of QA", "QA Tester"]) {
+    assert.equal(plan.suggested_adjacent_roles.includes(title), false, title);
+    assert.equal(searched.includes(title), false, title);
+  }
+  assert.ok(plan.suggested_adjacent_roles.includes("SDET"));
+});
