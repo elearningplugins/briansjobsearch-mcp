@@ -612,7 +612,7 @@ export const SERVER_INSTRUCTIONS = [
   "",
   'plan_search returns two lists. Run `board_discovery` first — broad sweeps whose only job is revealing which companies are hiring on Greenhouse, Lever and Ashby. Judge them by how many distinct boards they surface, never by how good the individual hits look, and never discard one for looking stale or off-title. An exact phrase can only find boards whose titles contain that phrase, which is how a QA search misses "Software Development Engineer in Test" and "Playwright Specialist Sales Engineer" entirely. Then run the precise `searches`.',
   "",
-  "Widen the roles before you start. plan_search lists `suggested_adjacent_roles` to add; with full_sweep: true it and the sweep include adjacent titles automatically. expand_boards widens automatically, because there it costs nothing.",
+  'Widen the roles before you start. plan_search lists `suggested_adjacent_roles` to add; with full_sweep: true it and the sweep include adjacent titles automatically. expand_boards widens automatically, because there it costs nothing. Widening includes the family\'s leadership titles (QA Engineer also finds Head of QA); only when the user says they want no management roles, pass `exclude: ["Manager", "Director", "Head of", "VP"]`.',
   "",
   "The background sweep returns sweep_filter_contract on plan_search and meta.filter_contract on sweep_results — roles, freshness and the country of location it applied vs keywords and seniority left to web searches.",
   "",
