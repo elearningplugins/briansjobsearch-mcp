@@ -8,6 +8,8 @@ import { findJobs } from "../src/core/findJobs.js";
 import { searchRolesForFullSweep } from "../src/core/fullSweepRoles.js";
 import { InMemorySweepStore } from "../src/core/inMemorySweepStore.js";
 import { normalizeRoles } from "../src/core/normalize.js";
+import { queryRoles, widenRoles } from "../src/core/roleSynonyms.js";
+import { createSweepRunner } from "../src/core/sweepRunner.js";
 import { vendorSearch } from "../src/core/vendorSearch.js";
 import { discoverWellfound } from "../src/core/wellfound.js";
 import { setDnsLookupForTests } from "../src/core/safeUrl.js";
@@ -559,5 +561,165 @@ test("find_jobs keeps an in-country vendor posting when exact titles abroad woul
       .map((j) => `${j.title} (${j.location})`)
       .slice(0, 5)
       .join(", ")}; ${result.warnings.join(" | ")}`,
+  );
+});
+
+/** A Workable posting with a stated place, for the country tests below. */
+function placedWorkable(id: string, title: string, hoursAgo: number, city: string, region: string, country: string) {
+  return {
+    url: `https://apply.workable.com/co${id}/j/${id}/`,
+    title,
+    state: "published",
+    created: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+    company: { title: `co${id}` },
+    location: { city, subregion: region, countryName: country },
+    workplace: "on_site",
+  };
+}
+
+const US_QA = (n: number) =>
+  Array.from({ length: n }, (_, i) => placedWorkable(`U${i}`, "QA Engineer", 3, "Austin", "Texas", "United States"));
+const CANADIAN_SDET = placedWorkable("C1", "SDET", 1, "Toronto", "Ontario", "Canada");
+
+test("a background sweep's index leg keeps an in-country posting when exact titles abroad would fill its limit", async () => {
+  const published: string[] = [];
+  const runner = createSweepRunner(
+    { roles: ["QA Engineer"], location: "Canada", sources: ["workable"], widen_roles: true },
+    {
+      sweep: (async () => ({ jobs: [], warnings: [], meta: { boards_read: 0, slice_total: 0 } })) as never,
+      vendorSearch: ((input: Parameters<typeof vendorSearch>[0]) =>
+        vendorSearch(input, {
+          fetch: async (raw: string) =>
+            (new URL(raw).searchParams.get("query") === "QA Engineer"
+              ? { jobs: [...US_QA(250), CANADIAN_SDET] }
+              : { jobs: [] }) as never,
+          now: () => Date.now(),
+          record: () => {},
+        })) as never,
+    },
+  );
+  await runner({ onJob: (job) => published.push(`${job.title} (${job.location})`), onProgress: () => {} });
+  assert.ok(
+    published.some((line) => line.startsWith("SDET")),
+    `${published.length} published: ${published.slice(0, 3).join(", ")}`,
+  );
+});
+
+test("vendor paging does not stop on postings abroad that the place filter will drop", async () => {
+  const { result } = await vendorQueries(
+    { roles: ["QA Engineer"], location: "Canada", freshness_hours: 24, sources: ["workable"], limit: 25 },
+    (url) => {
+      if (url.searchParams.get("location")) return { jobs: [] };
+      if (url.searchParams.get("pageToken") === "SDET-2") return { jobs: [CANADIAN_SDET] };
+      const term = url.searchParams.get("query") ?? "";
+      if (term === "QA Engineer") return { jobs: US_QA(60) };
+      return term === "SDET" ? { jobs: [], nextPageToken: "SDET-2" } : { jobs: [] };
+    },
+  );
+  assert.ok(
+    result.jobs.some((j) => j.title === "SDET"),
+    `${result.jobs.length} jobs; ${result.warnings.join(" | ")}`,
+  );
+});
+
+/** A Greenhouse board of US QA Engineers and one newer Canadian SDET. */
+function boardAbroad(usCount: number): void {
+  const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const posting = (id: number, title: string, place: string, hours: number) => ({
+    id,
+    title,
+    absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+    location: { name: place },
+    first_published: at(hours),
+  });
+  const jobs = [
+    ...Array.from({ length: usCount }, (_, i) => posting(i + 1, "QA Engineer", "Austin, Texas, United States", 3)),
+    posting(9999, "SDET", "Toronto, Ontario, Canada", 1),
+  ];
+  globalThis.fetch = (async () => Response.json({ jobs })) as typeof fetch;
+}
+
+test("find_jobs' catalog leg keeps an in-country posting when a board's exact titles abroad would fill its limit", async () => {
+  boardAbroad(450);
+  const result = await findJobs(
+    { roles: ["QA Engineer"], location: "Canada", sources: ["greenhouse"] },
+    {
+      provider: { name: "stub", search: async () => [] },
+      skipLiveness: true,
+      wellfound: (async () => ({ jobs: [], warnings: [] })) as never,
+      sweep: ((input: Parameters<typeof catalogSweep>[0]) =>
+        catalogSweep(input, [{ source: "greenhouse", token: "acme" } as never])) as never,
+    },
+  );
+  assert.ok(
+    result.jobs.some((j) => j.title === "SDET"),
+    `${result.jobs.length} jobs; ${result.warnings.join(" | ")}`,
+  );
+});
+
+test("find_jobs keeps an in-country posting on a board its searches found when exact titles abroad would fill the limit", async () => {
+  boardAbroad(250);
+  const result = await findJobs(
+    { roles: ["QA Engineer"], location: "Canada", sources: ["greenhouse"], use_catalog: false },
+    {
+      provider: {
+        name: "stub",
+        search: async () => [
+          {
+            url: "https://job-boards.greenhouse.io/acme/jobs/1",
+            title: "QA Engineer",
+            snippet: "",
+            source: "greenhouse",
+          },
+        ],
+      },
+      skipLiveness: true,
+      wellfound: (async () => ({ jobs: [], warnings: [] })) as never,
+    },
+  );
+  assert.ok(
+    result.jobs.some((j) => j.title === "SDET"),
+    `${result.jobs.length} jobs; ${result.warnings.join(" | ")}`,
+  );
+});
+
+test("Wellfound ranks a posting with the seniority asked for ahead of the same title without it", async () => {
+  const plain = Array.from({ length: 12 }, (_, i) => `/jobs/${i + 1}-qa-engineer-${i}`);
+  const html = [...plain, "/jobs/999-senior-qa-engineer"].map((path) => `<a href="${path}">x</a>`).join("");
+  const discovery = await discoverWellfound({
+    roles: ["Senior QA Engineer"],
+    max_pages: 1,
+    fetchPage: async () => new Response(html),
+  });
+  assert.ok(discovery.urls[0]?.endsWith("/jobs/999-senior-qa-engineer"), discovery.urls.slice(0, 3).join(", "));
+});
+
+test("a second family's core titles are queried before the first family's leadership titles", async () => {
+  const asked = ["SRE Lead", "Data Engineer"];
+  const queried = queryRoles(widenRoles(asked, "broad"), asked);
+  for (const core of ["Data Scientist", "Analytics Engineer", "Machine Learning Engineer"])
+    assert.ok(queried.indexOf(core) < queried.indexOf("Head of SRE"), queried.join(", "));
+
+  const { result } = await vendorQueries({ roles: asked, freshness_hours: 24, sources: ["workable"] }, (url) =>
+    url.searchParams.get("query") === "Analytics Engineer"
+      ? { jobs: [placedWorkable("A1", "Analytics Engineer", 1, "Remote", "", "")] }
+      : { jobs: [] },
+  );
+  assert.ok(
+    result.jobs.some((j) => j.title === "Analytics Engineer"),
+    `${result.jobs.length} jobs; ${result.warnings.join(" | ")}`,
+  );
+
+  const read: string[] = [];
+  await discoverWellfound({
+    roles: asked,
+    fetchPage: async (url) => {
+      read.push(url);
+      return new Response("");
+    },
+  });
+  assert.ok(
+    read.some((url) => url.endsWith("/role/r/analytics-engineer")),
+    read.join(", "),
   );
 });

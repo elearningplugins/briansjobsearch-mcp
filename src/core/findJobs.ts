@@ -287,6 +287,7 @@ async function runPipeline(
           : { include_unclassified: input.catalog_include_unclassified }),
         freshness_hours: freshnessHours,
         exclude: input.exclude,
+        location: input.location,
         remote: input.remote,
         // Widened once here, at the caller's breadth, as every other find_jobs leg is; unwidened, a QA search missed SDET on the catalog.
         widen_roles: true,
@@ -533,6 +534,8 @@ async function runPipeline(
           roles,
           role_breadth: input.role_breadth,
           exclude: input.exclude,
+          // Filtered inside the read, so postings stated to be abroad never take the limit from ones in the place asked for.
+          location: input.location,
           remote: input.remote,
           limit: legLimit,
           // Grouped after liveness, below, so a dead requisition cannot hide a live one.

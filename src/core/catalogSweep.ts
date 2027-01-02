@@ -74,14 +74,7 @@ export interface CatalogSweepInput {
    */
   max_age_ms?: number;
   sources?: string[];
-  /**
-   * Plain location term for the Wellfound browse leg.
-   *
-   * The catalog itself slices by country and ignores this, but it has to live
-   * on the stored input rather than in a runner closure: two sweeps that differ
-   * only by location are different sweeps, and an identity key that cannot see
-   * it hands the second caller the first one's results.
-   */
+  /** The place asked for: the Wellfound leg's browse term, and the board reads leave out postings stated to be in another country; it is part of the sweep's identity. */
   location?: string;
   country?: string;
   industry?: string;
@@ -298,6 +291,8 @@ export async function catalogSweep(
         asked_roles: input.asked_roles ?? input.roles,
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
+        // Filtered inside the read, so postings stated to be abroad never take the page limit from ones in the place asked for.
+        location: input.location,
         remote: input.remote,
         role_breadth: input.role_breadth,
         // An exhaustive sweep takes no limit at all. It used to pass

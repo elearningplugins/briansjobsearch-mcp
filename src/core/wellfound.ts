@@ -96,13 +96,26 @@ export function slugMatchesRole(slug: string, roles: string[], literal = false):
   });
 }
 
-/** A posting's place in the verify queue: the caller's titles as written, queried titles as written, queried titles by field word, widened titles, then recruiter postings unless recruiters are asked for. */
+/** Whether a slug holds every word of a title the caller wrote, seniority included, so "Senior QA Engineer" reaches "senior-qa-engineer" before "qa-engineer". */
+function spellsWholly(slug: string, asked: string[]): boolean {
+  const words = slug.split("-");
+  return asked.some((role) => {
+    const wanted = role
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+    return wanted.length > 0 && wanted.every((word) => words.includes(word));
+  });
+}
+
+/** A posting's place in the verify queue: the caller's titles with their seniority, the caller's titles, queried titles as written, queried titles by field word, widened titles, then recruiter postings unless recruiters are asked for. */
 function slugTier(slug: string, asked: string[], browsed: string[], recruiting: boolean): number {
   // The title matcher's own rule, so "qa-engineer-recruiting-tools" is not taken for a recruiter.
-  if (!recruiting && namesRecruiter(slug.split("-").join(" "))) return 4;
-  if (slugMatchesRole(slug, asked, true)) return 0;
-  if (slugMatchesRole(slug, browsed, true)) return 1;
-  return slugMatchesRole(slug, browsed) ? 2 : 3;
+  if (!recruiting && namesRecruiter(slug.split("-").join(" "))) return 5;
+  if (spellsWholly(slug, asked)) return 0;
+  if (slugMatchesRole(slug, asked, true)) return 1;
+  if (slugMatchesRole(slug, browsed, true)) return 2;
+  return slugMatchesRole(slug, browsed) ? 3 : 4;
 }
 
 export interface WellfoundDiscovery {

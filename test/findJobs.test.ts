@@ -210,6 +210,8 @@ test("the caller's filters are handed to the sweep rather than applied afterward
     industry: "computer software",
     freshness_hours: 48,
     exclude: undefined,
+    // Handed on so the board reads leave out postings abroad before the page limit, not after it.
+    location: undefined,
     remote: undefined,
     // Widened once on this leg, as on every other find_jobs leg, so a QA search reaches SDET on the catalog too.
     widen_roles: true,

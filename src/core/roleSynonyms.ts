@@ -866,12 +866,33 @@ function matchOnly(roles: string[], asked: string[]): Set<string> {
   return out;
 }
 
-/** The titles worth a request of their own, in order: a widened list less its match-only titles, keeping every title the caller wrote. */
+/** Leadership titles no family of the asked roles queries as a core title, which wait behind every family's core titles. */
+function leadershipOnly(asked: string[]): Set<string> {
+  const spelled = spellingsOfRoles(asked);
+  const out = new Set<string>();
+  const core = new Set<string>();
+  for (const group of GROUPS) {
+    for (const title of [...(group.leaders ?? []), ...(group.broadLeaders ?? [])]) out.add(title.toLowerCase());
+    if (firingRoles(group, asked, spelled).length)
+      for (const title of [...group.titles, ...(group.broad ?? [])]) core.add(title.toLowerCase());
+  }
+  for (const title of core) out.delete(title);
+  return out;
+}
+
+/** The titles worth a request of their own, in order: the titles the caller wrote, every family's core titles, then leadership titles, less the match-only titles. */
 export function queryRoles(roles: string[], asked: string[] = []): string[] {
   const written = asked.map((role) => role.trim()).filter((role) => baseTitle(role));
   const kept = new Set(written.map((role) => role.toLowerCase()));
   const skip = matchOnly(roles, written);
-  return roles.filter((role) => kept.has(role.toLowerCase()) || !skip.has(role.toLowerCase()));
+  const queried = roles.filter((role) => kept.has(role.toLowerCase()) || !skip.has(role.toLowerCase()));
+  // A request cap reaches a later family's core titles before an earlier family's leadership titles, so one family's leaders cannot crowd another family out.
+  const leaders = leadershipOnly(written);
+  const rank = (role: string) => (kept.has(role.toLowerCase()) ? 0 : leaders.has(role.toLowerCase()) ? 2 : 1);
+  return queried
+    .map((role, index) => ({ role, index }))
+    .sort((a, b) => rank(a.role) - rank(b.role) || a.index - b.index)
+    .map(({ role }) => role);
 }
 
 export function widenRoles(roles: string[], breadth: RoleBreadth = "broad"): string[] {

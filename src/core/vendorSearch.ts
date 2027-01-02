@@ -483,7 +483,11 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
 
   // The titles asked for are read page by page across all of them, so a third title is reached before a first title's second page; widened titles follow, a page at a time.
   const askedSet = new Set(asked.map((role) => role.toLowerCase()));
-  const distinctFound = () => (input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs)).length;
+  // Only postings in the place asked for count, since find_jobs and the sweep drop the ones stated to be abroad.
+  const judgePlace = locationJudge(input.location);
+  const usable = (job: Job) => judgePlace?.(job.location, Boolean(job.remote)) !== "abroad";
+  const distinctFound = () =>
+    (input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs)).filter(usable).length;
   const groups = [
     cursors.filter((c) => askedSet.has(c.role.toLowerCase())),
     cursors.filter((c) => !askedSet.has(c.role.toLowerCase())),
@@ -538,12 +542,10 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
   // The limit keeps postings in the place asked for ahead of those stated to be abroad, which find_jobs drops after, then the titles closest to those asked and the newest within each; what is kept stays newest first.
   const written = input.asked_roles ?? asked;
-  const judgePlace = locationJudge(input.location);
   const tierOf = new Map(
     unique.map((job) => [
       job,
-      (judgePlace?.(job.location, Boolean(job.remote)) === "abroad" ? 10 : 0) +
-        (roles.length ? titleTier(job.title, roles, written, searchTerms) : 0),
+      (usable(job) ? 0 : 10) + (roles.length ? titleTier(job.title, roles, written, searchTerms) : 0),
     ]),
   );
   const kept = new Set([...unique].sort((a, b) => tierOf.get(a)! - tierOf.get(b)!).slice(0, limit));

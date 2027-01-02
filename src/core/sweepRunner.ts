@@ -121,6 +121,8 @@ export function createSweepRunner(input: CatalogSweepInput, deps: SweepRunnerDep
             sources: input.sources,
             freshness_hours: input.freshness_hours,
             exclude: input.exclude,
+            // The place this runner filters on below, so the index limit is not spent on postings that filter will drop.
+            location: judgedBy,
             remote: input.remote,
             widen_roles: input.widen_roles ?? false,
             role_breadth: input.role_breadth,
