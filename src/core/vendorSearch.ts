@@ -2,7 +2,7 @@ import { httpText, isAbortError } from "./http.js";
 import { decodeEntities } from "./entities.js";
 import { cleanTitle, jobId } from "./normalize.js";
 import { rec, records, text } from "./json.js";
-import { classifyWorkplace, searchPlaces } from "./location.js";
+import { classifyWorkplace, locationJudge, searchPlaces } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
 import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
@@ -536,10 +536,15 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
 
   const unique = input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
-  // The limit keeps the titles closest to those asked and the newest within each, so newer widened matches cannot push out the exact title; what is kept stays newest first.
+  // The limit keeps postings in the place asked for ahead of those stated to be abroad, which find_jobs drops after, then the titles closest to those asked and the newest within each; what is kept stays newest first.
   const written = input.asked_roles ?? asked;
+  const judgePlace = locationJudge(input.location);
   const tierOf = new Map(
-    unique.map((job) => [job, roles.length ? titleTier(job.title, roles, written, searchTerms) : 0]),
+    unique.map((job) => [
+      job,
+      (judgePlace?.(job.location, Boolean(job.remote)) === "abroad" ? 10 : 0) +
+        (roles.length ? titleTier(job.title, roles, written, searchTerms) : 0),
+    ]),
   );
   const kept = new Set([...unique].sort((a, b) => tierOf.get(a)! - tierOf.get(b)!).slice(0, limit));
   // Pay, for the postings actually returned.

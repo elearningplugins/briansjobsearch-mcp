@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { resetBoardCache } from "../src/core/boardCache.js";
 import { catalogSweep } from "../src/core/catalogSweep.js";
 import { expandBoards } from "../src/core/expandBoards.js";
+import { findJobs } from "../src/core/findJobs.js";
 import { searchRolesForFullSweep } from "../src/core/fullSweepRoles.js";
 import { InMemorySweepStore } from "../src/core/inMemorySweepStore.js";
 import { normalizeRoles } from "../src/core/normalize.js";
@@ -469,4 +470,94 @@ test("a budgeted catalog sweep counts one company's requisitions once before dec
   );
   const exact = result.jobs.filter((job) => job.title === "QA Engineer").length;
   assert.ok(exact >= 20, `${exact} QA Engineers; ${result.warnings.join(" | ")}`);
+});
+
+test("Wellfound keeps a lead's own word when ranking exact titles, so coordinators do not take the QA Lead's slot", async () => {
+  const loose = Array.from({ length: 12 }, (_, i) => `/jobs/${i + 1}-qa-operations-coordinator-${i}`);
+  const html = [...loose, "/jobs/999-qa-lead"].map((path) => `<a href="${path}">x</a>`).join("");
+  const discovery = await discoverWellfound({
+    roles: ["QA Lead"],
+    max_pages: 1,
+    fetchPage: async () => new Response(html),
+  });
+  assert.ok(
+    discovery.urls.slice(0, 12).some((url) => url.endsWith("/jobs/999-qa-lead")),
+    discovery.urls.slice(0, 12).join(", "),
+  );
+});
+
+test("a board's result limit keeps the exact title over newer widened matches, distinct or same-label", async () => {
+  for (const sameLabel of [false, true]) {
+    resetBoardCache();
+    const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const posting = (id: number, title: string, published: string) => ({
+      id,
+      title,
+      absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+      location: { name: "Remote" },
+      first_published: published,
+    });
+    const testers = Array.from({ length: 50 }, (_, i) =>
+      posting(i + 1, sameLabel ? "QA Tester" : `QA Tester ${i}`, at(1)),
+    );
+    const jobs = [...testers, posting(999, "QA Engineer", at(2))];
+    globalThis.fetch = (async () => Response.json({ jobs })) as typeof fetch;
+    const result = await expandBoards({
+      boards: [{ source: "greenhouse", token: "acme" }],
+      roles: ["QA Engineer"],
+      freshness_hours: 48,
+      limit: 50,
+      group_requisitions: false,
+    });
+    assert.ok(
+      result.jobs.some((job) => job.title === "QA Engineer"),
+      `${sameLabel ? "same-label" : "distinct"}: ${result.jobs.length} jobs without the QA Engineer`,
+    );
+  }
+});
+
+test("find_jobs keeps an in-country vendor posting when exact titles abroad would fill the index limit", async () => {
+  const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const job = (id: string, title: string, created: string, city: string, region: string, country: string) => ({
+    url: `https://apply.workable.com/co${id}/j/${id}/`,
+    title,
+    state: "published",
+    created,
+    company: { title: `co${id}` },
+    location: { city, subregion: region, countryName: country },
+    workplace: "on_site",
+  });
+  const abroad = Array.from({ length: 200 }, (_, i) =>
+    job(`U${i}`, "QA Engineer", at(3), "Austin", "Texas", "United States"),
+  );
+  const home = job("C1", "SDET", at(1), "Toronto", "Ontario", "Canada");
+  const result = await findJobs(
+    { roles: ["QA Engineer"], location: "Canada", sources: ["workable"], expand_boards: false },
+    {
+      provider: { name: "stub", search: async () => [] },
+      skipLiveness: true,
+      wellfound: (async () => ({ jobs: [], warnings: [] })) as never,
+      sweep: (async () => ({
+        jobs: [],
+        warnings: [],
+        meta: { boards_read: 0, slice_total: 0, pages: 0, exhausted: true, elapsed_ms: 0 },
+      })) as never,
+      vendorSearch: ((input: Parameters<typeof vendorSearch>[0]) =>
+        vendorSearch(input, {
+          fetch: async (raw: string) =>
+            (new URL(raw).searchParams.get("query") === "QA Engineer"
+              ? { jobs: [...abroad, home] }
+              : { jobs: [] }) as never,
+          now: () => Date.now(),
+          record: () => {},
+        })) as never,
+    },
+  );
+  assert.ok(
+    result.jobs.some((j) => j.title === "SDET"),
+    `${result.jobs.length} jobs: ${result.jobs
+      .map((j) => `${j.title} (${j.location})`)
+      .slice(0, 5)
+      .join(", ")}; ${result.warnings.join(" | ")}`,
+  );
 });

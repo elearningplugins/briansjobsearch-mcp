@@ -437,3 +437,46 @@ test("a recruiter for a role is still not that role, wherever the title names th
   for (const [title, role] of cases) assert.ok(!titleMatches(title, widenRoles([role])), `${title} for ${role}`);
   assert.ok(titleMatches("Technical Recruiter, Software Engineering", ["Technical Recruiter"]));
 });
+
+test("a QA management search finds QA engineering leadership at both breadths", () => {
+  const titles = [
+    "Head of QA Engineering",
+    "Director of QA Engineering",
+    "QA Engineering Director",
+    "VP of QA Engineering",
+  ];
+  for (const role of ["QA Manager", "Head of QA", "QA Engineering Manager", "Director of QA", "QA Director"]) {
+    for (const breadth of ["near", "broad"] as const) {
+      const roles = widenRoles([role], breadth);
+      for (const title of titles) assert.ok(titleMatches(title, roles), `${title} for ${role} (${breadth})`);
+    }
+  }
+  assert.ok(titleMatches("Head of QA Engineering", ["Head of QA"]));
+  assert.ok(!titleMatches("Head of Product Marketing", ["Head of Product"]));
+  assert.ok(!titleMatches("Head of QA Engineering", widenRoles(["Head of Product"])));
+});
+
+test("a field word does not make another occupation in the title that field's job, in either order", () => {
+  const cases: Array<[string, string]> = [
+    ["Technical Program Manager, Software Engineering", "Software Engineer"],
+    ["Technical Program Manager - Software Engineering", "Software Engineer"],
+    ["Technical Program Manager (Software Engineering)", "Software Engineer"],
+    ["Software Engineering - Technical Program Manager", "Software Engineer"],
+    ["Project Manager - QA Engineering", "QA Engineer"],
+    ["Project Manager, QA Engineering", "QA Engineer"],
+    ["QA Engineering | Project Manager", "QA Engineer"],
+    ["Head of People - AI Engineering", "Data Scientist"],
+  ];
+  for (const [title, role] of cases) {
+    assert.ok(!titleMatches(title, widenRoles([role])), `${title} for ${role}, widened`);
+    assert.ok(!titleMatches(title, [role]), `${title} for ${role}, as written`);
+  }
+  const still: Array<[string, string]> = [
+    ["Head of QA Engineering - Payments", "QA Engineer"],
+    ["Director - QA Engineering", "QA Engineer"],
+    ["Senior Manager, QA Engineering", "QA Engineer"],
+    ["Remote - QA Engineering Lead", "QA Engineer"],
+    ["Software Engineering Team Lead", "Software Engineer"],
+  ];
+  for (const [title, role] of still) assert.ok(titleMatches(title, widenRoles([role])), `${title} for ${role}`);
+});

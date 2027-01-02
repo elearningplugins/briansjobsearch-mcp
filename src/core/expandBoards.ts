@@ -3060,6 +3060,12 @@ const DISCIPLINES = new Set(
   ),
 );
 
+/** The separators between a title's parts as written: " - ", " | ", commas, brackets, slashes, colons and bullets. */
+const TITLE_PARTS = /\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/;
+
+/** Words naming QA, after which "Engineering" is still QA. */
+const QA_FIELD = new Set(["qa", "qe", "sqa", "quality", "assurance", "test", "testing"]);
+
 /** Whether a title holding all of a management role's words names the manager of a different function. */
 function managesSomethingElse(title: string, role: string, written: string = title): boolean {
   const split = (value: string): string[] =>
@@ -3077,13 +3083,20 @@ function managesSomethingElse(title: string, role: string, written: string = tit
   const isFunction = (word: string) =>
     OTHER_FUNCTIONS.has(word) || OTHER_FUNCTIONS.has(`${word}s`) || DISCIPLINES.has(word);
   const other = (word?: string) => word !== undefined && isFunction(word) && !askedFor(word);
+  // "Engineering" after a QA word is QA's own work, so "Head of QA Engineering" heads QA.
+  const qaWork = (before: string | undefined, word: string | undefined) =>
+    word === "engineering" && QA_FIELD.has(before ?? "");
   const follows = (at: number) => asked.every((word, i) => [word, `${word}s`].includes(words[at + i] ?? ""));
   // The role written out settles it, unless it runs on into another function, as "Director of Product Marketing" does.
   if (
     words.some(
       (_, at) =>
         follows(at) &&
-        !(asked.includes("of") && other(words[at + asked.length])) &&
+        !(
+          asked.includes("of") &&
+          other(words[at + asked.length]) &&
+          !qaWork(words[at + asked.length - 1], words[at + asked.length])
+        ) &&
         !DISCIPLINES.has(words[at - 1] ?? ""),
     )
   ) {
@@ -3091,7 +3104,7 @@ function managesSomethingElse(title: string, role: string, written: string = tit
   }
   // Read from the title as written, whose separators survive: "Head of People - AI Platform" heads people, while "Director of Business Operations" still directs the operations that follow in the same part.
   const headsOther = written
-    .split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)
+    .split(TITLE_PARTS)
     .map(split)
     .some((part) =>
       part.some(
@@ -3107,11 +3120,12 @@ function managesSomethingElse(title: string, role: string, written: string = tit
   if (headsOther) return true;
   return words.some((word, at) =>
     MANAGES.test(word)
-      ? other(words[at - 1]) && words[at - 2] !== "and"
+      ? other(words[at - 1]) && !qaWork(words[at - 2], words[at - 1]) && words[at - 2] !== "and"
       : askedFor(word) &&
         word !== "of" &&
         // "Director, Sales Engineering" heads sales engineering, not engineering; other functions are shared, so "Director of Business Operations" is still a director of operations.
-        (other(words[at + 1]) || ((word === "engineering" || word === "design") && other(words[at - 1]))),
+        ((other(words[at + 1]) && !qaWork(word, words[at + 1])) ||
+          ((word === "engineering" || word === "design") && other(words[at - 1]))),
   );
 }
 
@@ -3146,7 +3160,7 @@ const RECRUITING_WORK = new Set([
 export function namesRecruiter(title: string): boolean {
   return title
     .toLowerCase()
-    .split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)
+    .split(TITLE_PARTS)
     .some((part, index) => {
       const words = part.split(/[^a-z0-9+#]+/).filter(Boolean);
       return words.some((word, at) => {
@@ -3174,13 +3188,41 @@ const FIELD_TAIL = new Set(
 /** The field words in a title that name its own job: nothing after them in their part of the title, or only words of FIELD_TAIL. */
 function fieldWordsOf(haystack: string): Set<string> {
   const out = new Set<string>();
-  for (const part of haystack.split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)) {
+  for (const part of haystack.split(TITLE_PARTS)) {
     const words = part.split(/[^a-z0-9+#]+/).filter(Boolean);
     words.forEach((word, at) => {
       if (words.slice(at + 1).every((next) => FIELD_TAIL.has(next))) out.add(word);
     });
   }
   return out;
+}
+
+/** Nouns that name a job, so a title part holding one names an occupation. */
+const JOB_NOUNS = new Set(
+  "manager managers director head lead leader vp coordinator analyst specialist consultant administrator officer owner partner designer scientist engineer architect recruiter assistant associate representative developer".split(
+    " ",
+  ),
+);
+
+/** Words that leave a part about its field's own leaders and levels rather than another job: the field tail, plus joining, place and arrangement words. */
+const PLAIN_PART = new Set([
+  ...FIELD_TAIL,
+  ..."of the and remote hybrid onsite contract temporary vice president".split(" "),
+]);
+
+/** Whether another part of the written title names a job other than the role's, as "Technical Program Manager, Software Engineering" and "Head of People - AI Engineering" do, in either order, while "Software Engineer - Robot Testing" still names the engineer a "Test Engineer" search asks for. */
+function fieldBesideOtherJob(title: string, stem: string, roleWords: string[]): boolean {
+  const parts = title
+    .toLowerCase()
+    .split(TITLE_PARTS)
+    .map((part) => part.split(/[^a-z0-9+#]+/).filter(Boolean));
+  const field = parts.findIndex((words) => words.includes(stem));
+  return parts.some(
+    (words, at) =>
+      at !== field &&
+      words.some((word) => JOB_NOUNS.has(word) && !roleWords.includes(singularWord(word))) &&
+      words.some((word) => !PLAIN_PART.has(word)),
+  );
 }
 
 /** Loose title match: every word of some role term appears in the title. */
@@ -3309,13 +3351,14 @@ export function titleMatches(title: string, roles: string[]): boolean {
     const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(^|[^a-z0-9])${escaped}s?([^a-z0-9]|$)`, "i").test(haystack);
   };
-  const hasWord = (word: string) => {
+  const hasWord = (word: string, roleWords: string[] = []) => {
     return (
       literally(word) ||
       (STEMS[word]?.some(
         (stem) =>
           titleWordSet.has(stem) &&
-          (fieldWords ??= new Set([...fieldWordsOf(haystack), ...fieldWordsOf(title.toLowerCase())])).has(stem),
+          (fieldWords ??= new Set([...fieldWordsOf(haystack), ...fieldWordsOf(title.toLowerCase())])).has(stem) &&
+          !fieldBesideOtherJob(title, stem, roleWords),
       ) ??
         false) ||
       joinedTitleWords.has(word) ||
@@ -3330,7 +3373,7 @@ export function titleMatches(title: string, roles: string[]): boolean {
   // Every search word is in the title, or two adjacent search words are one title word, as "Supply Chain" is in "Supplychain Analyst"; `field` also takes a job's field for the job.
   const hasAll = (words: string[], field: boolean, from = 0): boolean =>
     from >= words.length ||
-    ((hasWord(words[from]!) || (field && hasFieldForm(words[from]!))) && hasAll(words, field, from + 1)) ||
+    ((hasWord(words[from]!, words) || (field && hasFieldForm(words[from]!))) && hasAll(words, field, from + 1)) ||
     (from + 1 < words.length &&
       (words[from]! + words[from + 1]!).length >= 6 &&
       titleWordSet.has(words[from]! + words[from + 1]!) &&
@@ -4213,7 +4256,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   spreadWarning(spread);
 
   const kept = [...spread.jobs, ...unique.filter(groupLater)];
-  kept.sort((a, b) => newestFirst(a, b, (job) => listedAt(job, now)));
+  // Read toward the limit closest titles first, newest within each, so newer widened matches cannot crowd the caller's own title out; what is returned is sorted newest first again below.
+  const queried = queryRoles(roles, askedFor);
+  const tierOf = new Map(kept.map((job) => [job, roles.length ? titleTier(job.title, roles, askedFor, queried) : 0]));
+  kept.sort((a, b) => tierOf.get(a)! - tierOf.get(b)! || newestFirst(a, b, (job) => listedAt(job, now)));
   // The board pass's own window, checked again once Workday detail pages have replaced a list's "Posted Today" with a real date.
   const inWindow = (job: Job): boolean => {
     const stamp = job.posted_at ? postedMoment(job.posted_at) : Number.NaN;

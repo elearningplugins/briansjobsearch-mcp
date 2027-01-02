@@ -16,15 +16,19 @@ const MAX_PAGES = 12;
 const PAGE_INTERVAL_MS = 1_200;
 
 /** Wellfound's role slugs are kebab-case: "Senior QA Engineer" -> "qa-engineer". */
-export function roleSlug(role: string): string {
+export function roleSlug(role: string, keepLead = false): string {
   return (
     role
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, " ")
       .trim()
       .split(/\s+/)
-      // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is.
-      .filter((word) => !["senior", "sr", "junior", "jr", "staff", "principal", "lead", "ii", "iii"].includes(word))
+      // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is, though ranking keeps "lead", which names the job.
+      .filter(
+        (word) =>
+          !["senior", "sr", "junior", "jr", "staff", "principal", "ii", "iii"].includes(word) &&
+          (keepLead || word !== "lead"),
+      )
       .join("-")
   );
 }
@@ -42,7 +46,7 @@ export function locationSlug(location: string): string {
 /** The browse pages to read for a set of roles. */
 /** Every browse page these roles name, before MAX_PAGES is applied. */
 export function plannedBrowseUrls(roles: string[], location?: string): string[] {
-  const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
+  const slugs = [...new Set(roles.map((role) => roleSlug(role)).filter(Boolean))];
   const where = location ? locationSlug(location) : "";
   const urls: string[] = [];
   for (const slug of slugs) {
@@ -53,7 +57,7 @@ export function plannedBrowseUrls(roles: string[], location?: string): string[] 
 }
 
 export function browseUrls(roles: string[], location?: string): string[] {
-  const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
+  const slugs = [...new Set(roles.map((role) => roleSlug(role)).filter(Boolean))];
   const where = location ? locationSlug(location) : "";
   const urls: string[] = [];
   for (const slug of slugs) {
@@ -79,12 +83,12 @@ const SLUG_FIELD: Record<string, string> = Object.assign(Object.create(null) as 
   test: "testing",
 });
 
-/** Whether a posting slug plausibly matches one of the roles asked for; `literal` leaves out the field forms. */
+/** Whether a posting slug plausibly matches one of the roles asked for; `literal` leaves out the field forms and keeps "lead", so "QA Lead" is not read as "qa". */
 export function slugMatchesRole(slug: string, roles: string[], literal = false): boolean {
   if (!roles.length) return true;
   const words = slug.split("-");
   return roles.some((role) => {
-    const wanted = roleSlug(role).split("-").filter(Boolean);
+    const wanted = roleSlug(role, literal).split("-").filter(Boolean);
     return (
       wanted.length > 0 &&
       wanted.every((word) => words.includes(word) || (!literal && words.includes(SLUG_FIELD[word] ?? word)))
