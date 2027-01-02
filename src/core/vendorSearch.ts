@@ -7,7 +7,7 @@ import { extractSalary } from "../enrich/salary.js";
 import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
 import { dedupe, dedupeExact } from "./dedupe.js";
-import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
+import { titleMatches, titleTier, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
 import { currentDeadline, effectiveSignal, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
@@ -536,14 +536,20 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
 
   const unique = input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+  // The limit keeps the titles closest to those asked and the newest within each, so newer widened matches cannot push out the exact title; what is kept stays newest first.
+  const written = input.asked_roles ?? asked;
+  const tierOf = new Map(
+    unique.map((job) => [job, roles.length ? titleTier(job.title, roles, written, searchTerms) : 0]),
+  );
+  const kept = new Set([...unique].sort((a, b) => tierOf.get(a)! - tierOf.get(b)!).slice(0, limit));
   // Pay, for the postings actually returned.
-  const returned = unique.slice(0, limit);
+  const returned = unique.filter((job) => kept.has(job));
   const truncated = unique.length > returned.length;
   // Which platforms lost postings to the cut, so each leg answers for itself.
-  const cutFrom = new Set(unique.slice(returned.length).map((job) => job.source));
+  const cutFrom = new Set(unique.filter((job) => !kept.has(job)).map((job) => job.source));
   if (truncated) {
     warnings.push(
-      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, newest kept. A higher limit returns more of them.`,
+      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, keeping the closest titles and the newest of each. A higher limit returns more of them.`,
     );
   }
   if (returned.length) {

@@ -1573,7 +1573,18 @@ function holdsLiterally(titleWords: string[], role: string): boolean {
   return false;
 }
 
-/** Listings ranked for a detail cap, in tiers and otherwise in board order: keyword hits, the caller's own titles as written, anything else they match, queried titles, then titles only widening added; a tier never depends on role order, so a cache or sweep shared across role orders reads alike. */
+/** How close a title is to the search, lower first: the caller's own titles as written, anything else they match, queried titles, titles only widening added, then none; never dependent on role order. */
+export function titleTier(name: string, roles: string[], written: string[], core: string[]): number {
+  if (written.length) {
+    const words = spelledWords(name);
+    if (written.some((role) => holdsLiterally(words, role))) return 1;
+    if (titleMatches(name, written)) return 2;
+  }
+  if (titleMatches(name, core)) return 3;
+  return titleMatches(name, roles) ? 5 : 6;
+}
+
+/** Listings ranked for a detail cap by title tier and otherwise in board order, a keyword hit first within its tier and a keyword-only title after the queried titles, so a keyword never outranks a title the caller wrote. */
 function coreFirst<T>(
   items: T[],
   nameOf: (item: T) => string,
@@ -1586,14 +1597,9 @@ function coreFirst<T>(
   const core = queryRoles(roles, written);
   const rank = (item: T) => {
     const name = nameOf(item);
-    if (terms.some((k) => name.toLowerCase().includes(k))) return 0;
-    if (written.length) {
-      const words = spelledWords(name);
-      if (written.some((role) => holdsLiterally(words, role))) return 1;
-      if (titleMatches(name, written)) return 2;
-    }
-    if (titleMatches(name, core)) return 3;
-    return titleMatches(name, roles) ? 4 : 5;
+    const tier = titleTier(name, roles, written, core);
+    const keyword = terms.some((k) => name.toLowerCase().includes(k));
+    return keyword && tier === 6 ? 8 : tier * 2 - (keyword ? 1 : 0);
   };
   return items
     .map((item, index) => ({ item, index, rank: rank(item) }))

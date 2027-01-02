@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
 import { expandBoards, attachSalaries, boardFromUrl, enrichableCopy } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
+import { dedupe } from "./dedupe.js";
 import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
@@ -578,9 +579,11 @@ export async function catalogSweep(
       if (input.exhaustive) continue;
       // A budgeted sweep is a sample: it stops when it has enough, or when the
       // clock says the caller's deadline is closer than the next page.
-      if (jobs.length >= wanted || now() - started >= budget) {
+      // Counted as the caller will see them, one company's requisitions for one title as one, so a board with 25 openings of one title cannot pass for 25 results.
+      const enough = dedupe(jobs).length >= wanted;
+      if (enough || now() - started >= budget) {
         stop = true;
-        stoppedBy ??= jobs.length >= wanted ? "enough" : "budget";
+        stoppedBy ??= enough ? "enough" : "budget";
         return;
       }
     }

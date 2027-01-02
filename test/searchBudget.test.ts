@@ -394,3 +394,79 @@ test("sweeps share a run only when they would send and match the same thing", ()
     assert.equal(a === b, shared, name);
   }
 });
+
+test("keyword-only titles cannot take a capped board's reads from the title the caller wrote", async () => {
+  for (const platform of PLATFORMS) {
+    resetBoardCache();
+    const listings = [
+      ...Array.from({ length: 40 }, (_, i) => ({
+        id: `k${i}`,
+        title: `Marketing Automation Specialist ${i}`,
+        fresh: false,
+      })),
+      { id: "needle", title: "QA Engineer (Remote)", fresh: true },
+    ];
+    const details = stub(platform, listings);
+    const result = await expandBoards({
+      boards: [{ source: platform.source as never, token: platform.token }],
+      roles: ["QA Engineer"],
+      keywords: ["Automation"],
+      remote: true,
+      freshness_hours: 48,
+    });
+    assert.ok(details.includes("needle"), `${platform.source}: ${details.length} reads without the exact posting`);
+    assert.ok(
+      result.jobs.some((job) => job.title === "QA Engineer (Remote)" && job.posted_at),
+      `${platform.source}: ${result.jobs.map((j) => j.title).join(", ")}`,
+    );
+  }
+});
+
+test("vendor search keeps an exact title over newer widened matches when the limit cuts", async () => {
+  const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const job = (id: string, title: string, created: string) => ({
+    url: `https://apply.workable.com/co${id}/j/${id}/`,
+    title,
+    state: "published",
+    created,
+    company: { title: `co${id}` },
+    workplace: "remote",
+  });
+  const testers = Array.from({ length: 50 }, (_, i) => job(`T${i}`, "QA Tester", at(1)));
+  const engineer = job("E1", "QA Engineer", at(3));
+  const { result } = await vendorQueries(
+    { roles: ["QA Engineer"], freshness_hours: 24, sources: ["workable"], limit: 25 },
+    (url) => (url.searchParams.get("query") === "QA Engineer" ? { jobs: [...testers, engineer] } : { jobs: [] }),
+  );
+  assert.equal(result.jobs.length, 25);
+  assert.ok(
+    result.jobs.some((j) => j.title === "QA Engineer"),
+    result.jobs.map((j) => j.title).join(", "),
+  );
+});
+
+test("a budgeted catalog sweep counts one company's requisitions once before deciding it has enough", async () => {
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  const boards = Array.from({ length: 75 }, (_, i) => ({ source: "greenhouse", token: `co${i}` }));
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(urlOf(input));
+    const token = url.pathname.split("/")[3] ?? "";
+    const index = Number(token.slice(2));
+    const titled = (title: string, n: number) =>
+      Array.from({ length: n }, (_, j) => ({
+        id: index * 100 + j,
+        title,
+        absolute_url: `https://job-boards.greenhouse.io/${token}/jobs/${index * 100 + j}`,
+        location: { name: "Remote" },
+        first_published: hourAgo,
+      }));
+    const jobs = index === 0 ? titled("QA Tester", 25) : index >= 50 ? titled("QA Engineer", 1) : [];
+    return Response.json({ jobs });
+  }) as typeof fetch;
+  const result = await catalogSweep(
+    { roles: ["QA Engineer"], widen_roles: true, freshness_hours: 48 },
+    boards as never,
+  );
+  const exact = result.jobs.filter((job) => job.title === "QA Engineer").length;
+  assert.ok(exact >= 20, `${exact} QA Engineers; ${result.warnings.join(" | ")}`);
+});
