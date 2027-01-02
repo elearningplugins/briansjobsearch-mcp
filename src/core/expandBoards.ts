@@ -3137,7 +3137,7 @@ const RECRUITING_WORK = new Set([
 ]);
 
 /** Whether a title's occupation is recruiting: a recruiting word not followed by what a job builds, except "Recruiting" standing alone after the first part, which names a team. */
-function namesRecruiter(title: string): boolean {
+export function namesRecruiter(title: string): boolean {
   return title
     .toLowerCase()
     .split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)

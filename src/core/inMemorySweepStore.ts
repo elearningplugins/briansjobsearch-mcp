@@ -92,6 +92,8 @@ function sweepInputKey(input: CatalogSweepInput): string {
     roles: folded(input.roles),
     // The titles it sends out, since two sweeps can match the same widened list while querying different ones.
     queried: folded(queryRoles(input.roles, input.asked_roles ?? input.roles)),
+    // The titles written, since capped boards read postings for those first.
+    asked: folded(input.asked_roles ?? input.roles),
     sources: allDefaultSources(input.sources) ? null : folded(input.sources),
     location: fold(input.location),
     country: fold(input.country),

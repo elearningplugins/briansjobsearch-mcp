@@ -1,5 +1,6 @@
 import { httpFetch, RateLimitedError } from "./http.js";
 import { resultLimit } from "./resultLimit.js";
+import { namesRecruiter } from "./expandBoards.js";
 import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
@@ -91,12 +92,10 @@ export function slugMatchesRole(slug: string, roles: string[], literal = false):
   });
 }
 
-/** Slug words naming a recruiter, whose posting for a field is rarely a job in it; the verify step still judges the title. */
-const RECRUITER_SLUG = new Set(["recruiter", "recruiters", "sourcer", "sourcers", "recruiting"]);
-
 /** A posting's place in the verify queue: the caller's titles as written, queried titles as written, queried titles by field word, widened titles, then recruiter postings unless recruiters are asked for. */
 function slugTier(slug: string, asked: string[], browsed: string[], recruiting: boolean): number {
-  if (!recruiting && slug.split("-").some((word) => RECRUITER_SLUG.has(word))) return 4;
+  // The title matcher's own rule, so "qa-engineer-recruiting-tools" is not taken for a recruiter.
+  if (!recruiting && namesRecruiter(slug.split("-").join(" "))) return 4;
   if (slugMatchesRole(slug, asked, true)) return 0;
   if (slugMatchesRole(slug, browsed, true)) return 1;
   return slugMatchesRole(slug, browsed) ? 2 : 3;

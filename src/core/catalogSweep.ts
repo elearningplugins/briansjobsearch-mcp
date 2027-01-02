@@ -293,7 +293,8 @@ export async function catalogSweep(
         // Already resolved once below, so expand_boards must not widen again: a second pass turned "QA Engineer" into general software titles, and a literal sweep matched SDET.
         roles,
         widen_roles: false,
-        asked_roles: input.asked_roles,
+        // The titles the caller wrote, which the roles above no longer show once this sweep has widened them itself, as find_jobs has it do.
+        asked_roles: input.asked_roles ?? input.roles,
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
         remote: input.remote,

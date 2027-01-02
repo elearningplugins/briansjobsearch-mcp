@@ -2,6 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { resetBoardCache } from "../src/core/boardCache.js";
+import { catalogSweep } from "../src/core/catalogSweep.js";
 import { expandBoards } from "../src/core/expandBoards.js";
 import { searchRolesForFullSweep } from "../src/core/fullSweepRoles.js";
 import { InMemorySweepStore } from "../src/core/inMemorySweepStore.js";
@@ -204,6 +205,19 @@ for (const platform of PLATFORMS) {
   });
 }
 
+test("a catalog sweep that widens for itself still reads the caller's own title first, as find_jobs runs it", async () => {
+  const bamboo = PLATFORMS.find((platform) => platform.source === "bamboohr")!;
+  const details = stub(bamboo, haystack());
+  const result = await catalogSweep({ roles: ["QA Engineer"], widen_roles: true, freshness_hours: 48 }, [
+    { source: "bamboohr", token: "acme" } as never,
+  ]);
+  assert.ok(details.includes("needle"), `${details.length} detail reads without the exact posting`);
+  assert.ok(
+    result.jobs.some((job) => job.title === "QA Engineer (Remote)" && job.posted_at),
+    result.jobs.map((j) => j.title).join(", "),
+  );
+});
+
 test("Wellfound hands on the exact match within its 12 verify slots at 11, 12 and 13 looser matches ahead", async () => {
   for (const ahead of [11, 12, 13]) {
     const loose = Array.from({ length: ahead }, (_, i) => `/jobs/${i + 1}-qa-operations-coordinator-${i}`);
@@ -243,6 +257,20 @@ test("Wellfound reads a field-word slug after the literal ones, not instead of t
     fetchPage: async () => new Response(html),
   });
   assert.ok(discovery.urls[0]?.endsWith("/jobs/999-qa-engineer"), discovery.urls.slice(0, 3).join(", "));
+});
+
+test("Wellfound keeps a job on a recruiting product ahead of looser matches", async () => {
+  const loose = Array.from({ length: 12 }, (_, i) => `/jobs/${i + 1}-qa-operations-coordinator-${i}`);
+  const html = [...loose, "/jobs/999-qa-engineer-recruiting-tools"].map((path) => `<a href="${path}">x</a>`).join("");
+  const discovery = await discoverWellfound({
+    roles: ["QA Engineer"],
+    max_pages: 1,
+    fetchPage: async () => new Response(html),
+  });
+  assert.ok(
+    discovery.urls.slice(0, 12).some((url) => url.endsWith("/jobs/999-qa-engineer-recruiting-tools")),
+    discovery.urls.slice(0, 12).join(", "),
+  );
 });
 
 /** The vendor-search terms a run sent, per platform. */
@@ -344,6 +372,7 @@ test("sweeps share a run only when they would send and match the same thing", ()
     ).id;
   const cases: Array<[string, () => [string, string], boolean]> = [
     ["QA Engineer vs QA Tester", () => [start(["QA Engineer"]), start(["QA Tester"])], false],
+    ["QA Engineer vs SDET", () => [start(["QA Engineer"]), start(["SDET"])], false],
     ["QA Engineer vs qa engineer", () => [start(["QA Engineer"]), start(["qa engineer"])], true],
     ["QA Engineer vs padded", () => [start(["QA Engineer"]), start(["  QA Engineer  "])], true],
     ["role order", () => [start(["QA Engineer", "SDET"]), start(["SDET", "QA Engineer"])], true],
