@@ -269,6 +269,8 @@ export interface ExpandBoardsInput {
    * more. Default true; pass false for exactly the titles given.
    */
   widen_roles?: boolean;
+  /** The titles the caller wrote, when `roles` arrives already widened, so a capped read dates those first. */
+  asked_roles?: string[];
   exclude?: string[];
   /** A place, e.g. "United States"; postings stated to be in another country are left out, as find_jobs does. */
   location?: string;
@@ -1343,6 +1345,7 @@ async function fetchRippling(
   roles?: string[],
   _wantText?: boolean,
   keywords?: string[],
+  asked?: string[],
 ): Promise<RawPosting[] | null> {
   const response = await httpFetch(
     `https://api.rippling.com/platform/api/ats/v1/board/${encodeURIComponent(token)}/jobs`,
@@ -1360,7 +1363,7 @@ async function fetchRippling(
 
   // Every listing is kept; only the detail budget is bounded, and it is spent first on listings the search accepts, by title or by keyword, as the filter does.
   const listed = body.filter((job) => job.url && job.name);
-  const wanted = wantedListings(listed, (job) => job.name!, roles, keywords);
+  const wanted = wantedListings(listed, (job) => job.name!, roles, keywords, asked);
   const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
   const dates = await datesFromDetailPages(toDate, (job) => job.url!, parseRipplingCreatedOn);
   const dateOf = new Map(toDate.map((job, index) => [job, dates[index]!]));
@@ -1539,27 +1542,58 @@ export function joinPay(job: JsonRecord): string | null {
 }
 
 /** The listings a search accepts, by title or by keyword as the filter does, so a bounded detail budget is spent on those; every listing when nothing is asked for. */
-function wantedListings<T>(listed: T[], nameOf: (item: T) => string, roles?: string[], keywords?: string[]): T[] {
+function wantedListings<T>(
+  listed: T[],
+  nameOf: (item: T) => string,
+  roles?: string[],
+  keywords?: string[],
+  asked?: string[],
+): T[] {
   const terms = (keywords ?? []).map((k) => k.toLowerCase());
   if (!roles?.length && !terms.length) return listed;
   const wanted = listed.filter((item) => {
     const name = nameOf(item);
     return (roles?.length ? titleMatches(name, roles) : false) || terms.some((k) => name.toLowerCase().includes(k));
   });
-  return coreFirst(wanted, nameOf, roles, terms);
+  return coreFirst(wanted, nameOf, roles, terms, asked);
 }
 
-/** Listings ranked for a detail cap: queried titles and keywords before titles only widening added, then by the earliest role each matches, so the caller's own roles, which a widened list starts with, come first. */
-function coreFirst<T>(items: T[], nameOf: (item: T) => string, roles?: string[], terms: string[] = []): T[] {
+/** A title's words in the matcher's spelling, so "Sr. QA Engineer" reads as containing "QA Engineer". */
+const spelledWords = (text: string) =>
+  normalizeTitle(text, true)
+    .split(/[^a-z0-9+#]+/)
+    .filter(Boolean);
+
+/** Whether a title holds a role's words in order and side by side, as written, so "QA Engineering Manager" does not hold "QA Engineer". */
+function holdsLiterally(titleWords: string[], role: string): boolean {
+  const wanted = spelledWords(role);
+  if (!wanted.length) return false;
+  for (let at = 0; at + wanted.length <= titleWords.length; at++)
+    if (wanted.every((word, i) => titleWords[at + i] === word || titleWords[at + i] === `${word}s`)) return true;
+  return false;
+}
+
+/** Listings ranked for a detail cap, in tiers and otherwise in board order: keyword hits, the caller's own titles as written, anything else they match, queried titles, then titles only widening added; a tier never depends on role order, so a cache or sweep shared across role orders reads alike. */
+function coreFirst<T>(
+  items: T[],
+  nameOf: (item: T) => string,
+  roles?: string[],
+  terms: string[] = [],
+  asked: string[] = [],
+): T[] {
   if (!roles?.length) return items;
-  const core = new Set(queryRoles(roles));
+  const written = asked.map((role) => role.trim()).filter(Boolean);
+  const core = queryRoles(roles, written);
   const rank = (item: T) => {
     const name = nameOf(item);
     if (terms.some((k) => name.toLowerCase().includes(k))) return 0;
-    const matching = roles.map((role, at) => (titleMatches(name, [role]) ? at : -1)).filter((at) => at >= 0);
-    const queried = matching.find((at) => core.has(roles[at]!));
-    if (queried !== undefined) return queried;
-    return matching.length ? roles.length + matching[0]! : 2 * roles.length;
+    if (written.length) {
+      const words = spelledWords(name);
+      if (written.some((role) => holdsLiterally(words, role))) return 1;
+      if (titleMatches(name, written)) return 2;
+    }
+    if (titleMatches(name, core)) return 3;
+    return titleMatches(name, roles) ? 4 : 5;
   };
   return items
     .map((item, index) => ({ item, index, rank: rank(item) }))
@@ -1572,6 +1606,7 @@ async function fetchJoin(
   roles?: string[],
   _wantText?: boolean,
   keywords?: string[],
+  asked?: string[],
 ): Promise<RawPosting[] | null> {
   // join.com serves five jobs a page and states the page count, so follow it; a single page would silently miss four fifths of a busy board.
   const items: JsonRecord[] = [];
@@ -1627,7 +1662,7 @@ async function fetchJoin(
   const urlOfJob = (job: JsonRecord) => `https://join.com/companies/${token}/${text(job.idParam)}`;
   const listed = items.filter((job) => text(job.idParam) && text(job.title));
   // The current listing carries no dates, so each posting's own page is read for one, within the same cap as other detail-dated readers.
-  const wanted = wantedListings(listed, (job) => text(job.title), roles, keywords).filter((job) =>
+  const wanted = wantedListings(listed, (job) => text(job.title), roles, keywords, asked).filter((job) =>
     Number.isNaN(Date.parse(text(job.createdAt))),
   );
   const undated = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
@@ -1778,6 +1813,7 @@ async function fetchJobvite(
   roles?: string[],
   _wantText?: boolean,
   keywords?: string[],
+  asked?: string[],
 ): Promise<RawPosting[] | null> {
   const response = await httpFetch(`https://jobs.jobvite.com/${encodeURIComponent(token)}`, {
     headers: { accept: "text/html" },
@@ -1807,6 +1843,7 @@ async function fetchJobvite(
       (l) => l.title,
       roles,
       keywords,
+      asked,
     ),
     ...listed.filter((l) => !l.title),
   ];
@@ -2173,6 +2210,7 @@ async function fetchBambooHr(
   roles?: string[],
   _wantText?: boolean,
   keywords?: string[],
+  asked?: string[],
 ): Promise<RawPosting[] | null> {
   const base = `https://${encodeURIComponent(token)}.bamboohr.com/careers`;
   const listing = await cachedJson<{ result?: unknown }>(`${base}/list`, {
@@ -2189,7 +2227,10 @@ async function fetchBambooHr(
   // Every listing is kept; the detail budget goes first to listings the search wants, and the rest come back undated.
   const listed = jobs.filter((job) => job.id && job.jobOpeningName);
   const toRead = new Set(
-    wantedListings(listed, (job) => text(job.jobOpeningName), roles, keywords).slice(0, MAX_BAMBOOHR_DATE_LOOKUPS),
+    wantedListings(listed, (job) => text(job.jobOpeningName), roles, keywords, asked).slice(
+      0,
+      MAX_BAMBOOHR_DATE_LOOKUPS,
+    ),
   );
   const details = await mapLimit(listed, 4, async (job) => {
     if (!toRead.has(job)) return null;
@@ -2408,6 +2449,7 @@ async function fetchPinpoint(
   roles?: string[],
   _wantText?: boolean,
   keywords?: string[],
+  asked?: string[],
 ): Promise<RawPosting[] | null> {
   const feed = await cachedJson<{ data?: unknown }>(
     `https://${encodeURIComponent(token)}.pinpointhq.com/postings.json`,
@@ -2420,7 +2462,7 @@ async function fetchPinpoint(
   // Every listing is kept; the page budget goes first to listings the search wants, and the rest come back undated.
   const listed = jobs.filter((job) => job.title);
   const toRead = new Set(
-    wantedListings(listed, (job) => text(job.title), roles, keywords).slice(0, MAX_PINPOINT_DATE_LOOKUPS),
+    wantedListings(listed, (job) => text(job.title), roles, keywords, asked).slice(0, MAX_PINPOINT_DATE_LOOKUPS),
   );
   const pages = await mapLimit(listed, 4, async (job) => {
     if (!toRead.has(job)) return null;
@@ -2813,7 +2855,13 @@ async function unsafeTokenHost(ref: BoardRef): Promise<boolean> {
  */
 const FETCHERS: Record<
   BoardSource,
-  (token: string, roles?: string[], wantText?: boolean, keywords?: string[]) => Promise<RawPosting[] | null>
+  (
+    token: string,
+    roles?: string[],
+    wantText?: boolean,
+    keywords?: string[],
+    asked?: string[],
+  ) => Promise<RawPosting[] | null>
 > = {
   greenhouse: fetchGreenhouse,
   lever: (token, roles, wantText) => fetchLever(token, roles, wantText),
@@ -3062,7 +3110,47 @@ function managesSomethingElse(title: string, role: string, written: string = tit
 }
 
 /** Words that make a title a recruiting job. */
-const RECRUITS = ["recruiter", "recruiters", "sourcer", "recruiting"];
+const RECRUITS = ["recruiter", "recruiters", "sourcer", "sourcers", "recruiting"];
+
+/** Words after a recruiting word that make it the thing a job works on, as in "Recruiting Platform" or "Recruiting Analytics". */
+const RECRUITING_WORK = new Set([
+  "platform",
+  "platforms",
+  "tools",
+  "tooling",
+  "analytics",
+  "systems",
+  "system",
+  "product",
+  "products",
+  "technology",
+  "tech",
+  "software",
+  "data",
+  "experience",
+  "team",
+  "infrastructure",
+  "automation",
+  "integrations",
+  "marketplace",
+  "ai",
+]);
+
+/** Whether a title's occupation is recruiting: a recruiting word not followed by what a job builds, except "Recruiting" standing alone after the first part, which names a team. */
+function namesRecruiter(title: string): boolean {
+  return title
+    .toLowerCase()
+    .split(/\s+[-\u2013\u2014|]\s+|[,(/:;[\u2022\u00b7]/)
+    .some((part, index) => {
+      const words = part.split(/[^a-z0-9+#]+/).filter(Boolean);
+      return words.some((word, at) => {
+        if (!RECRUITS.includes(word)) return false;
+        const next = words[at + 1];
+        if (next && RECRUITING_WORK.has(next)) return false;
+        return !(word === "recruiting" && !next && index > 0);
+      });
+    });
+}
 
 /** Title words that name a role word's field or work, so "QA Engineer" finds "Head of QA Engineering" and "Test Engineer" finds "AI Testing Engineer". */
 const STEMS: Record<string, string[]> = Object.assign(Object.create(null) as Record<string, string[]>, {
@@ -3198,9 +3286,8 @@ export function titleMatches(title: string, roles: string[]): boolean {
   const haystack = normalizeTitle(title.replace(PLACE_STATE_SUFFIX, "$1"), true);
   const titleWords = haystack.split(/[^a-z0-9+#]+/).filter(Boolean);
   const titleWordSet = new Set(titleWords);
-  // A recruiter for a role is not that role, wherever the title puts the word, unless the search is for recruiters.
-  if (RECRUITS.some((word) => titleWordSet.has(word)) && !roles.some((role) => /recruit|sourc|talent/i.test(role)))
-    return false;
+  // A recruiter for a role is not that role, wherever the title names the occupation, unless the search is for recruiters; recruiting as the product or team a job works on is not the occupation.
+  if (namesRecruiter(title) && !roles.some((role) => /recruit|sourc|talent/i.test(role))) return false;
   // Worked out only when a role word has a field form to look for, and from the title as written too, since normalizing turns the " - " before a team name into a space.
   let fieldWords: Set<string> | undefined;
   // Two title words written together, so a search for "datascientist" finds "Data Scientist", as AugLy's split and merge perturbations show people type.
@@ -3564,6 +3651,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
   // titles against them costs nothing and only ever finds more. Computed before
   // the fetch because a fetcher may take the roles — see FETCHERS.
   const roles = input.widen_roles === false ? asked : widenRoles(asked, input.role_breadth ?? "broad");
+  // The titles the caller wrote, which a capped detail read spends its budget on first; a sweep hands over its roles already widened and names them separately.
+  const askedFor = (input.asked_roles ?? asked).map((role) => role.trim()).filter(Boolean);
 
   const maxAge = input.max_age_ms ?? 0;
   let servedFromCache = 0;
@@ -3605,6 +3694,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
 
   /** Records dropped because a required field was not text; reported, never silent. */
   let malformed = 0;
+  const askedKey = [...new Set(askedFor.map((role) => role.toLowerCase()))].sort().join("|");
   const perBoard = await mapLimit(boards, 4, async (board) => {
     // Greenhouse needs descriptions for bulk salary extraction in ordinary
     // expansion, but not while a sweep explicitly defers salary until after
@@ -3623,10 +3713,10 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
      * disappeared this way.
      */
     const baseKey = board.region ? `${board.source}:${board.region}:${board.token}` : `${board.source}:${board.token}`;
-    // A reader that spends its requests on the caller's titles returns a different read for different titles, so the titles are part of what it cached.
+    // A reader that spends its requests on the caller's titles returns a different read for different titles, and the titles written decide which it dates first, so both are part of what it cached.
     const readKey =
       ROLE_SHAPED_READS.has(board.source) && (roles.length || keywords.length)
-        ? `${baseKey}:roles=${[...roles].sort().join("|")}${keywords.length ? `:keywords=${[...keywords].sort().join("|")}` : ""}`
+        ? `${baseKey}:roles=${[...roles].sort().join("|")}:asked=${askedKey}${keywords.length ? `:keywords=${[...keywords].sort().join("|")}` : ""}`
         : baseKey;
     const cacheKey = wantText ? `${readKey}:text` : readKey;
     // A caller that does not need text is still served by an entry that has it:
@@ -3651,7 +3741,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         board.source === "lever"
           ? await fetchLever(board.token, roles, fetchText, board.region)
           : await callerRetriesThrottled.run(Boolean(input.onThrottled), () =>
-              FETCHERS[board.source](board.token, roles, fetchText, keywords),
+              FETCHERS[board.source](board.token, roles, fetchText, keywords, askedFor),
             );
       const shortBy = read ? partialReads.get(read) : undefined;
       // A caller that goes back for rate-limited boards is told of this one that way; its retry settles whether the board stays partial.
@@ -3769,6 +3859,8 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
             row.postings.filter((p) => titleMatches(p.title, roles)),
             (p) => p.title,
             roles,
+            [],
+            askedFor,
           )
         : row.postings;
       // Rows the list already dated need no detail page, so the cap is spent only on the rest.
@@ -3803,7 +3895,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
       );
       // Newest first within each tier, as the tiers are kept in the order given.
       const newest = [...unsettled].sort((a, b) => b.republished_at!.localeCompare(a.republished_at!));
-      const wanted = wantedListings(newest, (p) => p.title, roles, keywords);
+      const wanted = wantedListings(newest, (p) => p.title, roles, keywords, askedFor);
       const toDate = wanted.slice(0, MAX_RIPPLING_DATE_LOOKUPS);
       try {
         const looked = await datesFromDetailPages(toDate, (p) => p.apply_url, ldPostedDate);
@@ -3834,6 +3926,7 @@ export async function expandBoards(input: ExpandBoardsInput): Promise<ExpandBoar
         (p) => p.title,
         roles,
         keywords,
+        askedFor,
       ).slice(0, MAX_RIPPLING_DATE_LOOKUPS);
       try {
         const looked = await datesFromDetailPages(wanted, (p) => p.apply_url, goHirePageDate);

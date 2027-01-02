@@ -412,3 +412,28 @@ test("a mixed search keeps the queries each family it names asks for", () => {
   ])
     assert.ok(queried.includes(title), title);
 });
+
+test("recruiting as the product or team a job works on does not make the job a recruiter's", () => {
+  const cases: Array<[string, string]> = [
+    ["Software Engineer, Recruiting Platform", "Software Engineer"],
+    ["QA Engineer – Recruiting Tools", "QA Engineer"],
+    ["Product Manager, Recruiting Platform", "Product Manager"],
+    ["Data Engineer - Recruiting Analytics", "Data Engineer"],
+    ["Senior Software Engineer - Recruiting", "Software Engineer"],
+    ["Recruiting Platform Engineer", "Platform Engineer"],
+  ];
+  for (const [title, role] of cases) assert.ok(titleMatches(title, widenRoles([role])), `${title} for ${role}`);
+});
+
+test("a recruiter for a role is still not that role, wherever the title names the occupation", () => {
+  const cases: Array<[string, string]> = [
+    ["Technical Recruiter, Software Engineering", "Software Engineer"],
+    ["Software Tester Recruiter", "Software Tester"],
+    ["Recruiting Manager, Engineering", "Engineering Manager"],
+    ["Remote - Technical Recruiter (Software Engineering)", "Software Engineer"],
+    ["QA Engineering Recruiter II", "QA Engineer"],
+    ["Software Engineering Sourcer", "Software Engineer"],
+  ];
+  for (const [title, role] of cases) assert.ok(!titleMatches(title, widenRoles([role])), `${title} for ${role}`);
+  assert.ok(titleMatches("Technical Recruiter, Software Engineering", ["Technical Recruiter"]));
+});

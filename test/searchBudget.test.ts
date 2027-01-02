@@ -22,6 +22,7 @@ afterEach(() => {
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const OLD = new Date(Date.now() - 200 * 86_400_000).toISOString().slice(0, 10);
+const HOUR_AGO = new Date(Date.now() - 3_600_000).toISOString();
 
 interface Listing {
   id: string;
@@ -76,7 +77,8 @@ const PLATFORMS: Platform[] = [
       const listing = byId(listings, url.pathname.split("/").at(-1));
       if (!listing) return null;
       details.push(listing.id);
-      return new Response(`<script>{"createdOn":"${listing.fresh ? TODAY : OLD}T09:00:00Z"}</script>`);
+      // An hour ago rather than a fixed hour today, which is still ahead of the clock early in the UTC day.
+      return new Response(`<script>{"createdOn":"${listing.fresh ? HOUR_AGO : `${OLD}T09:00:00Z`}"}</script>`);
     },
   },
   {
@@ -154,6 +156,52 @@ for (const platform of PLATFORMS) {
       assert.ok(details.length <= 40, `${ahead} ahead: ${details.length} reads`);
     }
   });
+
+  test(`${platform.source}: a title the caller wrote is read before 40 core titles, first or last on the board`, async () => {
+    const cases: Array<[string, string, string]> = [
+      ["QA Tester", "QA Tester", "QA Engineer"],
+      ["QA Lead", "QA Lead", "QA Engineer"],
+      ["QA Architect", "QA Architect", "QA Engineer"],
+      ["QA Engineer", "QA Engineer", "QA Engineering Manager"],
+    ];
+    for (const [role, exact, crowd] of cases) {
+      for (const needleFirst of [true, false]) {
+        resetBoardCache();
+        const stale = Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `${crowd} ${i}`, fresh: false }));
+        const needle = { id: "needle", title: exact, fresh: true };
+        const details = stub(platform, needleFirst ? [needle, ...stale] : [...stale, needle]);
+        const result = await expandBoards({
+          boards: [{ source: platform.source as never, token: platform.token }],
+          roles: [role],
+          freshness_hours: 48,
+        });
+        const where = `${role} behind 40 ${crowd}, needle ${needleFirst ? "first" : "last"}`;
+        assert.ok(details.includes("needle"), `${where}: ${details.length} reads without it`);
+        assert.ok(
+          result.jobs.some((job) => job.title === exact && job.posted_at),
+          `${where}: ${result.jobs.map((j) => j.title).join(", ")}`,
+        );
+      }
+    }
+  });
+
+  test(`${platform.source}: a cached read for one title does not hide another title's exact match`, async () => {
+    resetBoardCache();
+    const listings = [
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, title: `QA Engineer ${i}`, fresh: false })),
+      { id: "needle", title: "SDET", fresh: true },
+    ];
+    stub(platform, listings);
+    const board = { source: platform.source as never, token: platform.token };
+    const day = 86_400_000;
+    await expandBoards({ boards: [board], roles: ["QA Engineer"], freshness_hours: 48, max_age_ms: day });
+    const details = stub(platform, listings);
+    const result = await expandBoards({ boards: [board], roles: ["SDET"], freshness_hours: 48, max_age_ms: day });
+    assert.ok(
+      result.jobs.some((job) => job.title === "SDET" && job.posted_at),
+      `SDET, dated, after a cached QA Engineer read: ${details.length} reads, ${result.jobs.map((j) => j.title).join(", ")}`,
+    );
+  });
 }
 
 test("Wellfound hands on the exact match within its 12 verify slots at 11, 12 and 13 looser matches ahead", async () => {
@@ -170,6 +218,31 @@ test("Wellfound hands on the exact match within its 12 verify slots at 11, 12 an
       `${ahead} ahead: ${discovery.urls.slice(0, 12).join(", ")}`,
     );
   }
+});
+
+test("Wellfound hands on the exact match within its 12 verify slots behind 12 recruiters for the same field", async () => {
+  const recruiters = Array.from({ length: 12 }, (_, i) => `/jobs/${i + 1}-qa-engineering-recruiter-${i}`);
+  const html = [...recruiters, "/jobs/999-qa-engineer"].map((path) => `<a href="${path}">x</a>`).join("");
+  const discovery = await discoverWellfound({
+    roles: ["QA Engineer"],
+    max_pages: 1,
+    fetchPage: async () => new Response(html),
+  });
+  assert.ok(
+    discovery.urls.slice(0, 12).some((url) => url.endsWith("/jobs/999-qa-engineer")),
+    discovery.urls.slice(0, 12).join(", "),
+  );
+});
+
+test("Wellfound reads a field-word slug after the literal ones, not instead of them", async () => {
+  const fieldWord = Array.from({ length: 12 }, (_, i) => `/jobs/${i + 1}-qa-engineering-analyst-${i}`);
+  const html = [...fieldWord, "/jobs/999-qa-engineer"].map((path) => `<a href="${path}">x</a>`).join("");
+  const discovery = await discoverWellfound({
+    roles: ["QA Engineer"],
+    max_pages: 1,
+    fetchPage: async () => new Response(html),
+  });
+  assert.ok(discovery.urls[0]?.endsWith("/jobs/999-qa-engineer"), discovery.urls.slice(0, 3).join(", "));
 });
 
 /** The vendor-search terms a run sent, per platform. */
@@ -230,6 +303,30 @@ test("a flood of duplicate postings cannot stop vendor search before the unique 
   );
   const found = new Set(result.jobs.map((job) => job.company));
   for (let i = 0; i < 10; i++) assert.ok(found.has(`company${i}`), `company${i}'s QA Engineer missing`);
+});
+
+test("the same ten postings under every title cannot end vendor search at the default limit", async () => {
+  const stamp = new Date().toISOString();
+  const job = (id: string, title: string, company: string) => ({
+    url: `https://apply.workable.com/${company}/j/${id}/`,
+    title,
+    state: "published",
+    created: stamp,
+    company: { title: company },
+    workplace: "remote",
+  });
+  const repeated = Array.from({ length: 10 }, (_, i) => job(`M${i}`, "QA Manager", `manager${i}`));
+  const sdets = Array.from({ length: 20 }, (_, i) => job(`S${i}`, "SDET", `sdet${i}`));
+  const { result } = await vendorQueries(
+    { roles: ["QA Engineer"], freshness_hours: 24, sources: ["workable"] },
+    (url) => {
+      if (url.searchParams.get("pageToken") === "SDET-2") return { jobs: sdets };
+      const term = url.searchParams.get("query") ?? "";
+      return { jobs: repeated, nextPageToken: `${term}-2` };
+    },
+  );
+  const sdetCount = result.jobs.filter((j) => j.title === "SDET").length;
+  assert.equal(sdetCount, 20, `${result.jobs.length} jobs, ${sdetCount} SDET; ${result.warnings.join(" | ")}`);
 });
 
 test("sweeps share a run only when they would send and match the same thing", () => {

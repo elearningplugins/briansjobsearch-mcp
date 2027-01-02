@@ -78,16 +78,28 @@ const SLUG_FIELD: Record<string, string> = Object.assign(Object.create(null) as 
   test: "testing",
 });
 
-/** Whether a posting slug plausibly matches one of the roles asked for. */
-export function slugMatchesRole(slug: string, roles: string[]): boolean {
+/** Whether a posting slug plausibly matches one of the roles asked for; `literal` leaves out the field forms. */
+export function slugMatchesRole(slug: string, roles: string[], literal = false): boolean {
   if (!roles.length) return true;
   const words = slug.split("-");
   return roles.some((role) => {
     const wanted = roleSlug(role).split("-").filter(Boolean);
     return (
-      wanted.length > 0 && wanted.every((word) => words.includes(word) || words.includes(SLUG_FIELD[word] ?? word))
+      wanted.length > 0 &&
+      wanted.every((word) => words.includes(word) || (!literal && words.includes(SLUG_FIELD[word] ?? word)))
     );
   });
+}
+
+/** Slug words naming a recruiter, whose posting for a field is rarely a job in it; the verify step still judges the title. */
+const RECRUITER_SLUG = new Set(["recruiter", "recruiters", "sourcer", "sourcers", "recruiting"]);
+
+/** A posting's place in the verify queue: the caller's titles as written, queried titles as written, queried titles by field word, widened titles, then recruiter postings unless recruiters are asked for. */
+function slugTier(slug: string, asked: string[], browsed: string[], recruiting: boolean): number {
+  if (!recruiting && slug.split("-").some((word) => RECRUITER_SLUG.has(word))) return 4;
+  if (slugMatchesRole(slug, asked, true)) return 0;
+  if (slugMatchesRole(slug, browsed, true)) return 1;
+  return slugMatchesRole(slug, browsed) ? 2 : 3;
 }
 
 export interface WellfoundDiscovery {
@@ -131,8 +143,10 @@ export async function discoverWellfound(input: {
   const urls = browseUrls(browsed, input.location).slice(0, capped);
   let stopped: WellfoundDiscovery["stopped"] = urls.length < planned ? "page_cap" : null;
   const started = Date.now();
-  // Whether each posting matched a queried title, so those reach the verify cap before postings only a widened title let through; "QA Lead" slugs to "qa", which passes every QA posting.
-  const found = new Map<string, boolean>();
+  // Each posting's verify tier, so exact titles reach the verify cap before postings only a field word or widened title let through; "QA Lead" slugs to "qa", which passes every QA posting.
+  const found = new Map<string, number>();
+  const asked = input.asked_roles ?? roles;
+  const recruiting = asked.some((role) => /recruit|sourc|talent/i.test(role));
   const pages: WellfoundDiscovery["pages"] = [];
 
   for (const [index, page] of urls.entries()) {
@@ -166,7 +180,7 @@ export async function discoverWellfound(input: {
       for (const posting of postings) {
         if (!slugMatchesRole(posting.slug, widened)) continue;
         if (!found.has(posting.url)) {
-          found.set(posting.url, slugMatchesRole(posting.slug, browsed));
+          found.set(posting.url, slugTier(posting.slug, asked, browsed, recruiting));
           kept++;
         }
       }
@@ -188,8 +202,9 @@ export async function discoverWellfound(input: {
   if (!stopped && pages.length < urls.length) stopped = "budget";
   return {
     urls: [...found.keys()]
-      .filter((url) => found.get(url))
-      .concat([...found.keys()].filter((url) => !found.get(url)))
+      .map((url, index) => ({ url, index, tier: found.get(url)! }))
+      .sort((x, y) => x.tier - y.tier || x.index - y.index)
+      .map(({ url }) => url)
       .slice(0, resultLimit(input.limit, 100)),
     pages,
     planned,

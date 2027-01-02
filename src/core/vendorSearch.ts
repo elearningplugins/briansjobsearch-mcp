@@ -483,6 +483,7 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
 
   // The titles asked for are read page by page across all of them, so a third title is reached before a first title's second page; widened titles follow, a page at a time.
   const askedSet = new Set(asked.map((role) => role.toLowerCase()));
+  const distinctFound = () => (input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs)).length;
   const groups = [
     cursors.filter((c) => askedSet.has(c.role.toLowerCase())),
     cursors.filter((c) => !askedSet.has(c.role.toLowerCase())),
@@ -506,8 +507,8 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
         // A role the budget interrupted part-way is not a role that was searched; counting it as one would understate what the caller is missing.
         if (page === 0 && !budgetStopped) cursor.searched = true;
       }
-      // Enough is enough once the titles asked for are read through, or after any round of the widened ones; titles or pages still unread mean more may remain.
-      if ((group === groups[1] || page === MAX_VENDOR_PAGES - 1) && jobs.length >= limit * 2) {
+      // Enough is enough once the titles asked for are read through, or after any round of the widened ones, counting each posting once, since the indexes return the same postings under many titles; titles or pages still unread mean more may remain.
+      if ((group === groups[1] || page === MAX_VENDOR_PAGES - 1) && distinctFound() >= limit * 2) {
         globalExhausted = globalExhausted && cursors.every((c) => c.searched && !c.smartrecruiters && !c.workable);
         break rounds;
       }
