@@ -12,7 +12,7 @@ import { jobId, normalizeRoles } from "./normalize.js";
 import { extractSalary } from "../enrich/salary.js";
 import { buildQueries, resolveSources } from "./queries.js";
 import { expandBoards, titleMatches } from "./expandBoards.js";
-import { widenRoles } from "./roleSynonyms.js";
+import { queryRoles, widenRoles } from "./roleSynonyms.js";
 import { catalogSweep } from "./catalogSweep.js";
 import { searchRolesForFullSweep } from "./planSearchRun.js";
 import { startFullSweep } from "./sweepRunner.js";
@@ -176,7 +176,10 @@ async function runPipeline(
   // The indexes and the catalog keep the newest matches and know nothing of place or level, so a search naming either reads deeper before ranking.
   const legLimit = Math.max(limit * 2, input.location?.trim() || input.seniority ? 200 : 50);
 
-  const searchRoles = fullSweepRequested ? searchRolesForFullSweep(roles, input.role_breadth) : roles;
+  // Web queries name only titles worth a search of their own, as the plan's do.
+  const searchRoles = fullSweepRequested
+    ? queryRoles(searchRolesForFullSweep(roles, input.role_breadth), roles)
+    : roles;
 
   // --- cross-company indexes ------------------------------------------------
 
@@ -284,6 +287,7 @@ async function runPipeline(
           : { include_unclassified: input.catalog_include_unclassified }),
         freshness_hours: freshnessHours,
         exclude: input.exclude,
+        location: input.location,
         remote: input.remote,
         // Widened once here, at the caller's breadth, as every other find_jobs leg is; unwidened, a QA search missed SDET on the catalog.
         widen_roles: true,
@@ -530,6 +534,8 @@ async function runPipeline(
           roles,
           role_breadth: input.role_breadth,
           exclude: input.exclude,
+          // Filtered inside the read, so postings stated to be abroad never take the limit from ones in the place asked for.
+          location: input.location,
           remote: input.remote,
           limit: legLimit,
           // Grouped after liveness, below, so a dead requisition cannot hide a live one.

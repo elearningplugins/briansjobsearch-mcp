@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { catalogSliceRows, loadCatalog } from "./catalog.js";
 import { expandBoards, attachSalaries, boardFromUrl, enrichableCopy } from "./expandBoards.js";
 import { widenRoles, roleFamily, type RoleBreadth } from "./roleSynonyms.js";
+import { dedupe } from "./dedupe.js";
 import { boardsForFamily, recordFamilyMatches } from "./familyMemory.js";
 import { industriesForFamily } from "./roleIndustries.js";
 import { orderSweepSlice, toBoardRefs } from "./sweepOrder.js";
@@ -73,14 +74,7 @@ export interface CatalogSweepInput {
    */
   max_age_ms?: number;
   sources?: string[];
-  /**
-   * Plain location term for the Wellfound browse leg.
-   *
-   * The catalog itself slices by country and ignores this, but it has to live
-   * on the stored input rather than in a runner closure: two sweeps that differ
-   * only by location are different sweeps, and an identity key that cannot see
-   * it hands the second caller the first one's results.
-   */
+  /** The place asked for: the Wellfound leg's browse term, and the board reads leave out postings stated to be in another country; it is part of the sweep's identity. */
   location?: string;
   country?: string;
   industry?: string;
@@ -96,6 +90,8 @@ export interface CatalogSweepInput {
   widen_roles?: boolean;
   /** Passed through to expand_boards: "near" or "broad". See RoleBreadth. */
   role_breadth?: RoleBreadth;
+  /** The titles the caller wrote before the sweep widened them, which the index and browse legs always query. */
+  asked_roles?: string[];
   /** What the sweep honors vs plan_search fields left to web searches. */
   filter_contract?: SweepFilterContract;
 }
@@ -291,8 +287,12 @@ export async function catalogSweep(
         // Already resolved once below, so expand_boards must not widen again: a second pass turned "QA Engineer" into general software titles, and a literal sweep matched SDET.
         roles,
         widen_roles: false,
+        // The titles the caller wrote, which the roles above no longer show once this sweep has widened them itself, as find_jobs has it do.
+        asked_roles: input.asked_roles ?? input.roles,
         freshness_hours: input.freshness_hours,
         exclude: input.exclude,
+        // Filtered inside the read, so postings stated to be abroad never take the page limit from ones in the place asked for.
+        location: input.location,
         remote: input.remote,
         role_breadth: input.role_breadth,
         // An exhaustive sweep takes no limit at all. It used to pass
@@ -574,9 +574,11 @@ export async function catalogSweep(
       if (input.exhaustive) continue;
       // A budgeted sweep is a sample: it stops when it has enough, or when the
       // clock says the caller's deadline is closer than the next page.
-      if (jobs.length >= wanted || now() - started >= budget) {
+      // Counted as the caller will see them, one company's requisitions for one title as one, so a board with 25 openings of one title cannot pass for 25 results.
+      const enough = dedupe(jobs).length >= wanted;
+      if (enough || now() - started >= budget) {
         stop = true;
-        stoppedBy ??= jobs.length >= wanted ? "enough" : "budget";
+        stoppedBy ??= enough ? "enough" : "budget";
         return;
       }
     }

@@ -32,6 +32,8 @@ export interface WellfoundLegInput {
   role_breadth?: RoleBreadth;
   /** False matches the roles as given, in discovery and in the final title check alike. */
   widen_roles?: boolean;
+  /** The titles the caller wrote, when `roles` arrives already widened. */
+  asked_roles?: string[];
   limit?: number;
   /** Browse pages to read. Omitted means the module's own cap of twelve. */
   max_pages?: number;
@@ -135,6 +137,7 @@ export async function wellfoundLeg(input: WellfoundLegInput, deps: WellfoundLegD
       limit: input.limit ?? WELLFOUND_LEG_URL_CAP,
       widen_roles: input.widen_roles,
       role_breadth: input.role_breadth,
+      asked_roles: input.asked_roles,
       max_pages: input.max_pages,
       budget_ms: input.budget_ms,
     });

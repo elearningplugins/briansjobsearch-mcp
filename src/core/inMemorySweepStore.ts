@@ -4,6 +4,7 @@ import { JobStream } from "./jobStream.js";
 import { isTerminal, LegTracker } from "./legStatus.js";
 import type { CatalogSweepInput } from "./catalogSweep.js";
 import type { SkippedBoard } from "./skippedBoards.js";
+import { queryRoles } from "./roleSynonyms.js";
 import { allDefaultSources } from "./sources.js";
 import type {
   SweepHandle,
@@ -89,6 +90,10 @@ function sweepInputKey(input: CatalogSweepInput): string {
   const folded = (values?: string[]) => [...new Set((values ?? []).map(fold).filter(Boolean))].sort();
   return JSON.stringify({
     roles: folded(input.roles),
+    // The titles it sends out, since two sweeps can match the same widened list while querying different ones.
+    queried: folded(queryRoles(input.roles, input.asked_roles ?? input.roles)),
+    // The titles written, since capped boards read postings for those first.
+    asked: folded(input.asked_roles ?? input.roles),
     sources: allDefaultSources(input.sources) ? null : folded(input.sources),
     location: fold(input.location),
     country: fold(input.country),

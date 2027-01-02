@@ -18,3 +18,4 @@ CHANGELOG.md
 package-lock.json
 scripts/fixtures/
 test/queries.json
+test/fixtures/recall/

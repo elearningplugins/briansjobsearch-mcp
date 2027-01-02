@@ -2,12 +2,12 @@ import { httpText, isAbortError } from "./http.js";
 import { decodeEntities } from "./entities.js";
 import { cleanTitle, jobId } from "./normalize.js";
 import { rec, records, text } from "./json.js";
-import { classifyWorkplace, searchPlaces } from "./location.js";
+import { classifyWorkplace, locationJudge, searchPlaces } from "./location.js";
 import { extractSalary } from "../enrich/salary.js";
-import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
+import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { normalizeSources } from "./sources.js";
 import { dedupe, dedupeExact } from "./dedupe.js";
-import { titleMatches, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
+import { titleMatches, titleTier, smartRecruitersWorkplace, attachSalaries } from "./expandBoards.js";
 import { currentDeadline, effectiveSignal, withDeadline } from "./deadline.js";
 import { recordLearnedBoards } from "./learnedBoards.js";
 import { log } from "../log.js";
@@ -208,6 +208,8 @@ export interface VendorSearchInput {
   sources?: string[];
   /** Match adjacent titles too. Default true, as everywhere else here. */
   widen_roles?: boolean;
+  /** The titles the caller wrote, when `roles` arrives already widened; each is queried even where the table would only match it. */
+  asked_roles?: string[];
   /** How far widening reaches. Default broad. */
   role_breadth?: RoleBreadth;
   /** Give up after this many milliseconds and return what has been found. */
@@ -387,7 +389,9 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   }
 
   // Breadth first: every title's first page on both platforms before any title's second, so the budget or the request cap cuts the deepest pages and not whole titles.
-  const cursors = roles.map((role) => ({
+  // Queried titles are the widened list less its match-only titles, so variants and leadership titles never crowd the core titles out of the request cap; every posting found is still matched against the whole list.
+  const searchTerms = queryRoles(roles, input.asked_roles ?? asked);
+  const cursors = searchTerms.map((role) => ({
     role,
     term: encodeURIComponent(role),
     smartrecruiters: searchSmartRecruiters,
@@ -479,6 +483,11 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
 
   // The titles asked for are read page by page across all of them, so a third title is reached before a first title's second page; widened titles follow, a page at a time.
   const askedSet = new Set(asked.map((role) => role.toLowerCase()));
+  // Only postings in the place asked for count, since find_jobs and the sweep drop the ones stated to be abroad.
+  const judgePlace = locationJudge(input.location);
+  const usable = (job: Job) => judgePlace?.(job.location, Boolean(job.remote)) !== "abroad";
+  const distinctFound = () =>
+    (input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs)).filter(usable).length;
   const groups = [
     cursors.filter((c) => askedSet.has(c.role.toLowerCase())),
     cursors.filter((c) => !askedSet.has(c.role.toLowerCase())),
@@ -502,8 +511,8 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
         // A role the budget interrupted part-way is not a role that was searched; counting it as one would understate what the caller is missing.
         if (page === 0 && !budgetStopped) cursor.searched = true;
       }
-      // Enough is enough once the titles asked for are read through, or after any round of the widened ones; titles or pages still unread mean more may remain.
-      if ((group === groups[1] || page === MAX_VENDOR_PAGES - 1) && jobs.length >= limit * 2) {
+      // Enough is enough once the titles asked for are read through, or after any round of the widened ones, counting each posting once, since the indexes return the same postings under many titles; titles or pages still unread mean more may remain.
+      if ((group === groups[1] || page === MAX_VENDOR_PAGES - 1) && distinctFound() >= limit * 2) {
         globalExhausted = globalExhausted && cursors.every((c) => c.searched && !c.smartrecruiters && !c.workable);
         break rounds;
       }
@@ -517,8 +526,8 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
   if (budgetStopped) {
     globalExhausted = false;
     warnings.push(
-      `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${roles.length - searchedRoles} of ` +
-        `${roles.length} title(s) unsearched. Search for the missing titles on their own to cover them. This is a ` +
+      `Stopped after ${now() - clockStart}ms of a ${input.budget_ms}ms budget, with ${searchTerms.length - searchedRoles} of ` +
+        `${searchTerms.length} title(s) unsearched. Search for the missing titles on their own to cover them. This is a ` +
         "sample of the platform indexes, not a search of them.",
     );
   }
@@ -531,14 +540,23 @@ export async function vendorSearch(input: VendorSearchInput, deps: VendorSearchD
 
   const unique = input.group_requisitions === false ? dedupeExact(jobs) : dedupe(jobs);
   unique.sort((a, b) => Date.parse(b.posted_at ?? "0") - Date.parse(a.posted_at ?? "0"));
+  // The limit keeps postings in the place asked for ahead of those stated to be abroad, which find_jobs drops after, then the titles closest to those asked and the newest within each; what is kept stays newest first.
+  const written = input.asked_roles ?? asked;
+  const tierOf = new Map(
+    unique.map((job) => [
+      job,
+      (usable(job) ? 0 : 10) + (roles.length ? titleTier(job.title, roles, written, searchTerms) : 0),
+    ]),
+  );
+  const kept = new Set([...unique].sort((a, b) => tierOf.get(a)! - tierOf.get(b)!).slice(0, limit));
   // Pay, for the postings actually returned.
-  const returned = unique.slice(0, limit);
+  const returned = unique.filter((job) => kept.has(job));
   const truncated = unique.length > returned.length;
   // Which platforms lost postings to the cut, so each leg answers for itself.
-  const cutFrom = new Set(unique.slice(returned.length).map((job) => job.source));
+  const cutFrom = new Set(unique.filter((job) => !kept.has(job)).map((job) => job.source));
   if (truncated) {
     warnings.push(
-      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, newest kept. A higher limit returns more of them.`,
+      `Returned ${returned.length} of ${unique.length} matching postings from the platform indexes: the result limit cut the rest, keeping the closest titles and the newest of each. A higher limit returns more of them.`,
     );
   }
   if (returned.length) {

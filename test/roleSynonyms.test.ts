@@ -45,8 +45,11 @@ test("an unrecognised role gets no help rather than an error", () => {
 test("widenRoles keeps the asked-for titles first and deduplicates", () => {
   const widened = widenRoles(["QA Engineer", "qa engineer"]);
   assert.equal(widened[0], "QA Engineer");
-  const bases = widened.map(baseTitle);
-  assert.equal(new Set(bases).size, bases.length, "no duplicate roles after widening");
+  const keys = widened.map((role) => role.toLowerCase());
+  assert.equal(new Set(keys).size, keys.length, "no duplicate roles after widening");
+  // Leadership words tell titles apart, so "QA Lead" and "Head of QA" both stay though their base titles are the same.
+  assert.equal(baseTitle("QA Lead"), baseTitle("Head of QA"));
+  assert.ok(widened.includes("QA Lead") && widened.includes("Head of QA"));
 });
 
 test("every title a group can emit widens when asked back", () => {
@@ -129,17 +132,14 @@ test("disciplines outside software have families too", () => {
   }
 });
 
-test("widening an already-widened list is not idempotent, and must not be done twice", () => {
-  // Two passes carry a QA search all the way to general software engineering:
-  // a live catalog sweep came back full of Site Reliability and Platform
-  // Engineer postings because both the caller and expand_boards widened.
+test("widening an already-widened QA list a second time stays inside the QA family", () => {
+  // Two passes used to carry a QA search into general software engineering through "Software Engineer in Test"; the software group now leaves tester titles to the quality group.
   const once = widenRoles(["QA Engineer", "Test Engineer", "SDET"]);
   const twice = widenRoles(once);
-  const added = twice.filter((title) => !once.includes(title));
-  assert.ok(added.includes("Software Engineer"), `second pass should reach general titles: ${JSON.stringify(added)}`);
-  assert.equal(once.includes("Software Engineer"), false, "one pass must stay inside the QA family");
-  // The guard the call sites rely on: pass raw roles and widen exactly once.
-  assert.deepEqual(widenRoles(["QA Engineer"]).includes("Software Engineer"), false);
+  for (const title of ["Software Engineer", "Site Reliability Engineer", "Platform Engineer"]) {
+    assert.equal(once.includes(title), false, `once: ${title}`);
+    assert.equal(twice.includes(title), false, `twice: ${title}`);
+  }
 });
 
 test("a role belongs to a family, named by the first trigger of its group", () => {

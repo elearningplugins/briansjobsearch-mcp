@@ -520,6 +520,8 @@ the Ashby board used below. The example makes a live request and may return no m
   names another function's manager is left out, so "Product Manager" does not return
   "Product Marketing Manager" unless you ask for it.
   Word order can differ, so “Product Manager” can match “Manager, Product”.
+  Widening also adds the role's own leadership titles, so “QA Engineer” returns “Head of QA Engineering”
+  and “QA Manager”. They are matched on the boards read, not searched for separately.
   Select `role_breadth: "near"` for closer matches or `widen_roles: false` to use only the supplied terms.
 - `keywords` can also match available posting text. A match on **either** a role or a keyword
   can qualify. To require both, filter the returned jobs.

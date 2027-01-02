@@ -1,6 +1,7 @@
 import { httpFetch, RateLimitedError } from "./http.js";
 import { resultLimit } from "./resultLimit.js";
-import { widenRoles, type RoleBreadth } from "./roleSynonyms.js";
+import { namesRecruiter } from "./expandBoards.js";
+import { queryRoles, widenRoles, type RoleBreadth } from "./roleSynonyms.js";
 import { sleep } from "./pacer.js";
 import { log } from "../log.js";
 
@@ -15,15 +16,19 @@ const MAX_PAGES = 12;
 const PAGE_INTERVAL_MS = 1_200;
 
 /** Wellfound's role slugs are kebab-case: "Senior QA Engineer" -> "qa-engineer". */
-export function roleSlug(role: string): string {
+export function roleSlug(role: string, keepLead = false): string {
   return (
     role
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, " ")
       .trim()
       .split(/\s+/)
-      // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is.
-      .filter((word) => !["senior", "sr", "junior", "jr", "staff", "principal", "lead", "ii", "iii"].includes(word))
+      // Seniority is not part of a Wellfound role slug; "senior-qa-engineer" is not a browse page, "qa-engineer" is, though ranking keeps "lead", which names the job.
+      .filter(
+        (word) =>
+          !["senior", "sr", "junior", "jr", "staff", "principal", "ii", "iii"].includes(word) &&
+          (keepLead || word !== "lead"),
+      )
       .join("-")
   );
 }
@@ -41,7 +46,7 @@ export function locationSlug(location: string): string {
 /** The browse pages to read for a set of roles. */
 /** Every browse page these roles name, before MAX_PAGES is applied. */
 export function plannedBrowseUrls(roles: string[], location?: string): string[] {
-  const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
+  const slugs = [...new Set(roles.map((role) => roleSlug(role)).filter(Boolean))];
   const where = location ? locationSlug(location) : "";
   const urls: string[] = [];
   for (const slug of slugs) {
@@ -52,7 +57,7 @@ export function plannedBrowseUrls(roles: string[], location?: string): string[] 
 }
 
 export function browseUrls(roles: string[], location?: string): string[] {
-  const slugs = [...new Set(roles.map(roleSlug).filter(Boolean))];
+  const slugs = [...new Set(roles.map((role) => roleSlug(role)).filter(Boolean))];
   const where = location ? locationSlug(location) : "";
   const urls: string[] = [];
   for (const slug of slugs) {
@@ -72,14 +77,45 @@ export function postingsInPage(html: string): Array<{ url: string; slug: string 
   return [...seen].map(([id, slug]) => ({ url: `${BASE}/jobs/${id}-${slug}`, slug }));
 }
 
-/** Whether a posting slug plausibly matches one of the roles asked for. */
-export function slugMatchesRole(slug: string, roles: string[]): boolean {
+/** Slug words that name a role word's field, so "test-engineer" reaches "ai-testing-engineer"; the verify step still judges the title. */
+const SLUG_FIELD: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, {
+  engineer: "engineering",
+  test: "testing",
+});
+
+/** Whether a posting slug plausibly matches one of the roles asked for; `literal` leaves out the field forms and keeps "lead", so "QA Lead" is not read as "qa". */
+export function slugMatchesRole(slug: string, roles: string[], literal = false): boolean {
   if (!roles.length) return true;
   const words = slug.split("-");
   return roles.some((role) => {
-    const wanted = roleSlug(role).split("-").filter(Boolean);
+    const wanted = roleSlug(role, literal).split("-").filter(Boolean);
+    return (
+      wanted.length > 0 &&
+      wanted.every((word) => words.includes(word) || (!literal && words.includes(SLUG_FIELD[word] ?? word)))
+    );
+  });
+}
+
+/** Whether a slug holds every word of a title the caller wrote, seniority included, so "Senior QA Engineer" reaches "senior-qa-engineer" before "qa-engineer". */
+function spellsWholly(slug: string, asked: string[]): boolean {
+  const words = slug.split("-");
+  return asked.some((role) => {
+    const wanted = role
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
     return wanted.length > 0 && wanted.every((word) => words.includes(word));
   });
+}
+
+/** A posting's place in the verify queue: the caller's titles with their seniority, the caller's titles, queried titles as written, queried titles by field word, widened titles, then recruiter postings unless recruiters are asked for. */
+function slugTier(slug: string, asked: string[], browsed: string[], recruiting: boolean): number {
+  // The title matcher's own rule, so "qa-engineer-recruiting-tools" is not taken for a recruiter.
+  if (!recruiting && namesRecruiter(slug.split("-").join(" "))) return 5;
+  if (spellsWholly(slug, asked)) return 0;
+  if (slugMatchesRole(slug, asked, true)) return 1;
+  if (slugMatchesRole(slug, browsed, true)) return 2;
+  return slugMatchesRole(slug, browsed) ? 3 : 4;
 }
 
 export interface WellfoundDiscovery {
@@ -101,6 +137,8 @@ export async function discoverWellfound(input: {
   /** False matches the roles as given; otherwise they widen at this breadth, as for every other source. */
   widen_roles?: boolean;
   role_breadth?: RoleBreadth;
+  /** The titles the caller wrote, when `roles` arrives already widened; each gets its browse page. */
+  asked_roles?: string[];
   /** Browse pages to read, below the hard MAX_PAGES cap. */
   max_pages?: number;
   /** Stop starting new pages once this much time has passed. */
@@ -115,11 +153,16 @@ export async function discoverWellfound(input: {
   const widened = input.widen_roles === false ? roles : widenRoles(roles, input.role_breadth ?? "broad");
   const capped = Math.max(1, Math.min(input.max_pages ?? MAX_PAGES, MAX_PAGES));
   // browseUrls applies MAX_PAGES itself, so the honest count of what the roles asked for is taken before either cap; truncating quietly is how bounded coverage came to be reported as complete.
-  const planned = plannedBrowseUrls(widened, input.location).length;
-  const urls = browseUrls(widened, input.location).slice(0, capped);
+  // Browse pages only for the titles worth a request, so variants and leadership titles do not take the core titles' pages under the cap; postings on them are still kept by the whole list.
+  const browsed = queryRoles(widened, input.asked_roles ?? roles);
+  const planned = plannedBrowseUrls(browsed, input.location).length;
+  const urls = browseUrls(browsed, input.location).slice(0, capped);
   let stopped: WellfoundDiscovery["stopped"] = urls.length < planned ? "page_cap" : null;
   const started = Date.now();
-  const found = new Map<string, string>();
+  // Each posting's verify tier, so exact titles reach the verify cap before postings only a field word or widened title let through; "QA Lead" slugs to "qa", which passes every QA posting.
+  const found = new Map<string, number>();
+  const asked = input.asked_roles ?? roles;
+  const recruiting = asked.some((role) => /recruit|sourc|talent/i.test(role));
   const pages: WellfoundDiscovery["pages"] = [];
 
   for (const [index, page] of urls.entries()) {
@@ -153,7 +196,7 @@ export async function discoverWellfound(input: {
       for (const posting of postings) {
         if (!slugMatchesRole(posting.slug, widened)) continue;
         if (!found.has(posting.url)) {
-          found.set(posting.url, posting.slug);
+          found.set(posting.url, slugTier(posting.slug, asked, browsed, recruiting));
           kept++;
         }
       }
@@ -174,7 +217,11 @@ export async function discoverWellfound(input: {
 
   if (!stopped && pages.length < urls.length) stopped = "budget";
   return {
-    urls: [...found.keys()].slice(0, resultLimit(input.limit, 100)),
+    urls: [...found.keys()]
+      .map((url, index) => ({ url, index, tier: found.get(url)! }))
+      .sort((x, y) => x.tier - y.tier || x.index - y.index)
+      .map(({ url }) => url)
+      .slice(0, resultLimit(input.limit, 100)),
     pages,
     planned,
     stopped,
